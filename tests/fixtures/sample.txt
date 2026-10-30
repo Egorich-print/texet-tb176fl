@@ -1,0 +1,5 @@
+The teXet TB-176FL runs a Rockchip RK2918 with 128 MB of RAM and a NAND
+flash. The factory firmware is a Rockchip RKFW container whose parameter
+block names the machine as "rk29sdk" / "2929".
+
+Console: ttyS1 115200 8N1.

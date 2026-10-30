@@ -1,0 +1,19 @@
+[package]
+name = "texet-network-core"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+description = "Network device and socket abstractions for the bare-metal runtime"
+
+[features]
+default = []
+std = ["texet-common/std"]
+
+[dependencies]
+texet-common = { workspace = true }
+
+[lints.rust]
+unsafe_code = "forbid"
+missing_debug_implementations = "warn"

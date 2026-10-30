@@ -1,0 +1,91 @@
+#!/usr/bin/env bash
+#
+# QEMU smoke test for the bare-metal kernel.
+#
+# Builds the kernel for ARMv7-A and runs it on QEMU's `realview-pb-a8`
+# machine (ARM Cortex-A8 — the same core family as the RK2918's).
+#
+# The test asserts that:
+#   1. the kernel links and produces an ARM ELF,
+#   2. it boots and prints every boot milestone in order,
+#   3. the run ends with the TB176FL_BOOT_OK sentinel.
+#
+# What this does NOT prove: anything about the real teXet panel, the touch
+# controller, Wi-Fi or the NAND flash. Those remain HARDWARE REQUIRED.
+#
+# Usage: scripts/run-qemu-smoke.sh [--keep]
+
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+KERNEL_DIR="$ROOT/firmware/kernel"
+ELF="$ROOT/firmware/kernel/target/armv7a-none-eabihf/release/tb176fl-kernel"
+MACHINE="realview-pb-a8"
+TIMEOUT_S="${TIMEOUT_S:-10}"
+LOG="$(mktemp -t tb176fl-qemu.XXXXXX)"
+
+cleanup() { rm -f "$LOG"; }
+trap cleanup EXIT
+
+echo "==> Building kernel for armv7a-none-eabihf"
+# The kernel is its own workspace, so it builds into firmware/kernel/target.
+rm -f "$ELF"
+( cd "$KERNEL_DIR" && cargo build --release --target armv7a-none-eabihf )
+
+if [ ! -f "$ELF" ]; then
+    echo "FAIL: kernel ELF not produced at $ELF" >&2
+    exit 1
+fi
+
+echo "==> Kernel artifact"
+echo "    path   : $ELF"
+echo "    size   : $(wc -c < "$ELF" | tr -d ' ') bytes"
+echo "    type   : $(file -b "$ELF")"
+
+echo "==> Running on QEMU ($MACHINE), ${TIMEOUT_S}s budget"
+# The kernel never returns, so the run is bounded by a timeout; 124 is the
+# expected exit status and is not an error.
+set +e
+timeout "$TIMEOUT_S" qemu-system-arm \
+    -M "$MACHINE" \
+    -m 128 \
+    -nographic \
+    -kernel "$ELF" \
+    > "$LOG" 2>&1
+QEMU_STATUS=$?
+set -e
+
+cat "$LOG"
+
+if [ "$QEMU_STATUS" -ne 0 ] && [ "$QEMU_STATUS" -ne 124 ]; then
+    echo "FAIL: qemu exited with status $QEMU_STATUS" >&2
+    exit 1
+fi
+
+if ! grep -q "TB176FL_BOOT_OK" "$LOG"; then
+    echo "FAIL: TB176FL_BOOT_OK sentinel not found" >&2
+    exit 1
+fi
+
+# Every milestone must be present, in order.
+EXPECTED=(
+    BOOT_ENTER STACK_READY BSS_READY EXCEPTIONS_READY MMIO_READY TIMER_READY
+    MEMORY_READY STORAGE_PROBE DISPLAY_PROBE INPUT_PROBE NETWORK_PROBE UI_READY
+)
+PREV=-1
+for m in "${EXPECTED[@]}"; do
+    LINE="$(grep -n "$m" "$LOG" | head -1 || true)"
+    if [ -z "$LINE" ]; then
+        echo "FAIL: milestone $m missing from the boot trace" >&2
+        exit 1
+    fi
+    IDX="$(printf '%s' "$LINE" | sed -n 's/^\([0-9]*\):.*/\1/p')"
+    if [ "$IDX" -le "$PREV" ]; then
+        echo "FAIL: milestone $m is out of order" >&2
+        exit 1
+    fi
+    PREV="$IDX"
+done
+
+echo "==> PASS: kernel booted, all 12 milestones emitted in order, sentinel present."
+echo "    (qemu-verified only. Hardware behaviour is still NOT RUN — HARDWARE REQUIRED.)"

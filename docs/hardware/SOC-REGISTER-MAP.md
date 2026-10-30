@@ -1,0 +1,58 @@
+# SoC Register Map — RK2918 (PROVISIONAL)
+
+**Honest statement first (ADR 0009, E-048):** the factory firmware image does NOT contain the
+RK2918 peripheral base addresses, and there is no physical device to read them from. No numeric
+base address in this repository is VERIFIED against this device. The `rk2918` Cargo feature is
+off by default and `firmware/kernel` only *compiles* it; nothing writes a register.
+
+If a value below is marked `PROVISIONAL`, it comes from public RK29xx documentation only and MUST
+NOT be used to write to hardware. If it is marked `UNKNOWN`, no value exists at all.
+
+## Peripheral blocks evidenced to exist (presence, not address)
+
+Confirmed by kernel strings / driver names in SRC-IMG (VERIFIED presence unless noted). Bases
+are **not** recovered from the image.
+
+| Block | Evidence in image | Status of base address |
+|---|---|---|
+| UART (`ttyS1`, 115200n8) | console in CMDLINE; `rk29` path strings | base `0x11000000` = PROVISIONAL only (E-049); label `RK29_UART0_BASE_PROVISIONAL` in kernel source |
+| GPIO controller (7 banks A..G) | `rk29_gpio_irq_setup` (offset `0x4c18ad`) | base UNKNOWN (E-048) |
+| I2C controllers (`rk29_i2c.0`, `.1`) | kernel strings | base UNKNOWN |
+| SPI (panel/LUT path?) | not directly evidenced beyond LUT init strings | base UNKNOWN |
+| ADC | not evidenced | base UNKNOWN |
+| EBC / EPD display engine (`rk29_ebc`, `rk29fb`) | `rk29fb_probe`, `rk29_ebc_set_auto_power_off` (offset `0x43e270`) | base UNKNOWN |
+| VPU service (`VPU_SERVICE`, `vpu_mem`) | `arch/arm/mach-rk29/vpu_mem.c` strings (offset `0x4c211e`+) | base UNKNOWN |
+| GPU (`Galcore` / Vivante) | `galcore.baseAddress` runtime param | base INFERRED configurable; not a fixed map |
+| USB OTG (`dwc_otg`) | driver strings (offset `0x447a05`) | base UNKNOWN |
+| Backlight (`rk28_bl`) | `/sys/class/backlight/rk28_bl/brightness` | base UNKNOWN |
+| Power management (PMIC TPS65185 over I2C) | `pmic-tps65185-i2c.c` strings | bus address / I2C base UNKNOWN |
+| SDMMC (if present) | not evidenced (no `sdio` strings decoded) | base UNKNOWN |
+| Timers / system controller | not evidenced | base UNKNOWN |
+| Interrupt controller | not evidenced | base UNKNOWN |
+
+## Explicitly PROVISIONAL numeric values
+
+Only one published value is carried anywhere in this repo, and it is labelled:
+
+```
+RK29_UART0_BASE_PROVISIONAL = 0x11000000   // E-049, public RK29 documentation only
+```
+
+Compiled only behind the `rk2918` feature (OFF by default). It is the UART0 console address used
+by the stock image's `ttyS1` mapping in at least one public source; RK2918 has at least one UART
+and the console in this image is UART1, so do NOT treat it as UART1's base either. confidence PROVISIONAL.
+
+## What is NOT here (on purpose)
+
+- A table of "RK2918 registers and their addresses". That would be fabrication.
+- Any clock/PWM/timer divider constant or bitmask.
+- EPD controller register map/commands (`docs/research/EINK-RESEARCH.md` states UNKNOWN).
+
+## How to resolve (Q-002)
+
+1. Boot stock Android on the real device; read `/proc/iomem` and `/sys/kernel/debug/...`.
+2. Capture rk29 board file (`arch/arm/mach-rk29/board-rk29sdk.c` or similar) from the device's
+   kernel source or `/system` partition for `rk29_mux_api_set` and `#define ..._BASE`.
+3. Cross-check against the RK2918 TRM / mainline `arch/arm/mach-rockchip`.
+4. Update this document and the kernel `rk2918` feature in the same change, citing device evidence.
+   Until then: PROVISIONAL or UNKNOWN only.

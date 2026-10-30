@@ -1,0 +1,40 @@
+# The kernel is its own workspace: it is a `no_std` + `no_main` bare-metal
+# binary and must never be built for the host. Keeping it out of the root
+# workspace means `cargo build --workspace` at the root cannot accidentally
+# try to link an ARM kernel into a Mach-O object.
+[workspace]
+
+[package]
+name = "texet-kernel"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.99"
+license = "Apache-2.0 OR MIT"
+description = "Bare-metal ARMv7 kernel for the teXet TB-176FL (Rockchip RK2918)"
+
+[[bin]]
+name = "tb176fl-kernel"
+path = "src/main.rs"
+test = false
+bench = false
+
+[features]
+default = []
+# The QEMU Versatile/AB platform (ARM926EJ-S). This is the configuration that
+# is actually executed and verified in CI.
+qemu = []
+# The physical teXet board. Enabling this compiles the RK2918 platform code.
+#
+# WARNING: the RK2918 peripheral base addresses are PROVISIONAL. They were not
+# recovered from the factory firmware image and are not verified against the
+# device. See docs/hardware/HARDWARE-UNKNOWNS.md. Nothing in this feature may
+# be used to drive real hardware until the addresses are confirmed.
+rk2918 = []
+
+[dependencies]
+texet-common = { path = "../../crates/common", default-features = false }
+texet-diagnostics = { path = "../../crates/diagnostics", default-features = false }
+
+[lints.rust]
+unsafe_code = "deny"
+missing_debug_implementations = "warn"

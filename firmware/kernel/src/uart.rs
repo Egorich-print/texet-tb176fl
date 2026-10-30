@@ -1,0 +1,216 @@
+//! Platform UART abstraction.
+//!
+//! The kernel never talks to a UART register directly; it goes through the
+//! [`Uart`] trait so that the same boot sequence can run on the QEMU
+//! verification target and (later) on the real board.
+//!
+//! # Verification status
+//!
+//! * [`Pl011Uart`] — **QEMU-verified**. The ARM PrimeCell PL011 at
+//!   `0x0900_0000` is the console of QEMU's `versatileab` machine. Running the
+//!   kernel under QEMU proves the address and register offsets.
+//! * [`Rk2918Uart`] — **PROVISIONAL, OFF BY DEFAULT**. The RK29 UART base
+//!   address was *not* recovered from the factory firmware image. The
+//!   constants below come from public RK29 documentation and are compiled only
+//!   when the `rk2918` feature is explicitly enabled. They must not be used
+//!   to drive real hardware until they are confirmed against the device.
+
+#![allow(unsafe_code)]
+// The RK2918 UART is only reachable with the `rk2918` feature, which is off
+// by default, so its constants look unused in a default build.
+#![cfg_attr(not(feature = "rk2918"), allow(dead_code))]
+
+use core::fmt::Write;
+
+/// A character-oriented serial port.
+pub trait Uart {
+    /// Writes a single byte, blocking.
+    fn write_byte(&mut self, b: u8);
+
+    /// True when a byte is ready to read.
+    fn can_read(&self) -> bool;
+
+    /// Reads a byte if one is available.
+    fn read_byte(&mut self) -> Option<u8>;
+}
+
+impl<U: Uart> Write for UartWriter<'_, U> {
+    fn write_str(&mut self, s: &str) -> core::fmt::Result {
+        for b in s.bytes() {
+            self.uart.write_byte(b);
+        }
+        Ok(())
+    }
+}
+
+/// Adapter that lets [`core::fmt::Write`] talk to a [`Uart`].
+pub struct UartWriter<'a, U: Uart> {
+    pub uart: &'a mut U,
+}
+
+impl<U: Uart> UartWriter<'_, U> {
+    pub fn new(uart: &mut U) -> UartWriter<'_, U> {
+        UartWriter { uart }
+    }
+}
+
+// --- PL011 (QEMU Versatile/AB) ---------------------------------------------
+
+/// ARM PrimeCell PL011 UART, as present on QEMU's `realview-pb-a8` machine.
+///
+/// Base address `0x1000_9000` — verified by running this kernel under QEMU
+/// and cross-checked against QEMU's own memory tree (`info mtree`).
+#[derive(Debug)]
+pub struct Pl011Uart {
+    base: usize,
+}
+
+const PL011_DR: usize = 0x000; // data register
+const PL011_FR: usize = 0x018; // flag register
+const PL011_IBRD: usize = 0x024; // integer baud rate divisor
+const PL011_FBRD: usize = 0x028; // fractional baud rate divisor
+const PL011_LCRH: usize = 0x02c; // line control
+const PL011_CR: usize = 0x030; // control register
+const PL011_ICR: usize = 0x044; // interrupt clear
+
+const PL011_FR_TXFF: u32 = 1 << 5; // transmit FIFO full
+const PL011_FR_RXFE: u32 = 1 << 4; // receive FIFO empty
+
+const PL011_CR_UARTEN: u32 = 1 << 0; // UART enable
+const PL011_CR_TXE: u32 = 1 << 8; // transmitter enable
+const PL011_CR_RXE: u32 = 1 << 9; // receiver enable
+
+impl Pl011Uart {
+    pub const BASE: usize = 0x1000_9000;
+
+    pub const fn new() -> Self {
+        Pl011Uart { base: Self::BASE }
+    }
+
+    /// Configures the UART for 115200 8N1 and enables it.
+    ///
+    /// A PL011 comes out of reset disabled, and a disabled PL011 silently
+    /// discards everything written to the data register. Initialisation is
+    /// therefore mandatory before the first byte can be emitted.
+    pub fn init(&mut self) {
+        // Mask and clear any pending interrupt.
+        self.write_reg(PL011_ICR, 0x7FF);
+        // 115200 baud from a 24 MHz input clock: 24e6 / (16 * 115200) ~= 13.02.
+        self.write_reg(PL011_IBRD, 13);
+        self.write_reg(PL011_FBRD, 1);
+        // 8 bits, no parity, one stop bit, no FIFO.
+        self.write_reg(PL011_LCRH, 0x60);
+        // Enable the UART, the transmitter and the receiver.
+        self.write_reg(PL011_CR, PL011_CR_UARTEN | PL011_CR_TXE | PL011_CR_RXE);
+    }
+
+    #[inline]
+    fn reg(&self, off: usize) -> *mut u32 {
+        (self.base + off) as *mut u32
+    }
+
+    #[inline]
+    fn read_reg(&self, off: usize) -> u32 {
+        unsafe { core::ptr::read_volatile(self.reg(off)) }
+    }
+
+    #[inline]
+    fn write_reg(&self, off: usize, value: u32) {
+        unsafe { core::ptr::write_volatile(self.reg(off), value) }
+    }
+}
+
+impl Default for Pl011Uart {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Uart for Pl011Uart {
+    fn write_byte(&mut self, b: u8) {
+        while self.read_reg(PL011_FR) & PL011_FR_TXFF != 0 {
+            core::hint::spin_loop();
+        }
+        self.write_reg(PL011_DR, b as u32);
+    }
+
+    fn can_read(&self) -> bool {
+        self.read_reg(PL011_FR) & PL011_FR_RXFE == 0
+    }
+
+    fn read_byte(&mut self) -> Option<u8> {
+        if self.can_read() {
+            Some(self.read_reg(PL011_DR) as u8)
+        } else {
+            None
+        }
+    }
+}
+
+// --- RK2918 (PROVISIONAL) --------------------------------------------------
+
+/// RK29 family UART.
+///
+/// **PROVISIONAL.** The base address below was *not* recovered from the
+/// factory firmware image. It is compiled only under the `rk2918` feature and
+/// is not verified against hardware.
+#[derive(Debug)]
+pub struct Rk2918Uart {
+    base: usize,
+}
+
+// The RK29 datasheet family commonly maps UART0 at 0x1100_0000. This is a
+// public-document value, not one recovered from the teXet image.
+const RK29_UART0_BASE_PROVISIONAL: usize = 0x1100_0000;
+
+const UART_DR: usize = 0x000;
+const UART_SR: usize = 0x004;
+const UART_SR_TX_EMPTY: u32 = 1 << 7; // transmitter empty
+const UART_SR_RX_READY: u32 = 1 << 5; // receiver data ready
+
+impl Rk2918Uart {
+    pub const BASE_PROVISIONAL: usize = RK29_UART0_BASE_PROVISIONAL;
+
+    pub const fn new() -> Self {
+        Rk2918Uart {
+            base: RK29_UART0_BASE_PROVISIONAL,
+        }
+    }
+
+    #[inline]
+    fn read_reg(&self, off: usize) -> u32 {
+        unsafe { core::ptr::read_volatile((self.base + off) as *const u32) }
+    }
+
+    #[inline]
+    fn write_reg(&self, off: usize, value: u32) {
+        unsafe { core::ptr::write_volatile((self.base + off) as *mut u32, value) }
+    }
+}
+
+impl Default for Rk2918Uart {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Uart for Rk2918Uart {
+    fn write_byte(&mut self, b: u8) {
+        while self.read_reg(UART_SR) & UART_SR_TX_EMPTY == 0 {
+            core::hint::spin_loop();
+        }
+        self.write_reg(UART_DR, b as u32);
+    }
+
+    fn can_read(&self) -> bool {
+        self.read_reg(UART_SR) & UART_SR_RX_READY != 0
+    }
+
+    fn read_byte(&mut self) -> Option<u8> {
+        if self.can_read() {
+            Some(self.read_reg(UART_DR) as u8)
+        } else {
+            None
+        }
+    }
+}

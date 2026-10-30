@@ -1,0 +1,68 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/common",
+    "crates/eink-core",
+    "crates/eink-compositor",
+    "crates/eink-simulator",
+    "crates/eink-raster",
+    "crates/document-core",
+    "crates/document-formats",
+    "crates/text-layout",
+    "crates/diagnostics",
+    "crates/media-core",
+    "crates/network-core",
+    "crates/streaming-protocol",
+    "apps/simulator-cli",
+    "apps/desktop-companion/src-tauri",
+]
+# The bare-metal kernel is NOT part of the default host build: `cargo build`
+# and `cargo test` at the root build and test the hardware-independent crates
+# on the host. The kernel is built separately:
+#     cd firmware/kernel && cargo build --release --target armv7a-none-eabihf
+default-members = [
+    "crates/common",
+    "crates/eink-core",
+    "crates/eink-compositor",
+    "crates/eink-simulator",
+    "crates/eink-raster",
+    "crates/document-core",
+    "crates/document-formats",
+    "crates/text-layout",
+    "crates/diagnostics",
+    "crates/media-core",
+    "crates/network-core",
+    "crates/streaming-protocol",
+    "apps/simulator-cli",
+    "apps/desktop-companion/src-tauri",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.99"
+license = "Apache-2.0 OR MIT"
+authors = ["texet-tb176fl contributors"]
+
+[workspace.dependencies]
+texet-common = { path = "crates/common", default-features = false }
+texet-eink-core = { path = "crates/eink-core", default-features = false }
+texet-eink-compositor = { path = "crates/eink-compositor", default-features = false }
+texet-eink-raster = { path = "crates/eink-raster", default-features = false }
+texet-eink-simulator = { path = "crates/eink-simulator", default-features = false }
+texet-document-formats = { path = "crates/document-formats", default-features = false }
+texet-text-layout = { path = "crates/text-layout", default-features = false }
+texet-document-core = { path = "crates/document-core", default-features = false }
+texet-diagnostics = { path = "crates/diagnostics", default-features = false }
+texet-media-core = { path = "crates/media-core", default-features = false }
+texet-network-core = { path = "crates/network-core", default-features = false }
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "abort"
+debug = false
+
+[profile.dev]
+panic = "abort"

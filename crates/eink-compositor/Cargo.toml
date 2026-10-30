@@ -1,0 +1,20 @@
+[package]
+name = "texet-eink-compositor"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+description = "E-Ink compositor: surfaces, rasterisation, dirty tracking and refresh scheduling"
+
+[features]
+default = []
+std = ["texet-common/std", "texet-eink-core/std"]
+
+[dependencies]
+texet-common = { workspace = true }
+texet-eink-core = { workspace = true }
+
+[lints.rust]
+unsafe_code = "forbid"
+missing_debug_implementations = "warn"

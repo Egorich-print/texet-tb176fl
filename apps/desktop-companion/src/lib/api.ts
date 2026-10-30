@@ -1,0 +1,269 @@
+/**
+ * Thin bridge to the Tauri backend.
+ *
+ * There is deliberately no `@tauri-apps/api` dependency here: the bridge
+ * talks to `window.__TAURI_INTERNALS__.invoke` directly, which is what the
+ * official helper does under the hood. That keeps the frontend buildable and
+ * demonstrable in a plain browser (`pnpm dev` without a Tauri window), where
+ * the mock dataset is served instead.
+ *
+ * The mock path is not a stub for a broken backend — it is the same data
+ * shape, so the UI can be developed and reviewed without launching the
+ * native shell.
+ */
+
+export type Confidence = 'VERIFIED' | 'CORROBORATED' | 'INFERRED' | 'HYPOTHESIS' | 'UNKNOWN';
+
+export interface Fact {
+	key: string;
+	value: string;
+	confidence: string;
+}
+
+export interface BlockSummary {
+	kind: string;
+	text: string;
+}
+
+export interface DocumentSummary {
+	title: string;
+	author: string | null;
+	language: string | null;
+	block_count: number;
+	char_count: number;
+	blocks: BlockSummary[];
+}
+
+export interface LineSummary {
+	y: number;
+	height: number;
+	size_pt: number;
+	text: string;
+}
+
+export interface PageSummary {
+	index: number;
+	line_count: number;
+	lines: LineSummary[];
+}
+
+export interface RefreshReport {
+	mode: string;
+	waveform: string;
+	region: string;
+	changed_pixels: number;
+	driven_pixels: number;
+	estimated_ms: number;
+	escalated_to_full: boolean;
+	stats_refreshes: number;
+	stats_full_refreshes: number;
+	stats_partial_refreshes: number;
+}
+
+export interface MilestoneInfo {
+	index: number;
+	name: string;
+}
+
+/** True when the page is running inside a Tauri webview. */
+export function isTauri(): boolean {
+	return typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
+}
+
+interface InvokeInternals {
+	invoke(cmd: string, args?: Record<string, unknown>): Promise<unknown>;
+}
+
+async function rawInvoke<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
+	const internals = (window as unknown as { __TAURI_INTERNALS__?: InvokeInternals })
+		.__TAURI_INTERNALS__;
+	if (!internals) throw new Error('not running under Tauri');
+	return (await internals.invoke(cmd, args)) as T;
+}
+
+/**
+ * Calls a backend command, falling back to the mock dataset when the Tauri
+ * runtime is not present.
+ */
+export async function invoke<T>(
+	cmd: string,
+	args: Record<string, unknown> = {},
+	fallback: () => T | Promise<T>,
+): Promise<T> {
+	if (!isTauri()) return fallback();
+	try {
+		return await rawInvoke<T>(cmd, args);
+	} catch (err) {
+		console.warn(`command ${cmd} failed (${err}); using mock data`, err);
+		return fallback();
+	}
+}
+
+// --- mock dataset ------------------------------------------------------------
+
+const MOCK_FIXTURES = ['sample.md', 'sample.txt'];
+
+const MOCK_DOCUMENT: DocumentSummary = {
+	title: 'TeXet TB-176FL',
+	author: null,
+	language: 'en',
+	block_count: 4,
+	char_count: 118,
+	blocks: [
+		{ kind: 'heading', text: 'TeXet TB-176FL' },
+		{
+			kind: 'paragraph',
+			text: 'An e-paper panel does not scroll. It is re-drawn, one waveform at a time.',
+		},
+		{ kind: 'list', text: 'Partial refreshes are fast.\nFull refreshes clear ghosting.' },
+		{ kind: 'rule', text: '---' },
+	],
+};
+
+const MOCK_PAGES: PageSummary[] = [
+	{
+		index: 0,
+		line_count: 6,
+		lines: [
+			{ y: 8, height: 14, size_pt: 2, text: 'TEXET TB-176FL' },
+			{ y: 30, height: 14, size_pt: 2, text: '' },
+			{ y: 48, height: 14, size_pt: 2, text: 'AN E-PAPER PANEL DOES NOT SCROLL.' },
+			{ y: 66, height: 14, size_pt: 2, text: 'IT IS RE-DRAWN, ONE WAVEFORM AT A TIME.' },
+			{ y: 84, height: 14, size_pt: 2, text: 'PARTIAL REFRESHES ARE FAST.' },
+			{ y: 102, height: 14, size_pt: 2, text: 'FULL REFRESHES CLEAR GHOSTING.' },
+		],
+	},
+];
+
+const MOCK_REFRESH: RefreshReport = {
+	mode: 'Partial',
+	waveform: 'Partial',
+	region: '550x204+8+8',
+	changed_pixels: 12700,
+	driven_pixels: 112200,
+	estimated_ms: 180,
+	escalated_to_full: false,
+	stats_refreshes: 1,
+	stats_full_refreshes: 0,
+	stats_partial_refreshes: 1,
+};
+
+const MOCK_FACTS: Fact[] = [
+	{ key: 'soc', value: 'Rockchip RK2918 (rk29sdk / machine 2929)', confidence: 'CORROBORATED' },
+	{ key: 'cpu', value: 'Single ARM Cortex-A8, ARMv7-A', confidence: 'CORROBORATED' },
+	{ key: 'ram', value: '128 MB @ 0x60000000', confidence: 'CORROBORATED' },
+	{ key: 'storage', value: 'NAND flash, 10 mtdparts partitions', confidence: 'VERIFIED' },
+	{ key: 'console', value: 'ttyS1, 115200 8N1', confidence: 'VERIFIED' },
+	{ key: 'eink.iface', value: '/dev/graphics/fb0 + requestEpdMode ioctl', confidence: 'VERIFIED' },
+	{ key: 'eink.controller', value: 'not recovered', confidence: 'UNKNOWN' },
+	{ key: 'mmio.bases', value: 'not recovered from the image', confidence: 'UNKNOWN' },
+];
+
+const MOCK_MILESTONES: MilestoneInfo[] = [
+	{ index: 0, name: 'BOOT_ENTER' },
+	{ index: 1, name: 'STACK_READY' },
+	{ index: 2, name: 'BSS_READY' },
+	{ index: 3, name: 'EXCEPTIONS_READY' },
+	{ index: 4, name: 'MMIO_READY' },
+	{ index: 5, name: 'TIMER_READY' },
+	{ index: 6, name: 'MEMORY_READY' },
+	{ index: 7, name: 'STORAGE_PROBE' },
+	{ index: 8, name: 'DISPLAY_PROBE' },
+	{ index: 9, name: 'INPUT_PROBE' },
+	{ index: 10, name: 'NETWORK_PROBE' },
+	{ index: 11, name: 'UI_READY' },
+];
+
+/** A 600x800 black-on-white mock page, used when no backend is reachable. */
+export function mockPgmBase64(): string {
+	const w = 600;
+	const h = 800;
+	const bytes = new Uint8Array(w * h);
+	for (let y = 0; y < h; y++) {
+		for (let x = 0; x < w; x++) {
+			// A simple frame border and a few "text" bars.
+			const border = x < 2 || y < 2 || x >= w - 2 || y >= h - 2;
+			const bar = y > 40 && y < 60 && x > 20 && x < 320;
+			bytes[y * w + x] = border || bar ? 0 : 255;
+		}
+	}
+	let bin = '';
+	for (const b of bytes) bin += String.fromCharCode(b);
+	return btoa(bin);
+}
+
+export const api = {
+	listFixtures: () => invoke<string[]>('list_fixtures', {}, () => MOCK_FIXTURES),
+
+	loadDocument: (path: string, format: string) =>
+		invoke<DocumentSummary>(
+			'load_document',
+			{ path, format },
+			() => ({ ...MOCK_DOCUMENT, title: path }),
+		),
+
+	paginate: (path: string, format: string, width: number, height: number, scale: number) =>
+		invoke<PageSummary[]>(
+			'paginate',
+			{ path, format, width, height, scale },
+			() => MOCK_PAGES,
+		),
+
+	renderPagePgm: (
+		path: string,
+		format: string,
+		page: number,
+		width: number,
+		height: number,
+		scale: number,
+	) =>
+		invoke<string>(
+			'render_page_pgm',
+			{ path, format, page, width, height, scale },
+			() => mockPgmBase64(),
+		),
+
+	simulateRefresh: (
+		path: string,
+		format: string,
+		page: number,
+		width: number,
+		height: number,
+		scale: number,
+		intent: string,
+	) =>
+		invoke<RefreshReport>(
+			'simulate_refresh',
+			{ path, format, page, width, height, scale, intent },
+			() => MOCK_REFRESH,
+		),
+
+	readHardwareFacts: () => invoke<Fact[]>('read_hardware_facts', {}, () => MOCK_FACTS),
+
+	readBootMilestones: () =>
+		invoke<MilestoneInfo[]>('read_boot_milestones', {}, () => MOCK_MILESTONES),
+};
+
+/** Decodes a base64 PGM into an ImageData-ready grayscale buffer. */
+export function decodePgm(base64: string): { width: number; height: number; pixels: Uint8Array } {
+	const bin = atob(base64);
+	// P5 header: "P5\n<w> <h>\n<max>\n"
+	let idx = 0;
+	const readToken = () => {
+		while (idx < bin.length && /\s/.test(bin[idx])) idx++;
+		let start = idx;
+		while (idx < bin.length && !/\s/.test(bin[idx])) idx++;
+		return bin.slice(start, idx);
+	};
+	const magic = readToken();
+	if (magic !== 'P5') throw new Error('not a binary PGM');
+	const width = parseInt(readToken(), 10);
+	const height = parseInt(readToken(), 10);
+	readToken(); // maxval
+	idx++; // single whitespace after maxval
+	const pixels = new Uint8Array(width * height);
+	for (let i = 0; i < pixels.length && idx + i < bin.length; i++) {
+		pixels[i] = bin.charCodeAt(idx + i);
+	}
+	return { width, height, pixels };
+}

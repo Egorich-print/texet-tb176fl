@@ -1,0 +1,14 @@
+[package]
+name = "media-bench"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+texet-media-core = { path = "../../crates/media-core", features = ["std"] }
+texet-common = { path = "../../crates/common", features = ["std"] }
+
+[[bin]]
+name = "media-bench"
+path = "src/main.rs"
+
+[workspace]

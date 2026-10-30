@@ -1,0 +1,3618 @@
+{
+  "source": {
+    "path": "/Volumes/Netac_SSD/ai-workstation/Projects/texet-tb176fl/research/factory-firmware/original/teXet_TB-176FL_firmware_v1.0.img",
+    "size": 162494052,
+    "sha256": "1804e8b441945b903fc1889c8f8076f98cf1f247647746cf773b7976b884665c"
+  },
+  "tool": {
+    "name": "extract_firmware.py",
+    "strategy": "signature-driven",
+    "executes_extracted_code": false
+  },
+  "rkfw_header": {
+    "magic": "RKFW",
+    "code_version": "0x1",
+    "format_version": "0x66",
+    "field_0x08": "0x100",
+    "field_0x0c": "0x7de0105",
+    "field_0x10": "0x60a1903",
+    "field_0x14": "0x5006",
+    "field_0x18": "0x6600",
+    "field_0x1c": "0x2adda00",
+    "field_0x20": "0x2ae4000",
+    "field_0x24": "0xacc80400",
+    "entry_count_field_0x28": 9,
+    "field_0x2c": "0x100",
+    "field_0x34": "0x12000",
+    "header_size": 96
+  },
+  "usbplug_loader_entry": {
+    "offset": 102,
+    "entry_size_field": 37159014,
+    "chip_type_field": "0x7dd0103",
+    "year_field": 2013,
+    "month_field": 2051,
+    "day_field": 4625,
+    "ddr_parameters": [
+      "0x0",
+      "0x0",
+      "0x0",
+      "0x0",
+      "0x0",
+      "0x0"
+    ],
+    "utf16_strings": [
+      "RK29XX_DDR_USB_V2.0",
+      "rk29usbplug",
+      "FlashData",
+      "FlashBoot"
+    ]
+  },
+  "parameter_block": {
+    "offset": 357952,
+    "params": {
+      "FIRMWARE_VER": "1.0.1",
+      "MACHINE_MODEL": "rk29sdk",
+      "MACHINE_ID": "007",
+      "MANUFACTURER": "RK29SDK",
+      "MAGIC": "0x5041524B",
+      "ATAG": "0x60000800",
+      "MACHINE": "2929",
+      "CHECK_MASK": "0x80",
+      "KERNEL_IMG": "0x60408000",
+      "WAV_ADDR": "0x6be00000",
+      "COMBINATION_KEY": "0,6,A,1,0",
+      "CMDLINE": "console=ttyS1,115200n8n androidboot.console=ttyS1 init=/init initrd=0x62000000,0x800000 mtdparts=rk29xxnand:0x00002000@0x00002000(misc),0x00004000@0x00004000(kernel),0x00008000@0x00008000(boot),0x00008000@0x00010000(recovery),0x00078000@0x00018000(backup),0x0003a000@0x00090000(cache),0x00100000@0x000ca000(userdata),0x00002000@0x001ca000(kpanic),0x00080000@0x001cc000(system),-@0x0024c000(user)"
+    },
+    "partitions": [
+      {
+        "name": "misc",
+        "size_sectors": 8192,
+        "offset_sectors": 8192,
+        "size_sectors_hex": "0x2000",
+        "offset_sectors_hex": "0x2000",
+        "size_bytes_512": 4194304,
+        "offset_bytes_512": 4194304,
+        "raw": "0x00002000@0x00002000(misc)"
+      },
+      {
+        "name": "kernel",
+        "size_sectors": 16384,
+        "offset_sectors": 16384,
+        "size_sectors_hex": "0x4000",
+        "offset_sectors_hex": "0x4000",
+        "size_bytes_512": 8388608,
+        "offset_bytes_512": 8388608,
+        "raw": "0x00004000@0x00004000(kernel)"
+      },
+      {
+        "name": "boot",
+        "size_sectors": 32768,
+        "offset_sectors": 32768,
+        "size_sectors_hex": "0x8000",
+        "offset_sectors_hex": "0x8000",
+        "size_bytes_512": 16777216,
+        "offset_bytes_512": 16777216,
+        "raw": "0x00008000@0x00008000(boot)"
+      },
+      {
+        "name": "recovery",
+        "size_sectors": 32768,
+        "offset_sectors": 65536,
+        "size_sectors_hex": "0x8000",
+        "offset_sectors_hex": "0x10000",
+        "size_bytes_512": 16777216,
+        "offset_bytes_512": 33554432,
+        "raw": "0x00008000@0x00010000(recovery)"
+      },
+      {
+        "name": "backup",
+        "size_sectors": 491520,
+        "offset_sectors": 98304,
+        "size_sectors_hex": "0x78000",
+        "offset_sectors_hex": "0x18000",
+        "size_bytes_512": 251658240,
+        "offset_bytes_512": 50331648,
+        "raw": "0x00078000@0x00018000(backup)"
+      },
+      {
+        "name": "cache",
+        "size_sectors": 237568,
+        "offset_sectors": 589824,
+        "size_sectors_hex": "0x3a000",
+        "offset_sectors_hex": "0x90000",
+        "size_bytes_512": 121634816,
+        "offset_bytes_512": 301989888,
+        "raw": "0x0003a000@0x00090000(cache)"
+      },
+      {
+        "name": "userdata",
+        "size_sectors": 1048576,
+        "offset_sectors": 827392,
+        "size_sectors_hex": "0x100000",
+        "offset_sectors_hex": "0xca000",
+        "size_bytes_512": 536870912,
+        "offset_bytes_512": 423624704,
+        "raw": "0x00100000@0x000ca000(userdata)"
+      },
+      {
+        "name": "kpanic",
+        "size_sectors": 8192,
+        "offset_sectors": 1875968,
+        "size_sectors_hex": "0x2000",
+        "offset_sectors_hex": "0x1ca000",
+        "size_bytes_512": 4194304,
+        "offset_bytes_512": 960495616,
+        "raw": "0x00002000@0x001ca000(kpanic)"
+      },
+      {
+        "name": "system",
+        "size_sectors": 524288,
+        "offset_sectors": 1884160,
+        "size_sectors_hex": "0x80000",
+        "offset_sectors_hex": "0x1cc000",
+        "size_bytes_512": 268435456,
+        "offset_bytes_512": 964689920,
+        "raw": "0x00080000@0x001cc000(system)"
+      },
+      {
+        "name": "user",
+        "size_sectors": null,
+        "offset_sectors": 2408448,
+        "size_sectors_hex": "-",
+        "offset_sectors_hex": "0x24c000",
+        "size_bytes_512": null,
+        "offset_bytes_512": 1233125376,
+        "note": "size is the remainder of the device",
+        "raw": "-@0x0024c000(user)"
+      }
+    ]
+  },
+  "kernels": [
+    {
+      "banner_offset": 4230032,
+      "start": 4227072,
+      "length": 2960,
+      "banner": "Linux version 2.6.32.27 (songhongyang@xrz123-OptiPlex-780) (gcc version 4.4.0 (GCC) ) #1870 PREEMPT Thu Jan 23 10:16:11 CST 2014\n"
+    },
+    {
+      "banner_offset": 10259344,
+      "start": 10256384,
+      "length": 2960,
+      "banner": "Linux version 2.6.32.27 (songhongyang@xrz123-OptiPlex-780) (gcc version 4.4.0 (GCC) ) #1870 PREEMPT Thu Jan 23 10:16:11 CST 2014\n"
+    }
+  ],
+  "gzip_streams": [
+    {
+      "offset": 5766720,
+      "uncompressed_size": 1075200,
+      "sha256": "0c42c60d0b25ffa32b12779c228c79dd797b679e6f4fd71eafaa23a612596132"
+    },
+    {
+      "offset": 11796032,
+      "uncompressed_size": 8845824,
+      "sha256": "b1997ffe33d58759cbb198970dfc8ce01c5b4c895721c0f736faebc3d5d34c47"
+    }
+  ],
+  "cpio_archives": [
+    {
+      "offset": 543456,
+      "end": 543936,
+      "entries": [
+        {
+          "name": "/dev",
+          "size": 0
+        },
+        {
+          "name": "/dev/console",
+          "size": 0
+        },
+        {
+          "name": "/root",
+          "size": 0
+        },
+        {
+          "name": "TRAILER!!!",
+          "size": 0
+        }
+      ]
+    },
+    {
+      "offset": 6572768,
+      "end": 6573248,
+      "entries": [
+        {
+          "name": "/dev",
+          "size": 0
+        },
+        {
+          "name": "/dev/console",
+          "size": 0
+        },
+        {
+          "name": "/root",
+          "size": 0
+        },
+        {
+          "name": "TRAILER!!!",
+          "size": 0
+        }
+      ]
+    }
+  ],
+  "arm_elf_binaries": [
+    {
+      "offset": 24301120,
+      "type": "EXEC"
+    },
+    {
+      "offset": 24337984,
+      "type": "EXEC"
+    },
+    {
+      "offset": 24344128,
+      "type": "EXEC"
+    },
+    {
+      "offset": 24354368,
+      "type": "EXEC"
+    },
+    {
+      "offset": 24369728,
+      "type": "EXEC"
+    },
+    {
+      "offset": 24413760,
+      "type": "EXEC"
+    },
+    {
+      "offset": 24419904,
+      "type": "EXEC"
+    },
+    {
+      "offset": 24489536,
+      "type": "EXEC"
+    },
+    {
+      "offset": 24505920,
+      "type": "EXEC"
+    },
+    {
+      "offset": 25208384,
+      "type": "EXEC"
+    },
+    {
+      "offset": 25958976,
+      "type": "DYN"
+    },
+    {
+      "offset": 26157632,
+      "type": "DYN"
+    },
+    {
+      "offset": 26172992,
+      "type": "DYN"
+    },
+    {
+      "offset": 26457664,
+      "type": "DYN"
+    },
+    {
+      "offset": 26649152,
+      "type": "DYN"
+    },
+    {
+      "offset": 26731072,
+      "type": "DYN"
+    },
+    {
+      "offset": 26957376,
+      "type": "DYN"
+    },
+    {
+      "offset": 28411456,
+      "type": "DYN"
+    },
+    {
+      "offset": 28473920,
+      "type": "DYN"
+    },
+    {
+      "offset": 28484160,
+      "type": "EXEC"
+    },
+    {
+      "offset": 28517952,
+      "type": "EXEC"
+    },
+    {
+      "offset": 28587584,
+      "type": "EXEC"
+    },
+    {
+      "offset": 28602944,
+      "type": "EXEC"
+    },
+    {
+      "offset": 28609088,
+      "type": "EXEC"
+    },
+    {
+      "offset": 35888704,
+      "type": "DYN"
+    },
+    {
+      "offset": 35945024,
+      "type": "DYN"
+    },
+    {
+      "offset": 35973696,
+      "type": "DYN"
+    },
+    {
+      "offset": 38338112,
+      "type": "DYN"
+    },
+    {
+      "offset": 38395456,
+      "type": "DYN"
+    },
+    {
+      "offset": 38492736,
+      "type": "DYN"
+    },
+    {
+      "offset": 38502976,
+      "type": "DYN"
+    },
+    {
+      "offset": 38518336,
+      "type": "DYN"
+    },
+    {
+      "offset": 38537792,
+      "type": "DYN"
+    },
+    {
+      "offset": 38553152,
+      "type": "DYN"
+    },
+    {
+      "offset": 38604352,
+      "type": "EXEC"
+    },
+    {
+      "offset": 38611520,
+      "type": "EXEC"
+    },
+    {
+      "offset": 38635072,
+      "type": "EXEC"
+    },
+    {
+      "offset": 38917696,
+      "type": "EXEC"
+    },
+    {
+      "offset": 41363008,
+      "type": "EXEC"
+    },
+    {
+      "offset": 41369152,
+      "type": "EXEC"
+    },
+    {
+      "offset": 41379392,
+      "type": "EXEC"
+    },
+    {
+      "offset": 41946688,
+      "type": "DYN"
+    },
+    {
+      "offset": 41962048,
+      "type": "DYN"
+    },
+    {
+      "offset": 41985600,
+      "type": "DYN"
+    },
+    {
+      "offset": 42049088,
+      "type": "DYN"
+    },
+    {
+      "offset": 42240576,
+      "type": "DYN"
+    },
+    {
+      "offset": 42328640,
+      "type": "DYN"
+    },
+    {
+      "offset": 42338880,
+      "type": "DYN"
+    },
+    {
+      "offset": 42578496,
+      "type": "DYN"
+    },
+    {
+      "offset": 42588736,
+      "type": "EXEC"
+    },
+    {
+      "offset": 42691136,
+      "type": "EXEC"
+    },
+    {
+      "offset": 49439296,
+      "type": "EXEC"
+    },
+    {
+      "offset": 49449536,
+      "type": "EXEC"
+    },
+    {
+      "offset": 49699392,
+      "type": "DYN"
+    },
+    {
+      "offset": 49756736,
+      "type": "DYN"
+    },
+    {
+      "offset": 49762880,
+      "type": "DYN"
+    },
+    {
+      "offset": 49782336,
+      "type": "DYN"
+    },
+    {
+      "offset": 49898048,
+      "type": "DYN"
+    },
+    {
+      "offset": 49917504,
+      "type": "DYN"
+    },
+    {
+      "offset": 49943104,
+      "type": "DYN"
+    },
+    {
+      "offset": 50571840,
+      "type": "DYN"
+    },
+    {
+      "offset": 50643520,
+      "type": "DYN"
+    },
+    {
+      "offset": 50665024,
+      "type": "EXEC"
+    },
+    {
+      "offset": 50675264,
+      "type": "EXEC"
+    },
+    {
+      "offset": 50685504,
+      "type": "EXEC"
+    },
+    {
+      "offset": 50691648,
+      "type": "EXEC"
+    },
+    {
+      "offset": 57516608,
+      "type": "EXEC"
+    },
+    {
+      "offset": 57716288,
+      "type": "DYN"
+    },
+    {
+      "offset": 57722432,
+      "type": "DYN"
+    },
+    {
+      "offset": 57997888,
+      "type": "DYN"
+    },
+    {
+      "offset": 58004032,
+      "type": "DYN"
+    },
+    {
+      "offset": 58010176,
+      "type": "DYN"
+    },
+    {
+      "offset": 58021440,
+      "type": "DYN"
+    },
+    {
+      "offset": 58399296,
+      "type": "DYN"
+    },
+    {
+      "offset": 58800704,
+      "type": "DYN"
+    },
+    {
+      "offset": 58810944,
+      "type": "DYN"
+    },
+    {
+      "offset": 59638336,
+      "type": "EXEC"
+    },
+    {
+      "offset": 59662912,
+      "type": "EXEC"
+    },
+    {
+      "offset": 59687488,
+      "type": "EXEC"
+    },
+    {
+      "offset": 59841088,
+      "type": "EXEC"
+    },
+    {
+      "offset": 59860544,
+      "type": "EXEC"
+    },
+    {
+      "offset": 60138048,
+      "type": "EXEC"
+    },
+    {
+      "offset": 65593920,
+      "type": "EXEC"
+    },
+    {
+      "offset": 65804864,
+      "type": "DYN"
+    },
+    {
+      "offset": 66440768,
+      "type": "DYN"
+    },
+    {
+      "offset": 66572864,
+      "type": "DYN"
+    },
+    {
+      "offset": 68171328,
+      "type": "DYN"
+    },
+    {
+      "offset": 68177472,
+      "type": "DYN"
+    },
+    {
+      "offset": 68478528,
+      "type": "DYN"
+    },
+    {
+      "offset": 68619840,
+      "type": "1"
+    },
+    {
+      "offset": 68622912,
+      "type": "DYN"
+    },
+    {
+      "offset": 69319232,
+      "type": "DYN"
+    },
+    {
+      "offset": 69338688,
+      "type": "EXEC"
+    },
+    {
+      "offset": 69344832,
+      "type": "EXEC"
+    },
+    {
+      "offset": 69352000,
+      "type": "EXEC"
+    },
+    {
+      "offset": 73671232,
+      "type": "EXEC"
+    },
+    {
+      "offset": 73686592,
+      "type": "EXEC"
+    },
+    {
+      "offset": 77007424,
+      "type": "DYN"
+    },
+    {
+      "offset": 77026880,
+      "type": "DYN"
+    },
+    {
+      "offset": 77033024,
+      "type": "DYN"
+    },
+    {
+      "offset": 77060672,
+      "type": "DYN"
+    },
+    {
+      "offset": 77066816,
+      "type": "DYN"
+    },
+    {
+      "offset": 77300288,
+      "type": "DYN"
+    },
+    {
+      "offset": 78231104,
+      "type": "DYN"
+    },
+    {
+      "offset": 78405184,
+      "type": "DYN"
+    },
+    {
+      "offset": 78437952,
+      "type": "EXEC"
+    },
+    {
+      "offset": 78444096,
+      "type": "EXEC"
+    },
+    {
+      "offset": 78463552,
+      "type": "EXEC"
+    },
+    {
+      "offset": 81748544,
+      "type": "EXEC"
+    },
+    {
+      "offset": 82587200,
+      "type": "DYN"
+    },
+    {
+      "offset": 82611776,
+      "type": "DYN"
+    },
+    {
+      "offset": 82852416,
+      "type": "DYN"
+    },
+    {
+      "offset": 82895424,
+      "type": "DYN"
+    },
+    {
+      "offset": 83790400,
+      "type": "DYN"
+    },
+    {
+      "offset": 84219456,
+      "type": "DYN"
+    },
+    {
+      "offset": 84350528,
+      "type": "DYN"
+    },
+    {
+      "offset": 84620864,
+      "type": "EXEC"
+    },
+    {
+      "offset": 84627008,
+      "type": "EXEC"
+    },
+    {
+      "offset": 84633152,
+      "type": "EXEC"
+    },
+    {
+      "offset": 84640320,
+      "type": "EXEC"
+    },
+    {
+      "offset": 84650560,
+      "type": "EXEC"
+    },
+    {
+      "offset": 89825856,
+      "type": "EXEC"
+    },
+    {
+      "offset": 89836096,
+      "type": "EXEC"
+    },
+    {
+      "offset": 89846336,
+      "type": "EXEC"
+    },
+    {
+      "offset": 92169792,
+      "type": "DYN"
+    },
+    {
+      "offset": 92202560,
+      "type": "DYN"
+    },
+    {
+      "offset": 92217920,
+      "type": "DYN"
+    },
+    {
+      "offset": 92224064,
+      "type": "DYN"
+    },
+    {
+      "offset": 92563008,
+      "type": "1"
+    },
+    {
+      "offset": 92566080,
+      "type": "DYN"
+    },
+    {
+      "offset": 92761664,
+      "type": "DYN"
+    },
+    {
+      "offset": 92795456,
+      "type": "EXEC"
+    },
+    {
+      "offset": 92802624,
+      "type": "EXEC"
+    },
+    {
+      "offset": 92819008,
+      "type": "EXEC"
+    },
+    {
+      "offset": 93071936,
+      "type": "EXEC"
+    },
+    {
+      "offset": 93078080,
+      "type": "EXEC"
+    },
+    {
+      "offset": 97903168,
+      "type": "EXEC"
+    },
+    {
+      "offset": 98385472,
+      "type": "DYN"
+    },
+    {
+      "offset": 105980480,
+      "type": "EXEC"
+    },
+    {
+      "offset": 105990720,
+      "type": "EXEC"
+    },
+    {
+      "offset": 106226240,
+      "type": "DYN"
+    },
+    {
+      "offset": 111301184,
+      "type": "DYN"
+    },
+    {
+      "offset": 111307328,
+      "type": "DYN"
+    },
+    {
+      "offset": 111547968,
+      "type": "DYN"
+    },
+    {
+      "offset": 111558208,
+      "type": "DYN"
+    },
+    {
+      "offset": 111564352,
+      "type": "DYN"
+    },
+    {
+      "offset": 111596096,
+      "type": "DYN"
+    },
+    {
+      "offset": 111669824,
+      "type": "DYN"
+    },
+    {
+      "offset": 111706688,
+      "type": "EXEC"
+    },
+    {
+      "offset": 111817280,
+      "type": "EXEC"
+    },
+    {
+      "offset": 111836736,
+      "type": "EXEC"
+    },
+    {
+      "offset": 113652288,
+      "type": "EXEC"
+    },
+    {
+      "offset": 113662528,
+      "type": "EXEC"
+    },
+    {
+      "offset": 113672768,
+      "type": "EXEC"
+    },
+    {
+      "offset": 113689152,
+      "type": "EXEC"
+    },
+    {
+      "offset": 114057792,
+      "type": "EXEC"
+    },
+    {
+      "offset": 114081344,
+      "type": "EXEC"
+    },
+    {
+      "offset": 115446336,
+      "type": "DYN"
+    },
+    {
+      "offset": 115478080,
+      "type": "DYN"
+    },
+    {
+      "offset": 115514944,
+      "type": "DYN"
+    },
+    {
+      "offset": 116036160,
+      "type": "DYN"
+    },
+    {
+      "offset": 116096576,
+      "type": "DYN"
+    },
+    {
+      "offset": 116123200,
+      "type": "DYN"
+    },
+    {
+      "offset": 116189760,
+      "type": "DYN"
+    },
+    {
+      "offset": 116263488,
+      "type": "EXEC"
+    },
+    {
+      "offset": 116269632,
+      "type": "EXEC"
+    },
+    {
+      "offset": 116279872,
+      "type": "EXEC"
+    },
+    {
+      "offset": 116402752,
+      "type": "EXEC"
+    },
+    {
+      "offset": 116476480,
+      "type": "EXEC"
+    },
+    {
+      "offset": 116482624,
+      "type": "EXEC"
+    },
+    {
+      "offset": 116492864,
+      "type": "EXEC"
+    },
+    {
+      "offset": 122135104,
+      "type": "EXEC"
+    },
+    {
+      "offset": 122151488,
+      "type": "EXEC"
+    },
+    {
+      "offset": 123218496,
+      "type": "DYN"
+    },
+    {
+      "offset": 123224640,
+      "type": "DYN"
+    },
+    {
+      "offset": 123248192,
+      "type": "DYN"
+    },
+    {
+      "offset": 123254336,
+      "type": "DYN"
+    },
+    {
+      "offset": 123498048,
+      "type": "DYN"
+    },
+    {
+      "offset": 123541056,
+      "type": "DYN"
+    },
+    {
+      "offset": 124233280,
+      "type": "DYN"
+    },
+    {
+      "offset": 124409408,
+      "type": "DYN"
+    },
+    {
+      "offset": 130212416,
+      "type": "EXEC"
+    },
+    {
+      "offset": 130222656,
+      "type": "EXEC"
+    },
+    {
+      "offset": 136251968,
+      "type": "EXEC"
+    },
+    {
+      "offset": 136493632,
+      "type": "EXEC"
+    },
+    {
+      "offset": 136503872,
+      "type": "EXEC"
+    },
+    {
+      "offset": 136561216,
+      "type": "EXEC"
+    },
+    {
+      "offset": 136576576,
+      "type": "EXEC"
+    },
+    {
+      "offset": 136729152,
+      "type": "EXEC"
+    },
+    {
+      "offset": 136735296,
+      "type": "EXEC"
+    },
+    {
+      "offset": 138289728,
+      "type": "EXEC"
+    },
+    {
+      "offset": 138299968,
+      "type": "EXEC"
+    },
+    {
+      "offset": 138592832,
+      "type": "DYN"
+    },
+    {
+      "offset": 138598976,
+      "type": "DYN"
+    },
+    {
+      "offset": 138614336,
+      "type": "DYN"
+    },
+    {
+      "offset": 138651200,
+      "type": "DYN"
+    },
+    {
+      "offset": 138670656,
+      "type": "DYN"
+    },
+    {
+      "offset": 138680896,
+      "type": "DYN"
+    },
+    {
+      "offset": 138691136,
+      "type": "DYN"
+    },
+    {
+      "offset": 139768384,
+      "type": "DYN"
+    },
+    {
+      "offset": 139941440,
+      "type": "EXEC"
+    },
+    {
+      "offset": 140630592,
+      "type": "EXEC"
+    },
+    {
+      "offset": 140637760,
+      "type": "EXEC"
+    },
+    {
+      "offset": 146367040,
+      "type": "EXEC"
+    },
+    {
+      "offset": 146377280,
+      "type": "EXEC"
+    },
+    {
+      "offset": 151325248,
+      "type": "DYN"
+    },
+    {
+      "offset": 151436864,
+      "type": "DYN"
+    },
+    {
+      "offset": 151525952,
+      "type": "DYN"
+    },
+    {
+      "offset": 151557696,
+      "type": "DYN"
+    },
+    {
+      "offset": 151598656,
+      "type": "DYN"
+    },
+    {
+      "offset": 151640640,
+      "type": "DYN"
+    },
+    {
+      "offset": 151643712,
+      "type": "DYN"
+    },
+    {
+      "offset": 151684672,
+      "type": "DYN"
+    },
+    {
+      "offset": 151933504,
+      "type": "EXEC"
+    },
+    {
+      "offset": 152229440,
+      "type": "EXEC"
+    },
+    {
+      "offset": 152262208,
+      "type": "EXEC"
+    },
+    {
+      "offset": 152268352,
+      "type": "EXEC"
+    },
+    {
+      "offset": 152274496,
+      "type": "EXEC"
+    },
+    {
+      "offset": 154838592,
+      "type": "DYN"
+    },
+    {
+      "offset": 154844736,
+      "type": "DYN"
+    },
+    {
+      "offset": 154868288,
+      "type": "DYN"
+    },
+    {
+      "offset": 154990144,
+      "type": "DYN"
+    },
+    {
+      "offset": 155058752,
+      "type": "DYN"
+    },
+    {
+      "offset": 155064896,
+      "type": "DYN"
+    },
+    {
+      "offset": 155136576,
+      "type": "DYN"
+    },
+    {
+      "offset": 155195968,
+      "type": "DYN"
+    },
+    {
+      "offset": 155380288,
+      "type": "DYN"
+    },
+    {
+      "offset": 155439680,
+      "type": "EXEC"
+    },
+    {
+      "offset": 155468352,
+      "type": "EXEC"
+    },
+    {
+      "offset": 155509312,
+      "type": "EXEC"
+    },
+    {
+      "offset": 155515456,
+      "type": "EXEC"
+    },
+    {
+      "offset": 155602496,
+      "type": "EXEC"
+    }
+  ],
+  "carved": [
+    {
+      "kind": "rockchip-usbplug-loader",
+      "offset": 102,
+      "length": 131072,
+      "sha256": "669809e1751c803ae847aae7bb9fcd09ea7117bcc17874bfdf800f4fb336dd8a",
+      "path": "carved/rockchip_usbplug_loader.bin",
+      "detail": {
+        "entry_size_field": 37159014,
+        "chip_type_field": "0x7dd0103",
+        "year_field": 2013,
+        "month_field": 2051,
+        "day_field": 4625,
+        "ddr_parameters": [
+          "0x0",
+          "0x0",
+          "0x0",
+          "0x0",
+          "0x0",
+          "0x0"
+        ],
+        "utf16_strings": [
+          "RK29XX_DDR_USB_V2.0",
+          "rk29usbplug",
+          "FlashData",
+          "FlashBoot"
+        ]
+      }
+    },
+    {
+      "kind": "linux-kernel",
+      "offset": 4227072,
+      "length": 2960,
+      "sha256": "9a21e709f0803c500d00d2f3946b950b43e7238825c29aadc481fe080773adca",
+      "path": "carved/kernel_0.bin",
+      "detail": {
+        "banner": "Linux version 2.6.32.27 (songhongyang@xrz123-OptiPlex-780) (gcc version 4.4.0 (GCC) ) #1870 PREEMPT Thu Jan 23 10:16:11 CST 2014\n",
+        "banner_offset": 4230032
+      }
+    },
+    {
+      "kind": "linux-kernel",
+      "offset": 10256384,
+      "length": 2960,
+      "sha256": "9a21e709f0803c500d00d2f3946b950b43e7238825c29aadc481fe080773adca",
+      "path": "carved/kernel_1.bin",
+      "detail": {
+        "banner": "Linux version 2.6.32.27 (songhongyang@xrz123-OptiPlex-780) (gcc version 4.4.0 (GCC) ) #1870 PREEMPT Thu Jan 23 10:16:11 CST 2014\n",
+        "banner_offset": 10259344
+      }
+    },
+    {
+      "kind": "gzip-ramdisk",
+      "offset": 5766720,
+      "length": 1075200,
+      "sha256": "1c8e6381a85c04515122e595f8127d0378c47368d9f3e402ba4a014cbae7f4b9",
+      "path": "carved/ramdisk_0.cpio.gz",
+      "detail": {
+        "uncompressed_size": 1075200
+      }
+    },
+    {
+      "kind": "gzip-ramdisk",
+      "offset": 11796032,
+      "length": 8845824,
+      "sha256": "516a3f9d5656e62d3b9d7fd43bd375ccc0c0c8e603e39c529ed05d770d5d68e6",
+      "path": "carved/ramdisk_1.cpio.gz",
+      "detail": {
+        "uncompressed_size": 8845824
+      }
+    },
+    {
+      "kind": "cpio-archive",
+      "offset": 543456,
+      "length": 4096,
+      "sha256": "1554024cc4fe1b654bd81388aeab838214d777a1b99b3f0cccf59a701ff636fd",
+      "path": "carved/cpio_0.cpio",
+      "detail": {
+        "entries": [
+          "/dev",
+          "/dev/console",
+          "/root",
+          "TRAILER!!!"
+        ]
+      }
+    },
+    {
+      "kind": "cpio-archive",
+      "offset": 6572768,
+      "length": 4096,
+      "sha256": "1554024cc4fe1b654bd81388aeab838214d777a1b99b3f0cccf59a701ff636fd",
+      "path": "carved/cpio_1.cpio",
+      "detail": {
+        "entries": [
+          "/dev",
+          "/dev/console",
+          "/root",
+          "TRAILER!!!"
+        ]
+      }
+    },
+    {
+      "kind": "arm-elf",
+      "offset": 24301120,
+      "length": 131072,
+      "sha256": "83e852f9723d2f5c42abbd64e54b587d950e33c7c72f0c2db0f258209b8f8f91",
+      "path": "carved/elf_00.so",
+      "detail": {
+        "elf_type": "EXEC"
+      }
+    },
+    {
+      "kind": "arm-elf",
+      "offset": 24337984,
+      "length": 131072,
+      "sha256": "1cf4da67ee541692f4b18af7b26f05336ee81adebce49a09cf2c7c1af16c8773",
+      "path": "carved/elf_01.so",
+      "detail": {
+        "elf_type": "EXEC"
+      }
+    },
+    {
+      "kind": "arm-elf",
+      "offset": 24344128,
+      "length": 131072,
+      "sha256": "6ec6b7befc10e7e6c9ce48fbec868637878565c2b3c02c71d0199f4d56f309a4",
+      "path": "carved/elf_02.so",
+      "detail": {
+        "elf_type": "EXEC"
+      }
+    },
+    {
+      "kind": "arm-elf",
+      "offset": 24354368,
+      "length": 131072,
+      "sha256": "a6449b7556804e04967f6919821943985d908ee33bdb1ac4cdb223cc85afc36c",
+      "path": "carved/elf_03.so",
+      "detail": {
+        "elf_type": "EXEC"
+      }
+    },
+    {
+      "kind": "arm-elf",
+      "offset": 24369728,
+      "length": 131072,
+      "sha256": "2bc129ff79af813b02198d2e2b9f67345fb85c228761d9e73ff1126425a02b97",
+      "path": "carved/elf_04.so",
+      "detail": {
+        "elf_type": "EXEC"
+      }
+    },
+    {
+      "kind": "arm-elf",
+      "offset": 24413760,
+      "length": 131072,
+      "sha256": "934a09cb6f1f85316c6e4976fdeee5dae6e64c93fad41ea52c710aa86150f555",
+      "path": "carved/elf_05.so",
+      "detail": {
+        "elf_type": "EXEC"
+      }
+    },
+    {
+      "kind": "arm-elf",
+      "offset": 24419904,
+      "length": 131072,
+      "sha256": "38862e0c66a6567345ab26797b83f4a7760cf1be48e79fd5b9e15bbecec2977c",
+      "path": "carved/elf_06.so",
+      "detail": {
+        "elf_type": "EXEC"
+      }
+    },
+    {
+      "kind": "arm-elf",
+      "offset": 24489536,
+      "length": 131072,
+      "sha256": "eb5268fbbe0d113b1f5b9715bcb0b2d11fe447288b4f688df91be799aac26835",
+      "path": "carved/elf_07.so",
+      "detail": {
+        "elf_type": "EXEC"
+      }
+    },
+    {
+      "kind": "arm-elf",
+      "offset": 24505920,
+      "length": 131072,
+      "sha256": "065941612e696aa8e7ddec84ee1a415dbb14de02b6489b325f4f2ddf7e613086",
+      "path": "carved/elf_08.so",
+      "detail": {
+        "elf_type": "EXEC"
+      }
+    },
+    {
+      "kind": "arm-elf",
+      "offset": 25208384,
+      "length": 131072,
+      "sha256": "8f6fb64aba5a745daf82f4139bb85b31adc2568aa30bf4beaa178af2a876b847",
+      "path": "carved/elf_09.so",
+      "detail": {
+        "elf_type": "EXEC"
+      }
+    },
+    {
+      "kind": "arm-elf",
+      "offset": 25958976,
+      "length": 131072,
+      "sha256": "3986f1d9495563a13393a31042e23a3a4a1ed0ce9d0287448c0a5b44b1e347fa",
+      "path": "carved/elf_10.so",
+      "detail": {
+        "elf_type": "DYN"
+      }
+    },
+    {
+      "kind": "arm-elf",
+      "offset": 26157632,
+      "length": 131072,
+      "sha256": "7d3914f28363ef5924b794f49f39eac4708d007de0ebbd7bdd0119c0287dd28a",
+      "path": "carved/elf_11.so",
+      "detail": {
+        "elf_type": "DYN"
+      }
+    },
+    {
+      "kind": "arm-elf",
+      "offset": 26172992,
+      "length": 131072,
+      "sha256": "8c74fd3ecb2fb4d14cc29e7609bef74be0bc0fd6026f2507f87330ea4083bc3a",
+      "path": "carved/elf_12.so",
+      "detail": {
+        "elf_type": "DYN"
+      }
+    },
+    {
+      "kind": "arm-elf",
+      "offset": 26457664,
+      "length": 131072,
+      "sha256": "d5acf6b34b77e71e3093679c57792b2b6140bdc8bd75bf133d60ad5e91c8d86b",
+      "path": "carved/elf_13.so",
+      "detail": {
+        "elf_type": "DYN"
+      }
+    },
+    {
+      "kind": "arm-elf",
+      "offset": 26649152,
+      "length": 131072,
+      "sha256": "464ca831afde8fe8e34b0b4a79c336eb60eeb2a2e25b72f6a910f15a4382f7bb",
+      "path": "carved/elf_14.so",
+      "detail": {
+        "elf_type": "DYN"
+      }
+    },
+    {
+      "kind": "arm-elf",
+      "offset": 26731072,
+      "length": 131072,
+      "sha256": "26398cc46cc57346fce091f57825a075fa1b54d7659f1b3125811f2070a90750",
+      "path": "carved/elf_15.so",
+      "detail": {
+        "elf_type": "DYN"
+      }
+    },
+    {
+      "kind": "arm-elf",
+      "offset": 26957376,
+      "length": 131072,
+      "sha256": "f28dc8114e204fbeb1c8735a657591c3e51bc3c66d929d8b5dc4abfd10bae7aa",
+      "path": "carved/elf_16.so",
+      "detail": {
+        "elf_type": "DYN"
+      }
+    },
+    {
+      "kind": "arm-elf",
+      "offset": 28411456,
+      "length": 131072,
+      "sha256": "61641b8744127d9937f52b6659762eaf0fc5ff3b9b89d598bfa3a958e1e1088a",
+      "path": "carved/elf_17.so",
+      "detail": {
+        "elf_type": "DYN"
+      }
+    },
+    {
+      "kind": "arm-elf",
+      "offset": 28473920,
+      "length": 131072,
+      "sha256": "9539728d24f9f2e3f991e1dcde938a3770e2369db1ebe1d6f8605fad175c5504",
+      "path": "carved/elf_18.so",
+      "detail": {
+        "elf_type": "DYN"
+      }
+    },
+    {
+      "kind": "arm-elf",
+      "offset": 28484160,
+      "length": 131072,
+      "sha256": "30f3bab9e2eb3f747324c21263e9464e51907eec52a28fc9aa5086f865246336",
+      "path": "carved/elf_19.so",
+      "detail": {
+        "elf_type": "EXEC"
+      }
+    },
+    {
+      "kind": "arm-elf",
+      "offset": 28517952,
+      "length": 131072,
+      "sha256": "fb67c8e0f03f7ac47a200847b20f3341ae2be7e84e876a764730c15a43eeb5c1",
+      "path": "carved/elf_20.so",
+      "detail": {
+        "elf_type": "EXEC"
+      }
+    },
+    {
+      "kind": "arm-elf",
+      "offset": 28587584,
+      "length": 131072,
+      "sha256": "324bb8a31ed5f02f35cb0b4007d78c14183d115ad27c9737f1515b8334569ee0",
+      "path": "carved/elf_21.so",
+      "detail": {
+        "elf_type": "EXEC"
+      }
+    },
+    {
+      "kind": "arm-elf",
+      "offset": 28602944,
+      "length": 131072,
+      "sha256": "ebce98007df4c88f2bc508f5d78627a81c0e67d3b5fe72b605a53fc53b006c20",
+      "path": "carved/elf_22.so",
+      "detail": {
+        "elf_type": "EXEC"
+      }
+    },
+    {
+      "kind": "arm-elf",
+      "offset": 28609088,
+      "length": 131072,
+      "sha256": "53aee45245dfd7f00b0a3e90ba1689b6c096b070faacca062e47b18b740dd54d",
+      "path": "carved/elf_23.so",
+      "detail": {
+        "elf_type": "EXEC"
+      }
+    },
+    {
+      "kind": "arm-elf",
+      "offset": 35888704,
+      "length": 131072,
+      "sha256": "0586a6507994fa07473e8df50aa2ec22f17eca34c31a3424d3a8f0358465d91c",
+      "path": "carved/elf_24.so",
+      "detail": {
+        "elf_type": "DYN"
+      }
+    },
+    {
+      "kind": "arm-elf",
+      "offset": 35945024,
+      "length": 131072,
+      "sha256": "80a5c826124639a07bf68801643df2fc87a397e882ef76de4a3351968655010d",
+      "path": "carved/elf_25.so",
+      "detail": {
+        "elf_type": "DYN"
+      }
+    },
+    {
+      "kind": "arm-elf",
+      "offset": 35973696,
+      "length": 131072,
+      "sha256": "62df456de220093e89ad84906f297c40901007db219bcad8fcb8fd872e9ec9a2",
+      "path": "carved/elf_26.so",
+      "detail": {
+        "elf_type": "DYN"
+      }
+    },
+    {
+      "kind": "arm-elf",
+      "offset": 38338112,
+      "length": 131072,
+      "sha256": "a0c5d87551d3365dbd6cef2d5a4a84b77169a12827624a22d03ac6c4d5dbf927",
+      "path": "carved/elf_27.so",
+      "detail": {
+        "elf_type": "DYN"
+      }
+    },
+    {
+      "kind": "arm-elf",
+      "offset": 38395456,
+      "length": 131072,
+      "sha256": "e66dc61ab9bb4dcbeca4f5da28b56d47f8c8375788c7c6fd3564b4a0aed9d922",
+      "path": "carved/elf_28.so",
+      "detail": {
+        "elf_type": "DYN"
+      }
+    },
+    {
+      "kind": "arm-elf",
+      "offset": 38492736,
+      "length": 131072,
+      "sha256": "97db6a57dcb07578e521043965a626ecc05e4d9317ae704ad128868167269de5",
+      "path": "carved/elf_29.so",
+      "detail": {
+        "elf_type": "DYN"
+      }
+    },
+    {
+      "kind": "arm-elf",
+      "offset": 38502976,
+      "length": 131072,
+      "sha256": "70de7e435f994cd60ab95c8efa39c1df360439554485ea40a339dbc9980c82db",
+      "path": "carved/elf_30.so",
+      "detail": {
+        "elf_type": "DYN"
+      }
+    },
+    {
+      "kind": "arm-elf",
+      "offset": 38518336,
+      "length": 131072,
+      "sha256": "f3b733edd2db19c1b6d96161c3636d19bef9be7f976649b1ead8432525252cd8",
+      "path": "carved/elf_31.so",
+      "detail": {
+        "elf_type": "DYN"
+      }
+    },
+    {
+      "kind": "arm-elf",
+      "offset": 38537792,
+      "length": 131072,
+      "sha256": "b38cf395b7ca320a0ff16484508b070f67687a5313aad5a8847b280e4688cdd3",
+      "path": "carved/elf_32.so",
+      "detail": {
+        "elf_type": "DYN"
+      }
+    },
+    {
+      "kind": "arm-elf",
+      "offset": 38553152,
+      "length": 131072,
+      "sha256": "be34601776ba18242c14d88d16a37bc30f2771c76078173aaf5174d865c6ea81",
+      "path": "carved/elf_33.so",
+      "detail": {
+        "elf_type": "DYN"
+      }
+    },
+    {
+      "kind": "arm-elf",
+      "offset": 38604352,
+      "length": 131072,
+      "sha256": "c687b4af89662438d6f3025e278fdb8fe63406e3cdb489f42c868d81a88ea8f5",
+      "path": "carved/elf_34.so",
+      "detail": {
+        "elf_type": "EXEC"
+      }
+    },
+    {
+      "kind": "arm-elf",
+      "offset": 38611520,
+      "length": 131072,
+      "sha256": "9bf836dde713ae5be2688109804326378b16ff58e6fa6c6259231a1c492e43ba",
+      "path": "carved/elf_35.so",
+      "detail": {
+        "elf_type": "EXEC"
+      }
+    },
+    {
+      "kind": "arm-elf",
+      "offset": 38635072,
+      "length": 131072,
+      "sha256": "26d50ddd2f22ab2333131e9165b6d1635c5c9eebc1879530cb48cb32f83ffcf7",
+      "path": "carved/elf_36.so",
+      "detail": {
+        "elf_type": "EXEC"
+      }
+    },
+    {
+      "kind": "arm-elf",
+      "offset": 38917696,
+      "length": 131072,
+      "sha256": "93590836d5288e415297b757f5dd517713cf696414446ad82c9b5d251b045207",
+      "path": "carved/elf_37.so",
+      "detail": {
+        "elf_type": "EXEC"
+      }
+    },
+    {
+      "kind": "arm-elf",
+      "offset": 41363008,
+      "length": 131072,
+      "sha256": "65bce72e863e38d4da20ef1a90c5d1ec022718bee257bd32f7820cb597a0befa",
+      "path": "carved/elf_38.so",
+      "detail": {
+        "elf_type": "EXEC"
+      }
+    },
+    {
+      "kind": "arm-elf",
+      "offset": 41369152,
+      "length": 131072,
+      "sha256": "808de8e77b132de529045c4d2f9202421b5d9adf7dba5d6f18d589f005338dbe",
+      "path": "carved/elf_39.so",
+      "detail": {
+        "elf_type": "EXEC"
+      }
+    },
+    {
+      "kind": "arm-elf",
+      "offset": 41379392,
+      "length": 131072,
+      "sha256": "a57cfdb0da9e667e24a12e5263bdae92963e492d561ec63522660eda4569ad0e",
+      "path": "carved/elf_40.so",
+      "detail": {
+        "elf_type": "EXEC"
+      }
+    },
+    {
+      "kind": "arm-elf",
+      "offset": 41946688,
+      "length": 131072,
+      "sha256": "0bb1b7284ecf2647a3c41e2de3cff09b60f7ed85b54163c85896c8cb83344985",
+      "path": "carved/elf_41.so",
+      "detail": {
+        "elf_type": "DYN"
+      }
+    },
+    {
+      "kind": "arm-elf",
+      "offset": 41962048,
+      "length": 131072,
+      "sha256": "34216c235f560553c631af17593f67a62a2e78e0a422ad1dd258ad95141345a7",
+      "path": "carved/elf_42.so",
+      "detail": {
+        "elf_type": "DYN"
+      }
+    },
+    {
+      "kind": "arm-elf",
+      "offset": 41985600,
+      "length": 131072,
+      "sha256": "41864d5e90daf7240581abec610b77056f7c8c1719454af40b2619619dfaecec",
+      "path": "carved/elf_43.so",
+      "detail": {
+        "elf_type": "DYN"
+      }
+    },
+    {
+      "kind": "arm-elf",
+      "offset": 42049088,
+      "length": 131072,
+      "sha256": "0e91fe99fda438cc175e77f36b04239098c0d8b7087001a6a662514eeb924900",
+      "path": "carved/elf_44.so",
+      "detail": {
+        "elf_type": "DYN"
+      }
+    },
+    {
+      "kind": "arm-elf",
+      "offset": 42240576,
+      "length": 131072,
+      "sha256": "ab23025d296ebb26979e2dfacbd4fc00f78d5e357a2ac6d1fb95002b6be355a9",
+      "path": "carved/elf_45.so",
+      "detail": {
+        "elf_type": "DYN"
+      }
+    },
+    {
+      "kind": "arm-elf",
+      "offset": 42328640,
+      "length": 131072,
+      "sha256": "9fa193e93a3514c034a3112fd33e7bed1c7c5fa905b4d10cf562107f32091045",
+      "path": "carved/elf_46.so",
+      "detail": {
+        "elf_type": "DYN"
+      }
+    },
+    {
+      "kind": "arm-elf",
+      "offset": 42338880,
+      "length": 131072,
+      "sha256": "5ed2b5bd897314fd2dcbf1165db4c5d4796458c5eb63074e0f515346dd71631a",
+      "path": "carved/elf_47.so",
+      "detail": {
+        "elf_type": "DYN"
+      }
+    },
+    {
+      "kind": "arm-elf",
+      "offset": 42578496,
+      "length": 131072,
+      "sha256": "c4f79179021203286330cfa0ccc6286c9aac1650f73a58d8eef7f4fcc3426465",
+      "path": "carved/elf_48.so",
+      "detail": {
+        "elf_type": "DYN"
+      }
+    },
+    {
+      "kind": "arm-elf",
+      "offset": 42588736,
+      "length": 131072,
+      "sha256": "ca176ad2a4ec830a6f8525a85697a09987a35cd82cc62064ff509797cda6c85c",
+      "path": "carved/elf_49.so",
+      "detail": {
+        "elf_type": "EXEC"
+      }
+    },
+    {
+      "kind": "arm-elf",
+      "offset": 42691136,
+      "length": 131072,
+      "sha256": "3e581d112b5da2ae78a756bc203836a8e8ddf0e875c05ec0204fa633e7dfbc9c",
+      "path": "carved/elf_50.so",
+      "detail": {
+        "elf_type": "EXEC"
+      }
+    },
+    {
+      "kind": "arm-elf",
+      "offset": 49439296,
+      "length": 131072,
+      "sha256": "d166304ecc267204b217618bb6fb42c914068f4caf5659c95eb8559b128fd38c",
+      "path": "carved/elf_51.so",
+      "detail": {
+        "elf_type": "EXEC"
+      }
+    },
+    {
+      "kind": "arm-elf",
+      "offset": 49449536,
+      "length": 131072,
+      "sha256": "f6593d50a48760854daba1d93027f53d49e63d6371c3004981eea4db379d3d0c",
+      "path": "carved/elf_52.so",
+      "detail": {
+        "elf_type": "EXEC"
+      }
+    },
+    {
+      "kind": "arm-elf",
+      "offset": 49699392,
+      "length": 131072,
+      "sha256": "5746f2fe380ae8f0ca1c941df996b4708f456fadc9f58a09083cbebc78b12aff",
+      "path": "carved/elf_53.so",
+      "detail": {
+        "elf_type": "DYN"
+      }
+    },
+    {
+      "kind": "arm-elf",
+      "offset": 49756736,
+      "length": 131072,
+      "sha256": "78dfd3815634c84bfd58f1390a1427e7c641f20c0af42693f43c24c1b6a2eb85",
+      "path": "carved/elf_54.so",
+      "detail": {
+        "elf_type": "DYN"
+      }
+    },
+    {
+      "kind": "arm-elf",
+      "offset": 49762880,
+      "length": 131072,
+      "sha256": "113768dff517bcf29d938f9667fc93eda8b7a6771597b33081de42584eebf90e",
+      "path": "carved/elf_55.so",
+      "detail": {
+        "elf_type": "DYN"
+      }
+    },
+    {
+      "kind": "arm-elf",
+      "offset": 49782336,
+      "length": 131072,
+      "sha256": "703be75bc2e988eebaafd3dfb0908b4909c1a190ff158baee28da058e1f2d490",
+      "path": "carved/elf_56.so",
+      "detail": {
+        "elf_type": "DYN"
+      }
+    },
+    {
+      "kind": "arm-elf",
+      "offset": 49898048,
+      "length": 131072,
+      "sha256": "6f2e907657bbc320e6b50fc3f6d37b5d4743b69e19e728f014d2dfbabd217537",
+      "path": "carved/elf_57.so",
+      "detail": {
+        "elf_type": "DYN"
+      }
+    },
+    {
+      "kind": "arm-elf",
+      "offset": 49917504,
+      "length": 131072,
+      "sha256": "59981d3b945698290715908c92f886a1cfec9fc826c455a59c245f3e3cc7b609",
+      "path": "carved/elf_58.so",
+      "detail": {
+        "elf_type": "DYN"
+      }
+    },
+    {
+      "kind": "arm-elf",
+      "offset": 49943104,
+      "length": 131072,
+      "sha256": "b3d24911dbab531ef833acd6bb4abbbdb73897315f9c4af78c770e885097d8fe",
+      "path": "carved/elf_59.so",
+      "detail": {
+        "elf_type": "DYN"
+      }
+    },
+    {
+      "kind": "arm-elf",
+      "offset": 50571840,
+      "length": 131072,
+      "sha256": "1b6dc94ae75d1b97bd9004f89ded2b4b92b5c978fb6b72087cb542dcbb3478ed",
+      "path": "carved/elf_60.so",
+      "detail": {
+        "elf_type": "DYN"
+      }
+    },
+    {
+      "kind": "arm-elf",
+      "offset": 50643520,
+      "length": 131072,
+      "sha256": "b4aebe3ce79e2ad0828f852845d5f21b2b720cc6b0716d649c6187f3f1b56789",
+      "path": "carved/elf_61.so",
+      "detail": {
+        "elf_type": "DYN"
+      }
+    },
+    {
+      "kind": "arm-elf",
+      "offset": 50665024,
+      "length": 131072,
+      "sha256": "141377209eb49f2e74d2f50bd0ddb537230bded3dd4dc9166becf91c6076c04b",
+      "path": "carved/elf_62.so",
+      "detail": {
+        "elf_type": "EXEC"
+      }
+    },
+    {
+      "kind": "arm-elf",
+      "offset": 50675264,
+      "length": 131072,
+      "sha256": "dede5895fa0aeb26223d5c69b03614f3300d870f51ae46b736fb75a734bf9e23",
+      "path": "carved/elf_63.so",
+      "detail": {
+        "elf_type": "EXEC"
+      }
+    },
+    {
+      "kind": "arm-elf",
+      "offset": 50685504,
+      "length": 131072,
+      "sha256": "775b22bda556757513ccc2f69ef28ad03a4b351b87096c7de05bb8e490dfe734",
+      "path": "carved/elf_64.so",
+      "detail": {
+        "elf_type": "EXEC"
+      }
+    },
+    {
+      "kind": "arm-elf",
+      "offset": 50691648,
+      "length": 131072,
+      "sha256": "5e02975a052ba2671e63054478001860502bbe5ddc732e948694effc9dd64f75",
+      "path": "carved/elf_65.so",
+      "detail": {
+        "elf_type": "EXEC"
+      }
+    },
+    {
+      "kind": "arm-elf",
+      "offset": 57516608,
+      "length": 131072,
+      "sha256": "f01444ed3411274d7b834537401a9891a2aa6d402730255d116af1ac346f12b8",
+      "path": "carved/elf_66.so",
+      "detail": {
+        "elf_type": "EXEC"
+      }
+    },
+    {
+      "kind": "arm-elf",
+      "offset": 57716288,
+      "length": 131072,
+      "sha256": "33988f4d754dbfa3d159893310dc78d0dc82336c47db4fe4efb918e2cb2d8010",
+      "path": "carved/elf_67.so",
+      "detail": {
+        "elf_type": "DYN"
+      }
+    },
+    {
+      "kind": "arm-elf",
+      "offset": 57722432,
+      "length": 131072,
+      "sha256": "a11894536f4545f3c3a32825ac958091c8ec94aa10dfb133adbd009c0867b685",
+      "path": "carved/elf_68.so",
+      "detail": {
+        "elf_type": "DYN"
+      }
+    },
+    {
+      "kind": "arm-elf",
+      "offset": 57997888,
+      "length": 131072,
+      "sha256": "90698e3619d61c0fae2aa9dd222ae959c49a4e93eba77e195a9178c44b2cb8a9",
+      "path": "carved/elf_69.so",
+      "detail": {
+        "elf_type": "DYN"
+      }
+    },
+    {
+      "kind": "arm-elf",
+      "offset": 58004032,
+      "length": 131072,
+      "sha256": "5c7e8d331bc78733f02afde21cb1041c8ff9d3a41e6bad026c39d5d405037908",
+      "path": "carved/elf_70.so",
+      "detail": {
+        "elf_type": "DYN"
+      }
+    },
+    {
+      "kind": "arm-elf",
+      "offset": 58010176,
+      "length": 131072,
+      "sha256": "9465d9c3c23afd051ffc1b347700d8f43232175cf6c3ded5254c1837924c40c0",
+      "path": "carved/elf_71.so",
+      "detail": {
+        "elf_type": "DYN"
+      }
+    },
+    {
+      "kind": "arm-elf",
+      "offset": 58021440,
+      "length": 131072,
+      "sha256": "883b6b6824892d9e064bf09a35b2fd9d72da6ca23385e546068a829cc5851751",
+      "path": "carved/elf_72.so",
+      "detail": {
+        "elf_type": "DYN"
+      }
+    },
+    {
+      "kind": "arm-elf",
+      "offset": 58399296,
+      "length": 131072,
+      "sha256": "281e7b1afc2bdb67cb9b72f289ca4a0f241f943cf443e0bbce80ade28994ece0",
+      "path": "carved/elf_73.so",
+      "detail": {
+        "elf_type": "DYN"
+      }
+    },
+    {
+      "kind": "arm-elf",
+      "offset": 58800704,
+      "length": 131072,
+      "sha256": "17568cf39f9837e9478affbe32dadd770f13915a9f8fb5c53c8f0b99181831bb",
+      "path": "carved/elf_74.so",
+      "detail": {
+        "elf_type": "DYN"
+      }
+    },
+    {
+      "kind": "arm-elf",
+      "offset": 58810944,
+      "length": 131072,
+      "sha256": "a1fa6a7be1756bb37a659a8ca874bdd02f0fc324b652b4f85aa9e0f51a4deb16",
+      "path": "carved/elf_75.so",
+      "detail": {
+        "elf_type": "DYN"
+      }
+    },
+    {
+      "kind": "arm-elf",
+      "offset": 59638336,
+      "length": 131072,
+      "sha256": "07b992dc5f3a8e2a8ac67e4e7338eb28b53c0ef9f17bed6e24e5fef157e58c31",
+      "path": "carved/elf_76.so",
+      "detail": {
+        "elf_type": "EXEC"
+      }
+    },
+    {
+      "kind": "arm-elf",
+      "offset": 59662912,
+      "length": 131072,
+      "sha256": "b292a617402584a7c7e9d448cf4ae839181912d049068a9708350971c36f77b6",
+      "path": "carved/elf_77.so",
+      "detail": {
+        "elf_type": "EXEC"
+      }
+    },
+    {
+      "kind": "arm-elf",
+      "offset": 59687488,
+      "length": 131072,
+      "sha256": "4f3e70f8c4a80513b40b44e1a200a18c7995a3285c55f6c547535c6b8999446d",
+      "path": "carved/elf_78.so",
+      "detail": {
+        "elf_type": "EXEC"
+      }
+    },
+    {
+      "kind": "arm-elf",
+      "offset": 59841088,
+      "length": 131072,
+      "sha256": "5639f448fef5967e0c784991c10791fc328442b93dccb158e7c28c27f1eaccc2",
+      "path": "carved/elf_79.so",
+      "detail": {
+        "elf_type": "EXEC"
+      }
+    },
+    {
+      "kind": "arm-elf",
+      "offset": 59860544,
+      "length": 131072,
+      "sha256": "75fc322fa03b199db3173d3cabc0af1b57a247cb49cc855534eac58adf3fbe5a",
+      "path": "carved/elf_80.so",
+      "detail": {
+        "elf_type": "EXEC"
+      }
+    },
+    {
+      "kind": "arm-elf",
+      "offset": 60138048,
+      "length": 131072,
+      "sha256": "8d3885f7d24cce0294df3a5e53e5c659d5c3f6c2b2e20950dc410243d201415d",
+      "path": "carved/elf_81.so",
+      "detail": {
+        "elf_type": "EXEC"
+      }
+    },
+    {
+      "kind": "arm-elf",
+      "offset": 65593920,
+      "length": 131072,
+      "sha256": "d48af05cb9884306108cc78f317aad98efc7c598dfe6b314d813496ad4d557f4",
+      "path": "carved/elf_82.so",
+      "detail": {
+        "elf_type": "EXEC"
+      }
+    },
+    {
+      "kind": "arm-elf",
+      "offset": 65804864,
+      "length": 131072,
+      "sha256": "0cae9b80f8f90f3c4832e37dc8c6f9a2347e7aadc844ef5ac08f2371b46baa54",
+      "path": "carved/elf_83.so",
+      "detail": {
+        "elf_type": "DYN"
+      }
+    },
+    {
+      "kind": "arm-elf",
+      "offset": 66440768,
+      "length": 131072,
+      "sha256": "c9667b03b59a3aadde929fb913f158301dba3cef8495144e0792cb4bb9e5c2aa",
+      "path": "carved/elf_84.so",
+      "detail": {
+        "elf_type": "DYN"
+      }
+    },
+    {
+      "kind": "arm-elf",
+      "offset": 66572864,
+      "length": 131072,
+      "sha256": "e864689e0573aeb18f27045203531a28359a6118298baae2bf7373c823d5b16f",
+      "path": "carved/elf_85.so",
+      "detail": {
+        "elf_type": "DYN"
+      }
+    },
+    {
+      "kind": "arm-elf",
+      "offset": 68171328,
+      "length": 131072,
+      "sha256": "b5b2eb4b620aa5de68d872dd8036157b2d94315254fca50ef4d45770b29d5bc2",
+      "path": "carved/elf_86.so",
+      "detail": {
+        "elf_type": "DYN"
+      }
+    },
+    {
+      "kind": "arm-elf",
+      "offset": 68177472,
+      "length": 131072,
+      "sha256": "0f5564e0aaa8aebda38ae3f958eae384b862adaa7b54ff389aa5554db7d23fab",
+      "path": "carved/elf_87.so",
+      "detail": {
+        "elf_type": "DYN"
+      }
+    },
+    {
+      "kind": "arm-elf",
+      "offset": 68478528,
+      "length": 131072,
+      "sha256": "d8c6f7000414ef44adf88005d9bb5c6facda870a53637417e23ea080581468c4",
+      "path": "carved/elf_88.so",
+      "detail": {
+        "elf_type": "DYN"
+      }
+    },
+    {
+      "kind": "arm-elf",
+      "offset": 68619840,
+      "length": 131072,
+      "sha256": "ef909aa872c4b4323d3169402be708c98fc428ffd78e3ebecf09b2a1b4e2a249",
+      "path": "carved/elf_89.so",
+      "detail": {
+        "elf_type": "1"
+      }
+    },
+    {
+      "kind": "arm-elf",
+      "offset": 68622912,
+      "length": 131072,
+      "sha256": "d46b072727ab0be5c6a68ec007f92a5974fb910284c550cf7c94e8dc07818323",
+      "path": "carved/elf_90.so",
+      "detail": {
+        "elf_type": "DYN"
+      }
+    },
+    {
+      "kind": "arm-elf",
+      "offset": 69319232,
+      "length": 131072,
+      "sha256": "ff1d7bd7cb034cf683aa6c34ca640b8d21ecbbee8c2997ffb28bf6c3956009a8",
+      "path": "carved/elf_91.so",
+      "detail": {
+        "elf_type": "DYN"
+      }
+    },
+    {
+      "kind": "arm-elf",
+      "offset": 69338688,
+      "length": 131072,
+      "sha256": "c0e00718d2e580e9fab708755ef87d50c1ea0dbf57ed1fd7148e6c24fcc9c16c",
+      "path": "carved/elf_92.so",
+      "detail": {
+        "elf_type": "EXEC"
+      }
+    },
+    {
+      "kind": "arm-elf",
+      "offset": 69344832,
+      "length": 131072,
+      "sha256": "1e3213ce527d08771bba285f5aa0b09a639526c4758d9ebe4fb3cc2ca7d46c76",
+      "path": "carved/elf_93.so",
+      "detail": {
+        "elf_type": "EXEC"
+      }
+    },
+    {
+      "kind": "arm-elf",
+      "offset": 69352000,
+      "length": 131072,
+      "sha256": "9bf88f51a0b8e95c6f6755cc8d25cbd258c2b8628964cdb392c0a9fa6393ac02",
+      "path": "carved/elf_94.so",
+      "detail": {
+        "elf_type": "EXEC"
+      }
+    },
+    {
+      "kind": "arm-elf",
+      "offset": 73671232,
+      "length": 131072,
+      "sha256": "6889e08aac0534bc28d13593b7959ce267bc65ec67f7d432c1823e461f8dc2cd",
+      "path": "carved/elf_95.so",
+      "detail": {
+        "elf_type": "EXEC"
+      }
+    },
+    {
+      "kind": "arm-elf",
+      "offset": 73686592,
+      "length": 131072,
+      "sha256": "e2d69b506c7bea23c0448626faec560c6ad8bd527e9821fcb326d2da0a8e4f66",
+      "path": "carved/elf_96.so",
+      "detail": {
+        "elf_type": "EXEC"
+      }
+    },
+    {
+      "kind": "arm-elf",
+      "offset": 77007424,
+      "length": 131072,
+      "sha256": "f07534ba33796224ea58d12c10d2a842da58e00077d406e70e0322705e2956f2",
+      "path": "carved/elf_97.so",
+      "detail": {
+        "elf_type": "DYN"
+      }
+    },
+    {
+      "kind": "arm-elf",
+      "offset": 77026880,
+      "length": 131072,
+      "sha256": "83c727a7acb86c4cc76e966a0a66c00a88ed581cd7fa425e435e5088ddcdce22",
+      "path": "carved/elf_98.so",
+      "detail": {
+        "elf_type": "DYN"
+      }
+    },
+    {
+      "kind": "arm-elf",
+      "offset": 77033024,
+      "length": 131072,
+      "sha256": "62edb106a76923bc0e1913223ad788d289203ae366ad842ba50481cdc63b6dbf",
+      "path": "carved/elf_99.so",
+      "detail": {
+        "elf_type": "DYN"
+      }
+    },
+    {
+      "kind": "arm-elf",
+      "offset": 77060672,
+      "length": 131072,
+      "sha256": "68616104de18ba6ec8c585c47397b6e2ef8c50ec327579a76e78a05b12e71846",
+      "path": "carved/elf_100.so",
+      "detail": {
+        "elf_type": "DYN"
+      }
+    },
+    {
+      "kind": "arm-elf",
+      "offset": 77066816,
+      "length": 131072,
+      "sha256": "dac841f8400d44cc29256d34dcd0a2d3ae717a87e83ffb93a0c1149a479c6894",
+      "path": "carved/elf_101.so",
+      "detail": {
+        "elf_type": "DYN"
+      }
+    },
+    {
+      "kind": "arm-elf",
+      "offset": 77300288,
+      "length": 131072,
+      "sha256": "1f298a1d4b3d453b1fb3d307720b20b81e696d6c7f19fef477a4b39ed3d18630",
+      "path": "carved/elf_102.so",
+      "detail": {
+        "elf_type": "DYN"
+      }
+    },
+    {
+      "kind": "arm-elf",
+      "offset": 78231104,
+      "length": 131072,
+      "sha256": "4332f5677dff2a7a306c50d6c3343a100c61b89c5d9e4a9ae6a3baaad60d0df4",
+      "path": "carved/elf_103.so",
+      "detail": {
+        "elf_type": "DYN"
+      }
+    },
+    {
+      "kind": "arm-elf",
+      "offset": 78405184,
+      "length": 131072,
+      "sha256": "0fd3212d65899084d5985173cab606638685eef2db424874a87fee373a946cc8",
+      "path": "carved/elf_104.so",
+      "detail": {
+        "elf_type": "DYN"
+      }
+    },
+    {
+      "kind": "arm-elf",
+      "offset": 78437952,
+      "length": 131072,
+      "sha256": "19f7002fe78280d99a85a3f497e35d0beadede9b3252ccb5c84eec75552405da",
+      "path": "carved/elf_105.so",
+      "detail": {
+        "elf_type": "EXEC"
+      }
+    },
+    {
+      "kind": "arm-elf",
+      "offset": 78444096,
+      "length": 131072,
+      "sha256": "a87ad79496c1a2f365120893ddfc8ea8ef2ec7c5db749f95f5cd1d4ee79ed969",
+      "path": "carved/elf_106.so",
+      "detail": {
+        "elf_type": "EXEC"
+      }
+    },
+    {
+      "kind": "arm-elf",
+      "offset": 78463552,
+      "length": 131072,
+      "sha256": "8f86fa6c8a003dea4d4c6ad75496fa2d6c087b5a619afd3064005ed1234082ab",
+      "path": "carved/elf_107.so",
+      "detail": {
+        "elf_type": "EXEC"
+      }
+    },
+    {
+      "kind": "arm-elf",
+      "offset": 81748544,
+      "length": 131072,
+      "sha256": "f8710d92128556df37fe9ab089e55a864ea383f865551d2d4c09fae918f736b7",
+      "path": "carved/elf_108.so",
+      "detail": {
+        "elf_type": "EXEC"
+      }
+    },
+    {
+      "kind": "arm-elf",
+      "offset": 82587200,
+      "length": 131072,
+      "sha256": "e00e02b7f194e32425c1d5aa3fa66ebbef173bb349a47b1e0ab9938abd8aab50",
+      "path": "carved/elf_109.so",
+      "detail": {
+        "elf_type": "DYN"
+      }
+    },
+    {
+      "kind": "arm-elf",
+      "offset": 82611776,
+      "length": 131072,
+      "sha256": "cf1fc047293eef7ea2d5a8687e6b82424e95d1a1bac7a4d4cc07759f4b72b6a1",
+      "path": "carved/elf_110.so",
+      "detail": {
+        "elf_type": "DYN"
+      }
+    },
+    {
+      "kind": "arm-elf",
+      "offset": 82852416,
+      "length": 131072,
+      "sha256": "2b54c6bdda986ef74b98e18a6561e8eb45533814ed3c2ec041babf8d83ba8e96",
+      "path": "carved/elf_111.so",
+      "detail": {
+        "elf_type": "DYN"
+      }
+    },
+    {
+      "kind": "arm-elf",
+      "offset": 82895424,
+      "length": 131072,
+      "sha256": "5d028d1dc55f58cf37c9b10cb79261d1dae3d899efb33fc0a13cd0da671845fa",
+      "path": "carved/elf_112.so",
+      "detail": {
+        "elf_type": "DYN"
+      }
+    },
+    {
+      "kind": "arm-elf",
+      "offset": 83790400,
+      "length": 131072,
+      "sha256": "b9080541cac62df3ccd180a8986ab0a8dd54ea0b04752f265691029f09c9a5c2",
+      "path": "carved/elf_113.so",
+      "detail": {
+        "elf_type": "DYN"
+      }
+    },
+    {
+      "kind": "arm-elf",
+      "offset": 84219456,
+      "length": 131072,
+      "sha256": "a23365233375953380d2f278e0c3953a9add74d146fc2d8dd826a4ffb9099aa4",
+      "path": "carved/elf_114.so",
+      "detail": {
+        "elf_type": "DYN"
+      }
+    },
+    {
+      "kind": "arm-elf",
+      "offset": 84350528,
+      "length": 131072,
+      "sha256": "fb40f47ab90be9f59b5a34efd248885b2adaf99321defd3c032fd8e4026d52c8",
+      "path": "carved/elf_115.so",
+      "detail": {
+        "elf_type": "DYN"
+      }
+    },
+    {
+      "kind": "arm-elf",
+      "offset": 84620864,
+      "length": 131072,
+      "sha256": "2305bac57c3da8a6350bd813c0076bc15218320eb03cf4b54de934344b99d822",
+      "path": "carved/elf_116.so",
+      "detail": {
+        "elf_type": "EXEC"
+      }
+    },
+    {
+      "kind": "arm-elf",
+      "offset": 84627008,
+      "length": 131072,
+      "sha256": "101ee72d0f9cf378ed9348366d301fdb874d8d64b2883067d9edb474716163da",
+      "path": "carved/elf_117.so",
+      "detail": {
+        "elf_type": "EXEC"
+      }
+    },
+    {
+      "kind": "arm-elf",
+      "offset": 84633152,
+      "length": 131072,
+      "sha256": "e16ebc2e64bc63cffe967e8f2c4c5ab04232bf22c132f8bc4277932b450278a3",
+      "path": "carved/elf_118.so",
+      "detail": {
+        "elf_type": "EXEC"
+      }
+    },
+    {
+      "kind": "arm-elf",
+      "offset": 84640320,
+      "length": 131072,
+      "sha256": "9cb9ca86cad44926a96dbcb6e9298a8b2a5d64cae9e69ccd48c07cd105112ff4",
+      "path": "carved/elf_119.so",
+      "detail": {
+        "elf_type": "EXEC"
+      }
+    },
+    {
+      "kind": "arm-elf",
+      "offset": 84650560,
+      "length": 131072,
+      "sha256": "e0b30afe6c4af037fe580dc9023cd77f9f4fc9fffb96fe319af59dc135a264cb",
+      "path": "carved/elf_120.so",
+      "detail": {
+        "elf_type": "EXEC"
+      }
+    },
+    {
+      "kind": "arm-elf",
+      "offset": 89825856,
+      "length": 131072,
+      "sha256": "0b38935dfb13653845cdf8a18eadd797e1eeee9566fc456859d640dcc1472c42",
+      "path": "carved/elf_121.so",
+      "detail": {
+        "elf_type": "EXEC"
+      }
+    },
+    {
+      "kind": "arm-elf",
+      "offset": 89836096,
+      "length": 131072,
+      "sha256": "f21d9038ff7ac4a3270f3d7f6ba3664c3c3c6faffc60ef38c30da7e7d86f209c",
+      "path": "carved/elf_122.so",
+      "detail": {
+        "elf_type": "EXEC"
+      }
+    },
+    {
+      "kind": "arm-elf",
+      "offset": 89846336,
+      "length": 131072,
+      "sha256": "d315f985bdbf5f6c6b54750d7ab402bbfe054af6a84cd4b290c360bd87f86f48",
+      "path": "carved/elf_123.so",
+      "detail": {
+        "elf_type": "EXEC"
+      }
+    },
+    {
+      "kind": "arm-elf",
+      "offset": 92169792,
+      "length": 131072,
+      "sha256": "4851040e4bb3e2e097e8202d83452c700b7f1dde550a7bece2a7f796761c76f1",
+      "path": "carved/elf_124.so",
+      "detail": {
+        "elf_type": "DYN"
+      }
+    },
+    {
+      "kind": "arm-elf",
+      "offset": 92202560,
+      "length": 131072,
+      "sha256": "6becf9a3cc465349ac85cb823dae6a0ef10fd1d2af367e2d2b07bb42f8c5840d",
+      "path": "carved/elf_125.so",
+      "detail": {
+        "elf_type": "DYN"
+      }
+    },
+    {
+      "kind": "arm-elf",
+      "offset": 92217920,
+      "length": 131072,
+      "sha256": "caf394837cb57af47fe6b126745d124eee227cd4a949ef1edf3752384bf4a688",
+      "path": "carved/elf_126.so",
+      "detail": {
+        "elf_type": "DYN"
+      }
+    },
+    {
+      "kind": "arm-elf",
+      "offset": 92224064,
+      "length": 131072,
+      "sha256": "6f9714366243540a89a89bc1c278efa336adfe683f3d6c5f00f0801e6a4e0a29",
+      "path": "carved/elf_127.so",
+      "detail": {
+        "elf_type": "DYN"
+      }
+    },
+    {
+      "kind": "arm-elf",
+      "offset": 92563008,
+      "length": 131072,
+      "sha256": "18a05620a23a6c92394239c0b2c3db325d3065c853ce02b27e093ece03b00d8d",
+      "path": "carved/elf_128.so",
+      "detail": {
+        "elf_type": "1"
+      }
+    },
+    {
+      "kind": "arm-elf",
+      "offset": 92566080,
+      "length": 131072,
+      "sha256": "10467f80125ff962024422aa5f46a3a6d878e482fb3dcdc31937f8cd347c10d6",
+      "path": "carved/elf_129.so",
+      "detail": {
+        "elf_type": "DYN"
+      }
+    },
+    {
+      "kind": "arm-elf",
+      "offset": 92761664,
+      "length": 131072,
+      "sha256": "36fed2cdff7911dc36145c148b520b720a9b38f1b4980f390c392f859cc66034",
+      "path": "carved/elf_130.so",
+      "detail": {
+        "elf_type": "DYN"
+      }
+    },
+    {
+      "kind": "arm-elf",
+      "offset": 92795456,
+      "length": 131072,
+      "sha256": "2068172e0bbbc64ac8d2aa23fefce7ab031dc8218dd4963b34ad03899fa7e8a5",
+      "path": "carved/elf_131.so",
+      "detail": {
+        "elf_type": "EXEC"
+      }
+    },
+    {
+      "kind": "arm-elf",
+      "offset": 92802624,
+      "length": 131072,
+      "sha256": "3562c2bb545294d85f3b07e4ec910ab7a6155c83a814350ddfae09eed623c066",
+      "path": "carved/elf_132.so",
+      "detail": {
+        "elf_type": "EXEC"
+      }
+    },
+    {
+      "kind": "arm-elf",
+      "offset": 92819008,
+      "length": 131072,
+      "sha256": "df3e9d7169c0a78c2752cfeb36a1b003fb88332fe763fc37a364d426c1ea7465",
+      "path": "carved/elf_133.so",
+      "detail": {
+        "elf_type": "EXEC"
+      }
+    },
+    {
+      "kind": "arm-elf",
+      "offset": 93071936,
+      "length": 131072,
+      "sha256": "9d12d3624ff92bd5c3e4c5fdc3d36de7db39155f06d56862c41754085c4187e3",
+      "path": "carved/elf_134.so",
+      "detail": {
+        "elf_type": "EXEC"
+      }
+    },
+    {
+      "kind": "arm-elf",
+      "offset": 93078080,
+      "length": 131072,
+      "sha256": "ad267fd49b40ff3092c2bcc64b197b64a0fb8be7a33b51878c2ed671335948a9",
+      "path": "carved/elf_135.so",
+      "detail": {
+        "elf_type": "EXEC"
+      }
+    },
+    {
+      "kind": "arm-elf",
+      "offset": 97903168,
+      "length": 131072,
+      "sha256": "f35e877187904ac7910c899653f0764ff0e0aa15fab6b31069cb332701f89c56",
+      "path": "carved/elf_136.so",
+      "detail": {
+        "elf_type": "EXEC"
+      }
+    },
+    {
+      "kind": "arm-elf",
+      "offset": 98385472,
+      "length": 131072,
+      "sha256": "0a691d7efea94cf96dfdd40896adf081f1cf8e71cbcb316a0de8973aa5ee6d9a",
+      "path": "carved/elf_137.so",
+      "detail": {
+        "elf_type": "DYN"
+      }
+    },
+    {
+      "kind": "arm-elf",
+      "offset": 105980480,
+      "length": 131072,
+      "sha256": "f27b12fa6545cb52a03430cbf38e56f41f3ca63232a6c3afde3bcb2962244aa0",
+      "path": "carved/elf_138.so",
+      "detail": {
+        "elf_type": "EXEC"
+      }
+    },
+    {
+      "kind": "arm-elf",
+      "offset": 105990720,
+      "length": 131072,
+      "sha256": "bd2ca0f7508ef0732166bbc22c78c2b13593e0d8697cc7ffe341f7f152ec8ade",
+      "path": "carved/elf_139.so",
+      "detail": {
+        "elf_type": "EXEC"
+      }
+    },
+    {
+      "kind": "arm-elf",
+      "offset": 106226240,
+      "length": 131072,
+      "sha256": "72e586ed88c1a8743e3568e6c12b09fa58701e2fbc7608e00107f1bf2570d0f1",
+      "path": "carved/elf_140.so",
+      "detail": {
+        "elf_type": "DYN"
+      }
+    },
+    {
+      "kind": "arm-elf",
+      "offset": 111301184,
+      "length": 131072,
+      "sha256": "1be5214b57c28c4790654a11464dbba1f7d410b0f81b64692aa38c96a3541dfa",
+      "path": "carved/elf_141.so",
+      "detail": {
+        "elf_type": "DYN"
+      }
+    },
+    {
+      "kind": "arm-elf",
+      "offset": 111307328,
+      "length": 131072,
+      "sha256": "5bb167a251198c3563f85254cea6912442ccedcc060e0bbde3cb3dad3891a606",
+      "path": "carved/elf_142.so",
+      "detail": {
+        "elf_type": "DYN"
+      }
+    },
+    {
+      "kind": "arm-elf",
+      "offset": 111547968,
+      "length": 131072,
+      "sha256": "11c379673fe42fe06a7bd3906f9919a69249eefee35a0197587fbf71cfe53bdc",
+      "path": "carved/elf_143.so",
+      "detail": {
+        "elf_type": "DYN"
+      }
+    },
+    {
+      "kind": "arm-elf",
+      "offset": 111558208,
+      "length": 131072,
+      "sha256": "0c5d5ec8a318ed61b748cf64c8194b296292a6045246207befaffe6c001dec73",
+      "path": "carved/elf_144.so",
+      "detail": {
+        "elf_type": "DYN"
+      }
+    },
+    {
+      "kind": "arm-elf",
+      "offset": 111564352,
+      "length": 131072,
+      "sha256": "448e050051cdb9fcc1445d949e3bfa5e1342a175c4efc5a4bdad863ab11aa902",
+      "path": "carved/elf_145.so",
+      "detail": {
+        "elf_type": "DYN"
+      }
+    },
+    {
+      "kind": "arm-elf",
+      "offset": 111596096,
+      "length": 131072,
+      "sha256": "8a05b9af07ff0dc718a0a203a2edd5a4790baf83528d1b0b6c383144509d86bd",
+      "path": "carved/elf_146.so",
+      "detail": {
+        "elf_type": "DYN"
+      }
+    },
+    {
+      "kind": "arm-elf",
+      "offset": 111669824,
+      "length": 131072,
+      "sha256": "de02dc4d583914825db2d34fdaa5575ff817f3a1f549fcb5855ced824d4d7429",
+      "path": "carved/elf_147.so",
+      "detail": {
+        "elf_type": "DYN"
+      }
+    },
+    {
+      "kind": "arm-elf",
+      "offset": 111706688,
+      "length": 131072,
+      "sha256": "2178d1f75e6bb2c9979ec14f4fb5c1ac28de695d0269da0d894044a6717a37e4",
+      "path": "carved/elf_148.so",
+      "detail": {
+        "elf_type": "EXEC"
+      }
+    },
+    {
+      "kind": "arm-elf",
+      "offset": 111817280,
+      "length": 131072,
+      "sha256": "c298f528cec5b1f80e92ddec3d41b2e9d77113b8a711cccd380400c175c3fb32",
+      "path": "carved/elf_149.so",
+      "detail": {
+        "elf_type": "EXEC"
+      }
+    },
+    {
+      "kind": "arm-elf",
+      "offset": 111836736,
+      "length": 131072,
+      "sha256": "7d61671b436f40244e5b65be5f4169ce4a3b6b28cb88f1568ac4f27bccefac49",
+      "path": "carved/elf_150.so",
+      "detail": {
+        "elf_type": "EXEC"
+      }
+    },
+    {
+      "kind": "arm-elf",
+      "offset": 113652288,
+      "length": 131072,
+      "sha256": "e4470950256e47f4546cfbff95e0e5220fe51413ab006026f89c49c475f74a2c",
+      "path": "carved/elf_151.so",
+      "detail": {
+        "elf_type": "EXEC"
+      }
+    },
+    {
+      "kind": "arm-elf",
+      "offset": 113662528,
+      "length": 131072,
+      "sha256": "83ce6150b691fcfdfce548361e6b396a3f75b4e52b73a7dac28b9d6b70fc758b",
+      "path": "carved/elf_152.so",
+      "detail": {
+        "elf_type": "EXEC"
+      }
+    },
+    {
+      "kind": "arm-elf",
+      "offset": 113672768,
+      "length": 131072,
+      "sha256": "ea8f645494cc2f0bbe82ad133fdbe51f0e39ce6c656921c5bffee62bb1639a8d",
+      "path": "carved/elf_153.so",
+      "detail": {
+        "elf_type": "EXEC"
+      }
+    },
+    {
+      "kind": "arm-elf",
+      "offset": 113689152,
+      "length": 131072,
+      "sha256": "24e037a4bd2a72e0a624e8e3b35c08de1aa840168a531c456316d55f82f7d4f6",
+      "path": "carved/elf_154.so",
+      "detail": {
+        "elf_type": "EXEC"
+      }
+    },
+    {
+      "kind": "arm-elf",
+      "offset": 114057792,
+      "length": 131072,
+      "sha256": "feb54dc1b1234425f0322b2217d3b280c2e340db06b11b125f97368aa31e897c",
+      "path": "carved/elf_155.so",
+      "detail": {
+        "elf_type": "EXEC"
+      }
+    },
+    {
+      "kind": "arm-elf",
+      "offset": 114081344,
+      "length": 131072,
+      "sha256": "08ff3762b37e2dd65f2f726e6c8b7fb23b52de6c3738bae4b8888cb047495e9b",
+      "path": "carved/elf_156.so",
+      "detail": {
+        "elf_type": "EXEC"
+      }
+    },
+    {
+      "kind": "arm-elf",
+      "offset": 115446336,
+      "length": 131072,
+      "sha256": "73b60161605282abf9e9f71b58a6cdc3afffb536426bff1ee1a8cb2c8f54f3de",
+      "path": "carved/elf_157.so",
+      "detail": {
+        "elf_type": "DYN"
+      }
+    },
+    {
+      "kind": "arm-elf",
+      "offset": 115478080,
+      "length": 131072,
+      "sha256": "f0b10f86f76560ed701cd1facf84ed78431c1c5f182d8b2dc01a4833c72b9897",
+      "path": "carved/elf_158.so",
+      "detail": {
+        "elf_type": "DYN"
+      }
+    },
+    {
+      "kind": "arm-elf",
+      "offset": 115514944,
+      "length": 131072,
+      "sha256": "5f61f4b3f8dd4fe1d57fdb581896ae1c6cbeff4eab03f3789bcacba71b270f89",
+      "path": "carved/elf_159.so",
+      "detail": {
+        "elf_type": "DYN"
+      }
+    },
+    {
+      "kind": "arm-elf",
+      "offset": 116036160,
+      "length": 131072,
+      "sha256": "b2977f95ccecba384a5d4d3bdf1af7ea933de24871caf5b66dabd1fd3e24d69e",
+      "path": "carved/elf_160.so",
+      "detail": {
+        "elf_type": "DYN"
+      }
+    },
+    {
+      "kind": "arm-elf",
+      "offset": 116096576,
+      "length": 131072,
+      "sha256": "a9dcc2c1dd2902e82ea851e554797b306649c03823c13bc686a160e5414509c6",
+      "path": "carved/elf_161.so",
+      "detail": {
+        "elf_type": "DYN"
+      }
+    },
+    {
+      "kind": "arm-elf",
+      "offset": 116123200,
+      "length": 131072,
+      "sha256": "a56bb906509e3218ae41fbab002c3aa69c7b6c41a2b8ce6020351f0a347536e7",
+      "path": "carved/elf_162.so",
+      "detail": {
+        "elf_type": "DYN"
+      }
+    },
+    {
+      "kind": "arm-elf",
+      "offset": 116189760,
+      "length": 131072,
+      "sha256": "79ce78684db295a31f6d938cc56f920a00fbad630db9479654d3563ec0e9f94f",
+      "path": "carved/elf_163.so",
+      "detail": {
+        "elf_type": "DYN"
+      }
+    },
+    {
+      "kind": "arm-elf",
+      "offset": 116263488,
+      "length": 131072,
+      "sha256": "76e9fa62bf6b460bc5ca31257d36910fdf7ced490aa13ef3e0aacf47f5e018f3",
+      "path": "carved/elf_164.so",
+      "detail": {
+        "elf_type": "EXEC"
+      }
+    },
+    {
+      "kind": "arm-elf",
+      "offset": 116269632,
+      "length": 131072,
+      "sha256": "5010b9245b8632cf03e03087b5185d666e9d698a69ceaaad1a5b188730700621",
+      "path": "carved/elf_165.so",
+      "detail": {
+        "elf_type": "EXEC"
+      }
+    },
+    {
+      "kind": "arm-elf",
+      "offset": 116279872,
+      "length": 131072,
+      "sha256": "8d4d1f3a045e9f8fe67a79cedaf8029f77d2baefe5eb3fdc67481ea60bcb6eae",
+      "path": "carved/elf_166.so",
+      "detail": {
+        "elf_type": "EXEC"
+      }
+    },
+    {
+      "kind": "arm-elf",
+      "offset": 116402752,
+      "length": 131072,
+      "sha256": "4ef69608509953194fc09ad7b976def6daabebdb1ca92b552482278ea12fe60e",
+      "path": "carved/elf_167.so",
+      "detail": {
+        "elf_type": "EXEC"
+      }
+    },
+    {
+      "kind": "arm-elf",
+      "offset": 116476480,
+      "length": 131072,
+      "sha256": "bd480eb2bfa913c32ae87a37532b3d72bcae664a6e1a2d539f05937f01cc1de5",
+      "path": "carved/elf_168.so",
+      "detail": {
+        "elf_type": "EXEC"
+      }
+    },
+    {
+      "kind": "arm-elf",
+      "offset": 116482624,
+      "length": 131072,
+      "sha256": "5ee25bcbdc1551c243e747f0bae9be5e260fe0f53b12c1ac0d7a775448f344a8",
+      "path": "carved/elf_169.so",
+      "detail": {
+        "elf_type": "EXEC"
+      }
+    },
+    {
+      "kind": "arm-elf",
+      "offset": 116492864,
+      "length": 131072,
+      "sha256": "5742407b9236ce11ce4e9417f0f1624fda5dbcf5c49912b0708bf4070f309523",
+      "path": "carved/elf_170.so",
+      "detail": {
+        "elf_type": "EXEC"
+      }
+    },
+    {
+      "kind": "arm-elf",
+      "offset": 122135104,
+      "length": 131072,
+      "sha256": "294680a75b726ef1c4865111ad67cec582dda13b47c2c732ed1d0641e4ee708e",
+      "path": "carved/elf_171.so",
+      "detail": {
+        "elf_type": "EXEC"
+      }
+    },
+    {
+      "kind": "arm-elf",
+      "offset": 122151488,
+      "length": 131072,
+      "sha256": "0c5bfc8fb968c4d813dface97edc211aa29607658726b77ed70ab561e01fcf1e",
+      "path": "carved/elf_172.so",
+      "detail": {
+        "elf_type": "EXEC"
+      }
+    },
+    {
+      "kind": "arm-elf",
+      "offset": 123218496,
+      "length": 131072,
+      "sha256": "5a14823469a1d662ed44b4c4ca418457fd57ca47454d40bc0218e2d7f5fd1141",
+      "path": "carved/elf_173.so",
+      "detail": {
+        "elf_type": "DYN"
+      }
+    },
+    {
+      "kind": "arm-elf",
+      "offset": 123224640,
+      "length": 131072,
+      "sha256": "7360761b80b295d9fc2e5b9bf6a3a75634ff6cc8529a66441fd09bfc9052ebea",
+      "path": "carved/elf_174.so",
+      "detail": {
+        "elf_type": "DYN"
+      }
+    },
+    {
+      "kind": "arm-elf",
+      "offset": 123248192,
+      "length": 131072,
+      "sha256": "10baf1798d790de42ecd82c9f609d413e14968e443750a6491ab39a5b9c7bb05",
+      "path": "carved/elf_175.so",
+      "detail": {
+        "elf_type": "DYN"
+      }
+    },
+    {
+      "kind": "arm-elf",
+      "offset": 123254336,
+      "length": 131072,
+      "sha256": "4ecdd61331f291da8d8b0d89546f6c30016cf7a5e0af86ce7b290153e1f81474",
+      "path": "carved/elf_176.so",
+      "detail": {
+        "elf_type": "DYN"
+      }
+    },
+    {
+      "kind": "arm-elf",
+      "offset": 123498048,
+      "length": 131072,
+      "sha256": "57ff053a6b43b88da80b322b783d13b6fb3e70b8fb7d385dcb216672850a6e61",
+      "path": "carved/elf_177.so",
+      "detail": {
+        "elf_type": "DYN"
+      }
+    },
+    {
+      "kind": "arm-elf",
+      "offset": 123541056,
+      "length": 131072,
+      "sha256": "5ef93298d0a7fd15c591cdd65c395528e789903304a458cd4202d2359d838b1f",
+      "path": "carved/elf_178.so",
+      "detail": {
+        "elf_type": "DYN"
+      }
+    },
+    {
+      "kind": "arm-elf",
+      "offset": 124233280,
+      "length": 131072,
+      "sha256": "244531d2d00a4d37d7bd895d5ab3b554a54d6bdb83d8fba8760fbf191a111052",
+      "path": "carved/elf_179.so",
+      "detail": {
+        "elf_type": "DYN"
+      }
+    },
+    {
+      "kind": "arm-elf",
+      "offset": 124409408,
+      "length": 131072,
+      "sha256": "a67934db13d504eb0a475dedb9618cd57235050f7914d5e7f7af43f55d93a9e5",
+      "path": "carved/elf_180.so",
+      "detail": {
+        "elf_type": "DYN"
+      }
+    },
+    {
+      "kind": "arm-elf",
+      "offset": 130212416,
+      "length": 131072,
+      "sha256": "868c90fd74e18fa37f3bc652feb34ffe12931a117f472cc8f330302c30579ef6",
+      "path": "carved/elf_181.so",
+      "detail": {
+        "elf_type": "EXEC"
+      }
+    },
+    {
+      "kind": "arm-elf",
+      "offset": 130222656,
+      "length": 131072,
+      "sha256": "f4b96f423c3caaca8e17c20dd238cb2c299ee794f5f6ace124f2d45ed549bf45",
+      "path": "carved/elf_182.so",
+      "detail": {
+        "elf_type": "EXEC"
+      }
+    },
+    {
+      "kind": "arm-elf",
+      "offset": 136251968,
+      "length": 131072,
+      "sha256": "45a475982cc8b1e1d2d8318ffd40389ca8d7294ec1e1b334ec811d8bdc17029a",
+      "path": "carved/elf_183.so",
+      "detail": {
+        "elf_type": "EXEC"
+      }
+    },
+    {
+      "kind": "arm-elf",
+      "offset": 136493632,
+      "length": 131072,
+      "sha256": "73143e55cc67b6da018231f8746bc6920e3c69627ff0544376cd8ffa490ef309",
+      "path": "carved/elf_184.so",
+      "detail": {
+        "elf_type": "EXEC"
+      }
+    },
+    {
+      "kind": "arm-elf",
+      "offset": 136503872,
+      "length": 131072,
+      "sha256": "20ad12ff88cebbe20eace73574be15e121cd8b8eb4afa8fa0c13365a45d40480",
+      "path": "carved/elf_185.so",
+      "detail": {
+        "elf_type": "EXEC"
+      }
+    },
+    {
+      "kind": "arm-elf",
+      "offset": 136561216,
+      "length": 131072,
+      "sha256": "6b713d8f0d23b3da8956ac34d050d3cf295fcc9e577baea3b2e4ae7f06d76cce",
+      "path": "carved/elf_186.so",
+      "detail": {
+        "elf_type": "EXEC"
+      }
+    },
+    {
+      "kind": "arm-elf",
+      "offset": 136576576,
+      "length": 131072,
+      "sha256": "e7f9437d9fecd5021f22b27512f8a29cf6f7ada12ca835ec6f50a1b34cbcab4e",
+      "path": "carved/elf_187.so",
+      "detail": {
+        "elf_type": "EXEC"
+      }
+    },
+    {
+      "kind": "arm-elf",
+      "offset": 136729152,
+      "length": 131072,
+      "sha256": "112059a2876bc59606706737f5a099a3dc7101ffdbfce634690850876b82dafb",
+      "path": "carved/elf_188.so",
+      "detail": {
+        "elf_type": "EXEC"
+      }
+    },
+    {
+      "kind": "arm-elf",
+      "offset": 136735296,
+      "length": 131072,
+      "sha256": "2af88ca98a1e600684ee1b303854da890365b018b124bc17aa2af3662c94b4ca",
+      "path": "carved/elf_189.so",
+      "detail": {
+        "elf_type": "EXEC"
+      }
+    },
+    {
+      "kind": "arm-elf",
+      "offset": 138289728,
+      "length": 131072,
+      "sha256": "bd30075db05b098928b681494af96db153a3ea64704895e146939397cabc0ecf",
+      "path": "carved/elf_190.so",
+      "detail": {
+        "elf_type": "EXEC"
+      }
+    },
+    {
+      "kind": "arm-elf",
+      "offset": 138299968,
+      "length": 131072,
+      "sha256": "9413d0f1b326808e5af4c75c476c3277c2a8d851e6e771b680df9248b517103b",
+      "path": "carved/elf_191.so",
+      "detail": {
+        "elf_type": "EXEC"
+      }
+    },
+    {
+      "kind": "arm-elf",
+      "offset": 138592832,
+      "length": 131072,
+      "sha256": "c6a1fdd0d0bc188202e88681f624e53dc9704449aefde51c3455ed9d28412571",
+      "path": "carved/elf_192.so",
+      "detail": {
+        "elf_type": "DYN"
+      }
+    },
+    {
+      "kind": "arm-elf",
+      "offset": 138598976,
+      "length": 131072,
+      "sha256": "7d00c220288d011a1ee114aab07d322610895c8657ea3c1343ba7a046c16b6f2",
+      "path": "carved/elf_193.so",
+      "detail": {
+        "elf_type": "DYN"
+      }
+    },
+    {
+      "kind": "arm-elf",
+      "offset": 138614336,
+      "length": 131072,
+      "sha256": "537a0423a50f5544d4928c4047d9c4d7072436f30b719d73e28569342ba51dee",
+      "path": "carved/elf_194.so",
+      "detail": {
+        "elf_type": "DYN"
+      }
+    },
+    {
+      "kind": "arm-elf",
+      "offset": 138651200,
+      "length": 131072,
+      "sha256": "28284488c91d3321a80cf01fec527f92e1e5fb1109aa8c76215a288c2b263aba",
+      "path": "carved/elf_195.so",
+      "detail": {
+        "elf_type": "DYN"
+      }
+    },
+    {
+      "kind": "arm-elf",
+      "offset": 138670656,
+      "length": 131072,
+      "sha256": "ea5d819df29ed068109296861bfaf7e8362bffd412685e2eae03ad0bfc12c56a",
+      "path": "carved/elf_196.so",
+      "detail": {
+        "elf_type": "DYN"
+      }
+    },
+    {
+      "kind": "arm-elf",
+      "offset": 138680896,
+      "length": 131072,
+      "sha256": "0cdc5e52bdcd4070c3ad51bad242202b0cecbacadcab0d0f6d83e48c19cdd24a",
+      "path": "carved/elf_197.so",
+      "detail": {
+        "elf_type": "DYN"
+      }
+    },
+    {
+      "kind": "arm-elf",
+      "offset": 138691136,
+      "length": 131072,
+      "sha256": "8a9845204359ba675e628788f11a3cc47ad991369e3227d52b62bb0c04fac47b",
+      "path": "carved/elf_198.so",
+      "detail": {
+        "elf_type": "DYN"
+      }
+    },
+    {
+      "kind": "arm-elf",
+      "offset": 139768384,
+      "length": 131072,
+      "sha256": "3f9ceb24cd2ff78ba8de958480e5597c3728e1857d265a794302801c26db3362",
+      "path": "carved/elf_199.so",
+      "detail": {
+        "elf_type": "DYN"
+      }
+    },
+    {
+      "kind": "arm-elf",
+      "offset": 139941440,
+      "length": 131072,
+      "sha256": "b7c08ca12eecfc16f3b43291b2a55a4589389a5fca055bce33c8bf9321b9742f",
+      "path": "carved/elf_200.so",
+      "detail": {
+        "elf_type": "EXEC"
+      }
+    },
+    {
+      "kind": "arm-elf",
+      "offset": 140630592,
+      "length": 131072,
+      "sha256": "9e901464b58ff0e39fef6e48bae42fd748a11a876f9d14374c42c5f887a2f552",
+      "path": "carved/elf_201.so",
+      "detail": {
+        "elf_type": "EXEC"
+      }
+    },
+    {
+      "kind": "arm-elf",
+      "offset": 140637760,
+      "length": 131072,
+      "sha256": "bcbbac64d56a2bcfdd172f2ecf4191dc3ac942f600dead281168c21eae399fc7",
+      "path": "carved/elf_202.so",
+      "detail": {
+        "elf_type": "EXEC"
+      }
+    },
+    {
+      "kind": "arm-elf",
+      "offset": 146367040,
+      "length": 131072,
+      "sha256": "04644e1d373bad9b75ecedd62029e16c3bdd3875ad2672c6ebf946f19e205920",
+      "path": "carved/elf_203.so",
+      "detail": {
+        "elf_type": "EXEC"
+      }
+    },
+    {
+      "kind": "arm-elf",
+      "offset": 146377280,
+      "length": 131072,
+      "sha256": "be696a6cbedcaf81169d6f6e822f88206078c213dd1b45e9d7d5dbcb93423f12",
+      "path": "carved/elf_204.so",
+      "detail": {
+        "elf_type": "EXEC"
+      }
+    },
+    {
+      "kind": "arm-elf",
+      "offset": 151325248,
+      "length": 131072,
+      "sha256": "1094c8d70c3dd3d83e3505e0cee0d290953d293232910cc803f383d6efd6aaea",
+      "path": "carved/elf_205.so",
+      "detail": {
+        "elf_type": "DYN"
+      }
+    },
+    {
+      "kind": "arm-elf",
+      "offset": 151436864,
+      "length": 131072,
+      "sha256": "9bd4a7225918de87a908a75d2607691b03bd84148d9607cf9fc5d12c934737c1",
+      "path": "carved/elf_206.so",
+      "detail": {
+        "elf_type": "DYN"
+      }
+    },
+    {
+      "kind": "arm-elf",
+      "offset": 151525952,
+      "length": 131072,
+      "sha256": "5ae5ed9c0b2c1f6c25427be815dce35fff6dcbdc8a5025dff730afedb0f1c50c",
+      "path": "carved/elf_207.so",
+      "detail": {
+        "elf_type": "DYN"
+      }
+    },
+    {
+      "kind": "arm-elf",
+      "offset": 151557696,
+      "length": 131072,
+      "sha256": "4837f3f889ce8befb6d5f788667af2d6acced066c893eb2de0c4c15c5d5c48bc",
+      "path": "carved/elf_208.so",
+      "detail": {
+        "elf_type": "DYN"
+      }
+    },
+    {
+      "kind": "arm-elf",
+      "offset": 151598656,
+      "length": 131072,
+      "sha256": "6c7218a740860c1c25053cdad85eab8efe22340dc8625f6b485183951ba62bf9",
+      "path": "carved/elf_209.so",
+      "detail": {
+        "elf_type": "DYN"
+      }
+    },
+    {
+      "kind": "arm-elf",
+      "offset": 151640640,
+      "length": 131072,
+      "sha256": "94e7b67408b69bdc4e71e11cea8075b087f1aafd793d283989dcce671362c3c5",
+      "path": "carved/elf_210.so",
+      "detail": {
+        "elf_type": "DYN"
+      }
+    },
+    {
+      "kind": "arm-elf",
+      "offset": 151643712,
+      "length": 131072,
+      "sha256": "f8a4ba45b5fa44095f6dc0fa33278309345f31bc83620153889ce3b0e7a2664d",
+      "path": "carved/elf_211.so",
+      "detail": {
+        "elf_type": "DYN"
+      }
+    },
+    {
+      "kind": "arm-elf",
+      "offset": 151684672,
+      "length": 131072,
+      "sha256": "c8ab745a14a1e6b4634f8ac09f434a9463c16bb6c14694e51e1b413aaa451e92",
+      "path": "carved/elf_212.so",
+      "detail": {
+        "elf_type": "DYN"
+      }
+    },
+    {
+      "kind": "arm-elf",
+      "offset": 151933504,
+      "length": 131072,
+      "sha256": "6219674129b0022056132fa64b8a9d28b0d3c80e13453269e34e022329f8c1c6",
+      "path": "carved/elf_213.so",
+      "detail": {
+        "elf_type": "EXEC"
+      }
+    },
+    {
+      "kind": "arm-elf",
+      "offset": 152229440,
+      "length": 131072,
+      "sha256": "6e3eaa7d61eb3eb906e67766cc6b5314f8924e6a1200a8f1cee790fac2d33261",
+      "path": "carved/elf_214.so",
+      "detail": {
+        "elf_type": "EXEC"
+      }
+    },
+    {
+      "kind": "arm-elf",
+      "offset": 152262208,
+      "length": 131072,
+      "sha256": "f3df0498a9f58c0113158b7f409441366f90a093082c1dd2a56187d8f8a0d2c8",
+      "path": "carved/elf_215.so",
+      "detail": {
+        "elf_type": "EXEC"
+      }
+    },
+    {
+      "kind": "arm-elf",
+      "offset": 152268352,
+      "length": 131072,
+      "sha256": "bb87a815fb20051da92bda598b96b083fd9104d24f8bdd1ca2f7fe560ed60b69",
+      "path": "carved/elf_216.so",
+      "detail": {
+        "elf_type": "EXEC"
+      }
+    },
+    {
+      "kind": "arm-elf",
+      "offset": 152274496,
+      "length": 131072,
+      "sha256": "4d5cd4a7a1ae313b7fff6dd1a8292fa44f3b1dac98da9dee4a7bcfea360d6a5b",
+      "path": "carved/elf_217.so",
+      "detail": {
+        "elf_type": "EXEC"
+      }
+    },
+    {
+      "kind": "arm-elf",
+      "offset": 154838592,
+      "length": 131072,
+      "sha256": "13656074fb143177b3e8ba088b8d636a511117f12cb01c392a966d1d7efd753b",
+      "path": "carved/elf_218.so",
+      "detail": {
+        "elf_type": "DYN"
+      }
+    },
+    {
+      "kind": "arm-elf",
+      "offset": 154844736,
+      "length": 131072,
+      "sha256": "8f0986938baaebff244c80237a91da1d8ad497f36cd2604abe11e0a1654f5ec6",
+      "path": "carved/elf_219.so",
+      "detail": {
+        "elf_type": "DYN"
+      }
+    },
+    {
+      "kind": "arm-elf",
+      "offset": 154868288,
+      "length": 131072,
+      "sha256": "5c0ca012f2e30fe1a761ab073f434842d3a27cda2e6af94b024cd50fd0b845db",
+      "path": "carved/elf_220.so",
+      "detail": {
+        "elf_type": "DYN"
+      }
+    },
+    {
+      "kind": "arm-elf",
+      "offset": 154990144,
+      "length": 131072,
+      "sha256": "5c1b99dd43cc802de56e84ef76d13e42a65f563ee6fb0cecf9818e0de89ec332",
+      "path": "carved/elf_221.so",
+      "detail": {
+        "elf_type": "DYN"
+      }
+    },
+    {
+      "kind": "arm-elf",
+      "offset": 155058752,
+      "length": 131072,
+      "sha256": "52685a647607795a450ee2bcc2f10809a7c4e5c60bcf34f51ba4c51b1513ff4e",
+      "path": "carved/elf_222.so",
+      "detail": {
+        "elf_type": "DYN"
+      }
+    },
+    {
+      "kind": "arm-elf",
+      "offset": 155064896,
+      "length": 131072,
+      "sha256": "74505b3c3671e7bd85ff43da97dfddf4d2d04771bd7d0a26e47adc257001f742",
+      "path": "carved/elf_223.so",
+      "detail": {
+        "elf_type": "DYN"
+      }
+    },
+    {
+      "kind": "arm-elf",
+      "offset": 155136576,
+      "length": 131072,
+      "sha256": "8091a0cc78ad5126a67f6b56f8831bd8f223ff8cf441cbf45111ada91dfe7b2b",
+      "path": "carved/elf_224.so",
+      "detail": {
+        "elf_type": "DYN"
+      }
+    },
+    {
+      "kind": "arm-elf",
+      "offset": 155195968,
+      "length": 131072,
+      "sha256": "cee5b5b180d2d33d75d66fec0e9d8a6bec4fbcc78c26a34c97c162a9321cdc09",
+      "path": "carved/elf_225.so",
+      "detail": {
+        "elf_type": "DYN"
+      }
+    },
+    {
+      "kind": "arm-elf",
+      "offset": 155380288,
+      "length": 131072,
+      "sha256": "2caf8f3d5ea704c2683438cb65cb689def49e9aa7cd431ddb1299ee80da34392",
+      "path": "carved/elf_226.so",
+      "detail": {
+        "elf_type": "DYN"
+      }
+    },
+    {
+      "kind": "arm-elf",
+      "offset": 155439680,
+      "length": 131072,
+      "sha256": "89ae003706bd1634fc3faf411e3e258ab16b1fe3a3f2e57317434e81580d5095",
+      "path": "carved/elf_227.so",
+      "detail": {
+        "elf_type": "EXEC"
+      }
+    },
+    {
+      "kind": "arm-elf",
+      "offset": 155468352,
+      "length": 131072,
+      "sha256": "4c104582fd364e6fdd6193602cba5c647c571732d6ebf82007ffa80dea868e03",
+      "path": "carved/elf_228.so",
+      "detail": {
+        "elf_type": "EXEC"
+      }
+    },
+    {
+      "kind": "arm-elf",
+      "offset": 155509312,
+      "length": 131072,
+      "sha256": "e86a24c808ff38dc14fa714d518b190aa51b5acf31b47d04fcd45fd6a50fd711",
+      "path": "carved/elf_229.so",
+      "detail": {
+        "elf_type": "EXEC"
+      }
+    },
+    {
+      "kind": "arm-elf",
+      "offset": 155515456,
+      "length": 131072,
+      "sha256": "642edb16beb1aaff258f86c31d0a20dbddbc7bd36cda46bf862fc2aed9c01cd4",
+      "path": "carved/elf_230.so",
+      "detail": {
+        "elf_type": "EXEC"
+      }
+    },
+    {
+      "kind": "arm-elf",
+      "offset": 155602496,
+      "length": 131072,
+      "sha256": "9d03c5be9e2be990ba4325aead6150e56b1bc8b43d34446003be098353425616",
+      "path": "carved/elf_231.so",
+      "detail": {
+        "elf_type": "EXEC"
+      }
+    },
+    {
+      "kind": "parameter-block",
+      "offset": 357952,
+      "length": 1024,
+      "sha256": "",
+      "path": "parameter.txt",
+      "detail": {
+        "keys": [
+          "ATAG",
+          "CHECK_MASK",
+          "CMDLINE",
+          "COMBINATION_KEY",
+          "FIRMWARE_VER",
+          "KERNEL_IMG",
+          "MACHINE",
+          "MACHINE_ID",
+          "MACHINE_MODEL",
+          "MAGIC",
+          "MANUFACTURER",
+          "WAV_ADDR"
+        ]
+      }
+    }
+  ]
+}

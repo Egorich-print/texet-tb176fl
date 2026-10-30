@@ -1,0 +1,173 @@
+<script lang="ts">
+	import { api, type DocumentSummary, type PageSummary } from './api';
+
+	let { path = $bindable(''), format = $bindable('txt') }: { path?: string; format?: string } =
+		$props();
+
+	let doc = $state<DocumentSummary | null>(null);
+	let pages = $state<PageSummary[]>([]);
+	let page = $state(0);
+	let error = $state<string>('');
+
+	$effect(() => {
+		const p = path;
+		const f = format;
+		if (!p) return;
+		error = '';
+		Promise.all([api.loadDocument(p, f), api.paginate(p, f, 600, 800, 2)])
+			.then(([d, ps]) => {
+				doc = d;
+				pages = ps;
+				if (page >= ps.length) page = 0;
+			})
+			.catch((e) => (error = String(e)));
+	});
+
+	let current = $derived(pages[page] ?? null);
+</script>
+
+<div class="grid">
+	<div class="panel">
+		<h2>DOCUMENTIR</h2>
+		{#if error}
+			<p class="err">{error}</p>
+		{:else if doc}
+			<div class="meta">
+				<span class="k">title</span><span>{doc.title || '(untitled)'}</span>
+				<span class="k">blocks</span><span>{doc.block_count}</span>
+				<span class="k">chars</span><span>{doc.char_count.toLocaleString()}</span>
+				<span class="k">lang</span><span>{doc.language ?? '—'}</span>
+			</div>
+			<ul class="blocks">
+				{#each doc.blocks as b, i (i)}
+					<li>
+						<span class="kind">{b.kind}</span>
+						<span class="text">{b.text.slice(0, 120)}{b.text.length > 120 ? '…' : ''}</span>
+					</li>
+				{/each}
+			</ul>
+		{:else}
+			<p class="dim">loading…</p>
+		{/if}
+	</div>
+
+	<div class="panel">
+		<h2>PAGINATION</h2>
+		<div class="pager">
+			<button onclick={() => (page = Math.max(0, page - 1))}>◀ PREV</button>
+			<span>{pages.length ? `${page + 1} / ${pages.length}` : '—'}</span>
+			<button onclick={() => (page = Math.min(pages.length - 1, page + 1))}>NEXT ▶</button>
+		</div>
+		{#if current}
+			<div class="pagebox">
+				{#each current.lines as l, i (i)}
+					<div class="line" style={`top:${l.y}px;height:${l.height}px`}>
+						{l.text}
+					</div>
+				{/each}
+			</div>
+			<p class="dim">
+				{current.line_count} lines · layout box is 600×800 CSS px · lines are positioned by the
+				paginator, glyphs are drawn by the shared rasteriser
+			</p>
+		{:else}
+			<p class="dim">no pages</p>
+		{/if}
+	</div>
+</div>
+
+<style>
+	.grid {
+		display: grid;
+		grid-template-columns: 1fr 1fr;
+		gap: 16px;
+		align-items: start;
+	}
+	.panel {
+		border: 1px solid #1d2530;
+		background: #0b0f14;
+		padding: 12px;
+	}
+	h2 {
+		font-size: 10px;
+		letter-spacing: 0.16em;
+		color: #6d7c8c;
+		margin: 0 0 8px;
+	}
+	.meta {
+		display: grid;
+		grid-template-columns: 60px 1fr;
+		gap: 2px 8px;
+		font-size: 11px;
+		margin-bottom: 10px;
+	}
+	.k {
+		color: #5d6b7a;
+	}
+	.blocks {
+		list-style: none;
+		margin: 0;
+		padding: 0;
+		max-height: 460px;
+		overflow: auto;
+	}
+	.blocks li {
+		display: flex;
+		gap: 8px;
+		padding: 3px 0;
+		border-bottom: 1px dotted #151c25;
+	}
+	.kind {
+		flex: 0 0 76px;
+		color: #37d67a;
+		font-size: 10px;
+		letter-spacing: 0.08em;
+		text-transform: uppercase;
+	}
+	.text {
+		color: #a9b6c4;
+		white-space: pre-wrap;
+	}
+	.pager {
+		display: flex;
+		align-items: center;
+		gap: 10px;
+		margin-bottom: 8px;
+	}
+	.pager button {
+		background: #11161d;
+		border: 1px solid #223040;
+		color: #7d8c9c;
+		padding: 4px 10px;
+		font-size: 10px;
+	}
+	.pager span {
+		color: #c8d2dc;
+	}
+	.pagebox {
+		position: relative;
+		width: 600px;
+		max-width: 100%;
+		height: 800px;
+		max-height: 460px;
+		overflow: hidden;
+		border: 1px solid #2a3644;
+		background: #fff;
+		color: #000;
+		font-family: ui-monospace, Menlo, monospace;
+		font-size: 10px;
+	}
+	.line {
+		position: absolute;
+		left: 8px;
+		right: 8px;
+		white-space: pre-wrap;
+	}
+	.dim {
+		color: #44505e;
+		font-size: 10px;
+	}
+	.err {
+		color: #e07a6a;
+	}
+</style>

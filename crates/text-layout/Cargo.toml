@@ -1,0 +1,20 @@
+[package]
+name = "texet-text-layout"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+description = "Line breaking and pagination for the DocumentIR"
+
+[features]
+default = []
+std = ["texet-common/std", "texet-document-core/std"]
+
+[dependencies]
+texet-common = { workspace = true }
+texet-document-core = { workspace = true }
+
+[lints.rust]
+unsafe_code = "forbid"
+missing_debug_implementations = "warn"

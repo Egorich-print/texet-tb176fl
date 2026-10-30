@@ -1,0 +1,23 @@
+# ---- Build artefacts --------------------------------------------------------
+target/
+node_modules/
+dist/
+build/
+*.log
+.env
+
+# ---- Factory firmware (proprietary blobs — keep out of Git) -----------------
+# The original teXet image, the vendor updater, the Rockchip USB drivers and
+# every blob carved out of them are proprietary and are excluded from version
+# control on purpose. Their SHA-256 hashes and offsets live in
+# research/factory-firmware/extracted/MANIFEST.json instead, so any blob can
+# be re-derived from the vendor archive with:
+#     tools/firmware-extract/extract_firmware.py
+research/factory-firmware/original/
+research/factory-firmware/extracted/carved/
+
+# ---- Local scratch ----------------------------------------------------------
+.DS_Store
+*.swp
+/tmp/
+scratch/

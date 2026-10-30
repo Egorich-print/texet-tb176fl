@@ -1,0 +1,394 @@
+# Mission Report 001 — teXet TB-176FL
+
+**Mission:** autonomous firmware research and bare-metal development for the
+teXet TB-176FL E-Ink reader.
+**Date:** 30 October 2026.
+**Executor:** MiniMax M3.1 Flash / MiniMax Code, with 8 parallel research
+subagents on the Heterion Router.
+
+---
+
+## Executive Summary
+
+The headline finding is a **correction of the mission's own premise**.
+
+The brief assumed an **Allwinner A13 (sun5i)** E-Ink reader. The factory
+firmware says otherwise: the image is a **Rockchip RKFW** package whose
+parameter block identifies the machine as **`rk29sdk` / `2929`** — a
+**Rockchip RK2918**, single-core ARM Cortex-A8, ARMv7-A, 128 MB RAM and
+**NAND** flash. Everything downstream was re-based on that finding, and the
+`research/` tree explicitly separates teXet facts from PocketBook A13 facts
+so the two can never be silently mixed.
+
+From that foundation the mission produced a working software system rather
+than a plan:
+
+* a **bare-metal ARMv7 Rust kernel** that boots under QEMU's Cortex-A8
+  machine and emits all twelve boot milestones in order, ending
+  `TB176FL_BOOT_OK`;
+* an **E-Ink engine** — framebuffer, dirty-region tracker, refresh
+  scheduler with ghosting-pressure escalation, and a host panel simulator;
+* a **document engine** — DocumentIR, TXT/Markdown/JSON parsers, line
+  breaking and pagination;
+* a **host simulator CLI** that renders a real page through the real
+  pipeline and reports the refresh decision;
+* a **desktop companion** (Tauri v2 + Svelte 5 runes) wired to the same
+  domain crates;
+* **74 documents / ~4000 lines** of research and engineering documentation,
+  every hardware claim anchored to an evidence ID.
+
+**56 host tests pass, 0 fail. Clippy: 0 errors, 0 warnings.**
+
+The central honesty constraint held: **no part of this has run on a physical
+teXet**, and nothing in the repository claims otherwise. The RK2918 register
+map is still unknown, so the board-support package is **compile-only and
+off by default** — no MMIO address in this repository is written without
+being verified on the device first.
+
+---
+
+## Hardware Intelligence
+
+### Confirmed
+
+| Item | Value | Confidence |
+|---|---|---|
+| SoC | Rockchip RK2918 (`rk29sdk`, machine `2929`, `MACHINE_ID: 007`) | `CORROBORATED` |
+| CPU | Single ARM Cortex-A8, ARMv7-A, ~1 GHz | `CORROBORATED` |
+| RAM | 128 MB @ `0x60000000` | `CORROBORATED` |
+| Storage | **NAND**, 10 `mtdparts` partitions | `VERIFIED` |
+| Kernel (factory) | Linux 2.6.32.27 + Android, `init=/init` | `VERIFIED` |
+| Console | `ttyS1`, 115200 8N1 | `VERIFIED` |
+| Firmware version | `1.0.1` internally (the file is named `v1.0`) | `VERIFIED` |
+| Wi-Fi | RTL8188EU (USB dongle) | `CORROBORATED` |
+| Touch | CYTTSP | `CORROBORATED` |
+| PMIC | TPS65185 | `CORROBORATED` |
+| E-Ink interface | `/dev/graphics/fb0` + `requestEpdMode(int)` ioctl | `VERIFIED` |
+| Frontlight | `/sys/class/leds/lcd-backlight/brightness` | `VERIFIED` |
+| Panel partial write | `"write partial (%d of %d)"` in the ROM | `VERIFIED` |
+| Video engine | A Rockchip **VPU service** (`VPU_SERVICE`, `vpu_mem`) exists in the ROM | `CORROBORATED` |
+
+### Unknown — and it matters
+
+* **RK2918 peripheral base addresses.** Not in the image, no device to read
+  them from. Every numeric address in the register-map document is labelled
+  `PROVISIONAL`, and the `rk2918` cargo feature is off by default.
+* **E-Ink panel part number, controller type, register map, waveform/LUT
+  format**, and which refresh modes the panel really implements.
+* **Temperature compensation** — no evidence either way.
+* **NAND size**, and therefore the real size of the `user` partition.
+* Battery capacity, charger behaviour, power rails.
+
+### Hardware risks
+
+| Risk | Likelihood | Consequence |
+|---|---|---|
+| E-Ink controller is driven by a **separate MCU** rather than the SoC | Medium | The whole panel driver has to target that MCU's protocol instead of a SoC peripheral. |
+| The panel is 4-bit greyscale with a **proprietary waveform format** | High | Waveforms must be reverse-engineered from traffic capture before any custom mode is possible. |
+| The device has **no accessible UART header** | Medium | The entire bring-up plan shifts to blind USB/loader-based recovery. |
+| The **NAND is not standard** (proprietary command set) | Low–Medium | A third-party NAND driver would be needed; no public RK2918 reference exists. |
+
+---
+
+## Firmware Reverse Engineering
+
+### Recovery
+
+The vendor archive is RAR5 with compression methods `m3:22` / `m3:17`.
+**Neither p7zip 17.05 nor 7-Zip 26.05 can extract it**; both reported
+`Unsupported Method` and produced zero-byte files. `unar` 1.10.8 succeeded.
+
+| Artefact | SHA-256 |
+|---|---|
+| `teXet_TB-176FL_firmware_v1.0.img` | `1804e8b441945b903fc1889c8f8076f98cf1f247647746cf773b7976b884665c` |
+| vendor `.rar` | `8678f98b1400f05d5f42f7dd85e42f17ec234f8bbfba8ad1e797a317ebab663a` |
+| `AlReaderTexet_*.apk` | `0039d18060f56b02cc2bfad9ea9dde5705afbe11120a857a9568edbf3504e5b2` |
+
+### What the image contains
+
+* Rockchip **RKFW** container, `BOOT` (USB-plug loader) entry at `0x66`.
+* A **`PARMw` parameter block at `0x57640`** carrying the machine identity,
+  `ATAG = 0x60000800`, `KERNEL_IMG = 0x60408000`,
+  **`WAV_ADDR = 0x6be00000`** (the E-Ink waveform address),
+  `COMBINATION_KEY = 0,6,A,1,0`, the console settings and the verbatim
+  `mtdparts=rk29xxnand:…` table.
+* Two kernel copies (banners at `0x408B90` and `0x9C8B90`), two gzip
+  initramds, two cpio archives, and **232 carved 32-bit ARM ELF binaries**.
+
+### Partition map (verbatim from the factory image)
+
+| Name | Size | Offset |
+|---|---|---|
+| `misc` | `0x2000` | `0x2000` |
+| `kernel` | `0x4000` | `0x4000` |
+| `boot` | `0x8000` | `0x8000` |
+| `recovery` | `0x8000` | `0x10000` |
+| `backup` | `0x78000` | `0x18000` |
+| `cache` | `0x3a000` | `0x90000` |
+| `userdata` | `0x100000` | `0xca000` |
+| `kpanic` | `0x2000` | `0x1ca000` |
+| `system` | `0x80000` | `0x1cc000` |
+| `user` | rest of device | `0x24c000` |
+
+### Boot chain
+
+`BootROM → MASKROM (USB) → LOADER / usbplug → kernel (ATAG 0x60000800,
+image 0x60408000) → initramfs (0x62000000, 8 MiB) → init=/init → Android
+services → SurfaceFlinger → `/dev/graphics/fb0` → E-Ink`.
+
+The vendor updater is the **stock Rockchip Upgrade Tool v1.5**, and the
+bundled USB drivers are the `rockusb` family — so the flashing path is
+Rockchip MASKROM/LOADER, **not** Allwinner FEL. The official Russian
+manual was extracted and translated; every write-to-flash step is flagged
+`DESTRUCTIVE / NOT VERIFIED ON DEVICE` in
+`docs/flashing/FACTORY-FLASHING-RESEARCH.md`, and `docs/flashing/RECOVERY-PLAN.md`
+puts **RAM-boot first**.
+
+### Tooling
+
+`tools/firmware-extract/extract_firmware.py` — a **signature-driven**
+extractor. It locates every artefact by its own magic bytes rather than
+trusting an entry table, because this RKFW variant does not expose a stable
+one. It never executes anything it extracts, and it emits
+`MANIFEST.json` (offsets + SHA-256) and `PARTITION-MAP.md`.
+
+---
+
+## Reference Research
+
+| Area | Outcome |
+|---|---|
+| PocketBook 515 / Platform A13 / Touch Lux 3 | Studied as **architecture** references only — different SoC, different flash protocol. The Touch Lux 3 driver informed the E-Ink control-frame model; it is GPL-2.0 and **no code was copied**. |
+| PocketMage, Penkesu, Micro Journal, KOReader, CrossPoint | Comparative table with licences, memory footprints and an explicit applicable/not-applicable split (`research/references/EINK-READER-LANDSCAPE.md`). |
+| `fread-ink/inkwave` | The wave-table container format was documented structurally (`research/references/WAVETABLE-FORMAT.md`) so it can be **reimplemented**, not copied. |
+| Rockchip BSP / `rkdeveloptool` / `rkbin` | The RKFW/RKPACK format and the MASKROM/LOADER USB protocol. |
+
+---
+
+## Implementation
+
+### Crates (13, zero third-party dependencies in the firmware path)
+
+| Crate | Responsibility |
+|---|---|
+| `texet-common` | Geometry, 4-bit grey. |
+| `texet-eink-core` | Framebuffer (Mono1/Gray4/Gray8), dirty-region merging, refresh scheduler with ghosting-pressure escalation. |
+| `texet-eink-compositor` | The compositor and the **`PanelBackend`** seam that makes the simulator and the future real driver interchangeable. |
+| `texet-eink-simulator` | Host panel with an explicitly **artificial** ghosting model; PGM and ASCII output. |
+| `texet-eink-raster` | Shared bitmap font + page→framebuffer + PGM encoder, used by **both** the CLI and the desktop app. |
+| `texet-document-core` | **DocumentIR** (reflowable) and `FixedDocument` (fixed layout) — two models on purpose. |
+| `texet-document-formats` | TXT / Markdown / JSON parsers with explicit size and nesting limits. |
+| `texet-text-layout` | Line breaking and pagination behind a `TextMeasurer` trait. |
+| `texet-diagnostics` | The boot milestone protocol — **allocation-free**, fixed-size sink. |
+| `texet-media-core` | The media pipeline API with hardware / software / mock decoder backends. |
+| `texet-network-core` | Network device trait, loopback device, capability tiling. |
+| `streaming-protocol` | The remote-rendering wire format with validation. |
+| `texet-kernel` | The bare-metal ARMv7 kernel. |
+
+### Host tools
+
+* `apps/simulator-cli` — `tb176fl-sim`: parse → paginate → raster → diff →
+  schedule → simulated panel, with PGM/ASCII output and the scheduler's
+  decision reported.
+* `tools/firmware-extract/extract_firmware.py` — the extraction pipeline.
+* `tools/stream-bench`, `tools/media-bench` — the measured benchmarks.
+* `apps/desktop-companion` — Tauri v2 + Svelte 5 (runes) + TypeScript
+  console with four views (E-Ink preview with dirty overlay, reader,
+  system information with confidence badges, boot milestones).
+
+### Total code
+
+~5 300 lines of Rust, ~1 200 lines of Svelte/TypeScript.
+
+---
+
+## Build Status
+
+| Command | Exit | Result |
+|---|---|---|
+| `cargo build` | 0 | Clean, no warnings |
+| `cargo test` | 0 | **56 passed, 0 failed** |
+| `cargo clippy --workspace --all-targets` | 0 | **0 warnings, 0 errors** |
+| `cd firmware/kernel && cargo build --release --target armv7a-none-eabihf` | 0 | ARM ELF, **80 024 bytes** |
+| `scripts/run-qemu-smoke.sh` | 0 | **PASS** — 12/12 milestones in order, `TB176FL_BOOT_OK` |
+| `cargo run -p simulator-cli -- tests/fixtures/sample.md --format md --ascii --scale 2` | 0 | Renders; partial refresh, 12 700 changed px, 180 ms modelled |
+| `tools/firmware-extract/extract_firmware.py` | 0 | 2 kernels, 2 ramdisks, 2 cpio, 232 ELF, 10 partitions |
+| `pnpm build` (desktop companion) | 0 | 118 modules, `dist/` produced |
+| `cargo check -p desktop-companion` | 0 | Backend compiles against the domain crates |
+
+### Three bugs found by actually running the kernel
+
+1. The vector table's word 0 must hold the initial stack pointer.
+2. **QEMU's ELF loader jumps to the entry point without setting SP** — so
+   the kernel sets SP in an assembly trampoline, not in Rust (whose prologue
+   would already have used the stack).
+3. The ARM926EJ-S QEMU machine cannot execute ARMv7 `movw` — the
+   verification target was moved to **`realview-pb-a8`**, a Cortex-A8, which
+   is the same core family as the RK2918's. This made the verification
+   target *more* representative, not less.
+
+---
+
+## Test Status
+
+| Layer | Count | Result |
+|---|---|---|
+| Host unit tests | **56** | 56 passed, 0 failed, 0 ignored |
+| Doc tests | 0 | — |
+| Kernel QEMU smoke | 1 script | PASS (asserts 12 milestones in order + sentinel) |
+| Clippy | — | 0 warnings, 0 errors |
+| **Hardware tests** | 0 run | **NOT RUN — HARDWARE REQUIRED** |
+
+Covered: geometry and rectangle algebra, framebuffer packing (Mono1/Gray4),
+dirty-region merging, diff detection, scheduler mode selection and
+ghosting escalation, residual-image commitment, compositor statistics,
+ghosting residue and full-refresh clearing, PGM output, DocumentIR and plain
+text extraction, Markdown headings/lists/fences, inline emphasis/strong/
+code/link parsing, JSON parsing **including the nesting-depth limit**, line
+breaking with a width invariant, pagination, boot milestone ordering and
+out-of-order reporting, media mock backend, frame scaling and Gray4
+packing, playback-rate policy, network loopback, frame-size limits,
+capability validation and tiling coverage, streaming protocol framing, and
+the bitmap font.
+
+Not covered (and honestly absent): everything that needs the device.
+
+---
+
+## Hardware Blockers
+
+The following **cannot** be completed without the physical teXet:
+
+1. Any RK2918 driver (E-Ink, touch, NAND, Wi-Fi, I2C, SPI, GPIO, PWM).
+2. The register map.
+3. The E-Ink controller protocol and waveform handling.
+4. Any refresh-rate, latency, ghosting or power claim.
+5. Frontlight control, battery and charging behaviour.
+6. The `user` partition's real size.
+7. Any end-to-end boot on the device.
+
+The plan for each is in `docs/development/HARDWARE-BRINGUP.md`, with
+RAM-boot first and every destructive step flagged.
+
+---
+
+## Media / Browser Findings
+
+**Video.** The factory ROM contains a Rockchip **VPU service**
+(`VPU_SERVICE`, `vpu_mem`) but **no verifiable H.264 or AV1 codec
+component**. Software decoding on one Cortex-A8 is **not plausible** at
+600×800 in real time — the arithmetic is in `research/media/AV1-FEASIBILITY.md`
+(600×800 = 480 k px; even at 2 fps that is ~1 M px/s, and software decoders
+cost hundreds of cycles per pixel against a ~10⁹ cycle budget). The `rav1d`
+cross-compile was attempted and **failed** (exit 101, missing
+`arm-linux-gnueabihf-gcc`); it is permissively licensed but the toolchain is
+the obstacle, not the licence. Measured conversion costs at 600×800:
+gray8→gray4 **102 µs**, scale **273 µs**, dither **711 µs**, dirty compare
+**60 µs**; framebuffer memory 60 KiB / 240 KiB / 480 KiB at 1/4/8 bpp.
+The design consequence is the `PlaybackPolicy` in `crates/media-core`:
+reduced resolution, reduced frame rate, frame skipping, 1-bit output, or
+server-side transcoding.
+
+**Browser.** **Remote rendering first**, a light local engine deferred,
+native Gecko **rejected**. Gecko needs a thread model, sockets, TLS, a JS
+engine, a graphics backend and fontconfig — none of which a bare-metal
+system has — and Mozilla dropped 32-bit Android in Firefox 119. The
+recommended stack of reusable crates is `cosmic-text` (has a `no_std`
+feature), `ttf-parser` (`no_std` by default) and `tiny-skia`; the main
+blocker is unproven device-side TLS, so the recommendation is to keep the
+rendering server on a LAN/VPN or terminate TLS at a gateway.
+
+**Goose.** It **builds** on macOS ARM64 and is **Apache-2.0**. Its generated
+C was inspected and its ARM32 cross-compilation was attempted. The verdict
+is recorded in `research/goose/GOOSE-FEASIBILITY.md`; the experiment is
+isolated in `goose/` and Rust remains the kernel language (ADR 0008).
+
+---
+
+## Risks
+
+| Risk | Probability | Impact | Mitigation |
+|---|---|---|---|
+| The E-Ink panel needs a **proprietary MCU protocol** | Medium | High | Capture SPI/I²C traffic on the device; reverse the command set; reimplement the waveform format from the inkwave documentation |
+| The **RK2918 register map** differs from public documentation | Medium | High | Read `/proc/iomem` on the running device; keep the board package compile-only until then (ADR 0009) |
+| The `backup` partition scheme is **not** an A/B update system | Medium | Medium | Treat it as a data partition until proven otherwise; RAM-boot before any write |
+| The **NAND command set** is non-standard | Low–Medium | High | Identify the NAND part from the device's bootloader strings and the MTD partition list |
+| The 128 MB RAM figure is wrong | Low | High | Read the real size from the device's `/proc/meminfo`; the parameter block does not state it |
+| Software AV1/H.264 becomes a **user expectation** | Medium | Medium | Keep the honest verdict visible in the product UI; offer server-side transcoding |
+| `unrar`/`unar` availability for reproducing the extraction | Low | Low | `tools/firmware-extract` is reproducible from the image; the archive extraction is documented |
+| Scope creep into a full OS before a vertical slice works | Medium | Medium | The roadmap keeps EPUB, fonts and tests ahead of any scheduler, VFS or IPC |
+
+---
+
+## Architecture Decisions
+
+Ten ADRs in `docs/adr/`, each with the alternatives that were rejected:
+
+| ADR | Decision |
+|---|---|
+| 0001 | Bare-metal Rust 2024 is the product runtime. |
+| 0002 | The E-Ink compositor is hardware-independent behind a `PanelBackend` trait. |
+| 0003 | Two document models — reflowable DocumentIR and fixed layout — instead of one universal IR. |
+| 0004 | The media API is separated from the decoder backends (hardware / software / mock). |
+| 0005 | Boot diagnostics never allocate. |
+| 0006 | Tauri + Svelte is a desktop companion only, never the firmware UI. |
+| 0007 | QEMU `realview-pb-a8` (Cortex-A8) is the verification target. |
+| 0008 | Goose stays an isolated experiment; Rust remains the kernel language. |
+| 0009 | No RK2918 MMIO address is fabricated — compile-only until verified. |
+| 0010 | Buildroot is an optional research/diagnostic environment, not the product. |
+
+---
+
+## Owner Decisions
+
+Seven items in `docs/DECISIONS-REQUIRED.md`. Only two are worth an
+immediate answer: the **licence** (`Apache-2.0 OR MIT` is the
+recommendation) and **when the physical device becomes available** — the
+latter changes the order of work but does not block the current queue.
+Product naming, distribution intent, first-release format scope, companion
+placement and the Goose experiment can all be deferred.
+
+---
+
+## Next Mission
+
+The next mission is **M9 — hardware bring-up**, and it starts the moment the
+device is reachable. The exact sequence is in
+`docs/development/HARDWARE-BRINGUP.md`; the short version:
+
+1. **Do not write flash.** Open the device, find the console (`ttyS1`,
+   115200 8N1) and capture a boot log from the running Android system.
+2. RAM-boot via MASKROM/LOADER with `rkdeveloptool` and confirm our own
+   kernel starts on the real board. This is the moment "qemu-verified"
+   becomes "hardware-verified".
+3. Read `/proc/iomem`, `/proc/mtd`, `/proc/cpuinfo` and the E-Ink sysfs
+   tree; resolve the register map and close `E-048`.
+4. Capture the panel's SPI/I²C traffic during a full and a partial update;
+   recover the controller protocol, the waveform format and the real
+   refresh timings. This closes `E-043` and `E-044`.
+5. Only then write the E-Ink driver — with a safe state on failure and no
+   arbitrary waveforms.
+
+Work that can proceed in parallel, without the device: EPUB support, a real
+embedded font, golden-frame tests, fuzzing the parsers and the streaming
+protocol, and analysing the `AlReaderTexet` APK — which is a teXet-specific
+reader and may document the E-Ink ioctl interface in far more detail than
+the system image does.
+
+---
+
+## Appendix — artefact map
+
+| Path | Contents |
+|---|---|
+| `research/EVIDENCE-INDEX.md` | Every hardware fact with source, location and confidence. |
+| `research/factory-firmware/extracted/PARTITION-MAP.md` | The partition map, straight from the factory image. |
+| `research/factory-firmware/extracted/MANIFEST.json` | Every carved artefact with offset and SHA-256. |
+| `research/hardware/` | Hardware inventory, register map, memory map, GPIO, power tree, unknowns. |
+| `research/boot/`, `docs/flashing/` | Boot chain, RKFW format, flashing procedure, recovery plan. |
+| `research/eink/` | Panel interface, registers, waveform, driver findings. |
+| `research/media/`, `research/browser/`, `research/network/`, `research/goose/`, `research/references/` | The feasibility studies. |
+| `docs/adr/` | The ten decisions, with rejected alternatives. |
+| `docs/MISSION-STATE.md` | The handover point for the next session. |
+| `docs/KNOWN-LIMITATIONS.md` | What does not work, stated plainly. |
+| `docs/THIRD-PARTY-LICENSES.md`, `docs/LICENSE-DECISION.md` | Licence surface and the licence decision. |

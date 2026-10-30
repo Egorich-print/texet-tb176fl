@@ -1,0 +1,525 @@
+//! Line breaking and pagination.
+//!
+//! Pagination is deliberately separated from glyph rasterisation: the paginator
+//! only needs to know *how wide* a string is, which is supplied by a
+//! [`TextMeasurer`]. The rasteriser plugs in a real font later, and the
+//! paginator's page breaks do not change.
+//!
+//! This is the standard reflowable-reader split: measure with the font metrics
+//! you actually have, break lines, then rasterise the broken lines.
+
+#![cfg_attr(not(feature = "std"), no_std)]
+#![forbid(unsafe_code)]
+
+extern crate alloc;
+
+use alloc::format;
+use alloc::string::{String, ToString};
+use alloc::vec;
+use alloc::vec::Vec;
+
+use texet_common::{Dimensions, Rect};
+use texet_document_core::{Block, Document, DocumentModel, Span};
+
+/// Supplies advance widths for text.
+pub trait TextMeasurer {
+    /// Width of `text` in pixels at `size_pt`.
+    fn measure(&self, text: &str, size_pt: u16) -> u32;
+}
+
+/// A measurer that assumes a fixed advance per character.
+///
+/// Useful for tests and for the first bring-up, before a real font is loaded.
+#[derive(Debug, Clone, Copy)]
+pub struct MonospaceMeasurer {
+    pub advance: u32,
+}
+
+impl TextMeasurer for MonospaceMeasurer {
+    fn measure(&self, text: &str, _size_pt: u16) -> u32 {
+        self.advance * text.chars().count() as u32
+    }
+}
+
+/// Typography settings used by the paginator.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LayoutConfig {
+    pub body_size_pt: u16,
+    pub heading_size_pt: u16,
+    pub line_height: u32,
+    pub heading_line_height: u32,
+    pub margin_left: u32,
+    pub margin_right: u32,
+    pub margin_top: u32,
+    pub margin_bottom: u32,
+    pub paragraph_spacing: u32,
+}
+
+impl Default for LayoutConfig {
+    fn default() -> Self {
+        LayoutConfig {
+            body_size_pt: 12,
+            heading_size_pt: 18,
+            line_height: 20,
+            heading_line_height: 28,
+            margin_left: 24,
+            margin_right: 24,
+            margin_top: 20,
+            margin_bottom: 24,
+            paragraph_spacing: 8,
+        }
+    }
+}
+
+impl LayoutConfig {
+    /// The text column inside a page of the given size.
+    pub fn column(&self, page: Dimensions) -> Rect {
+        Rect::new(
+            self.margin_left,
+            self.margin_top,
+            page.width
+                .saturating_sub(self.margin_left + self.margin_right),
+            page.height
+                .saturating_sub(self.margin_top + self.margin_bottom),
+        )
+    }
+}
+
+/// One laid-out line of text.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Line {
+    /// Spans making up this line, already split at break points.
+    pub spans: Vec<Span>,
+    /// Vertical offset of the line baseline box within the page.
+    pub y: u32,
+    pub height: u32,
+    pub size_pt: u16,
+}
+
+/// A laid-out page.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Page {
+    pub index: u32,
+    pub dims: Dimensions,
+    pub lines: Vec<Line>,
+    /// True when the page is the last of the document.
+    pub last: bool,
+}
+
+/// Splits `text` into words, keeping the trailing space attached to each word.
+fn words(text: &str) -> Vec<&str> {
+    let mut out = Vec::new();
+    let mut start = 0usize;
+    let bytes = text.as_bytes();
+    let mut i = 0usize;
+    while i < bytes.len() {
+        // A word ends at a space; keep the space with the preceding word so
+        // that re-joining the line reproduces the original spacing.
+        if bytes[i] == b' ' {
+            let mut j = i;
+            while j < bytes.len() && bytes[j] == b' ' {
+                j += 1;
+            }
+            out.push(&text[start..j]);
+            start = j;
+            i = j;
+        } else {
+            i += 1;
+        }
+    }
+    if start < text.len() {
+        out.push(&text[start..]);
+    }
+    out
+}
+
+/// Breaks a paragraph of spans into lines that fit `max_width`.
+pub fn break_lines(
+    spans: &[Span],
+    max_width: u32,
+    size_pt: u16,
+    measurer: &impl TextMeasurer,
+) -> Vec<Vec<Span>> {
+    let mut lines: Vec<Vec<Span>> = Vec::new();
+    let mut current: Vec<Span> = Vec::new();
+    let mut current_width = 0u32;
+
+    for span in spans {
+        if span.text.is_empty() {
+            continue;
+        }
+        // Preserve explicit newlines as hard breaks.
+        let mut pieces: Vec<&str> = Vec::new();
+        let mut rest = span.text.as_str();
+        while let Some(idx) = rest.find('\n') {
+            pieces.push(&rest[..idx]);
+            pieces.push("\n");
+            rest = &rest[idx + 1..];
+        }
+        pieces.push(rest);
+
+        for piece in pieces {
+            if piece == "\n" {
+                lines.push(core::mem::take(&mut current));
+                current_width = 0;
+                continue;
+            }
+            if piece.is_empty() {
+                continue;
+            }
+            let space_width = measurer.measure(" ", size_pt);
+            for w in words(piece) {
+                let w_width = measurer.measure(w.trim_end(), size_pt);
+                // Width added by this word: the word itself, plus the space
+                // that separates it from the previous one. The trailing space
+                // of a word is *not* counted, because it may end the line.
+                let advance = if current.is_empty() {
+                    w_width
+                } else {
+                    space_width + w_width
+                };
+                if !current.is_empty() && current_width + advance > max_width {
+                    lines.push(core::mem::take(&mut current));
+                    current_width = w_width;
+                } else {
+                    current_width += advance;
+                }
+                let mut s = span.clone();
+                s.text = w.to_string();
+                current.push(s);
+            }
+        }
+    }
+    if !current.is_empty() {
+        lines.push(current);
+    }
+    lines
+}
+
+/// Lays a document out into pages.
+#[derive(Debug, Clone)]
+pub struct Paginator {
+    config: LayoutConfig,
+}
+
+impl Paginator {
+    pub fn new(config: LayoutConfig) -> Self {
+        Paginator { config }
+    }
+
+    pub fn config(&self) -> &LayoutConfig {
+        &self.config
+    }
+
+    /// Paginates a document model.
+    ///
+    /// Only the reflowable model is paginated here. A fixed-layout model is
+    /// already paginated; see [`paginate_fixed`].
+    pub fn paginate(
+        &self,
+        model: &DocumentModel,
+        page_size: Dimensions,
+        measurer: &impl TextMeasurer,
+    ) -> Vec<Page> {
+        match model {
+            DocumentModel::Reflowable(doc) => self.paginate_document(doc, page_size, measurer),
+            DocumentModel::Fixed(fixed) => paginate_fixed(fixed, page_size),
+        }
+    }
+
+    /// Paginates a reflowable document.
+    pub fn paginate_document(
+        &self,
+        doc: &Document,
+        page_size: Dimensions,
+        measurer: &impl TextMeasurer,
+    ) -> Vec<Page> {
+        let column = self.config.column(page_size);
+        let mut pages: Vec<Page> = Vec::new();
+        let mut current_lines: Vec<Line> = Vec::new();
+        let mut y = column.y;
+        let mut page_index = 0u32;
+
+        fn push_page(pages: &mut Vec<Page>, lines: &mut Vec<Line>, index: u32, dims: Dimensions) {
+            pages.push(Page {
+                index,
+                dims,
+                lines: core::mem::take(lines),
+                last: false,
+            });
+        }
+
+        for block in &doc.blocks {
+            match block {
+                Block::Heading {
+                    level: _level,
+                    spans,
+                } => {
+                    let size = self.config.heading_size_pt;
+                    let h = self.config.heading_line_height;
+                    if y + h > column.bottom() && !current_lines.is_empty() {
+                        push_page(&mut pages, &mut current_lines, page_index, page_size);
+                        y = column.y;
+                        page_index += 1;
+                    }
+                    let broken = break_lines(spans, column.width, size, measurer);
+                    for line in broken {
+                        if y + h > column.bottom() {
+                            push_page(&mut pages, &mut current_lines, page_index, page_size);
+                            y = column.y;
+                            page_index += 1;
+                        }
+                        current_lines.push(Line {
+                            spans: line,
+                            y,
+                            height: h,
+                            size_pt: size,
+                        });
+                        y += h;
+                    }
+                    y += self.config.paragraph_spacing;
+                }
+                Block::Paragraph { spans } | Block::Quote { spans } => {
+                    let size = self.config.body_size_pt;
+                    let h = self.config.line_height;
+                    let broken = break_lines(spans, column.width, size, measurer);
+                    for line in broken {
+                        if y + h > column.bottom() {
+                            push_page(&mut pages, &mut current_lines, page_index, page_size);
+                            y = column.y;
+                            page_index += 1;
+                        }
+                        current_lines.push(Line {
+                            spans: line,
+                            y,
+                            height: h,
+                            size_pt: size,
+                        });
+                        y += h;
+                    }
+                    y += self.config.paragraph_spacing;
+                }
+                Block::List { items, .. } => {
+                    let size = self.config.body_size_pt;
+                    let h = self.config.line_height;
+                    for item in items {
+                        let broken =
+                            break_lines(item, column.width.saturating_sub(16), size, measurer);
+                        for (i, line) in broken.into_iter().enumerate() {
+                            if y + h > column.bottom() {
+                                push_page(&mut pages, &mut current_lines, page_index, page_size);
+                                y = column.y;
+                                page_index += 1;
+                            }
+                            let mut spans = Vec::with_capacity(line.len() + 1);
+                            if i == 0 {
+                                spans.push(Span::plain("• "));
+                            } else {
+                                spans.push(Span::plain("  "));
+                            }
+                            spans.extend(line);
+                            current_lines.push(Line {
+                                spans,
+                                y,
+                                height: h,
+                                size_pt: size,
+                            });
+                            y += h;
+                        }
+                    }
+                    y += self.config.paragraph_spacing;
+                }
+                Block::Code { text, .. } => {
+                    let size = self.config.body_size_pt;
+                    let h = self.config.line_height;
+                    for raw in text.lines() {
+                        if y + h > column.bottom() {
+                            push_page(&mut pages, &mut current_lines, page_index, page_size);
+                            y = column.y;
+                            page_index += 1;
+                        }
+                        current_lines.push(Line {
+                            spans: vec![Span::plain(raw.to_string())],
+                            y,
+                            height: h,
+                            size_pt: size,
+                        });
+                        y += h;
+                    }
+                    y += self.config.paragraph_spacing;
+                }
+                Block::Table { rows, .. } => {
+                    let size = self.config.body_size_pt;
+                    let h = self.config.line_height;
+                    for row in rows {
+                        let text: Vec<Span> =
+                            row.iter().flat_map(|c| c.spans.iter().cloned()).collect();
+                        let broken = break_lines(&text, column.width, size, measurer);
+                        for line in broken {
+                            if y + h > column.bottom() {
+                                push_page(&mut pages, &mut current_lines, page_index, page_size);
+                                y = column.y;
+                                page_index += 1;
+                            }
+                            current_lines.push(Line {
+                                spans: line,
+                                y,
+                                height: h,
+                                size_pt: size,
+                            });
+                            y += h;
+                        }
+                    }
+                    y += self.config.paragraph_spacing;
+                }
+                Block::Image { alt, .. } => {
+                    let size = self.config.body_size_pt;
+                    let h = self.config.line_height;
+                    if y + h > column.bottom() && !current_lines.is_empty() {
+                        push_page(&mut pages, &mut current_lines, page_index, page_size);
+                        y = column.y;
+                        page_index += 1;
+                    }
+                    current_lines.push(Line {
+                        spans: vec![Span::plain(format!("[image] {alt}"))],
+                        y,
+                        height: h,
+                        size_pt: size,
+                    });
+                    y += h + self.config.paragraph_spacing;
+                }
+                Block::HorizontalRule => {
+                    let size = self.config.body_size_pt;
+                    let h = self.config.line_height;
+                    if y + h > column.bottom() && !current_lines.is_empty() {
+                        push_page(&mut pages, &mut current_lines, page_index, page_size);
+                        y = column.y;
+                        page_index += 1;
+                    }
+                    current_lines.push(Line {
+                        spans: vec![Span::plain("─".repeat((column.width / 8).max(1) as usize))],
+                        y,
+                        height: h,
+                        size_pt: size,
+                    });
+                    y += h + self.config.paragraph_spacing;
+                }
+            }
+        }
+
+        if !current_lines.is_empty() || pages.is_empty() {
+            pages.push(Page {
+                index: page_index,
+                dims: page_size,
+                lines: current_lines,
+                last: true,
+            });
+        }
+        if let Some(last) = pages.last_mut() {
+            last.last = true;
+        }
+        pages
+    }
+}
+
+/// Converts an already-paginated fixed-layout document into pages.
+pub fn paginate_fixed(
+    fixed: &texet_document_core::FixedDocument,
+    page_size: Dimensions,
+) -> Vec<Page> {
+    fixed
+        .pages
+        .iter()
+        .enumerate()
+        .map(|(i, p)| Page {
+            index: i as u32,
+            dims: if p.dims.area() == 0 {
+                page_size
+            } else {
+                p.dims
+            },
+            lines: Vec::new(),
+            last: i + 1 == fixed.pages.len(),
+        })
+        .collect()
+}
+
+/// Renders a plain-text summary of a page, used by the host reader preview.
+pub fn page_to_text(page: &Page) -> String {
+    let mut out = String::new();
+    for line in &page.lines {
+        for span in &line.spans {
+            out.push_str(&span.text);
+        }
+        out.push('\n');
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use texet_document_core::{Document, DocumentModel};
+
+    #[test]
+    fn breaks_on_width() {
+        let m = MonospaceMeasurer { advance: 10 };
+        let spans = vec![Span::plain("aaa bbb ccc")];
+        // "aaa bbb" is exactly 7 * 10 = 70 px, so it fits and "ccc" wraps.
+        let lines = break_lines(&spans, 70, 12, &m);
+        assert_eq!(lines.len(), 2);
+        assert_eq!(lines[0].len(), 2);
+        assert_eq!(lines[1].len(), 1);
+    }
+
+    #[test]
+    fn line_never_exceeds_the_column_width() {
+        let m = MonospaceMeasurer { advance: 10 };
+        let spans = vec![Span::plain("aaa bbb ccc ddd eee")];
+        for max_width in [30u32, 50, 70, 90, 120] {
+            for line in break_lines(&spans, max_width, 12, &m) {
+                let text: String = line.iter().map(|s| s.text.as_str()).collect();
+                let w = m.measure(text.trim_end(), 12);
+                assert!(w <= max_width, "line {text:?} is {w} px, max {max_width}");
+            }
+        }
+    }
+
+    #[test]
+    fn paginates_into_pages() {
+        let mut doc = Document::new();
+        doc.blocks.push(texet_document_core::Block::Paragraph {
+            spans: vec![Span::plain("word ".repeat(2000))],
+        });
+        let p = Paginator::new(LayoutConfig::default());
+        let m = MonospaceMeasurer { advance: 6 };
+        let pages = p.paginate_document(&doc, Dimensions::new(600, 800), &m);
+        assert!(
+            pages.len() > 1,
+            "expected multiple pages, got {}",
+            pages.len()
+        );
+        assert!(pages.last().unwrap().last);
+    }
+
+    #[test]
+    fn explicit_newline_is_hard_break() {
+        let m = MonospaceMeasurer { advance: 6 };
+        let spans = vec![Span::plain("a\nb")];
+        let lines = break_lines(&spans, 1000, 12, &m);
+        assert_eq!(lines.len(), 2);
+    }
+
+    #[test]
+    fn model_dispatch() {
+        let doc = Document::new();
+        let p = Paginator::new(LayoutConfig::default());
+        let m = MonospaceMeasurer { advance: 6 };
+        let pages = p.paginate(
+            &DocumentModel::Reflowable(doc),
+            Dimensions::new(600, 800),
+            &m,
+        );
+        assert_eq!(pages.len(), 1);
+    }
+}

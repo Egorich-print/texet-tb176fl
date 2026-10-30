@@ -1,0 +1,21 @@
+[package]
+name = "texet-eink-simulator"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+description = "Host-side E-Ink panel simulator with a synthetic ghosting model"
+
+[features]
+default = ["std"]
+std = ["texet-common/std", "texet-eink-core/std", "texet-eink-compositor/std"]
+
+[dependencies]
+texet-common = { workspace = true }
+texet-eink-core = { workspace = true }
+texet-eink-compositor = { workspace = true }
+
+[lints.rust]
+unsafe_code = "forbid"
+missing_debug_implementations = "warn"

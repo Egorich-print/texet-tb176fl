@@ -1,0 +1,24 @@
+# The bare-metal kernel is built for ARMv7-A with hardware floating point.
+#
+# The Cortex-A8 in the RK2918 has VFPv3 but no NEON; `armv7a-none-eabihf` is
+# the correct Rust target for it. The soft-float variant `armv7a-none-eabi`
+# is also installed for comparison and for the (provisional) RK2918 target.
+#
+# The kernel is its own workspace (see Cargo.toml), so paths here are
+# relative to `firmware/kernel/`.
+[build]
+target = "armv7a-none-eabihf"
+
+[target.armv7a-none-eabihf]
+rustflags = [
+    # Linker script for the QEMU realview-pb-a8 verification target.
+    "-C", "link-arg=-Tlinker/qemu.ld",
+    # Linker map for post-mortem analysis of the image layout.
+    "-C", "link-arg=-Map=target/tb176fl-kernel.map",
+]
+
+[target.armv7a-none-eabi]
+rustflags = [
+    "-C", "link-arg=-Tlinker/qemu.ld",
+    "-C", "link-arg=-Map=target/tb176fl-kernel.map",
+]

@@ -1,0 +1,22 @@
+[package]
+name = "texet-eink-raster"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+description = "Shared text rasteriser: bitmap font + page -> framebuffer"
+
+[features]
+default = []
+std = ["texet-common/std", "texet-text-layout/std"]
+
+[dependencies]
+texet-common = { workspace = true }
+texet-eink-core = { workspace = true }
+texet-text-layout = { workspace = true }
+texet-document-core = { workspace = true }
+
+[lints.rust]
+unsafe_code = "forbid"
+missing_debug_implementations = "warn"

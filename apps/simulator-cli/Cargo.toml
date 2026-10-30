@@ -1,0 +1,25 @@
+[package]
+name = "simulator-cli"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+description = "Host tool: render documents through the E-Ink pipeline and preview them"
+
+[[bin]]
+name = "tb176fl-sim"
+path = "src/main.rs"
+
+[dependencies]
+texet-common = { workspace = true }
+texet-eink-core = { workspace = true }
+texet-eink-compositor = { workspace = true }
+texet-eink-simulator = { workspace = true, features = ["std"] }
+texet-eink-raster = { workspace = true }
+texet-document-core = { workspace = true }
+texet-document-formats = { path = "../../crates/document-formats" }
+texet-text-layout = { path = "../../crates/text-layout" }
+
+[lints.rust]
+unsafe_code = "forbid"

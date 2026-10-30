@@ -1,0 +1,228 @@
+<script lang="ts">
+	import { api, isTauri } from './lib/api';
+	import Preview from './lib/Preview.svelte';
+	import Reader from './lib/Reader.svelte';
+	import SystemInfo from './lib/SystemInfo.svelte';
+	import BootDiag from './lib/BootDiag.svelte';
+
+	type View = 'preview' | 'reader' | 'system' | 'boot';
+
+	let view = $state<View>('preview');
+	let fixtures = $state<string[]>([]);
+	let fixture = $state<string>('');
+	let backendLive = $state<boolean>(isTauri());
+
+	const views: { id: View; label: string; hint: string }[] = [
+		{ id: 'preview', label: 'E-INK PREVIEW', hint: 'simulated panel, dirty regions, ghosting' },
+		{ id: 'reader', label: 'READER', hint: 'document -> IR -> pagination' },
+		{ id: 'system', label: 'SYSTEM', hint: 'hardware facts with confidence' },
+		{ id: 'boot', label: 'BOOT', hint: 'milestone protocol' },
+	];
+
+	$effect(() => {
+		api.listFixtures().then((f) => {
+			fixtures = f;
+			if (!fixture && f.length > 0) fixture = f[0];
+		});
+	});
+
+	function formatOf(path: string): string {
+		const ext = path.split('.').pop()?.toLowerCase() ?? 'txt';
+		return ext === 'md' ? 'md' : ext === 'json' ? 'json' : ext === 'epub' ? 'epub' : 'txt';
+	}
+</script>
+
+<main>
+	<header>
+		<div class="brand">
+			<span class="mark">▚</span>
+			<span class="title">TEXET&nbsp;TB-176FL</span>
+			<span class="sub">ENGINEERING CONSOLE</span>
+		</div>
+		<div class="status">
+			<span class="chip" class:live={backendLive} class:mock={!backendLive}>
+				{backendLive ? 'BACKEND: LIVE' : 'BACKEND: MOCK'}
+			</span>
+			<span class="chip">TARGET: ROCKCHIP RK2918</span>
+			<span class="chip warn">HARDWARE: NOT RUN</span>
+		</div>
+	</header>
+
+	<nav>
+		{#each views as v (v.id)}
+			<button class:active={view === v.id} onclick={() => (view = v.id)} title={v.hint}>
+				{v.label}
+			</button>
+		{/each}
+		<div class="spacer"></div>
+		<label class="picker">
+			DOCUMENT
+			<select bind:value={fixture}>
+				{#each fixtures as f (f)}
+					<option value={f}>{f}</option>
+				{/each}
+			</select>
+		</label>
+	</nav>
+
+	<section>
+		{#if view === 'preview'}
+			<Preview path={fixture} format={formatOf(fixture)} />
+		{:else if view === 'reader'}
+			<Reader path={fixture} format={formatOf(fixture)} />
+		{:else if view === 'system'}
+			<SystemInfo />
+		{:else}
+			<BootDiag />
+		{/if}
+	</section>
+
+	<footer>
+		<span>bare-metal Rust 2024 · armv7a-none-eabihf · no_std</span>
+		<span class="spacer"></span>
+		<span>qemu-verified ≠ hardware-verified</span>
+	</footer>
+</main>
+
+<style>
+	:global(*) {
+		box-sizing: border-box;
+	}
+	:global(body) {
+		margin: 0;
+		background: #07090c;
+		color: #c8d2dc;
+		font-family: ui-monospace, 'SF Mono', 'JetBrains Mono', Menlo, Consolas, monospace;
+		font-size: 12px;
+		line-height: 1.45;
+		-webkit-font-smoothing: antialiased;
+	}
+	:global(h1, h2, h3) {
+		margin: 0;
+		font-weight: 600;
+		letter-spacing: 0.06em;
+		text-transform: uppercase;
+	}
+	:global(button) {
+		font: inherit;
+		cursor: pointer;
+	}
+	main {
+		display: flex;
+		flex-direction: column;
+		min-height: 100vh;
+	}
+
+	header {
+		display: flex;
+		align-items: center;
+		gap: 16px;
+		padding: 10px 16px;
+		border-bottom: 1px solid #1d2530;
+		background: linear-gradient(180deg, #0c1116, #090c10);
+	}
+	.brand {
+		display: flex;
+		align-items: baseline;
+		gap: 10px;
+	}
+	.mark {
+		color: #37d67a;
+		font-size: 16px;
+	}
+	.title {
+		font-size: 14px;
+		font-weight: 700;
+		letter-spacing: 0.14em;
+		color: #e6edf3;
+	}
+	.sub {
+		font-size: 10px;
+		letter-spacing: 0.22em;
+		color: #5d6b7a;
+	}
+	.status {
+		display: flex;
+		gap: 8px;
+		margin-left: auto;
+	}
+	.chip {
+		border: 1px solid #223040;
+		border-radius: 2px;
+		padding: 2px 8px;
+		font-size: 10px;
+		letter-spacing: 0.1em;
+		color: #7d8c9c;
+	}
+	.chip.live {
+		border-color: #1f6b43;
+		color: #37d67a;
+	}
+	.chip.mock {
+		border-color: #6b5a1f;
+		color: #d6b237;
+	}
+	.chip.warn {
+		border-color: #6b2f2f;
+		color: #e07a6a;
+	}
+
+	nav {
+		display: flex;
+		align-items: center;
+		gap: 2px;
+		padding: 0 16px;
+		border-bottom: 1px solid #1d2530;
+		background: #0a0e13;
+	}
+	nav button {
+		background: transparent;
+		border: 0;
+		border-bottom: 2px solid transparent;
+		color: #6d7c8c;
+		padding: 9px 14px;
+		letter-spacing: 0.1em;
+		font-size: 11px;
+	}
+	nav button:hover {
+		color: #c8d2dc;
+	}
+	nav button.active {
+		color: #37d67a;
+		border-bottom-color: #37d67a;
+	}
+	.spacer {
+		flex: 1;
+	}
+	.picker {
+		display: flex;
+		align-items: center;
+		gap: 8px;
+		font-size: 10px;
+		letter-spacing: 0.14em;
+		color: #5d6b7a;
+	}
+	.picker select {
+		background: #11161d;
+		color: #c8d2dc;
+		border: 1px solid #223040;
+		border-radius: 2px;
+		padding: 4px 6px;
+		font: inherit;
+	}
+
+	section {
+		flex: 1;
+		padding: 16px;
+	}
+
+	footer {
+		display: flex;
+		gap: 12px;
+		padding: 8px 16px;
+		border-top: 1px solid #1d2530;
+		color: #4c5a68;
+		font-size: 10px;
+		letter-spacing: 0.08em;
+	}
+</style>

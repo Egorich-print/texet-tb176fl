@@ -1,0 +1,7 @@
+{
+  "productName": "desktop-companion",
+  "version": "0.1.0",
+  "identifier": "com.texet.desktop companion",
+  "build": { "frontendDist": "../dist" },
+  "app": { "windows": [ { "title": "desktop-companion", "width": 1024, "height": 768 } ] }
+}

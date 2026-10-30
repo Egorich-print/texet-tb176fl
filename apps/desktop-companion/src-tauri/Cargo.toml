@@ -1,0 +1,26 @@
+[package]
+name = "desktop-companion"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.99"
+
+[lib]
+name = "desktop_companion_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = "2"
+
+[dependencies]
+tauri = { version = "2", features = ["default"] }
+texet-common = { workspace = true }
+texet-eink-core = { workspace = true }
+texet-eink-compositor = { workspace = true }
+texet-eink-simulator = { workspace = true, features = ["std"] }
+texet-eink-raster = { workspace = true, features = ["std"] }
+texet-document-core = { workspace = true }
+texet-document-formats = { path = "../../../crates/document-formats" }
+texet-text-layout = { path = "../../../crates/text-layout" }
+texet-diagnostics = { workspace = true }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"

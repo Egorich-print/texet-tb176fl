@@ -1,0 +1,807 @@
+//! Hardware-independent E-Ink engine for the teXet TB-176FL.
+//!
+//! This crate models what an E-Ink panel *is*, not what a specific controller
+//! does with it:
+//!
+//! * a framebuffer with a known pixel format,
+//! * the residual image the panel is currently showing,
+//! * the set of pixels that changed since the last accepted refresh,
+//! * a scheduler that decides *how* to refresh (full / partial / fast mono)
+//!   given an intent and the panel's history.
+//!
+//! Nothing here talks to a controller. The concrete controller driver lives
+//! behind the [`PanelBackend`] trait in `texet-eink-compositor`; the host
+//! simulator implements the same trait. That separation is what lets the UI,
+//! the document renderer and the streaming client be developed and tested long
+//! before the physical device is available.
+//!
+//! # Status
+//!
+//! Everything in this crate is `host-tested`. No behaviour here has been
+//! validated against the real teXet panel — the refresh-mode names below are
+//! the generic vocabulary of this panel class, not a claim that the teXet
+//! controller implements each of them.
+
+#![cfg_attr(not(feature = "std"), no_std)]
+#![forbid(unsafe_code)]
+
+extern crate alloc;
+
+use alloc::vec::Vec;
+use core::fmt;
+
+use texet_common::{Dimensions, Gray, Point, Rect};
+
+/// Pixel layout of a framebuffer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PixelFormat {
+    /// 1 bit per pixel, packed 8 pixels per byte, 0 = black, 1 = white.
+    Mono1,
+    /// 4 bits per pixel, packed 2 pixels per byte.
+    Gray4,
+    /// 8 bits per pixel.
+    Gray8,
+}
+
+impl PixelFormat {
+    pub const fn bits_per_pixel(self) -> u32 {
+        match self {
+            PixelFormat::Mono1 => 1,
+            PixelFormat::Gray4 => 4,
+            PixelFormat::Gray8 => 8,
+        }
+    }
+
+    pub const fn bytes_per_row(self, width: u32) -> usize {
+        let bits = width as usize * self.bits_per_pixel() as usize;
+        bits.div_ceil(8)
+    }
+
+    pub const fn framebuffer_size(self, dims: Dimensions) -> usize {
+        self.bytes_per_row(dims.width) * dims.height as usize
+    }
+}
+
+/// An immutable-by-convention framebuffer.
+///
+/// The compositor treats frames as values: it produces a new frame and hands it
+/// to the scheduler, which compares it against the panel's residual image.
+#[derive(Clone, PartialEq, Eq)]
+pub struct Frame {
+    dims: Dimensions,
+    format: PixelFormat,
+    data: Vec<u8>,
+}
+
+impl fmt::Debug for Frame {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Frame")
+            .field("dims", &self.dims)
+            .field("format", &self.format)
+            .field("len", &self.data.len())
+            .finish()
+    }
+}
+
+impl Frame {
+    pub fn new(dims: Dimensions, format: PixelFormat) -> Self {
+        let data = vec![0; format.framebuffer_size(dims)];
+        Frame { dims, format, data }
+    }
+
+    pub fn dims(&self) -> Dimensions {
+        self.dims
+    }
+
+    pub fn format(&self) -> PixelFormat {
+        self.format
+    }
+
+    pub fn data(&self) -> &[u8] {
+        &self.data
+    }
+
+    pub fn data_mut(&mut self) -> &mut [u8] {
+        &mut self.data
+    }
+
+    /// Fills the whole frame with a single tone.
+    pub fn fill(&mut self, value: Gray) {
+        match self.format {
+            PixelFormat::Mono1 => {
+                let byte = if value.is_black() { 0x00 } else { 0xFF };
+                self.data.fill(byte);
+            }
+            PixelFormat::Gray4 => {
+                let byte = value.0 & 0x0F;
+                self.data.fill(byte | (byte << 4));
+            }
+            PixelFormat::Gray8 => {
+                self.data.fill(value.to_u8());
+            }
+        }
+    }
+
+    /// Reads one pixel as a 4-bit grayscale sample.
+    pub fn get(&self, p: Point) -> Option<Gray> {
+        if p.x >= self.dims.width || p.y >= self.dims.height {
+            return None;
+        }
+        let row = p.y as usize * self.format.bytes_per_row(self.dims.width);
+        let idx = row + p.x as usize * self.format.bits_per_pixel() as usize / 8;
+        let byte = *self.data.get(idx)?;
+        Some(match self.format {
+            PixelFormat::Mono1 => {
+                let bit = (byte >> (7 - (p.x % 8))) & 1;
+                if bit == 1 { Gray::WHITE } else { Gray::BLACK }
+            }
+            PixelFormat::Gray4 => {
+                if p.x.is_multiple_of(2) {
+                    Gray(byte & 0x0F)
+                } else {
+                    Gray(byte >> 4)
+                }
+            }
+            PixelFormat::Gray8 => Gray::from_u8(byte),
+        })
+    }
+
+    /// Writes one pixel.
+    pub fn set(&mut self, p: Point, value: Gray) {
+        if p.x >= self.dims.width || p.y >= self.dims.height {
+            return;
+        }
+        let row = p.y as usize * self.format.bytes_per_row(self.dims.width);
+        let idx = row + p.x as usize * self.format.bits_per_pixel() as usize / 8;
+        match self.format {
+            PixelFormat::Mono1 => {
+                let bit = 1u8 << (7 - (p.x % 8));
+                if value.is_black() {
+                    self.data[idx] &= !bit;
+                } else {
+                    self.data[idx] |= bit;
+                }
+            }
+            PixelFormat::Gray4 => {
+                if p.x.is_multiple_of(2) {
+                    self.data[idx] = (self.data[idx] & 0xF0) | (value.0 & 0x0F);
+                } else {
+                    self.data[idx] = (self.data[idx] & 0x0F) | ((value.0 & 0x0F) << 4);
+                }
+            }
+            PixelFormat::Gray8 => {
+                self.data[idx] = value.to_u8();
+            }
+        }
+    }
+
+    /// Fills a rectangle with a tone.
+    pub fn fill_rect(&mut self, r: Rect, value: Gray) {
+        let r = r.clip_to(self.dims.width, self.dims.height);
+        for y in r.y..r.bottom() {
+            for x in r.x..r.right() {
+                self.set(Point::new(x, y), value);
+            }
+        }
+    }
+
+    /// Copies `src` into this frame at `(x, y)`, clipping to the destination.
+    pub fn blit(&mut self, src: &Frame, x: i64, y: i64) {
+        for sy in 0..src.dims.height {
+            for sx in 0..src.dims.width {
+                let Some(v) = src.get(Point::new(sx, sy)) else {
+                    continue;
+                };
+                let dx = x + sx as i64;
+                let dy = y + sy as i64;
+                if dx < 0 || dy < 0 {
+                    continue;
+                }
+                self.set(Point::new(dx as u32, dy as u32), v);
+            }
+        }
+    }
+
+    /// Converts to a 1-bit frame using ordered (Bayer) dithering.
+    ///
+    /// Dithering is what lets a grayscale document stay legible on a truly
+    /// monochrome panel without a grayscale waveform.
+    pub fn to_mono_dithered(&self) -> Frame {
+        let mut out = Frame::new(self.dims, PixelFormat::Mono1);
+        for y in 0..self.dims.height {
+            for x in 0..self.dims.width {
+                let Some(v) = self.get(Point::new(x, y)) else {
+                    continue;
+                };
+                let threshold = bayer_threshold(x, y);
+                // v is 0..15 (0=black). Higher threshold => more likely white.
+                let level = v.0 as u32 * 17; // scale 0..15 -> 0..255
+                let white = level + threshold >= 128;
+                out.set(
+                    Point::new(x, y),
+                    if white { Gray::WHITE } else { Gray::BLACK },
+                );
+            }
+        }
+        out
+    }
+
+    /// Converts to a 1-bit frame with a hard threshold (no dithering).
+    pub fn to_mono_threshold(&self, threshold: Gray) -> Frame {
+        let mut out = Frame::new(self.dims, PixelFormat::Mono1);
+        for y in 0..self.dims.height {
+            for x in 0..self.dims.width {
+                let Some(v) = self.get(Point::new(x, y)) else {
+                    continue;
+                };
+                out.set(
+                    Point::new(x, y),
+                    if v >= threshold {
+                        Gray::WHITE
+                    } else {
+                        Gray::BLACK
+                    },
+                );
+            }
+        }
+        out
+    }
+}
+
+/// 8x8 ordered (Bayer) dithering matrix, normalised to 0..255.
+fn bayer_threshold(x: u32, y: u32) -> u32 {
+    const BAYER: [u32; 64] = [
+        0, 32, 8, 40, 2, 34, 10, 42, 48, 16, 56, 24, 50, 18, 58, 26, 12, 44, 4, 36, 14, 46, 6, 38,
+        60, 28, 52, 20, 62, 30, 54, 22, 3, 35, 11, 43, 1, 33, 9, 41, 51, 19, 59, 27, 49, 17, 57,
+        25, 15, 47, 7, 39, 13, 45, 5, 37, 63, 31, 55, 23, 61, 29, 53, 21,
+    ];
+    let idx = ((y % 8) * 8 + (x % 8)) as usize;
+    (BAYER[idx] * 4) + 2
+}
+
+/// A set of dirty rectangles, kept merged to avoid overlapping updates.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct DirtyRegions {
+    rects: Vec<Rect>,
+}
+
+impl DirtyRegions {
+    pub fn new() -> Self {
+        DirtyRegions { rects: Vec::new() }
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.rects.is_empty()
+    }
+
+    pub fn len(&self) -> usize {
+        self.rects.len()
+    }
+
+    pub fn rects(&self) -> &[Rect] {
+        &self.rects
+    }
+
+    /// Adds a rectangle, merging it with any overlapping existing rectangle.
+    ///
+    /// Merging is deliberate: the panel receives one waveform application over
+    /// a region, and overlapping rectangles would cause the controller to apply
+    /// the waveform twice in the overlap.
+    pub fn add(&mut self, r: Rect) {
+        if r.is_empty() {
+            return;
+        }
+        let mut merged = r;
+        let mut out: Vec<Rect> = Vec::with_capacity(self.rects.len());
+        for existing in self.rects.drain(..) {
+            if existing.intersects(&merged) {
+                merged = merged.union(&existing);
+            } else {
+                out.push(existing);
+            }
+        }
+        out.push(merged);
+        self.rects = out;
+    }
+
+    pub fn union_with(&mut self, other: &DirtyRegions) {
+        for r in &other.rects {
+            self.add(*r);
+        }
+    }
+
+    /// The bounding box of all regions.
+    pub fn bounds(&self) -> Rect {
+        let mut acc = Rect::EMPTY;
+        for r in &self.rects {
+            acc = acc.union(r);
+        }
+        acc
+    }
+
+    /// Total number of pixels covered (regions are disjoint after merging).
+    pub fn area(&self) -> u64 {
+        self.rects.iter().map(|r| r.area()).sum()
+    }
+
+    /// Removes regions fully contained in `other`.
+    pub fn subtract(&mut self, other: &DirtyRegions) {
+        let mut out = Vec::with_capacity(self.rects.len());
+        for r in &self.rects {
+            let mut remaining = *r;
+            for o in &other.rects {
+                if remaining.is_empty() {
+                    break;
+                }
+                let inter = remaining.intersection(o);
+                if inter.is_empty() {
+                    continue;
+                }
+                // Only handle the common case: the overlap covers a band, so we
+                // split the remainder into up to four rectangles.
+                remaining = subtract_rect(remaining, inter);
+            }
+            if !remaining.is_empty() {
+                out.push(remaining);
+            }
+        }
+        self.rects = out;
+    }
+}
+
+/// Subtracts `hole` from `r`, returning up to four disjoint rectangles.
+fn subtract_rect(r: Rect, hole: Rect) -> Rect {
+    // We only ever subtract a hole that is aligned to the same grid, and we
+    // conservatively return the largest remaining band. If the hole splits the
+    // rectangle in a complex way we fall back to the full rectangle minus the
+    // hole's vertical span, which is still correct (never over-covers).
+    if hole.right() <= r.x || hole.x >= r.right() || hole.bottom() <= r.y || hole.y >= r.bottom() {
+        return r;
+    }
+    let top = r.y;
+    let bottom = r.bottom();
+    let left = r.x;
+    let right = r.right();
+    if hole.y <= top && hole.bottom() >= bottom {
+        // Hole spans the full height: keep the left or right band.
+        if hole.x <= left {
+            return Rect::from_edges(hole.right(), top, right, bottom);
+        }
+        if hole.right() >= right {
+            return Rect::from_edges(left, top, hole.x, bottom);
+        }
+        return r; // hole is strictly inside: cannot split into one rect
+    }
+    if hole.x <= left && hole.right() >= right {
+        return Rect::from_edges(left, hole.bottom(), right, bottom);
+    }
+    r
+}
+
+/// What the application wants from a refresh.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RefreshIntent {
+    /// Latency-critical: cursor movement, menu flashes.
+    Interactive,
+    /// Balanced: scrolling text.
+    Fast,
+    /// Quality matters more than latency: page turns, diagrams.
+    Quality,
+    /// Force a full-panel refresh and reset the residual image.
+    Full,
+}
+
+/// The physical update mechanism that will be used.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RefreshMode {
+    /// Full-panel update with a full waveform. Clears residual images.
+    Full,
+    /// Partial update over a region with a partial waveform. Fast, but leaves
+    /// ghosting that accumulates.
+    Partial,
+    /// Two-level update. Fastest, lowest contrast, most ghosting.
+    FastMono,
+}
+
+/// The waveform table that a controller would apply for a given mode.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WaveformProfile {
+    /// Full update waveform (the panel is driven through all its levels).
+    Full,
+    /// Partial/du waveform that only pushes the pixels that changed.
+    Partial,
+    /// Fast two-level waveform.
+    Fast,
+}
+
+/// The residual image the panel is currently showing.
+///
+/// The scheduler needs this to decide whether a partial update is safe: a
+/// panel that has only ever seen partial updates accumulates ghosting, and at
+/// some point a full update is required regardless of what the application
+/// asked for.
+#[derive(Clone, PartialEq, Eq)]
+pub struct PanelState {
+    dims: Dimensions,
+    /// The tone the panel is believed to be showing.
+    pixels: Vec<Gray>,
+    /// Milliseconds since boot when the last full refresh happened.
+    last_full_refresh_ms: u64,
+    /// Number of partial refreshes since the last full refresh.
+    partial_refreshes_since_full: u32,
+    /// Refresh counter handed to the controller.
+    refresh_counter: u32,
+}
+
+impl fmt::Debug for PanelState {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("PanelState")
+            .field("dims", &self.dims)
+            .field("last_full_refresh_ms", &self.last_full_refresh_ms)
+            .field(
+                "partial_refreshes_since_full",
+                &self.partial_refreshes_since_full,
+            )
+            .field("refresh_counter", &self.refresh_counter)
+            .finish()
+    }
+}
+
+impl PanelState {
+    pub fn new(dims: Dimensions) -> Self {
+        let mut pixels = Vec::new();
+        pixels.resize(dims.area() as usize, Gray::WHITE);
+        PanelState {
+            dims,
+            pixels,
+            last_full_refresh_ms: 0,
+            partial_refreshes_since_full: 0,
+            refresh_counter: 0,
+        }
+    }
+
+    pub fn dims(&self) -> Dimensions {
+        self.dims
+    }
+
+    pub fn last_full_refresh_ms(&self) -> u64 {
+        self.last_full_refresh_ms
+    }
+
+    pub fn partial_refreshes_since_full(&self) -> u32 {
+        self.partial_refreshes_since_full
+    }
+
+    pub fn refresh_counter(&self) -> u32 {
+        self.refresh_counter
+    }
+
+    /// Tone of a panel pixel.
+    pub fn pixel(&self, p: Point) -> Option<Gray> {
+        if p.x >= self.dims.width || p.y >= self.dims.height {
+            return None;
+        }
+        self.pixels
+            .get(p.y as usize * self.dims.width as usize + p.x as usize)
+            .copied()
+    }
+
+    fn set_pixel(&mut self, p: Point, g: Gray) {
+        if p.x >= self.dims.width || p.y >= self.dims.height {
+            return;
+        }
+        let idx = p.y as usize * self.dims.width as usize + p.x as usize;
+        if let Some(slot) = self.pixels.get_mut(idx) {
+            *slot = g;
+        }
+    }
+}
+
+/// The result of scheduling a refresh.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RefreshPlan {
+    pub mode: RefreshMode,
+    pub waveform: WaveformProfile,
+    /// Region the panel should be driven over.
+    pub region: Rect,
+    /// Number of pixels that actually differ from the residual image.
+    pub changed_pixels: u64,
+    /// Number of pixels the panel will be driven over.
+    pub driven_pixels: u64,
+    /// Estimated physical refresh time in milliseconds.
+    pub estimated_ms: u32,
+    /// Whether the plan escalates to a full refresh against the application's
+    /// intent (because ghosting accumulated or the request asked for it).
+    pub escalated_to_full: bool,
+}
+
+/// Scheduling policy for the E-Ink refresh scheduler.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SchedulerPolicy {
+    /// Maximum number of partial refreshes before a full refresh is forced.
+    pub max_partials_before_full: u32,
+    /// Maximum age of the residual image before a full refresh is forced.
+    pub max_residual_age_ms: u64,
+    /// Above this number of changed pixels a partial update stops paying off.
+    pub partial_update_pixel_threshold: u64,
+    /// Rough full-panel refresh time for the panel class.
+    pub full_refresh_ms: u32,
+    /// Rough partial refresh time for the panel class.
+    pub partial_refresh_ms: u32,
+    /// Rough fast-mono refresh time for the panel class.
+    pub fast_refresh_ms: u32,
+}
+
+impl Default for SchedulerPolicy {
+    fn default() -> Self {
+        SchedulerPolicy {
+            max_partials_before_full: 12,
+            max_residual_age_ms: 30_000,
+            partial_update_pixel_threshold: 120_000,
+            full_refresh_ms: 1_200,
+            partial_refresh_ms: 180,
+            fast_refresh_ms: 90,
+        }
+    }
+}
+
+/// Decides how a frame should be pushed to the panel.
+#[derive(Debug, Clone, Copy)]
+pub struct RefreshScheduler {
+    policy: SchedulerPolicy,
+}
+
+impl Default for RefreshScheduler {
+    fn default() -> Self {
+        RefreshScheduler::new(SchedulerPolicy::default())
+    }
+}
+
+impl RefreshScheduler {
+    pub fn new(policy: SchedulerPolicy) -> Self {
+        RefreshScheduler { policy }
+    }
+
+    pub fn policy(&self) -> &SchedulerPolicy {
+        &self.policy
+    }
+
+    /// Compares `desired` against the panel's residual image and produces a
+    /// refresh plan.
+    ///
+    /// `now_ms` is a monotonic millisecond counter supplied by the caller; the
+    /// scheduler never reads a clock itself, which keeps it testable and
+    /// free of platform dependencies.
+    pub fn plan(
+        &self,
+        panel: &PanelState,
+        desired: &Frame,
+        intent: RefreshIntent,
+        now_ms: u64,
+    ) -> RefreshPlan {
+        let diff = diff_regions(panel, desired);
+        let bounds = desired.dims().bounds();
+        let changed_pixels = diff.area();
+
+        let residual_age = now_ms.saturating_sub(panel.last_full_refresh_ms);
+        let ghosting_pressure = panel.partial_refreshes_since_full
+            >= self.policy.max_partials_before_full
+            || residual_age >= self.policy.max_residual_age_ms;
+
+        let (mut mode, mut waveform) = match intent {
+            RefreshIntent::Full => (RefreshMode::Full, WaveformProfile::Full),
+            RefreshIntent::Interactive => (RefreshMode::FastMono, WaveformProfile::Fast),
+            RefreshIntent::Fast => (RefreshMode::Partial, WaveformProfile::Partial),
+            RefreshIntent::Quality => (RefreshMode::Full, WaveformProfile::Full),
+        };
+
+        let mut escalated_to_full = false;
+
+        // Escalation to a full refresh.
+        //
+        // `Quality` already maps to a full refresh above, so only the
+        // pressure-based escalations remain here.
+        if mode != RefreshMode::Full {
+            if ghosting_pressure {
+                mode = RefreshMode::Full;
+                waveform = WaveformProfile::Full;
+                escalated_to_full = true;
+            } else if changed_pixels > self.policy.partial_update_pixel_threshold {
+                // Too much changed to bother with a partial waveform.
+                mode = RefreshMode::Full;
+                waveform = WaveformProfile::Full;
+                escalated_to_full = true;
+            }
+        }
+
+        let region = match mode {
+            RefreshMode::Full => bounds,
+            _ => diff.bounds(),
+        };
+
+        let driven_pixels = match mode {
+            RefreshMode::Full => bounds.area(),
+            _ => region.area(),
+        };
+
+        let estimated_ms = match mode {
+            RefreshMode::Full => self.policy.full_refresh_ms,
+            RefreshMode::Partial => self.policy.partial_refresh_ms,
+            RefreshMode::FastMono => self.policy.fast_refresh_ms,
+        };
+
+        RefreshPlan {
+            mode,
+            waveform,
+            region,
+            changed_pixels,
+            driven_pixels,
+            estimated_ms,
+            escalated_to_full,
+        }
+    }
+
+    /// Applies a completed refresh to the panel state.
+    pub fn commit(&self, panel: &mut PanelState, desired: &Frame, plan: &RefreshPlan, now_ms: u64) {
+        match plan.mode {
+            RefreshMode::Full => {
+                panel.last_full_refresh_ms = now_ms;
+                panel.partial_refreshes_since_full = 0;
+            }
+            _ => {
+                panel.partial_refreshes_since_full =
+                    panel.partial_refreshes_since_full.saturating_add(1);
+            }
+        }
+        panel.refresh_counter = panel.refresh_counter.wrapping_add(1);
+        for y in 0..desired.dims().height {
+            for x in 0..desired.dims().width {
+                let p = Point::new(x, y);
+                if let Some(g) = desired.get(p) {
+                    panel.set_pixel(p, g);
+                }
+            }
+        }
+    }
+}
+
+/// Computes the regions in which `desired` differs from `panel`.
+pub fn diff_regions(panel: &PanelState, desired: &Frame) -> DirtyRegions {
+    let mut out = DirtyRegions::new();
+    // Coalesce per scanline to keep the region count small: a text change
+    // typically affects a handful of contiguous runs per line.
+    let mut run_start: Option<u32> = None;
+    for y in 0..desired.dims().height {
+        let mut run = None;
+        for x in 0..desired.dims().width {
+            let p = Point::new(x, y);
+            let a = panel.pixel(p).unwrap_or(Gray::WHITE);
+            let b = desired.get(p).unwrap_or(Gray::WHITE);
+            let differs = a != b;
+            match (run, differs) {
+                (None, true) => run = Some(x),
+                (Some(s), false) => {
+                    out.add(Rect::from_edges(s, y, x, y + 1));
+                    run = None;
+                }
+                _ => {}
+            }
+        }
+        if let Some(s) = run {
+            out.add(Rect::from_edges(s, y, desired.dims().width, y + 1));
+        }
+        let _ = &mut run_start;
+        run_start = None;
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn panel() -> PanelState {
+        PanelState::new(Dimensions::new(600, 800))
+    }
+
+    #[test]
+    fn frame_roundtrip() {
+        let mut f = Frame::new(Dimensions::new(4, 4), PixelFormat::Gray4);
+        f.set(Point::new(0, 0), Gray::BLACK);
+        f.set(Point::new(3, 3), Gray::MID);
+        assert_eq!(f.get(Point::new(0, 0)), Some(Gray::BLACK));
+        assert_eq!(f.get(Point::new(3, 3)), Some(Gray::MID));
+        assert_eq!(f.get(Point::new(9, 9)), None);
+    }
+
+    #[test]
+    fn mono1_packing_is_correct() {
+        let mut f = Frame::new(Dimensions::new(9, 1), PixelFormat::Mono1);
+        // A fresh framebuffer is black; fill it white so the packed bits can
+        // be checked unambiguously.
+        f.fill(Gray::WHITE);
+        f.set(Point::new(0, 0), Gray::BLACK);
+        assert_eq!(f.get(Point::new(0, 0)), Some(Gray::BLACK));
+        assert_eq!(f.get(Point::new(1, 0)), Some(Gray::WHITE));
+        // 9 pixels -> 2 bytes; the 9th pixel lives in the second byte.
+        assert_eq!(f.data().len(), 2);
+        assert_eq!(f.get(Point::new(8, 0)), Some(Gray::WHITE));
+        f.set(Point::new(8, 0), Gray::BLACK);
+        assert_eq!(f.get(Point::new(8, 0)), Some(Gray::BLACK));
+        assert_eq!(f.get(Point::new(7, 0)), Some(Gray::WHITE));
+    }
+
+    #[test]
+    fn dirty_regions_merge_overlaps() {
+        let mut d = DirtyRegions::new();
+        d.add(Rect::new(0, 0, 10, 10));
+        d.add(Rect::new(5, 5, 10, 10));
+        assert_eq!(d.len(), 1);
+        assert_eq!(d.bounds(), Rect::new(0, 0, 15, 15));
+    }
+
+    #[test]
+    fn diff_finds_changed_pixels() {
+        let p = panel();
+        let mut f = Frame::new(Dimensions::new(600, 800), PixelFormat::Gray4);
+        f.fill(Gray::WHITE);
+        f.fill_rect(Rect::new(10, 10, 5, 5), Gray::BLACK);
+        let d = diff_regions(&p, &f);
+        assert_eq!(d.area(), 25);
+    }
+
+    #[test]
+    fn scheduler_plans_partial_for_small_change() {
+        let p = panel();
+        let mut f = Frame::new(Dimensions::new(600, 800), PixelFormat::Gray4);
+        f.fill(Gray::WHITE);
+        f.fill_rect(Rect::new(100, 100, 4, 4), Gray::BLACK);
+        let s = RefreshScheduler::default();
+        let plan = s.plan(&p, &f, RefreshIntent::Fast, 1000);
+        assert_eq!(plan.mode, RefreshMode::Partial);
+        assert_eq!(plan.changed_pixels, 16);
+        assert!(!plan.escalated_to_full);
+    }
+
+    #[test]
+    fn scheduler_escalates_after_ghosting_pressure() {
+        let mut p = panel();
+        let mut f = Frame::new(Dimensions::new(600, 800), PixelFormat::Gray4);
+        f.fill(Gray::WHITE);
+        f.fill_rect(Rect::new(100, 100, 4, 4), Gray::BLACK);
+        let s = RefreshScheduler::default();
+        // Commit many partial refreshes.
+        for i in 0..12 {
+            let plan = s.plan(&p, &f, RefreshIntent::Fast, 1000 + i);
+            s.commit(&mut p, &f, &plan, 1000 + i);
+        }
+        assert!(p.partial_refreshes_since_full() >= 12);
+        let plan = s.plan(&p, &f, RefreshIntent::Fast, 2000);
+        assert_eq!(plan.mode, RefreshMode::Full);
+        assert!(plan.escalated_to_full);
+    }
+
+    #[test]
+    fn quality_intent_forces_full() {
+        let p = panel();
+        let f = Frame::new(Dimensions::new(600, 800), PixelFormat::Gray4);
+        let s = RefreshScheduler::default();
+        let plan = s.plan(&p, &f, RefreshIntent::Quality, 0);
+        assert_eq!(plan.mode, RefreshMode::Full);
+        assert_eq!(plan.waveform, WaveformProfile::Full);
+    }
+
+    #[test]
+    fn commit_updates_residual_image() {
+        let mut p = panel();
+        let mut f = Frame::new(Dimensions::new(600, 800), PixelFormat::Gray4);
+        f.fill(Gray::WHITE);
+        f.fill_rect(Rect::new(5, 5, 2, 2), Gray::BLACK);
+        let s = RefreshScheduler::default();
+        let plan = s.plan(&p, &f, RefreshIntent::Fast, 0);
+        s.commit(&mut p, &f, &plan, 0);
+        assert_eq!(p.pixel(Point::new(5, 5)), Some(Gray::BLACK));
+        let d = diff_regions(&p, &f);
+        assert!(d.is_empty());
+    }
+}
