@@ -848,6 +848,33 @@ mod tests {
     }
 
     #[test]
+    fn epub_is_explicitly_unsupported_not_silently_empty() {
+        // The EPUB parser is not implemented yet. It must fail loudly rather
+        // than return an empty document, which would look like a parsed book.
+        let err = parse(b"PK\x03\x04", Format::Epub).unwrap_err();
+        assert!(matches!(err, ParseError::Unsupported(_)), "got {err:?}");
+        assert!(parse(b"", Format::Epub).is_err());
+    }
+
+    #[test]
+    fn unknown_format_is_rejected() {
+        assert!(matches!(
+            parse(b"x", Format::Unknown).unwrap_err(),
+            ParseError::InvalidFormat(_)
+        ));
+    }
+
+    #[test]
+    fn oversized_input_is_rejected_before_parsing() {
+        // The size guard runs before any parsing work.
+        let big = vec![b'x'; MAX_INPUT + 1];
+        assert!(matches!(
+            parse(&big, Format::PlainText).unwrap_err(),
+            ParseError::LimitExceeded { .. }
+        ));
+    }
+
+    #[test]
     fn json_document_shape() {
         let doc = parse_json(
             b"{\"title\":\"Book\",\"sections\":[{\"title\":\"Ch1\",\"text\":\"Hello\"}]}",

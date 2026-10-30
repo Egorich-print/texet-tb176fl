@@ -19,5 +19,9 @@ Heavy browser on server; device gets tiles + structured text runs. Protocol: see
 Uses MuPDF + own LuaJIT widgets; GPL-3.0. Reusable: incremental redraw, partial refresh scheduling. See KOREADER-COMPARISON.md.
 
 ## Budgets
+**REFERENCE-PLATFORM DATA, NOT THIS DEVICE:** the figures below come from an RK28xx-class
+reference with ~512 MB DDR — the teXet TB-176FL is an **RK2918 with 128 MB** (see
+`docs/research/BROWSER-FEASIBILITY.md` for the device budget).
+
 RK28xx ~512 MB DDR; OS/runtime ~120 MB; app usable ~196–256 MB; browser app ≤96 MB peak (tile cache 40, DOM/layout 24, shaping 8, net 16, overhead 8). CPU 1 GHz A8: layout 60–120 ms/page.
 Blocker: device-side TLS unproven; keep server on LAN/VPN or terminate TLS at gateway. UNKNOWN exact DRAM size.

@@ -15,7 +15,7 @@ are **not** recovered from the image.
 
 | Block | Evidence in image | Status of base address |
 |---|---|---|
-| UART (`ttyS1`, 115200n8) | console in CMDLINE; `rk29` path strings | base `0x11000000` = PROVISIONAL only (E-049); label `RK29_UART0_BASE_PROVISIONAL` in kernel source |
+| UART (`ttyS1`, 115200n8n) | console in CMDLINE; `rk29` path strings | base `0x11000000` = PROVISIONAL only (E-049); label `RK29_UART0_BASE_PROVISIONAL` in kernel source |
 | GPIO controller (7 banks A..G) | `rk29_gpio_irq_setup` (offset `0x4c18ad`) | base UNKNOWN (E-048) |
 | I2C controllers (`rk29_i2c.0`, `.1`) | kernel strings | base UNKNOWN |
 | SPI (panel/LUT path?) | not directly evidenced beyond LUT init strings | base UNKNOWN |

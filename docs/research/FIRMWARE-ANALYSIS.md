@@ -37,7 +37,7 @@ Rockchip RK2918 (`rk29sdk` / machine `2929` / NAND `rk29xxnand`). Evidence:
 - `FIRMWARE_VER` `1.0.1` (file named v1.0, internal 1.0.1)
 - `ATAG` `0x60000800`, `KERNEL_IMG` `0x60408000`, `WAV_ADDR` `0x6be00000`, `CHECK_MASK` `0x80`
 - `COMBINATION_KEY` `0,6,A,1,0` (A = Android-style partition set)
-- Console `ttyS1`, `115200n8`, `init=/init`, initrd `0x62000000,0x800000` (8 MiB)
+- Console `ttyS1`, `115200n8n`, `init=/init`, initrd `0x62000000,0x800000` (8 MiB)
 - 10 partitions: misc/kernel/boot/recovery/backup/cache/userdata/kpanic/system/user (see MEMORY-MAP.md).
 
 ## Carved artefacts (tools/firmware-extract/extract_firmware.py, signature-driven, never executes)

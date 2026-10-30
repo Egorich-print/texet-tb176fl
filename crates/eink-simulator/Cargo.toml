@@ -8,7 +8,10 @@ authors.workspace = true
 description = "Host-side E-Ink panel simulator with a synthetic ghosting model"
 
 [features]
-default = ["std"]
+# `no_std` by default, like every other crate in the firmware path: the
+# simulator must be buildable for the bare-metal target. Host tools opt in
+# to `std` explicitly.
+default = []
 std = ["texet-common/std", "texet-eink-core/std", "texet-eink-compositor/std"]
 
 [dependencies]

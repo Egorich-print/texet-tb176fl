@@ -68,7 +68,7 @@ All values below are read **verbatim** from the `PARMw` parameter block at
 | `E-024` | `WAV_ADDR` | `0x6be00000` — **E-Ink waveform/LUT address** |
 | `E-025` | `CHECK_MASK` | `0x80` |
 | `E-026` | `COMBINATION_KEY` | `0,6,A,1,0` — Rockchip layout key, `A` = Android-style partition set |
-| `E-027` | Console | `ttyS1`, `115200n8` — UART1, 115200 baud, 8 data bits, no parity, 1 stop bit |
+| `E-027` | Console | `ttyS1`, `115200n8n` — UART1, 115200 baud, 8 data bits, no parity, 1 stop bit |
 | `E-028` | Initrd | `0x62000000`, length `0x800000` (8 MiB) |
 | `E-029` | RAM base | `0x60000000` (from the kernel/ATAG addresses; RAM size 128 MB is `CORROBORATED`, not read from the image) |
 

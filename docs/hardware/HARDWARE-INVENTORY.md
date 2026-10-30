@@ -25,7 +25,7 @@ Image-derived claims cite `SRC-IMG` (sha256 `1804e8b4…884665c`) or offset.
 | GPU / 3D | Vivante Galcore | VERIFIED | `galcore.baseAddress` runtime param (offset `0x4499f1`) |
 | USB | DWC OTG (`dwc_otg`) | VERIFIED | driver strings (offset `0x447a05`) |
 | Kernel build | Linux 2.6.32.27, 2014-01-23, gcc 4.4.0, #1870 PREEMPT | VERIFIED | kernel banner (E-006, E-007) |
-| Boot console | `ttyS1` @ 115200n8 (UART1) | VERIFIED | `PARMw` CMDLINE (E-027) |
+| Boot console | `ttyS1` @ 115200n8nn (UART1) | VERIFIED | `PARMw` CMDLINE (E-027) |
 | NAND storage unit | ~512-byte sectors for partition numbers | CORROBORATED | `research/boot/FLASH-PARTITION-MAP.md` |
 | Battery | voltage + NTC temperature (in EPD path) | INFERRED | `ntc temperature = %d` (offset `0x4d9448`) |
 | E-Ink LUT | either NAND or SPI flash; both init strings present | UNKNOWN | `epd_lut_from_nand_init`, `epd_lut_from_spi_init` |

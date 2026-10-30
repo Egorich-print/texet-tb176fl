@@ -40,7 +40,7 @@ The repository holds three kinds of artefacts:
 * Wi-Fi: RTL8188EU USB dongle (corroborated, `E-045`).
 * Touch: CYTTSP Cypress (corroborated, `E-046`).
 * PMIC: TPS65185 (corroborated, `E-047`).
-* UART console: `ttyS1`, `115200n8` (`E-027`).
+* UART console: `ttyS1`, `115200n8n` (`E-027`).
 * Factory image: Rockchip RKFW container, sha256
   `1804e8b441945b903fc1889c8f8076f98cf1f247647746cf773b7976b884665c`
   (`E-001`).

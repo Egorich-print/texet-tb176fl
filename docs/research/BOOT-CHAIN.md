@@ -11,7 +11,7 @@ Source: `research/boot/BOOT-CHAIN.md`, `research/boot/FLASHING-PROCEDURE.md`,
 4. Loader pulls the Android bootloader/kernel from `boot`/`system` partitions, starts
    **kernel** Linux 2.6.32.27, cmdline shown below.
 5. Kernel mounts rootfs/ramdisk (`init=/init`, `initrd=0x62000000,0x800000`), launches Android init, then HW services (E-Ink, input, etc).
-6. UART console `ttyS1` @ 115200n8 carries the boot log — the probe point for everything.
+6. UART console `ttyS1` @ 115200n8nn carries the boot log — the probe point for everything.
 
 ## Kernel command line (from PARMw)
 

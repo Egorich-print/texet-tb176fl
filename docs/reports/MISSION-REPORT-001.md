@@ -37,7 +37,7 @@ than a plan:
 * **74 documents / ~4000 lines** of research and engineering documentation,
   every hardware claim anchored to an evidence ID.
 
-**56 host tests pass, 0 fail. Clippy: 0 errors, 0 warnings.**
+**60 host tests pass, 0 fail. Clippy: 0 errors, 0 warnings.**
 
 The central honesty constraint held: **no part of this has run on a physical
 teXet**, and nothing in the repository claims otherwise. The RK2918 register
@@ -207,13 +207,14 @@ one. It never executes anything it extracts, and it emits
 | Command | Exit | Result |
 |---|---|---|
 | `cargo build` | 0 | Clean, no warnings |
-| `cargo test` | 0 | **56 passed, 0 failed** |
+| `cargo test --workspace` | 0 | **60 passed, 0 failed** |
 | `cargo clippy --workspace --all-targets` | 0 | **0 warnings, 0 errors** |
 | `cd firmware/kernel && cargo build --release --target armv7a-none-eabihf` | 0 | ARM ELF, **80 024 bytes** |
 | `scripts/run-qemu-smoke.sh` | 0 | **PASS** — 12/12 milestones in order, `TB176FL_BOOT_OK` |
 | `cargo run -p simulator-cli -- tests/fixtures/sample.md --format md --ascii --scale 2` | 0 | Renders; partial refresh, 12 700 changed px, 180 ms modelled |
 | `tools/firmware-extract/extract_firmware.py` | 0 | 2 kernels, 2 ramdisks, 2 cpio, 232 ELF, 10 partitions |
 | `pnpm build` (desktop companion) | 0 | 118 modules, `dist/` produced |
+| `scripts/check-firmware-portability.sh` | 0 | **PASS** — every firmware crate and the kernel build `no_std` for ARMv7-A |
 | `cargo check -p desktop-companion` | 0 | Backend compiles against the domain crates |
 
 ### Three bugs found by actually running the kernel
@@ -233,7 +234,7 @@ one. It never executes anything it extracts, and it emits
 
 | Layer | Count | Result |
 |---|---|---|
-| Host unit tests | **56** | 56 passed, 0 failed, 0 ignored |
+| Host unit tests | **60** | 60 passed, 0 failed, 0 ignored |
 | Doc tests | 0 | — |
 | Kernel QEMU smoke | 1 script | PASS (asserts 12 milestones in order + sentinel) |
 | Clippy | — | 0 warnings, 0 errors |

@@ -13,7 +13,7 @@ Source: `docs/MISSION-STATE.md` §6, `research/boot/BOOT-CHAIN.md`,
    `rockusb` driver (Win2000–Win7, x86/x64), Upgrade Tool 1.5, Russian manual PDF.
 3. Set up a Windows or Linux PC for Rockchip tools (rockusb driver needs Win/Win7 era driver;
    no macOS driver in repo).
-4. Confirm the UART leads are accessible at console `ttyS1` (115200n8) — inspect PCB/ribbons.
+4. Confirm the UART leads are accessible at console `ttyS1` (115200n8n) — inspect PCB/ribbons.
    Capture with a 3.3 V UART adapter; **verify logic levels before connecting**.
 
 ## Phase 1 — Read-only on-stock (no writes)

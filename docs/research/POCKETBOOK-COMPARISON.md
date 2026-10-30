@@ -20,7 +20,7 @@ an *architecture* reference for Linux-on-e-reader integration only (EVIDENCE-IND
 | E-Ink | `/dev/graphics/fb0` + `requestEpdMode` ioctl; rk29 EBC engine | sunxi DEBE/TCON0, kernel EPDC | teXet E-040; PocketBook (public, different SoC) |
 | Network | RTL8188EU (USB) (CORROBORATED) | varies | E-045 |
 | GPU | Vivante Galcore | (model-dependent) | teXet HARDWARE-INVENTORY |
-| Console | `ttyS1` @ 115200n8 | model-dependent | E-027 |
+| Console | `ttyS1` @ 115200n8nn | model-dependent | E-027 |
 
 ## What is transferable (design only)
 

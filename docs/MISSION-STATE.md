@@ -89,7 +89,7 @@ PocketBook A13 material is an *architecture* reference only.
 | `firmware/kernel` | ARMv7 bare-metal kernel | QEMU smoke test |
 | `apps/simulator-cli` | host reader + simulator | runs |
 
-**Host test suite: 49 tests, 0 failures** (as of this writing).
+**Host test suite: 60 tests, 0 failures** (as of this writing).
 
 ### 3.5 Verified behaviour
 
@@ -199,8 +199,9 @@ See `docs/adr/` for the full set. The load-bearing ones:
 | Gate | Command | Result |
 |---|---|---|
 | Host build | `cargo build` | pass, no warnings |
-| Host tests | `cargo test` | **49 passed, 0 failed** |
-| Kernel build | `cargo build --release --target armv7a-none-eabihf` | pass, 80 024-byte ARM ELF |
+| Host tests | `cargo test --workspace` | **60 passed, 0 failed** |
+| Kernel build | `cd firmware/kernel && cargo build --release --target armv7a-none-eabihf` | pass, 80 024-byte ARM ELF |
+| Firmware portability | `scripts/check-firmware-portability.sh` | **PASS** — all firmware crates + kernel build `no_std` for ARMv7-A |
 | QEMU smoke | `scripts/run-qemu-smoke.sh` | **PASS**, 12/12 milestones in order |
 | Simulator CLI | `cargo run -p simulator-cli -- tests/fixtures/sample.md --ascii` | renders; partial refresh, 13 012 changed pixels |
 | Firmware extract | `tools/firmware-extract/extract_firmware.py` | 2 kernels, 2 ramdisks, 2 cpio, 232 ELF |

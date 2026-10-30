@@ -86,3 +86,19 @@ Re-derives 2 kernels, 2 ramdisks, 2 cpio, ~232 ELF. Do not run against anything 
 - EPUB parser is a stub; networking has no TCP/IP stack.
 
 Cross-ref: `docs/development/TOOLCHAIN.md`, `docs/development/TESTING.md`.
+
+## Firmware portability gate
+
+```bash
+scripts/check-firmware-portability.sh
+```
+
+Builds every crate on the firmware path — and the kernel, including the
+provisional `rk2918` board package — for `armv7a-none-eabihf` with
+`no_std`. This is what keeps the hardware-independent core genuinely
+hardware-independent: if a crate in `crates/` reaches for `std` or picks up
+a host-only dependency, the gate fails.
+
+The host-only tools (`apps/desktop-companion`, `apps/simulator-cli`) are
+deliberately excluded from that list — they are `std` programs and must never
+be linked into the firmware.

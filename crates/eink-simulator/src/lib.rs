@@ -253,6 +253,24 @@ mod tests {
     }
 
     #[test]
+    fn ghosting_coefficients_are_pinned() {
+        // These coefficients are deliberately hand-tuned placeholders, not a
+        // physical model. They are pinned here so that changing them is an
+        // explicit, visible act rather than a silent behaviour change.
+        let g = GhostingModel::default();
+        assert_eq!(g.full_residue, 0.02);
+        assert_eq!(g.partial_residue, 0.35);
+        assert_eq!(g.fast_residue, 0.55);
+        // A full refresh must clear the residue best, a fast refresh worst.
+        assert!(g.full_residue < g.partial_residue);
+        assert!(g.partial_residue < g.fast_residue);
+        // All three are fractions.
+        for v in [g.full_residue, g.partial_residue, g.fast_residue] {
+            assert!((0.0..=1.0).contains(&v));
+        }
+    }
+
+    #[test]
     fn pgm_has_valid_header() {
         let dims = Dimensions::new(4, 3);
         let panel = SimulatedPanel::new(dims);
