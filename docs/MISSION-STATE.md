@@ -36,6 +36,28 @@ PocketBook A13 material is an *architecture* reference only.
 
 ---
 
+## 2b. Correction after the owner's review (2026-10-30)
+
+The review of the first pass caught two overclaims. Both were investigated
+against the image and **both were real**:
+
+1. **The image contains a second configuration document** that the first pass
+   missed — the Rockchip `RKAF` package descriptor at offset `0x2ae40`, with
+   its own `MACHINE_INFO`, `RAM` and `PARTITIONS` sections. It is now parsed
+   by the extractor and emitted as `RKAF.json`.
+2. **The SoC is identified at family level, not at part level.** The loader
+   header's `emSupportChip` is `0x50` = `RK29_DEVICE` — RK29xx, with no
+   sub-chip selector. "RK2918" is now `INFERRED`, not `CORROBORATED`.
+3. **The RAM figure is now stronger, not weaker**: 128 MiB at `0x60000000` is
+   `VERIFIED` (`BEGIN RAM size=128`), which makes the review's `WAV_ADDR`
+   arithmetic decisive — `0x6be00000` is 62 MiB *past* the end of DRAM, so it
+   cannot be a DRAM address on this configuration.
+4. **The physical NAND part is `UNKNOWN`**: the image carries both
+   `mtd_id=rk28xxnand` and `mtdparts=rk29xxnand`, which are driver-family
+   names, not a part number.
+
+Details: `research/rk29-reference/P0-FACTORY-EVIDENCE.md`.
+
 ## 3. Completed work
 
 ### 3.1 Environment and workspace
@@ -125,14 +147,25 @@ Cortex-A8 machine.
 
 ---
 
+## 3b. Handoff
+
+A self-contained handoff for a different model in a different application
+lives at **`docs/HANDOFF.md`**. It repeats the corrected facts, the operating
+rules, the environment traps and the next steps, so no prior conversation
+context is required. The detailed next-mission brief is
+**`docs/MISSION-002-BRIEF.md`**.
+
 ## 4. Active tasks
 
 | Task | Owner | State |
 |---|---|---|
-| A07 redo — VPU / AV1 feasibility | worker | running |
-| Architecture / ADR / development docs | worker | running |
-| Hardware / research doc consolidation | worker | running |
-| Tauri + Svelte companion (real views) | worker | running |
+| A07 redo — VPU / AV1 feasibility | worker | done (`research/media/`) |
+| Architecture / ADR / development docs | worker | done |
+| Hardware / research doc consolidation | worker | done |
+| Tauri + Svelte companion (real views) | worker | done (written by the lead) |
+| Independent audit | verifier | done — PASS, 0 Critical / 0 Major / 5 Minor, all resolved |
+| P0 re-check after the owner's review | lead | done — `research/rk29-reference/` |
+| MISSION-002 (P0→P4) | — | ready to run — `docs/MISSION-002-BRIEF.md` |
 
 ---
 

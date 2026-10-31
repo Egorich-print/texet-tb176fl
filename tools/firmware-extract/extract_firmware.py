@@ -212,6 +212,127 @@ def parse_boot_entry(mm: mmap.mmap) -> dict[str, Any]:
     }
 
 
+
+# --- RKAF (Rockchip Android Firmware) package descriptor --------------------
+
+SIG_RKAF = b"RKAF"
+
+
+def _parse_kv_sections(mm: mmap.mmap, start: int, end: int) -> dict:
+    """Parse the ``BEGIN <SECTION>`` / ``key=value`` / ``END`` text blocks."""
+    blob = mm[start:end]
+    sections: dict[str, dict[str, str]] = {}
+    current: str | None = None
+    for raw in blob.split(b"\n"):
+        line = raw.strip().decode("latin1", "replace")
+        if line.startswith("BEGIN "):
+            current = line[6:].strip()
+            sections.setdefault(current, {})
+            continue
+        if line == "END":
+            current = None
+            continue
+        if current is None or "=" not in line:
+            continue
+        key, _, val = line.partition("=")
+        sections[current][key.strip()] = val.strip()
+    return sections
+
+
+def parse_rkaf(mm: mmap.mmap) -> dict | None:
+    """Locate and decode the ``RKAF`` package descriptor.
+
+    The RKAF block is the Rockchip update-package descriptor. It carries a
+    second, independent statement of the machine identity, the DRAM window
+    and the partition table. It is easy to miss it and easy to confuse it
+    with the ``PARMw`` parameter block: they are **different** documents and
+    they can disagree (and on this device they do).
+    """
+    off = mm.find(SIG_RKAF)
+    if off < 0:
+        return None
+
+    # The header holds three NUL-terminated strings: machine model, machine
+    # id and manufacturer. They are located by scanning rather than by fixed
+    # offsets, because their padding is not uniform.
+    header = mm[off:off + 0x100]
+    head_strings = []
+    i = 0x08  # skip magic + the following u32
+    while i < 0xC0:
+        j = header.find(b"\x00", i)
+        if j < 0:
+            break
+        chunk = header[i:j]
+        if chunk and all(32 <= b < 127 for b in chunk):
+            head_strings.append({"offset": off + i, "value": chunk.decode("ascii")})
+        i = j + 1
+        while i < 0xC0 and header[i] == 0:
+            i += 1
+
+    # The textual sections live further on; search for the first marker.
+    sect_off = mm.find(b"BEGIN MACHINE_INFO", off)
+    sections = {}
+    if sect_off >= 0:
+        sections = _parse_kv_sections(mm, sect_off, min(sect_off + 0x4000, len(mm)))
+
+    # The partition list: "name offset:size[:flags]" lines under PARTITIONS.
+    partitions = []
+    part_off = mm.find(b"BEGIN PARTITIONS", off)
+    if part_off >= 0:
+        end_off = mm.find(b"END", part_off)
+        blob = mm[part_off:end_off if end_off > 0 else part_off + 0x2000]
+        lines = blob.split(b"\n")
+        for idx, raw in enumerate(lines):
+            line = raw.strip().decode("latin1", "replace")
+            if not line or line.startswith("#") or ":" not in line:
+                continue
+            head = line.split(":")
+            if len(head) < 2:
+                continue
+            name = head[0].strip()
+            try:
+                poff = int(head[1], 16)
+                psize = int(head[2], 16) if len(head) > 2 else None
+            except ValueError:
+                continue
+            partitions.append({
+                "name": name,
+                "offset": hex(poff),
+                "size": hex(psize) if psize is not None else None,
+                "flags": head[3] if len(head) > 3 else "",
+            })
+
+    # The loader filename identifies the bootloader generation.
+    loader = None
+    idx = mm.find(b"../tools/RK29", off)
+    if idx < 0:
+        idx = mm.find(b"Loader", off)
+    if idx >= 0:
+        end = mm.find(b"\x00", idx)
+        loader = mm[idx:end].decode("latin1", "replace")
+
+    ram = sections.get("RAM", {})
+    ram_parsed = {}
+    for key in ("base_addr", "atag_addr", "krnl_addr"):
+        if key in ram:
+            try:
+                ram_parsed[key] = hex(int(ram[key], 16))
+            except ValueError:
+                ram_parsed[key] = ram[key]
+    if "size" in ram:
+        ram_parsed["size_mb"] = int(ram["size"], 0)
+
+    return {
+        "offset": off,
+        "header_strings": head_strings,
+        "machine_info": sections.get("MACHINE_INFO", {}),
+        "ram": ram_parsed,
+        "partitions": partitions,
+        "mtd_id": sections.get("PARTITIONS", {}).get("mtd_id"),
+        "loader_file": loader,
+    }
+
+
 # --- Carving ----------------------------------------------------------------
 
 def carve_kernel(mm: mmap.mmap, banner_off: int, search_back: int = 0x20000) -> tuple[int, int]:
@@ -261,6 +382,7 @@ def main() -> int:
 
         rkfw = parse_rkfw_header(mm)
         boot = parse_boot_entry(mm)
+        rkaf = parse_rkaf(mm)
         param = parse_parameter_block(mm)
         params = param[0] if param else {}
         param_off = param[1] if param else None
@@ -415,6 +537,10 @@ def main() -> int:
             out.write("\n## Combination key\n\n")
             out.write(f"`{params.get('COMBINATION_KEY', '(not found)')}`\n")
 
+        if rkaf:
+            with open(os.path.join(args.outdir, "RKAF.json"), "w", encoding="utf-8") as out:
+                json.dump(rkaf, out, indent=2, ensure_ascii=False)
+
         # --- manifest ---
         manifest = {
             "source": {
@@ -429,6 +555,7 @@ def main() -> int:
             },
             "rkfw_header": rkfw,
             "usbplug_loader_entry": boot,
+            "rkaf_package_descriptor": rkaf,
             "parameter_block": {
                 "offset": param_off,
                 "params": params,
@@ -445,6 +572,13 @@ def main() -> int:
 
         print(f"source sha256      : {src_sha}")
         print(f"rkfw header        : {rkfw.get('format_version')} / entries field {rkfw.get('entry_count_field_0x28')}")
+        if rkaf:
+            ram = rkaf.get("ram", {})
+            mi = rkaf.get("machine_info", {})
+            print(f"rkaf descriptor    : {rkaf.get('header_strings')}")
+            print(f"rkaf machine_info  : {mi}")
+            print(f"rkaf ram           : {ram}")
+            print(f"rkaf mtd_id        : {rkaf.get('mtd_id')}  loader={rkaf.get('loader_file')}")
         print(f"parameter block    : 0x{param_off:x} ({len(params)} keys)")
         print(f"partitions         : {len(parts)}")
         print(f"kernel banners     : {len(kernels)}")

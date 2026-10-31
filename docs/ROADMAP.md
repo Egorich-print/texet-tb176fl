@@ -106,6 +106,31 @@ Legend: **✅** done · **▶** in progress · **○** not started · **🔒** b
   checked against the code, the image or a cited source.
 * ▶ Licence audit of anything added since the register was written.
 
+## MISSION-002 — RK2918 hardware reconstruction & EPD driver foundation · ▶ ready to run
+
+Full brief: [`docs/MISSION-002-BRIEF.md`](MISSION-002-BRIEF.md). The headline
+of this phase is **not** the test count but the **quality of the hardware
+reconstruction** — specifically a proven path from the source framebuffer to
+the EPD controller.
+
+* ▶ **P0 — hardware identification.** Chip id beyond the family-level
+  `emSupportChip = 0x50`; the DRAM map and the fate of `WAV_ADDR =
+  0x6be00000`; the physical NAND; the peripheral address map from the public
+  RK2918 tree.
+* ▶ **P1 — deep EPD reconstruction.** The EPD ioctl ABI, the refresh-mode
+  enumeration, the waveform/LUT format, and the factory ROM's
+  `requestEpdMode` explained against them.
+* ▶ **P2 — typed RK2918 HAL.** A `no_std`, zero-dependency `crates/platform-rk29/`
+  containing only verified addresses, with a host simulation backend.
+* ▶ **P3 — E-Ink compositor v2.** The scheduler's vocabulary replaced by the
+  hardware's real modes; the ghosting model derived from real waveform data
+  instead of hand-tuned constants; golden frames over the real waveform set.
+* ▶ **P4 — hardware H.264** *(priority raised by the owner)*. The VPU is
+  real — the RK2918 datasheet substantiates H.264/VP8 decode and the factory
+  ROM carries a Rockchip VPU service. The kernel tree ships only a prebuilt
+  blob (`vpu_service.uu`); that blob is the next reverse-engineering target
+  after the EPD path.
+
 ## M9 — Hardware bring-up · 🔒 blocked
 
 * 🔒 Safe, RAM-only bring-up. **No flash write before a RAM boot works.**

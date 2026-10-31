@@ -1,5 +1,15 @@
 # Hardware Inventory — teXet TB-176FL
 
+> **SoC identification (revised 2026-10-30).** The factory image identifies the
+> **Rockchip RK29xx generation** and the board model `rk29sdk` — `VERIFIED`, from two
+> independent configuration documents. The **physical part is most likely RK2918** —
+> `INFERRED`, not verified: `MACHINE: 2929` is a machine id, and the package's own SDK
+> template names `rk2818sdk` (RK2818 and RK2918 are the same silicon under two names).
+> "RK2918" is used throughout this document as a working label. See
+> `research/rk29-reference/P0-FACTORY-EVIDENCE.md` and
+> `research/EVIDENCE-INDEX.md` (`E-002`, `E-002b`).
+
+
 Source consolidated from `research/hardware/HARDWARE-INVENTORY.md`,
 `research/hardware/SOC-IDENTIFICATION-EVIDENCE.md`, and `research/EVIDENCE-INDEX.md`.
 Confidence tags per EVIDENCE-INDEX vocabulary (VERIFIED / CORROBORATED / INFERRED / UNKNOWN).
@@ -9,12 +19,14 @@ Image-derived claims cite `SRC-IMG` (sha256 `1804e8b4…884665c`) or offset.
 
 | Item | Value | Confidence | Evidence / source |
 |---|---|---|---|
-| SoC | Rockchip RK2918 (rk29 SoC family) | CORROBORATED | `MACHINE_MODEL=rk29sdk`, `MACHINE=2929`, `mach-rk29` paths (E-002); refuted Allwinner A13 |
+| SoC | **Rockchip RK29xx generation**, board model `rk29sdk` | VERIFIED | `MACHINE_MODEL=rk29sdk`, `MACHINE=2929` (PARMw @ 0x57640) + `RKAF` descriptor @ 0x2ae40, loader `RK29xxLoader(L)_V2.37.bin` (E-002) |
+| Physical part | most likely **RK2918** | INFERRED | machine id only; SDK template says `rk2818sdk`; needs a hardware chip id (E-002b) |
 | CPU | ARM Cortex-A8, ARMv7-A (single core) | CORROBORATED | RK2918 profile (E-009); `rk29_cpufreq` symbols; kernel string `CPU architecture` (HARDWARE-INVENTORY) |
-| RAM | 128 MiB @ physical base `0x60000000` | VERIFIED (base), CORROBORATED (size) | flash param `BEGIN RAM size=128` (E-029); ATAG `0x60000800`, KERNEL_IMG `0x60408000` |
+| RAM | **128 MiB** @ physical base `0x60000000` | **VERIFIED** | `RKAF` descriptor `BEGIN RAM`: `base_addr=0x60000000`, `size=128` (E-029, E-029b); window `0x60000000..0x68000000` |
 | RAM (ATAGS) | ATAG block `0x60000800`; kernel load `0x60408000` | VERIFIED | `PARMw` at SRC-IMG offset `0x57640` (E-022, E-023) |
 | Waveform/LUT | `WAV_ADDR = 0x6be00000` | VERIFIED | `PARMw` (E-024); contents UNKNOWN until read from device |
-| Internal storage | NAND, `mtd_id = rk28xxnand` | VERIFIED | `mtdparts=rk29xxnand:` kernel cmdline (E-008) |
+| Internal storage | NAND-style MTD storage | VERIFIED | `mtdparts=rk29xxnand:` cmdline (E-008) |
+| Physical NAND part | — | UNKNOWN | the image carries **both** `mtd_id=rk28xxnand` and `mtdparts=rk29xxnand` — driver-family names, not a part (E-008b) |
 | Display transport | `/dev/graphics/fb0` + `requestEpdMode(int)` ioctl | VERIFIED | carved `elf_10` @ `0x018C1A40`, `elf_15` @ `0x0197E240` (E-040, E-042) |
 | Frontlight | sysfs LED `/sys/class/leds/lcd-backlight/brightness` | VERIFIED | `elf_00` @ `0x0172CE40` (E-041) |
 | Wi-Fi | Realtek RTL8188EU(S) (USB dongle) | CORROBORATED | `8188eu`, `rtl8188e_iol_efuse_patch` strings (E-045) |

@@ -1,5 +1,15 @@
 # Memory Map — teXet TB-176FL (RK2918)
 
+> **SoC identification (revised 2026-10-30).** The factory image identifies the
+> **Rockchip RK29xx generation** and the board model `rk29sdk` — `VERIFIED`, from two
+> independent configuration documents. The **physical part is most likely RK2918** —
+> `INFERRED`, not verified: `MACHINE: 2929` is a machine id, and the package's own SDK
+> template names `rk2818sdk` (RK2818 and RK2918 are the same silicon under two names).
+> "RK2918" is used throughout this document as a working label. See
+> `research/rk29-reference/P0-FACTORY-EVIDENCE.md` and
+> `research/EVIDENCE-INDEX.md` (`E-002`, `E-002b`).
+
+
 Consolidated from `research/hardware/MEMORY-MAP.md`, `research/factory-firmware/extracted/PARTITION-MAP.md`,
 `research/EVIDENCE-INDEX.md` (E-022 … E-030).
 
@@ -50,3 +60,17 @@ Units: factory values as emitted by the kernel command line. Sector unit believe
 - E-Ink panel LUT medium (NAND vs SPI) (research/hardware/MEMORY-MAP.md, "actual medium for LUT: UNKNOWN").
 
 Cross-ref: `docs/hardware/HARDWARE-UNKNOWNS.md`, `docs/research/FIRMWARE-ANALYSIS.md`.
+
+## Corrections from the P0 re-check (2026-10-30)
+
+| Item | Before | After |
+|---|---|---|
+| DRAM base | `0x60000000`, `CORROBORATED` | `0x60000000`, **`VERIFIED`** (`RKAF` `BEGIN RAM` `base_addr=0x60000000`) |
+| DRAM size | 128 MiB, `CORROBORATED` | **128 MiB, `VERIFIED`** (`RKAF` `BEGIN RAM` `size=128`) → window `0x60000000..0x68000000` |
+| `WAV_ADDR` | `0x6be00000`, listed as a plain fact | `0x6be00000` is **190 MiB into DRAM — 62 MiB past the end of a 128 MiB part**. The value is `VERIFIED`; its interpretation is `UNKNOWN` (stale template field, or a non-DRAM window). |
+| Kernel address | `KERNEL_IMG = 0x60408000` | Conflicting: `PARMw` `KERNEL_IMG=0x60408000` vs `RKAF` `krnl_addr=0x60008000`. The ATAG address (`0x60000800`) agrees in both. |
+| Storage | "NAND flash, `VERIFIED`" | NAND-style MTD storage `VERIFIED`; the **physical part is `UNKNOWN`** — the image carries both `mtd_id=rk28xxnand` and `mtdparts=rk29xxnand`, which are driver-family names. |
+| Partition table | one table | **Two**: the device's (`PARMw` cmdline) and the SDK template's (`RKAF`, `rk2818sdk`). |
+
+Evidence: `research/rk29-reference/P0-FACTORY-EVIDENCE.md`;
+`research/factory-firmware/extracted/RKAF.json`.

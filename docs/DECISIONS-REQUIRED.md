@@ -151,3 +151,33 @@ until the kernel has a real workload that would benefit.
 | D-05 | First-release format scope | No (ordering only) | EPUB, then FB2 |
 | D-06 | Companion placement | No | Keep it in this repository |
 | D-07 | Goose experiment | No | Keep, but stop investing |
+
+---
+
+## Resolutions (owner, 2026-10-30)
+
+The owner reviewed the first autonomous pass and settled the open items.
+These are now **closed** — the corresponding work is recorded in the docs.
+
+| ID | Decision | Consequence in the repo |
+|---|---|---|
+| D-01 | Product name | Still open — no brand was chosen. The repository stays `texet-tb176fl`. |
+| **D-02** | **Licence: `Apache-2.0 OR MIT`** for the project's own code, with GPL and proprietary components tracked separately. | `docs/LICENSE-DECISION.md` and `docs/THIRD-PARTY-LICENSES.md` already implement exactly this; no GPL code is in the kernel, and the firmware crates keep an empty third-party dependency graph. **Closed.** |
+| **D-03** | The physical device stays out of scope for now; work continues from the factory firmware and the public Rockchip sources. | The next mission is explicitly software-first: `docs/MISSION-002-BRIEF.md`. Hardware bring-up remains `BLOCKED_HARDWARE`. |
+| **D-04** | Distribution intent is not decided yet. | The recovery and update strategy stays conservative: RAM-boot first, every write flagged destructive. |
+| **D-05** | First-release format scope: **EPUB and FB2** are the priorities (FB2 matters for the likely Russian-reading audience of this device). | Both are recorded as the next document-engine work in `docs/ROADMAP.md`. |
+| **D-06** | Keep the desktop companion in this repository. | Unchanged; it calls the same domain crates as the firmware. |
+| **D-07** | Keep the Goose experiment, but stop investing engineering time in it until the kernel has a real workload. | `goose/` stays as evidence only; Rust remains the kernel language (ADR 0008). |
+| **D-08** | **Commits**: the existing local baseline commits are kept, but no further commits are to be created without the owner's permission. | Applied. Any later work leaves the tree uncommitted and says so explicitly in its report. |
+
+### Additional direction from the review
+
+| Area | Direction |
+|---|---|
+| **Buildroot** | Keep as a **diagnostic** tool, never as the primary OS. | Already ADR 0010. |
+| **Vivanta** | Do **not** port. The project's own ARMv7 runtime already runs under QEMU, so there is nothing to gain from an AArch64 code base. | No action; recorded so it is not revisited. |
+| **IronFox / Gecko** | Keep as **long-term research**; the remote-browser architecture comes first. | Already ADR-adjacent in `research/browser/BROWSER-FEASIBILITY.md`. |
+| **H.264** | **Raise its priority** after the E-Ink driver and the hardware bring-up. | Moved up in `docs/ROADMAP.md`; the hardware VPU is real (RK29xx VPU service present in the factory ROM) and the RK2918 datasheet substantiates H.264/VP8 decode. |
+| **AV1 / Goose** | Keep the research branches; do not let them block the kernel. | Unchanged. |
+| **Verification standard** | The next mission's headline is **not** the test count but the **quality of the hardware reconstruction**. | `docs/MISSION-002-BRIEF.md` is built around that. |
+

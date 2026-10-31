@@ -26,7 +26,11 @@ The repository holds three kinds of artefacts:
 ## 2. The device
 
 * Manufacturer: teXet (a Russian brand). Product: TB-176FL, an e-book reader.
-* SoC: **Rockchip RK2918** (machine `2929`, codename `rk29sdk`) —
+* SoC: **Rockchip RK29xx generation** (board model `rk29sdk`, machine `2929`) —
+  `VERIFIED` from two independent factory config blocks. The physical part is
+  most likely **RK2918** but that is `INFERRED`: the loader's `emSupportChip`
+  field is `0x50` = `RK29_DEVICE`, the family, with no sub-chip selector —
+  see `research/rk29-reference/RK29-CHIP-IDENTIFICATION.md`.
   `E-002`, not Allwinner A13 (`E-001` / `E-003`).
 * CPU: single ARM Cortex-A8, ARMv7-A, VFPv3, no NEON (corroborated,
   `E-009`).

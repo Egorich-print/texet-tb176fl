@@ -24,17 +24,19 @@ wrong**, and the factory firmware says so:
 
 | Property | Value | Confidence |
 |---|---|---|
-| SoC | **Rockchip RK2918** (`rk29sdk`, machine `2929`) | `CORROBORATED` — from the factory `PARMw` block |
+| SoC | **Rockchip RK29xx generation**, board model `rk29sdk` | `VERIFIED` — from two independent factory config blocks |
+| Physical part | most likely **RK2918** | `INFERRED` — the loader's chip field is `0x50` = `RK29_DEVICE`, the *family*, not the part |
 | CPU | Single ARM Cortex-A8, ARMv7-A | `CORROBORATED` |
-| RAM | 128 MB @ `0x60000000` | `CORROBORATED` |
-| Storage | **NAND flash**, 10 partitions | `VERIFIED` — `mtdparts=rk29xxnand:…` |
+| RAM | **128 MiB** @ `0x60000000` | `VERIFIED` — the package's `BEGIN RAM` block |
+| Storage | NAND-style MTD, 10 partitions | `VERIFIED`; the **physical part is `UNKNOWN`** |
 | Console | `ttyS1`, 115200 8N1 | `VERIFIED` |
 | Kernel (factory) | Linux 2.6.32.27, Android | `VERIFIED` |
 | Panel | 600×800 greyscale E-Ink, `/dev/graphics/fb0` + "EPD mode" ioctl | `VERIFIED` for the interface, `UNKNOWN` for the controller |
 | Wi-Fi / touch / PMIC | RTL8188EU (USB) / CYTTSP / TPS65185 | `CORROBORATED` |
 
-Evidence: the vendor firmware image, its embedded Rockchip parameter block
-and 232 carved ARM ELF binaries. See
+Evidence: the vendor firmware image, its **two** embedded Rockchip
+configuration blocks (the `PARMw` parameter block and the `RKAF` package
+descriptor) and 232 carved ARM ELF binaries. See
 [`research/EVIDENCE-INDEX.md`](research/EVIDENCE-INDEX.md) and
 [`research/factory-firmware/extracted/PARTITION-MAP.md`](research/factory-firmware/extracted/PARTITION-MAP.md).
 
@@ -115,6 +117,8 @@ docs/             architecture, ADRs, hardware, research, development, reports
 
 | Document | What it answers |
 |---|---|
+| [`docs/HANDOFF.md`](docs/HANDOFF.md) | **Self-contained handoff** for a different model/app; start here |
+| [`docs/MISSION-002-BRIEF.md`](docs/MISSION-002-BRIEF.md) | The next mission: RK2918 hardware reconstruction & EPD driver foundation |
 | [`docs/MISSION-STATE.md`](docs/MISSION-STATE.md) | Where the project stands right now; resume here |
 | [`docs/architecture/OVERVIEW.md`](docs/architecture/OVERVIEW.md) | The system in one page |
 | [`docs/architecture/SYSTEM-DESIGN.md`](docs/architecture/SYSTEM-DESIGN.md) | Runtime, refresh model, module seams |

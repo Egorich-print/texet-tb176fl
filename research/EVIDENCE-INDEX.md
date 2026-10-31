@@ -31,6 +31,17 @@ firmware.
 | `SRC-UPD` | `teXet FW updater.exe` | see `MANIFEST.json` | 966 656 | Stock Rockchip Upgrade Tool v1.5 (Fuzhou Rockchip). Static analysis only. |
 | `SRC-MAN` | `research/factory-firmware/original/` | — | — | Extracted vendor files. Excluded from Git by design; hashes live in `MANIFEST.json`. |
 
+### The two configuration documents
+
+| Document | Offset | Extracted to |
+|---|---|---|
+| `PARMw` parameter block | `0x57640` | `research/factory-firmware/extracted/parameter.txt` |
+| `RKAF` package descriptor | `0x2ae40` | `research/factory-firmware/extracted/RKAF.json` |
+
+They **disagree** on the kernel address, the storage driver name and the
+partition table. Both are reproduced by the extractor; see
+`research/rk29-reference/P0-FACTORY-EVIDENCE.md`.
+
 The proprietary blobs are **not** committed. `tools/firmware-extract/extract_firmware.py`
 re-derives everything from the vendor archive, and `MANIFEST.json` records the
 offsets and hashes so any artefact can be traced back to `SRC-IMG`.
@@ -42,13 +53,17 @@ offsets and hashes so any artefact can be traced back to `SRC-IMG`.
 | ID | Claim | Confidence | Source / location |
 |---|---|---|---|
 | `E-001` | The device is a **Rockchip** platform, not Allwinner. The original mission brief assumed Allwinner A13; that assumption is wrong. | `VERIFIED` | `SRC-IMG` offset `0x00` = `RKFW` magic; offset `0x66` = `BOOT` entry; UTF-16 strings `RK29XX_DDR_USB_V2.0`, `rk29usbplug`, `FlashBoot` in the same header. |
-| `E-002` | The SoC is **Rockchip RK2918** (codename `rk29sdk`, machine `2929`). | `CORROBORATED` | `PARMw` parameter block at `SRC-IMG` offset `0x57640`: `MACHINE_MODEL: rk29sdk`, `MACHINE: 2929`, `MANUFACTURER: RK29SDK`, `MACHINE_ID: 007`. Corroborated by `mtdparts=rk29xxnand:` in the kernel command line. |
+| `E-002` | The device runs the **Rockchip RK29xx generation**; the board model is `rk29sdk`. | `VERIFIED` | `PARMw` block at `0x57640` (`MACHINE_MODEL: rk29sdk`, `MACHINE: 2929`, `MACHINE_ID: 007`) **and** the independent `RKAF` package descriptor at `0x2ae40` (header `rk29sdk` / `007` / `RK29SDK`; loader `RK29xxLoader(L)_V2.37.bin`). |
+| `E-002c` | The loader header's `emSupportChip` field = **`0x50`** = `RK29_DEVICE` in `rkdeveloptool`'s `ENUM_RKDEVICE_TYPE` (RK27=0x10, RK28=0x20, **RK29=0x50**, RK30=0x60, RK31=0x70, RK32=0x80). It identifies the **RK29 family**, not RK2918. | `VERIFIED` | `BOOTf` header at `SRC-IMG` offset `0x66`, field at byte +21; struct `STRUCT_RKBOOT_HEAD` + `STRUCT_RKTIME` in rockchip-linux/rkdeveloptool `RKBoot.h` / `DefineHeader.h`. See `research/rk29-reference/RK29-CHIP-IDENTIFICATION.md`. |
+| `E-002b` | The physical part is most likely **RK2918**. | `INFERRED` | `MACHINE: 2929` is a *machine id*, not a part number. The package's own reference template says `machine_model=rk2818sdk` (RK2818 and RK2918 are the same silicon under two names). Needs a hardware chip id or an authoritative chip-code table — see `research/rk29-reference/RK29-CHIP-IDENTIFICATION.md`. **The first pass called this "confirmed"; that was too strong.** |
 | `E-003` | The image is a **Rockchip RKFW/RKPACK-style update package**, not a raw flash dump. | `VERIFIED` | `RKFW` header with a `BOOT` (USB-plug loader) entry; `tools/firmware-extract/extract_firmware.py` parses it. See `research/boot/RKFW-FORMAT.md`. |
 | `E-004` | The USB flashing path uses Rockchip **MASKROM / LOADER** modes, with the `rockusb` driver family. | `CORROBORATED` | `Driver/{x86,x64}/{xp,2000,vista,win7}/rockusb.{cat,inf,sys}` in the vendor archive; `config.ini` fields `RKUSB_VID`, `RKUSB_PID`, `MSC_VID`, `MSC_PID`. |
 | `E-005` | The vendor updater is the **stock Rockchip Upgrade Tool v1.5** (Fuzhou Rockchip), not a teXet-specific wrapper. | `CORROBORATED` | `research/boot/FLASHING-PROCEDURE.md`. |
 | `E-006` | The device runs **Android** (Linux 2.6.32.27, `init=/init`). | `VERIFIED` | Kernel banner in `SRC-IMG`; `CMDLINE:` in the `PARMw` block contains `init=/init initrd=0x62000000,0x800000`. |
 | `E-007` | The kernel was built 2014-01-23 by `songhongyang@xrz123-OptiPlex-780` with GCC 4.4.0. | `VERIFIED` | `Linux version 2.6.32.27 (songhongyang@xrz123-OptiPlex-780) ... #1870 PREEMPT Thu Jan 23 10:16:11 CST 2014` in `SRC-IMG`. |
-| `E-008` | The internal storage is **NAND flash**, partitioned by `mtdparts`, not eMMC or SD-card-only. | `VERIFIED` | `mtdparts=rk29xxnand:...` in the kernel command line (`PARMw` block). |
+| `E-008` | The internal storage is behind an **NAND-style MTD driver**, partitioned by `mtdparts`. | `VERIFIED` | `mtdparts=rk29xxnand:...` in the kernel command line (`PARMw` block); `mtd_id=rk28xxnand` in the `RKAF` template. |
+| `E-008b` | The **physical** NAND part, its geometry and capacity. | `UNKNOWN` | `mtd_id` / `mtdparts` name a Rockchip **driver family**, not a physical part — and the image contains **two conflicting names** (`rk29xxnand` and `rk28xxnand`). |
+| `E-008c` | The image carries **two** partition tables: the device's (`PARMw` cmdline) and the SDK template's (`RKAF`, `rk2818sdk`). They agree on `misc` and `kernel` and diverge from `boot` onwards. | `VERIFIED` | `research/rk29-reference/P0-FACTORY-EVIDENCE.md` §5. |
 | `E-009` | The SoC has a **single** ARM Cortex-A8 core (ARMv7-A). | `CORROBORATED` | RK2918 device profile; `mach-rk29` in the kernel build. Not counted from the image — treat the core count as corroborated, not verified. |
 | `E-010` | The image contains **two** copies of the kernel and initramfs (main + backup partition). | `VERIFIED` | Linux banners at `SRC-IMG` offsets `0x408B90` and `0x9C8B90` (delta `0x600000`); gzip streams at `0x57FE40` and `0xB3FE40`; cpio archives at `0x84AE0` and `0x644AE0`. Matches the `kernel` + `backup` partitions. |
 
@@ -65,12 +80,14 @@ All values below are read **verbatim** from the `PARMw` parameter block at
 | `E-021` | `FIRMWARE_VER` | `1.0.1` (note: the file is named `v1.0`, the internal version is `1.0.1`) |
 | `E-022` | `ATAG` | `0x60000800` — ATAGS block address |
 | `E-023` | `KERNEL_IMG` | `0x60408000` — kernel load address |
-| `E-024` | `WAV_ADDR` | `0x6be00000` — **E-Ink waveform/LUT address** |
+| `E-024` | `WAV_ADDR` | `0x6be00000` — **E-Ink waveform/LUT address**. ⚠️ **This lies 190 MiB into DRAM, i.e. 62 MiB past the end of the 128 MiB DRAM window (`0x60000000..0x68000000`).** The value is `VERIFIED`; its *interpretation* on this configuration is `UNKNOWN` — it is most likely a stale template field, or an address in a non-DRAM window. See `research/rk29-reference/P0-FACTORY-EVIDENCE.md` §3. |
 | `E-025` | `CHECK_MASK` | `0x80` |
 | `E-026` | `COMBINATION_KEY` | `0,6,A,1,0` — Rockchip layout key, `A` = Android-style partition set |
 | `E-027` | Console | `ttyS1`, `115200n8n` — UART1, 115200 baud, 8 data bits, no parity, 1 stop bit |
 | `E-028` | Initrd | `0x62000000`, length `0x800000` (8 MiB) |
-| `E-029` | RAM base | `0x60000000` (from the kernel/ATAG addresses; RAM size 128 MB is `CORROBORATED`, not read from the image) |
+| `E-029` | DRAM base | `0x60000000` — `VERIFIED` (`RKAF` `BEGIN RAM` `base_addr=0x60000000`) |
+| `E-029b` | DRAM size | **128 MiB** — `VERIFIED` (`RKAF` `BEGIN RAM` `size=128`). The first pass had this as `CORROBORATED` only. |
+| `E-029c` | Kernel load address | `PARMw` `KERNEL_IMG=0x60408000` vs `RKAF` `krnl_addr=0x60008000` — **two different values for the same field name**; the ATAG address (`0x60000800`) agrees in both. Which boot stage each describes is `UNKNOWN`. |
 
 ### NAND partition table (from `mtdparts`)
 
@@ -110,7 +127,8 @@ All values below are read **verbatim** from the `PARMw` parameter block at
 | `E-048` | **RK2918 peripheral base addresses are UNKNOWN** and were not recoverable from the factory image. | `UNKNOWN` | `research/hardware/SOC-REGISTER-MAP.md` states this explicitly. |
 | `E-049` | UART0 at `0x11000000` (RK29 public documentation). | `PROVISIONAL` | Public RK29 documentation only — **not** confirmed against this device. Compiled only behind the `rk2918` feature, which is OFF by default. |
 | `E-050` | Hardware video decode (VPU) capability of the RK2918. | `UNKNOWN` | Under investigation; see `research/media/H264-VPU.md`. |
-| `E-051` | NAND flash size (and therefore the size of the `user` partition). | `UNKNOWN` | The parameter block gives the offset but not the total device size. |
+| `E-051` | NAND flash size (and therefore the size of the `user` partition). | `UNKNOWN` | The parameter block gives the offset but not the total device size. The `RKAF` template marks `user` as `0xFFFFFFFF` (rest of device) too. |
+| `E-052` | The image contains a **second, independent configuration document** (`RKAF` package descriptor at `0x2ae40`) that the first pass did not read. | `VERIFIED` | `research/factory-firmware/extracted/RKAF.json`; parsed by `tools/firmware-extract/extract_firmware.py`. |
 
 ---
 

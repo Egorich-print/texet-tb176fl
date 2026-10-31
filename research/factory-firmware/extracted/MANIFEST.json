@@ -48,6 +48,77 @@
       "FlashBoot"
     ]
   },
+  "rkaf_package_descriptor": {
+    "offset": 175680,
+    "header_strings": [
+      {
+        "offset": 175688,
+        "value": "rk29sdk"
+      },
+      {
+        "offset": 175722,
+        "value": "007"
+      },
+      {
+        "offset": 175752,
+        "value": "RK29SDK"
+      },
+      {
+        "offset": 175820,
+        "value": "HWDEF"
+      },
+      {
+        "offset": 175852,
+        "value": "HWDEF"
+      }
+    ],
+    "machine_info": {
+      "magic": "0x5041524B",
+      "manufacturer": "rock-chips",
+      "machine_model": "rk2818sdk",
+      "machine_id": "1616"
+    },
+    "ram": {
+      "base_addr": "0x60000000",
+      "atag_addr": "0x60000800",
+      "krnl_addr": "0x60008000",
+      "size_mb": 128
+    },
+    "partitions": [
+      {
+        "name": "misc\t\t0x00002000",
+        "offset": "0x2000",
+        "size": "0xf",
+        "flags": ""
+      },
+      {
+        "name": "kernel\t\t0x00004000",
+        "offset": "0x4000",
+        "size": "0xf",
+        "flags": ""
+      },
+      {
+        "name": "boot\t\t0x00008000",
+        "offset": "0x2000",
+        "size": "0xf",
+        "flags": ""
+      },
+      {
+        "name": "recovery\t0x0000A000",
+        "offset": "0x4000",
+        "size": "0xf",
+        "flags": ""
+      },
+      {
+        "name": "system\t\t0x0000E000",
+        "offset": "0x38000",
+        "size": "0xf",
+        "flags": ""
+      }
+    ],
+    "mtd_id": "rk28xxnand",
+    "loader_file": "../tools/RK29xxLoader(L)_V2.37.bin"
+  },
   "parameter_block": {
     "offset": 357952,
     "params": {

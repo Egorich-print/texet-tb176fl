@@ -1,0 +1,414 @@
+# HANDOFF — teXet TB-176FL bare-metal firmware project
+
+**For:** an AI model picking this project up in a different application, with no
+prior context.
+**Written:** 2026-10-31.
+**Repository:** `/Volumes/Netac_SSD/ai-workstation/Projects/texet-tb176fl`
+(external Netac SSD, macOS host; git repo, branch `main`, tag `v0.1.0`).
+
+Read this file first, then `docs/MISSION-002-BRIEF.md`, then
+`docs/MISSION-STATE.md`. Nothing else is required to start.
+
+---
+
+## 0. Read this first
+
+This project has one rule that matters more than anything else:
+
+> **A hardware claim is only a fact if the factory firmware, the code, or a
+> cited source says so. Everything else is labelled.**
+
+The whole project is organised around that. Most of the interesting work is
+*not* writing code — it is deciding what is actually known and refusing to
+guess. If you take one thing from this handoff, take that.
+
+Two specific traps this project has already fallen into once:
+
+1. The device was **assumed** to be an Allwinner A13. It is not. It is a
+   Rockchip RK29xx part. If you see "A13" or "sun5i" or "FEL" anywhere in
+   this project, it is either a red herring or a PocketBook reference.
+2. The factory image contains **two** configuration documents that disagree.
+   Reading only one produces confident, wrong answers. The first mission got
+   this wrong and it was caught in review.
+
+---
+
+## 1. What the project is
+
+A from-scratch **bare-metal operating environment for the teXet TB-176FL**
+E-Ink e-reader, written in Rust 2024 for ARMv7-A.
+
+The point is not "an Android skin". It is a computing environment designed
+around the physics of electronic paper: partial refresh, residual images
+(ghosting), waveform cost, a slow 600×800 greyscale panel, one weak core.
+
+It also aims to become a **reusable** E-Ink platform rather than a one-device
+fork — different ARM SoCs, different panels, an independent compositor, a
+light document engine, remote rendering. The teXet is the first target.
+
+There is also a **desktop companion** (Tauri v2 + Svelte 5) — an engineering
+console, never the product UI. The firmware has its own native Rust
+compositor.
+
+---
+
+## 2. The device, as currently known
+
+Confidence vocabulary: `VERIFIED` (factory image / code / reproducible
+experiment) · `CORROBORATED` (several independent public sources, not the
+device) · `INFERRED` (reasoned from indirect evidence) · `HYPOTHESIS` ·
+`UNKNOWN` · `BLOCKED_HARDWARE` · `REJECTED`.
+
+| Property | Value | Confidence |
+|---|---|---|
+| SoC | **Rockchip RK29xx generation**, board model `rk29sdk` | `VERIFIED` |
+| Physical part | most likely **RK2918** | `INFERRED` (medium) — see §3 |
+| CPU | Single ARM Cortex-A8, ARMv7-A | `CORROBORATED` |
+| DRAM | **128 MiB** @ `0x60000000` | `VERIFIED` |
+| Storage | NAND-style MTD; **physical part `UNKNOWN`** | `VERIFIED` / `UNKNOWN` |
+| Console | `ttyS1`, 115200 8N1 | `VERIFIED` |
+| Factory OS | Android, Linux 2.6.32.27 | `VERIFIED` |
+| Panel interface | `/dev/graphics/fb0` + `requestEpdMode(int)` ioctl | `VERIFIED` |
+| Frontlight | `/sys/class/leds/lcd-backlight/brightness` | `VERIFIED` |
+| Panel controller / registers / waveform / modes | — | `UNKNOWN` |
+| RK2918 peripheral base addresses | — | `UNKNOWN` |
+
+**Nothing has run on a physical teXet.** The device was never available. No
+document in the repository claims otherwise, and you must not introduce such a
+claim. The firmware crates keep an empty third-party dependency graph and the
+`rk2918` board package is compile-only and off by default, precisely so that
+no unverified MMIO address is ever written.
+
+---
+
+## 3. The two configuration documents (the key subtlety)
+
+The factory image `research/factory-firmware/original/teXet_TB-176FL_firmware_v1.0.img`
+(sha256 `1804e8b441945b903fc1889c8f8076f98cf1f247647746cf773b7976b884665c`,
+162 494 052 bytes) contains **two** independent configuration blocks that
+disagree:
+
+| Document | Offset | Key contents |
+|---|---|---|
+| `PARMw` parameter block | `0x57640` | `MACHINE_MODEL: rk29sdk`, `MACHINE: 2929`, `MACHINE_ID: 007`, `ATAG: 0x60000800`, `KERNEL_IMG: 0x60408000`, `WAV_ADDR: 0x6be00000`, `COMBINATION_KEY: 0,6,A,1,0`, kernel cmdline with the `mtdparts` table |
+| `RKAF` package descriptor | `0x2ae40` | header `rk29sdk`/`007`/`RK29SDK`; `MACHINE_INFO` (`machine_model=rk2818sdk`, `machine_id=1616`); `RAM` (`base_addr=0x60000000`, **`size=128`**, `atag_addr=0x60000800`, `krnl_addr=0x60008000`); `PARTITIONS` (`mtd_id=rk28xxnand`, a second partition table); loader `../tools/RK29xxLoader(L)_V2.37.bin` |
+
+Consequences that are already documented and must not be re-litigated:
+
+* **Chip id.** The `BOOTf` loader header (at `0x66`) carries
+  `emSupportChip = 0x50` = `RK29_DEVICE` in `rkdeveloptool`'s
+  `ENUM_RKDEVICE_TYPE`. That is the **family**, with no sub-chip selector.
+  `MACHINE: 2929` is a *machine id*, not a part number. RK2818 and RK2918 are
+  the same silicon under two names, which is why the SDK template says
+  `rk2818sdk`. → **RK29xx is `VERIFIED`; RK2918 is `INFERRED`.**
+* **`WAV_ADDR = 0x6be00000` is 190 MiB into DRAM — 62 MiB past the end of the
+  128 MiB part.** So it cannot be a DRAM address on this configuration. Most
+  likely a stale template field, or a non-DRAM window. `UNKNOWN`.
+* **Two partition tables.** The `PARMw` one is the *running* layout (it is in
+  the kernel command line). The `RKAF` one is the *SDK template* the
+  Rockchip upgrade tool uses when writing the package.
+* **`mtd_id=rk28xxnand` vs `mtdparts=rk29xxnand`** — driver-family names, not
+  physical parts. The physical NAND stays `UNKNOWN`.
+
+Full write-up: `research/rk29-reference/P0-FACTORY-EVIDENCE.md`.
+
+---
+
+## 4. What exists today
+
+### Code (13 crates + kernel + 2 host apps)
+
+```
+crates/common/          geometry, 4-bit grey
+crates/eink-core/       framebuffer, dirty regions, refresh scheduler
+crates/eink-compositor/ compositor + the PanelBackend seam
+crates/eink-simulator/  host panel with an explicitly artificial ghosting model
+crates/eink-raster/     shared bitmap font + page->framebuffer + PGM encoder
+crates/document-core/   DocumentIR (reflowable) + FixedDocument (fixed layout)
+crates/document-formats/ TXT / Markdown / JSON parsers, bounded limits
+crates/text-layout/     line breaking, pagination, TextMeasurer seam
+crates/diagnostics/     boot milestone protocol (allocation-free)
+crates/media-core/      media pipeline API (hardware/software/mock backends)
+crates/network-core/    device trait, loopback, capability tiling
+crates/streaming-protocol/ remote-render wire format
+firmware/kernel/        bare-metal ARMv7 kernel (its own cargo workspace)
+apps/simulator-cli/     tb176fl-sim: host reader + simulator
+apps/desktop-companion/ Tauri v2 + Svelte 5 engineering console
+tools/firmware-extract/ RKFW/RKAF extractor (never executes what it extracts)
+tools/{stream-bench,media-bench}/ reproducible benchmarks
+```
+
+### Documentation (77 files, ~4 600 lines)
+
+`README.md` · `docs/architecture/{OVERVIEW,SYSTEM-DESIGN,MODULE-BOUNDARIES}.md`
+· `docs/adr/0001..0010` · `docs/hardware/*` · `docs/research/*`
+· `docs/development/{BUILD,TESTING,HARDWARE-BRINGUP,TOOLCHAIN}.md`
+· `docs/flashing/{FACTORY-FLASHING-RESEARCH,RECOVERY-PLAN}.md`
+· `docs/{ROADMAP,KNOWN-LIMITATIONS,DECISIONS-REQUIRED,LICENSE-DECISION,THIRD-PARTY-LICENSES,MISSION-STATE}.md`
+· `docs/audit/AUDIT-001.md` · `docs/reports/MISSION-REPORT-001.md`
+· `research/EVIDENCE-INDEX.md` · `research/{hardware,boot,eink,media,browser,network,goose,references,rk29-reference}/`
+
+### Verified state
+
+| Gate | Result |
+|---|---|
+| `cargo build --workspace` | clean |
+| `cargo test --workspace` | **60 passed, 0 failed** |
+| `cargo clippy --workspace --all-targets` | **0 warnings, 0 errors** |
+| `cargo fmt --all --check` | clean |
+| `scripts/check-firmware-portability.sh` | **PASS** (all firmware crates + kernel build `no_std` for ARMv7-A) |
+| `scripts/run-qemu-smoke.sh` | **PASS** (12/12 boot milestones in order, `TB176FL_BOOT_OK`) |
+| `pnpm build` + `cargo check -p desktop-companion` | both pass |
+
+The kernel boots under QEMU's **`realview-pb-a8`** (ARM Cortex-A8 — the same
+core family as the RK2918's), on the PL011 UART at `0x10009000`, and emits
+this trace:
+
+```
+[00] BOOT_ENTER qemu:realview-pb-a8
+[01] STACK_READY sp=__stack_top
+[02] BSS_READY bss+data=ok
+[03] EXCEPTIONS_READY vectors=16
+[04] MMIO_READY uart=ok
+[05] TIMER_READY pending
+[06] MEMORY_READY no-heap
+[07] STORAGE_PROBE skipped
+[08] DISPLAY_PROBE skipped
+[09] INPUT_PROBE skipped
+[10] NETWORK_PROBE skipped
+[11] UI_READY boot-complete
+TB176FL_BOOT_OK
+```
+
+---
+
+## 5. How the project is organised
+
+The seam that makes it work: **the E-Ink compositor is hardware-independent
+and talks to the panel through a `PanelBackend` trait.** The host simulator
+and the future real controller driver are interchangeable, so the UI, the
+document renderer and the streaming client can be developed and tested long
+before the device exists. The same pattern is planned one layer down, for the
+SoC itself (`crates/platform-rk29/` with a simulation backend).
+
+Ten ADRs in `docs/adr/` record the load-bearing decisions and the rejected
+alternatives. Read them before changing architecture:
+
+* bare-metal Rust 2024 as the product runtime;
+* the `PanelBackend` seam;
+* two document models (reflowable IR + fixed layout) rather than one universal IR;
+* media API separated from decoder backends;
+* boot diagnostics that never allocate;
+* Tauri/Svelte is a desktop companion only;
+* QEMU `realview-pb-a8` as the verification target;
+* Goose isolated as an experiment — Rust remains the kernel language;
+* **no fabricated RK2918 MMIO addresses** — compile-only until verified;
+* Buildroot is a diagnostic environment, not the product.
+
+---
+
+## 6. Operating rules — follow these
+
+1. **Evidence or it is not a fact.** Every claim carries a source (file path +
+   offset, commit SHA + path, or URL) and a confidence level. Use the
+   vocabulary in `research/EVIDENCE-INDEX.md`. If you cannot verify it, say
+   `UNKNOWN`; a gap is a legitimate result.
+2. **Never fabricate a register address.** An address that is not verified does
+   not appear in code. If P0/P1 do not close an address, it stays absent.
+3. **Never modify the original firmware image.** Everything derived comes
+   through `tools/firmware-extract/extract_firmware.py` — extend *that* when
+   the reconstruction needs new fields.
+4. **No GPL code in the kernel.** The RK2918 kernel tree and the onyx study are
+   GPL: study them, do not copy them. Record the clean-room reasoning.
+5. **The firmware crates keep an empty third-party dependency graph.**
+   `scripts/check-firmware-portability.sh` enforces it — keep it green.
+6. **No commits without the owner's explicit permission.** Leave the tree
+   uncommitted and say so in the report, listing the changed files. (The
+   owner's standing rule, set 2026-10-30.)
+7. **Untrusted input is bounded.** Every parser, the streaming protocol and
+   the media pipeline enforce explicit size and nesting limits.
+8. **Document every change**: what was done, what was measured, what remains
+   open.
+9. **Do not change other people's projects.** The reference projects are
+   read-only.
+
+---
+
+## 7. Environment notes and traps
+
+Things that cost real time and will cost you time again:
+
+* **The vendor archive is RAR5 with methods `m3:22`/`m3:17`.** p7zip 17.05
+  and 7-Zip 26.05 both refuse and silently produce **zero-byte files**.
+  Use `unar` (`brew install unar`). Always check file sizes after extraction —
+  the SHA-256 of every empty file is `e3b0c442...`.
+* **QEMU's ARM ELF loader does not set SP.** It jumps to the entry point and
+  leaves the stack pointer unset, so a Rust prologue runs on garbage. The
+  kernel therefore sets SP in an **assembly trampoline**
+  (`global_asm!`), because a Rust function prologue uses the stack first.
+* **Do not use QEMU's `versatileab` machine** for ARMv7 code: its ARM926EJ-S
+  is ARMv5TEJ and cannot execute `movw`/`movt` — the kernel dies with an
+  Undefined instruction that is hard to diagnose without `-d in_asm`.
+  Use `-M realview-pb-a8`.
+* **A PL011 UART comes out of reset disabled** and silently discards writes.
+  It must be initialised (`ICR`, `IBRD`, `FBRD`, `LCRH`, `CR`).
+* `armv7a-none-eabihf` and `armv7a-none-eabi` targets are installed;
+  `rustc 1.99.1` is pinned in `rust-toolchain.toml`. `rustc` on the host is
+  older — always let rustup pick the pinned toolchain.
+* The **firmware kernel is its own cargo workspace** (`firmware/kernel/`), so
+  `cargo build --workspace` at the root must not try to link an ARM kernel
+  into a host object.
+* MCP servers available in the original session: `rea` (reverse engineering),
+  `lsp` (rust-glancer), `exa` (web search). If your app has no such tools,
+  the repository is self-sufficient: everything needed is on disk.
+
+---
+
+## 8. What to do next — MISSION-002
+
+Full brief: **`docs/MISSION-002-BRIEF.md`** (self-contained; it repeats the
+corrected facts, the references and the acceptance criteria). Summary:
+
+### P0 — Hardware identification (the gate for everything)
+
+* Sub-identify the part beyond `emSupportChip = 0x50`: decode the DDR-init
+  parameter block in the `BOOTf` loader against the RK2918 tree's DDR init
+  code; find the authoritative meaning of `machine_id` (`007` vs `1616`).
+* Build the **DRAM and peripheral address map** from the RK2918 kernel tree
+  (`arch/arm/mach-rockchip/`, the `.dts` files) — clock, interrupt
+  controller, GPIO, I2C, SPI, PWM, ADC, **EBC/EPD**, VPU, USB, SDMMC — every
+  entry sourced and labelled. Do not copy addresses from a different SoC.
+* Resolve the physical NAND, or state that it stays `UNKNOWN`.
+* Reconcile `WAV_ADDR = 0x6be00000`: which memory space is it in, given it is
+  above a 128 MiB DRAM?
+
+### P1 — Deep EPD reconstruction (the core)
+
+* Find the **EPD kernel driver** in the RK2918 tree and extract the **ioctl
+  ABI** (every code, arguments, semantics), the **mode-id enumeration**
+  (full / differential / direct-vs-LUT / fast mono / clear, with exact
+  numbers), the panel parameter structure, and the update sequences.
+* Recover the **waveform/LUT format**. The factory ROM contains
+  `epd_lut_from_nand_init` and `epd_lut_from_spi_init`, so the LUT comes from
+  flash. Compare against `research/references/WAVETABLE-FORMAT.md` (the
+  `fread-ink/inkwave` format).
+* **Reconcile with the factory ROM**: the user-space `requestEpdMode(int)`
+  must map onto the kernel ioctl, so the ROM's behaviour is *explained*, not
+  merely observed.
+* Transfer the *method* from the onyx-rc2-ebc study (ABI reverse engineering,
+  LUT interpretation, Unicorn emulation of individual functions) — and keep
+  method strictly separate from register values.
+
+### P2 — Typed RK2918 HAL
+
+* New crate `crates/platform-rk29/`: `no_std`, zero third-party deps, typed
+  MMIO accessors with documented invariants, a register map containing
+  **only** verified addresses, the clock tree, and the IRQ numbers the EPD
+  and timer blocks use.
+* A host **simulation backend** for the HAL, so the EPD driver is testable
+  exactly as the compositor is today.
+
+### P3 — E-Ink compositor v2
+
+* Replace the generic `Full`/`Partial`/`FastMono` vocabulary with the
+  hardware's real modes — in particular the datasheet's distinction between
+  **direct/LUT** and **full/differential**, and **single-phase vs
+  multi-phase** waveforms.
+* Replace the hand-tuned ghosting coefficients with a model derived from the
+  recovered waveform data. Keep the existing pinning test so the change stays
+  explicit.
+* Keep scheduler *policy* (when to force a full refresh) separate from
+  *mechanism* (which waveform the panel accepts).
+* Golden-frame tests over the real waveform set.
+
+### P4 — Hardware H.264 (priority raised by the owner)
+
+* The RK2918 datasheet substantiates **H.264 and VP8 hardware decode**, and
+  the factory ROM carries a Rockchip **VPU service** — the VPU is real.
+* The RK2918 kernel tree ships the VPU driver only as a **prebuilt blob**
+  (`vpu_service.uu`). That blob is the next reverse-engineering target after
+  the EPD path.
+
+### AV1 / Goose — unchanged
+
+Keep the research branches; they must not block the kernel.
+
+---
+
+## 9. References to mine
+
+| Reference | What it gives | Commit |
+|---|---|---|
+| `github.com/DJNoXD/rockchip-kernel-rk2918` | Public **Linux 3.0.8 tree for RK2918**: clock tree, IRQ controller, NAND, **EPD/EBC**, memory map, panel timing, DDR init | `39c3d4980d3a7451d5d7e0d7f64feb03f5516d72` |
+| `github.com/hsw/onyx-rc2-ebc` | E-Ink driver **study** for RK3026: ioctl ABI, LUT/waveform, refresh-engine sequences, Unicorn emulation | `99ce0fbaa96741a66aabe50f5d877596111bdb7f` |
+| Linux DRM **Rockchip EBC RFC** (infradead 2022-04) | Upstream EBC architecture — **later SoC, architecture only, not portable** | — |
+| **RK2918 Datasheet Rev. 1.0** | EPD chapter ~p.16 (2048×2048, 16 grey, programmable LUT, direct/LUT, full/diff, window, DMA, single/multi-phase, source/gate driver I/F); DRAM chapter ~p.7 | `rockchip.fr/RK2918 datasheet V1.0.pdf` |
+| Rockchip 2011 press release | H.264/VP8 decode, Cortex-A8 **with NEON**, 2D/3D graphics | `rock-chips.com` 2011-01-07 |
+
+Mining notes are already in `research/rk29-reference/` — do not redo them,
+build on them.
+
+---
+
+## 10. Commands
+
+```bash
+cd /Volumes/Netac_SSD/ai-workstation/Projects/texet-tb176fl
+
+# Re-derive everything from the factory image (never modifies it)
+python3 tools/firmware-extract/extract_firmware.py \
+    research/factory-firmware/original/teXet_TB-176FL_firmware_v1.0.img \
+    research/factory-firmware/extracted
+
+# Gates
+cargo build --workspace && cargo test --workspace
+cargo clippy --workspace --all-targets
+cargo fmt --all --check
+scripts/check-firmware-portability.sh
+scripts/run-qemu-smoke.sh
+
+# Kernel alone (its own workspace)
+cd firmware/kernel && cargo build --release --target armv7a-none-eabihf
+
+# Host simulator with the current compositor
+cargo run -p simulator-cli -- tests/fixtures/sample.md --format md --ascii --scale 2
+```
+
+---
+
+## 11. What is NOT in the repository
+
+The vendor artefacts are **proprietary and deliberately excluded from Git**
+(see `.gitignore`). They live in the working tree at
+`research/factory-firmware/original/` and are re-derivable from the vendor
+archive. If they are missing, you need the owner's copy of
+`teXet_TB-176FL_firmware_v1.0_1403679383.rar`; everything else in the
+repository works without them.
+
+Also absent, by design: the carved binaries under
+`research/factory-firmware/extracted/carved/` (regenerable by the extractor;
+`MANIFEST.json` holds every offset and SHA-256).
+
+---
+
+## 12. Owner decisions already taken
+
+Recorded in `docs/DECISIONS-REQUIRED.md` (§ Resolutions, 2026-10-30):
+licence `Apache-2.0 OR MIT` · Buildroot diagnostic-only · do not port Vivanta
+· IronFox long-term, remote browser first · **raise H.264 priority after the
+E-Ink driver and hardware bring-up** · keep AV1/Goose research without
+blocking the kernel · **no commits without permission**.
+
+---
+
+## 13. If you remember nothing else
+
+1. The device is a **Rockchip RK29xx**, not an Allwinner. Do not reintroduce
+   A13 facts.
+2. The factory image has **two** config blocks that disagree. Read both.
+3. **Nothing has run on the device.** Never imply otherwise.
+4. **No fabricated registers.** `UNKNOWN` is a valid, valuable answer.
+5. **No commits without the owner's permission.**
+6. The next real milestone is **P1: a proven path from the source framebuffer
+   to the EPD controller**, with every mode and address either verified or
+   explicitly unknown.
