@@ -1,0 +1,4 @@
+# pnpm 11+/12 moved settings out of package.json; pnpm 10 reads this file too.
+onlyBuiltDependencies:
+  - esbuild
+  - '@tauri-apps/cli'
