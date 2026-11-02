@@ -48,13 +48,32 @@ skip() {
     echo "==> [gate] SKIP: $1 ($2)"
 }
 
+# Workspace scope: without the Tauri system libraries (bare Linux CI
+# containers) desktop-companion cannot compile at all, so it is excluded
+# and its stages are skipped. Where the libraries exist (macOS via the
+# system WebKit, GitHub Actions via apt) the whole workspace builds.
+companion_ok() {
+    command -v pnpm >/dev/null 2>&1 || return 1
+    case "$(uname -s)" in
+        Darwin) return 0 ;;
+        *) pkg-config --exists javascriptcoregtk-4.1 2>/dev/null \
+            && pkg-config --exists libsoup-3.0 2>/dev/null ;;
+    esac
+}
+if companion_ok; then
+    WORKSPACE_ARGS=()
+else
+    WORKSPACE_ARGS=(--exclude desktop-companion)
+    skip "desktop companion (excluded from cargo scope)" "pnpm or WebKit/Tauri system libraries not found"
+fi
+
 step "cargo fmt --all --check" cargo fmt --all --check
-step "cargo build --workspace" cargo build --workspace
-step "cargo test --workspace" cargo test --workspace
+step "cargo build --workspace" cargo build --workspace "${WORKSPACE_ARGS[@]}"
+step "cargo test --workspace" cargo test --workspace "${WORKSPACE_ARGS[@]}"
 
 # clippy: the project policy is zero warnings (docs/HANDOFF.md §4).
 CLIPPY_LOG="$(mktemp)"
-if cargo clippy --workspace --all-targets >"$CLIPPY_LOG" 2>&1; then
+if cargo clippy --workspace --all-targets "${WORKSPACE_ARGS[@]}" >"$CLIPPY_LOG" 2>&1; then
     if grep -q "warning:" "$CLIPPY_LOG"; then
         grep "warning:" "$CLIPPY_LOG" | head -5
         echo "==> [gate] FAIL: cargo clippy (warnings present, policy is zero)" >&2
@@ -78,19 +97,10 @@ else
     skip "QEMU boot smoke" "qemu-system-arm not installed"
 fi
 
-# Desktop companion: needs the WebKit/Tauri system libraries for the Rust
-# side and pnpm for the frontend. macOS uses the system WebKit (no
-# pkg-config discovery); Linux needs the GTK/WebKit dev packages.
+# Desktop companion stages (frontend build + Rust check) run only where the
+# dependency set allows it — see companion_ok above.
 COMPANION="apps/desktop-companion"
-companion_ok() {
-    command -v pnpm >/dev/null 2>&1 || return 1
-    case "$(uname -s)" in
-        Darwin) return 0 ;;
-        *) pkg-config --exists javascriptcoregtk-4.1 2>/dev/null \
-            && pkg-config --exists libsoup-3.0 2>/dev/null ;;
-    esac
-}
-if companion_ok; then
+if [ "${#WORKSPACE_ARGS[@]}" -eq 0 ]; then
     step "companion frontend (pnpm build)" bash -c "cd '$COMPANION' && pnpm install --frozen-lockfile && pnpm build"
     step "companion Rust side (cargo check)" cargo check -p desktop-companion
 else
