@@ -36,7 +36,11 @@ default-members = [
     "crates/streaming-protocol",
     "crates/platform-rk29",
     "apps/simulator-cli",
-    "apps/desktop-companion/src-tauri",
+    # apps/desktop-companion is deliberately NOT in the default set: it is a
+    # desktop app needing the WebKit/GTK system libraries (and pnpm), which
+    # bare Linux CI containers do not carry. The full gate (scripts/gate.sh,
+    # .github/workflows/ci.yml) always builds it explicitly with
+    # --workspace; plain `cargo build`/`cargo test` cover the firmware path.
 ]
 
 [workspace.package]
