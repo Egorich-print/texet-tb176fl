@@ -404,6 +404,77 @@ pub enum RefreshMode {
     FastMono,
 }
 
+/// Which of the controller's two update mechanisms runs — the distinction
+/// the RK2918 datasheet draws for its EPD block (direct mode vs LUT mode).
+/// `INFERRED` per refresh mode (which mode uses which is not yet recovered
+/// from the factory driver); the axes themselves are datasheet facts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WaveformClass {
+    /// The controller reads precomputed drive polarity straight from the
+    /// image buffer (fast, low-colour-count paths).
+    Direct,
+    /// The controller computes drive polarity through the programmable
+    /// waveform LUT (grey-level paths).
+    Lut,
+}
+
+/// Full-panel rewrite vs differential update — the datasheet's second
+/// distinction (all-update mode vs diff-update mode).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum UpdateKind {
+    /// Every pixel of the region is driven.
+    Full,
+    /// Only pixels that changed are driven.
+    Differential,
+}
+
+/// The hardware mechanism a refresh plan will actually engage.
+///
+/// This is the *mechanism* half of the policy/mechanism split: the scheduler
+/// decides *whether* to refresh fully, and this structure names what the
+/// panel will physically run. `phases` is the waveform's phase count — the
+/// recovered factory driver decomposes every waveform record into
+/// `phases × 16 grey levels × u32`, so the phase count is the physical
+/// length of an update; per-mode phase counts arrive with the waveform blob
+/// and are `BLOCKED_HARDWARE` until then (the defaults below are the
+/// structural minimums, see `MechanismProfile::for_refresh_mode`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct MechanismProfile {
+    pub class: WaveformClass,
+    pub kind: UpdateKind,
+    pub phases: u8,
+}
+
+impl MechanismProfile {
+    /// Grey levels the panel's LUT addresses (RK2918 EPD: up to 16).
+    pub const LEVELS: u8 = 16;
+
+    /// The default mechanism for each generic refresh mode. The phase
+    /// counts are structural: the fast mono path is a single-phase direct
+    /// drive (two levels need no LUT), the partial path is the shortest
+    /// multi-phase differential waveform (2), and the full waveform
+    /// traverses all 16 grey levels.
+    pub const fn for_refresh_mode(mode: RefreshMode) -> Self {
+        match mode {
+            RefreshMode::Full => MechanismProfile {
+                class: WaveformClass::Lut,
+                kind: UpdateKind::Full,
+                phases: Self::LEVELS,
+            },
+            RefreshMode::Partial => MechanismProfile {
+                class: WaveformClass::Lut,
+                kind: UpdateKind::Differential,
+                phases: 2,
+            },
+            RefreshMode::FastMono => MechanismProfile {
+                class: WaveformClass::Direct,
+                kind: UpdateKind::Differential,
+                phases: 1,
+            },
+        }
+    }
+}
+
 /// The waveform table that a controller would apply for a given mode.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum WaveformProfile {
@@ -503,6 +574,10 @@ impl PanelState {
 pub struct RefreshPlan {
     pub mode: RefreshMode,
     pub waveform: WaveformProfile,
+    /// The hardware mechanism this plan engages (policy → mechanism
+    /// mapping). Backends that understand the controller's real vocabulary
+    /// consume this instead of guessing from [`RefreshMode`].
+    pub mechanism: MechanismProfile,
     /// Region the panel should be driven over.
     pub region: Rect,
     /// Number of pixels that actually differ from the residual image.
@@ -634,6 +709,7 @@ impl RefreshScheduler {
         RefreshPlan {
             mode,
             waveform,
+            mechanism: MechanismProfile::for_refresh_mode(mode),
             region,
             changed_pixels,
             driven_pixels,

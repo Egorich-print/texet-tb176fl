@@ -1,6 +1,6 @@
 # Mission State — teXet TB-176FL
 
-_Last updated: 2026-10-30, after the first autonomous pass._
+_Last updated: 2026-10-31, during the MISSION-002 pass._
 
 This file is the handover point. A new session should be able to continue from
 here **without re-running any research**.
@@ -9,16 +9,22 @@ here **without re-running any research**.
 
 ## 1. Current phase
 
-**M2/M3 complete, M4 in progress, M8 (audit) pending.**
+**MISSION-002 executed + audited (PASS WITH FINDINGS, fixed). R1/F2 continuation pass done 2026-10-31.**
 
-The project has moved past discovery. The device is *identified*, the factory
-firmware is *analysed*, and there is a *working software foundation*:
-a bare-metal kernel that boots under QEMU, an E-Ink compositor with a
-refresh scheduler, a document engine, and a host simulator that renders
-real pages through the real pipeline.
+R1 (research, no hardware): `/dev/ebc` node name closed; waveform confirmed absent from the update image (device-blocked for contents); boot animation confirmed userspace-fed. **The vendor LUT codec is fully recovered** — byte-level static Huffman, validated by emulating the real kernel `zip_init`/`zip_decode` under Unicorn (`research/eink/VENDOR-LUT-CODEC.md`); the blob container is now specified end-to-end (magic `"Einks"`/`"OED"` at +0x1C, XOR-seeded weights at +0x6D0, trailing CRC-32/MPEG-2). A Rust decoder ships in `crates/platform-rk29/src/lutcodec.rs`, tested against Python-reference vectors. New repository tool `tools/kernel-recover/` (kernel carve + kallsyms recovery + the codec reference), replacing ephemeral one-off session commands.
 
-The next real work needs the physical device for some of it — but not for
-most of it.
+F2 (firmware): **EPUB support landed** — bounded ZIP reader (stored + raw-DEFLATE pinned against zlib reference vectors), minimal XML pull-parser, OPF metadata/manifest/spine, XHTML subset → DocumentIR; end-to-end verified against a real deflate-compressed fixture (29 tests in `texet-document-formats`).
+
+The hardware reconstruction is done to the extent the factory image allows:
+the SoC is named as specifically as software evidence permits, the EBC
+driver's ABI/modes/registers/waveform container are recovered from the
+factory kernel (symbol-accurate), the `WAV_ADDR` and DRAM-size questions are
+resolved, and the verified-only `texet-platform-rk29` HAL exists with a host
+simulation backend. The compositor now carries the hardware's mechanism
+vocabulary and a waveform-structure-derived ghosting model. The remaining
+hardware-shaped unknowns (per-mode semantic names, waveform contents, exact
+DRAM size, NAND part) are listed with closing methods in
+`research/eink/EPD-ABI-AND-MODES.md` §9.
 
 ---
 
@@ -36,7 +42,22 @@ PocketBook A13 material is an *architecture* reference only.
 
 ---
 
-## 2b. Correction after the owner's review (2026-10-30)
+## 2b. Corrections during MISSION-002 (2026-10-31)
+
+1. **`WAV_ADDR = 0x6BE00000` is resolved** — it is the EBC waveform buffer
+   (`"ebc buf"` platform resource, 1 MiB), populated by the bootloader from
+   NAND. `VERIFIED` (`E-024`).
+2. **The 128 MiB DRAM figure was withdrawn** — it is the RKAF *template's*
+   value; the board's real DRAM must cover `0x6BF00000` (≥ 192 MiB, likely a
+   256 MiB part). `INFERRED` (strong) (`E-029b`).
+3. **The SoC verdict is refined**: RK2908/RK2918-class silicon, RK2926/2928
+   excluded (Cortex-A9 vs the factory kernel's `mach-rk29`/Cortex-A8).
+   `research/rk29-reference/RK29-CHIP-IDENTIFICATION.md`.
+4. **The "controller UNKNOWN" gap is closed** — the vendor EBC driver lives
+   inside the factory kernel and was reconstructed symbol-accurately
+   (`E-043`, `E-043b`, `E-070`–`E-076`).
+
+## 2c. Correction after the owner's review (2026-10-30)
 
 The review of the first pass caught two overclaims. Both were investigated
 against the image and **both were real**:
@@ -52,6 +73,8 @@ against the image and **both were real**:
    `VERIFIED` (`BEGIN RAM size=128`), which makes the review's `WAV_ADDR`
    arithmetic decisive — `0x6be00000` is 62 MiB *past* the end of DRAM, so it
    cannot be a DRAM address on this configuration.
+   *(Superseded 2026-10-31: the 128 MiB turned out to be the RKAF template's
+   value, and `WAV_ADDR` is the EBC waveform buffer — see §2b.)*
 4. **The physical NAND part is `UNKNOWN`**: the image carries both
    `mtd_id=rk28xxnand` and `mtdparts=rk29xxnand`, which are driver-family
    names, not a part number.
@@ -165,7 +188,8 @@ context is required. The detailed next-mission brief is
 | Tauri + Svelte companion (real views) | worker | done (written by the lead) |
 | Independent audit | verifier | done — PASS, 0 Critical / 0 Major / 5 Minor, all resolved |
 | P0 re-check after the owner's review | lead | done — `research/rk29-reference/` |
-| MISSION-002 (P0→P4) | — | ready to run — `docs/MISSION-002-BRIEF.md` |
+| MISSION-002 (P0→P4) | lead | executed + audited 2026-10-31 — findings fixed |
+| R1/F2 continuation (no-hardware pass) | lead | done 2026-10-31 — EPUB landed; /dev/ebc closed; zip+APK investigations delegated |
 
 ---
 
@@ -183,8 +207,8 @@ appears:
 
 **Non-hardware blockers (resolvable in software).**
 
-* EPUB parsing is stubbed (`ParseError::Unsupported`) — needs a ZIP reader and
-  an XML pull-parser.
+* ~~EPUB parsing is stubbed~~ — **resolved 2026-10-31**: ZIP + inflate + OPF +
+  XHTML → DocumentIR in `crates/document-formats/src/epub/`.
 * The `rk2918` feature compiles but is off by default.
 * No font beyond the 3×5 preview font; a real typeface is needed for a
   readable reader.
@@ -232,12 +256,13 @@ See `docs/adr/` for the full set. The load-bearing ones:
 | Gate | Command | Result |
 |---|---|---|
 | Host build | `cargo build` | pass, no warnings |
-| Host tests | `cargo test --workspace` | **60 passed, 0 failed** |
+| Host tests | `cargo test --workspace` | **79 passed, 0 failed** (2026-10-31, MISSION-002) |
 | Kernel build | `cd firmware/kernel && cargo build --release --target armv7a-none-eabihf` | pass, 80 024-byte ARM ELF |
-| Firmware portability | `scripts/check-firmware-portability.sh` | **PASS** — all firmware crates + kernel build `no_std` for ARMv7-A |
+| Firmware portability | `scripts/check-firmware-portability.sh` | **PASS** — all firmware crates (incl. `texet-platform-rk29`) + kernel build `no_std` for ARMv7-A |
 | QEMU smoke | `scripts/run-qemu-smoke.sh` | **PASS**, 12/12 milestones in order |
-| Simulator CLI | `cargo run -p simulator-cli -- tests/fixtures/sample.md --ascii` | renders; partial refresh, 13 012 changed pixels |
+| Simulator CLI | `cargo run -p simulator-cli -- tests/fixtures/sample.md --ascii` | renders |
 | Firmware extract | `tools/firmware-extract/extract_firmware.py` | 2 kernels, 2 ramdisks, 2 cpio, 232 ELF |
+| Companion | `pnpm build` + `cargo check -p desktop-companion` | both pass |
 
 ---
 

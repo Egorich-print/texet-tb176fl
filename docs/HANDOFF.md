@@ -64,7 +64,8 @@ device) · `INFERRED` (reasoned from indirect evidence) · `HYPOTHESIS` ·
 | SoC | **Rockchip RK29xx generation**, board model `rk29sdk` | `VERIFIED` |
 | Physical part | most likely **RK2918** | `INFERRED` (medium) — see §3 |
 | CPU | Single ARM Cortex-A8, ARMv7-A | `CORROBORATED` |
-| DRAM | **128 MiB** @ `0x60000000` | `VERIFIED` |
+
+| DRAM | **≥ 192 MiB (256 MiB likely); exact total UNKNOWN** — the earlier 128 MiB was the RKAF template value | `INFERRED` (strong) — see `research/rk29-reference/RK2918-MEMORY-MAP.md` |
 | Storage | NAND-style MTD; **physical part `UNKNOWN`** | `VERIFIED` / `UNKNOWN` |
 | Console | `ttyS1`, 115200 8N1 | `VERIFIED` |
 | Factory OS | Android, Linux 2.6.32.27 | `VERIFIED` |
@@ -101,9 +102,11 @@ Consequences that are already documented and must not be re-litigated:
   `MACHINE: 2929` is a *machine id*, not a part number. RK2818 and RK2918 are
   the same silicon under two names, which is why the SDK template says
   `rk2818sdk`. → **RK29xx is `VERIFIED`; RK2918 is `INFERRED`.**
-* **`WAV_ADDR = 0x6be00000` is 190 MiB into DRAM — 62 MiB past the end of the
-  128 MiB part.** So it cannot be a DRAM address on this configuration. Most
-  likely a stale template field, or a non-DRAM window. `UNKNOWN`.
+* **`WAV_ADDR = 0x6be00000` — RESOLVED 2026-10-31:** it is the EBC waveform
+  buffer (the kernel's `"ebc buf"` platform resource, 1 MiB), populated by
+  the bootloader from NAND. The "62 MiB past DRAM" contradiction came from
+  the RKAF template's 128 MiB figure — see `research/rk29-reference/
+  RK2918-MEMORY-MAP.md`. `VERIFIED`.
 * **Two partition tables.** The `PARMw` one is the *running* layout (it is in
   the kernel command line). The `RKAF` one is the *SDK template* the
   Rockchip upgrade tool uses when writing the package.
@@ -406,6 +409,8 @@ blocking the kernel · **no commits without permission**.
 1. The device is a **Rockchip RK29xx**, not an Allwinner. Do not reintroduce
    A13 facts.
 2. The factory image has **two** config blocks that disagree. Read both.
+   (And since 2026-10-31: the RKAF one is the *SDK template* — its RAM size
+   and partition table are template values, not this board's.)
 3. **Nothing has run on the device.** Never imply otherwise.
 4. **No fabricated registers.** `UNKNOWN` is a valid, valuable answer.
 5. **No commits without the owner's permission.**

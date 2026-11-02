@@ -13,6 +13,7 @@ members = [
     "crates/media-core",
     "crates/network-core",
     "crates/streaming-protocol",
+    "crates/platform-rk29",
     "apps/simulator-cli",
     "apps/desktop-companion/src-tauri",
 ]
@@ -33,6 +34,7 @@ default-members = [
     "crates/media-core",
     "crates/network-core",
     "crates/streaming-protocol",
+    "crates/platform-rk29",
     "apps/simulator-cli",
     "apps/desktop-companion/src-tauri",
 ]
@@ -56,6 +58,7 @@ texet-document-core = { path = "crates/document-core", default-features = false 
 texet-diagnostics = { path = "crates/diagnostics", default-features = false }
 texet-media-core = { path = "crates/media-core", default-features = false }
 texet-network-core = { path = "crates/network-core", default-features = false }
+texet-platform-rk29 = { path = "crates/platform-rk29", default-features = false }
 
 [profile.release]
 opt-level = "z"

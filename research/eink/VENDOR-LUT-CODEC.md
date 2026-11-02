@@ -1,0 +1,474 @@
+# The vendor LUT codec ("zip_init"/"zip_decode") — full algorithm recovery
+
+**Status:** 2026-11-02 (R1 pass) · recovered from the factory kernel and
+**validated by emulating the actual kernel code under Unicorn** — the tree
+built by emulated `zip_init` is bit-identical to the reference on every test
+case, and emulated `zip_decode` decodes the reference encoder's bitstreams
+back to the originals. Every claim below carries the VA of the decisive
+instruction; the reference implementations live in
+`tools/kernel-recover/zip_ref.py`.
+
+**Functions** (kallsyms-recovered `System.map`):
+
+| symbol | VA | role |
+|---|---|---|
+| `zip_init` | `0xC05A19F8` | builds a 511-entry Huffman tree from 256 u32 weights |
+| `zip_decode` | `0xC05A1B8C` | walks the tree over an MSB-first bitstream, one byte out per code |
+| `epd_lut_analying` | `0xC05A0E30` | validates the waveform blob, de-obfuscates weights, calls `zip_init` |
+| `epd_lut_data_get` | `0xC05A0840` | locates per-mode records; five `zip_decode` call sites |
+| `crc_32` | `0xC05A0648` | blob integrity check |
+
+# The teXet TB-176FL factory-kernel "zip" codec — full algorithm recovery
+
+**Status:** recovered and validated. The reference implementation in this
+draft was cross-checked against the *actual kernel code* emulated under
+Unicorn (`zip_emu_check.py`): the tree table built by emulated `zip_init` is
+bit-identical to the reference on every test (including adversarial
+tie-breaking cases), and the emulated `zip_decode` decodes the reference
+encoder's bitstreams back to the original data. Date: 2026-11-02.
+
+**Functions** (kernel VAs, kallsyms-recovered System.map):
+
+| symbol | VA | size | role |
+|---|---|---|---|
+| `zip_init` | `0xC05A19F8` | 0x194 B | builds a 511-entry Huffman tree from 256 u32 weights into a static table |
+| `zip_decode` | `0xC05A1B8C` | 0x98 B | walks that tree over an MSB-first bitstream, emitting one byte per code |
+| `epd_lut_analying` | `0xC05A0E30` | 0x1A0 B | validates waveform blob, de-obfuscates the weight table, calls `zip_init` |
+| `epd_lut_data_get` | `0xC05A0840` | ~0xEC4 B | locates per-mode records, calls `zip_decode` (5 call sites) |
+| `crc_32` | `0xC05A0648` | — | blob integrity check (peripheral) |
+
+## 0. Corrections to the working assumptions
+
+* **`spi_flash_write` does not use the codec.** A BL-xref scan of the whole
+  image (`xref.py`) shows `spi_flash_write` @`0xC05A1704` calls only flash
+  primitives (`__kmalloc`, `__copy_from_user`, `__memzero`,
+  `kmem_cache_alloc`, `SPIFlashRead`, `Sector_Erase`, `SPIFlashWrite`,
+  `kfree`). The real callers are:
+  * `zip_init` ← exactly one caller: `epd_lut_analying+0x154` (`0xC05A0F84`).
+  * `zip_decode` ← five callers, all inside `epd_lut_data_get`
+    (`0xC05A0990`, `0xC05A0B6C`, `0xC05A0C44`, `0xC05A0CE4`, `0xC05A0E00`).
+* **The "64× expansion" is buffer geometry, not the codec ratio.**
+  `epd_lut_data_get` allocates `count*64` bytes as the *final LUT buffer*
+  (`count` = record byte 0). `zip_decode`'s output is `count*64`,
+  `count*8` or `(count+3)/4` bytes depending on the table (§4); a
+  post-processing step expands the packed intermediates. The codec itself is
+  **byte-oriented Huffman**, not run-length coding: every output byte costs
+  ≥ 1 bit, so `zip_decode` alone expands at most 8×.
+
+## 1. What the codec is
+
+Byte-level **static Huffman** over an alphabet of 256 symbols:
+
+* Symbol `i` (0–255) has weight `weights[i]` — a u32 array of 256 entries
+  that is *transmitted separately* (in the waveform blob, §4).
+* `zip_init(weights, 256)` builds the Huffman tree with an O(n²) two-minimum
+  scan and stores it in a static 511-entry table at **`0xC095D458`**
+  (anonymous BSS, past `_etext` @`0xC08BE000`; the recovered System.map has
+  no symbols there). The literal pool word `0xC095D458` is shared by all
+  three of `zip_init`'s PC-relative loads (`pool[0xC05A1B88]`, read by
+  `ldr r2,[pc,#0x178]` @`0xC05A1A08`, `ldr r2,[pc,#0x140]` @`0xC05A1A40`,
+  `ldr r4,[pc,#0x128]` @`0xC05A1A58`) and by both of `zip_decode`'s
+  (`pool[0xC05A1C1C]`, read @`0xC05A1B9C` and @`0xC05A1BFC`).
+* `zip_decode(dst, src, out_len)` walks the tree from the hardcoded root
+  **entry 510** (`movw ip, #0x1fe` @`0xC05A1B90`; 510 = 2·256−2, the last
+  internal node `zip_init` creates), consuming `src` **MSB-first** and
+  emitting **the leaf's index** as the output byte. The symbol value is the
+  leaf index; the weight slot only shapes the tree.
+
+## 2. Table entry layout (16 bytes, 511 entries = 2n−1 for n=256)
+
+| offset | field | leaf (entries 0–255) | internal node (entries 256–510) | written by |
+|---|---|---|---|---|
+| `+0x00` | `weight` (u32) | `weights[i]` (input word i) | `weight[child0] + weight[child1]` | init `0xC05A1A4C`; node `str r1,[r4]` @`0xC05A1B30` |
+| `+0x04` | `parent` (u32) | parent index, `-1` until attached | parent index, `-1` for root | init @`0xC05A1A20`; `str r1,[r2,#4]`/`str r1,[r3,#4]` @`0xC05A1B40/B44` |
+| `+0x08` | `child0` (u32) | `-1` | index of 1st (smaller-or-equal-weight) child | init @`0xC05A1A24`; `str r3,[r4,#8]` @`0xC05A1B24` |
+| `+0x0C` | `child1` (u32) | `-1` | index of 2nd child | init @`0xC05A1A28`; `str ip,[r4,#0xc]` @`0xC05A1B28` |
+
+`zip_decode`'s leaf test reads exactly the `+0x08` word:
+`ldr r7,[r7,#8]; cmn r7,#1` @`0xC05A1BD4/B8`. For internal nodes `child0` is
+always a real index (the scan always finds a minimum), so "`child0 == −1`"
+is an exact leaf predicate.
+
+## 3. `zip_init` @ `0xC05A19F8` — exact algorithm
+
+Args: `r0` = pointer to n u32 weights, `r1` = n (always `0x100` in this
+kernel: `mov r1, #0x100` @`0xC05A0F80`). Returns nothing; output is the
+global table.
+
+```python
+def zip_init(weights):                      # faithful port
+    n = len(weights)
+    # loop 1 (0xC05A1A2C..38, body 0xC05A1A1C..28): entry[i] = {0,-1,-1,-1}
+    #   for i in 0..2n-2   (r4 = 2n-1 via lsl r4,r1,#1 @0xC05A1A00, sub #1 @0xC05A1A10)
+    table = [[0, -1, -1, -1] for _ in range(2*n - 1)]
+    # loop 2 (0xC05A1A48..5C): table[i].weight = src_u32[i]
+    for i in range(n):
+        table[i][0] = weights[i]
+
+    # outer loop (head 0xC05A1B48..50; k = r8 counts 0..n-2)
+    for k in range(n - 1):
+        limit = n + k                       # sp[8] = r8+n (add sl,r8,sb @0xC05A1B5C, str @0xC05A1B70)
+        w1, i1 = 0x7FFFFFFF, 0              # min  (r1,r3); init mov r1,r6 @0xC05A1B60 etc.
+        w2, i2 = 0x7FFFFFFF, 0              # 2nd  (r6,ip); mvn r6,#0x80000000 @0xC05A1B58
+        for i in range(limit):              # inner scan 0xC05A1A80..0xC05A1B08
+            w = signed32(table[i][0])       # cmp/bge are SIGNED; r6 init is INT_MAX
+            free = table[i][1] == -1        # parent test: cmn r8,#1 @0xC05A1A98 / 0xC05A1AB4
+            if w < w1 and free:             # 0xC05A1A8C bge skip; 0xC05A1A94 parent
+                w2, i2 = w1, i1             # 0xC05A1AE0/E4: old min shifts to 2nd
+                w1, i1 = w, i               # 0xC05A1AF0/F4: new min
+            elif w < w2 and free:           # 0xC05A1AA4 bge skip; 0xC05A1AB0..B8 parent
+                w2, i2 = w, i               # shuffle 0xC05A1ABC..D0, committed 0xC05A1AE0..F4
+        node = n + k
+        table[node][0] = u32(w1 + w2)       # add r1,r0,r1 @0xC05A1B20; str @0xC05A1B30 (wraps)
+        table[node][2] = i1                 # str r3,[r4,#8]   @0xC05A1B24
+        table[node][3] = i2                 # str ip,[r4,#0xc] @0xC05A1B28
+        table[i1][1] = node                 # str r1,[r2,#4]   @0xC05A1B40
+        table[i2][1] = node                 # str r1,[r3,#4]   @0xC05A1B44
+    # root = entry 2n-2 = 510 (first node ptr = base + n*16 @0xC05A1A68)
+```
+
+Semantics notes, each pinned to a branch:
+
+* **Tie-breaking is deterministic.** Both minima use *strict* `<`
+  (`bge` skips on equality @`0xC05A1A90` and @`0xC05A1AA8`), so on equal
+  weights the **lowest index wins** and stays; a later equal-weight entry can
+  still take the second slot (`w2` starts at INT_MAX). The initial sentinel
+  `(INT_MAX, index 0)` means a degenerate all-INT_MAX weight set pairs entry
+  0 with itself — reproduced faithfully by the reference.
+* **The scan grows by one node per pass** (`limit = n + k`): pass k scans
+  leaves 0..255 plus the k previously created internal nodes, and never sees
+  the node being built (`n+k`). Evidence: `ldr r0,[sp,#8]` @`0xC05A1AF8`
+  loads `k+n`, `cmp r5, r0; blt` @`0xC05A1B04/08`.
+* **Both minima must be parent-free** at selection time; parents are only
+  assigned after the scan completes (@`0xC05A1B40/B44`).
+* Comparisons are signed ARM (`bge`); weight sums wrap at 32 bits
+  (`add r1, r0, r1` @`0xC05A1B20`). With sane frequencies (< 2^31 total)
+  neither matters; the reference models both anyway.
+* Total work: n−1 passes × O(n) scan = O(n²) — 255 × ≤510 comparisons for
+  n=256. No heap, no canonical-code reconstruction; the tree *is* the table.
+
+## 4. `zip_decode` @ `0xC05A1B8C` — exact algorithm
+
+Args: `r0` = dst, `r1` = src bitstream, `r2` = **output length in bytes**
+(counted down per emitted byte: `subeq r2, r2, #1` @`0xC05A1BE4`, loop head
+`cmp r2, #0` @`0xC05A1BEC`). Returns nothing (see epilogue quirk below).
+
+```python
+def zip_decode(stream, out_len, table, root=0x1FE):   # faithful port
+    out, node, bit = bytearray(), root, 0
+    for byte in stream:                     # ldrb r4,[r1] @0xC05A1B98; [r1,#1]! @0xC05A1BCC
+        while bit < 8:
+            b = (byte >> (7 - bit)) & 1     # tst r4,#0x80 @0xC05A1BA4; lsl r4,#1 @0xC05A1BB0
+            bit += 1
+            node = table[node][3] if b else table[node][2]
+            #   bit=0 -> *(table + (2c+1)*8) = entry[c].word2  (ldreq ip,[r6,r7,lsl #3] @0xC05A1BB4)
+            #   bit=1 -> *(table +  2c  *8+12)= entry[c].word3  (addne ip,r6,ip,lsl #3 @0xC05A1BAC,
+            #                                                    ldrne ip,[ip,#0xc]    @0xC05A1BBC)
+            # (loop head: lsl ip,ip,#1 @0xC05A1BF0; add r7,ip,#1 @0xC05A1BF4 — 16-byte entries
+            #  addressed as *8 with a doubled index)
+            if table[node][2] == -1:        # leaf: ldr r7,[r7,#8]; cmn r7,#1 @0xC05A1BD4/B8
+                out.append(node & 0xFF)     # strb ip,[r0],#1 @0xC05A1BDC — leaf INDEX is the byte
+                node = root                 # movweq ip,#0x1fe @0xC05A1BE8 (mid-byte reset)
+                if len(out) == out_len:
+                    return bytes(out)
+        bit = 0
+    raise ValueError("bitstream exhausted") # kernel would instead read past src
+```
+
+Key facts:
+
+* **Bit order:** MSB-first within each byte (`tst #0x80`, then `lsl #1`;
+  byte reload every 8 bits: `cmp r5,#8` @`0xC05A1BC0`,
+  `ldrbeq r4,[r1,#1]!` @`0xC05A1BCC`).
+* **Bit → child:** `0` → `child0` (the *smaller*-weight child chosen by
+  `zip_init`), `1` → `child1`. The loop head's `ip <<= 1` plus `+1` is pure
+  address arithmetic: with current node `c`, `(2c+1)*8 = 16c+8` = `&entry[c].word2`
+  and `2c*8+12 = 16c+12` = `&entry[c].word3`.
+* **Output byte = leaf index** (`strb ip` stores the node index, not the
+  weight slot), so symbol i's code = the root→leaf path of entry i, `0` at
+  `child0` edges, `1` at `child1` edges.
+* **Codes are not byte-aligned**; the walk resets to root 510 after every
+  emitted byte, mid-byte if necessary.
+* **Epilogue quirk** @`0xC05A1BFC`–`0xC05A1C18`: on exit it re-checks
+  `entry[last_emitted].word2 == -1` and otherwise tail-calls
+  `printk("error!\n")` (string @`0xC087AC0C`). For any real decode this is
+  trivially true; it only matters when `out_len == 0`, where `r3` still holds
+  caller garbage and the `printk` can fire spuriously.
+
+## 5. Where the weights come from — `epd_lut_analying` @ `0xC05A0E30`
+
+The weight array lives **in the waveform blob itself**, XOR-obfuscated:
+
+1. `blob[0]` (u32) = size, checked ≤ `0x40000` @`0xC05A0E3C`.
+2. `crc_32(blob, size)` @`0xC05A0E4C` must equal the u32 stored at
+   `blob + size` @`0xC05A0E48` (`cmp r5, r0` @`0xC05A0E50`; mismatch →
+   flag-gated `printk("waveform crc err readcrc = %x crccheck = %x.\n")`,
+   format @`0xC087956E`) → return −1.
+3. Magic at `blob+0x1C` @`0xC05A0EA0`–`0xC05A0F04`:
+   `"Einks"` → seed path at `0xC05A0F08`; else `"OED"` → path at
+   `0xC05A0F98`; else return −1. **Both paths load a 2-word seed pair with
+   `ldm r1, {r0, r1}`** from the 55AA-pattern region in `.rodata`:
+   * `"Einks"`: `ldr r1,[pc,#0xb8]` @`0xC05A0F08` → pool `0xC05A0FC8` =
+     `0xC07DE444` → seeds `(0xAA55AA55, 0x55AA55AA)`.
+   * `"OED"`: `ldr r1,[pc,#0x2c]` @`0xC05A0F98` → pool `0xC05A0FCC` =
+     `0xC07DE44C` → seeds `(0x55AA55AA, 0xAA55AA55)` — the same 16-byte
+     55AA region, phase-shifted by 4 bytes.
+4. De-XOR loop @`0xC05A0F20`–`0xC05A0F48`: for `i` in 0..255,
+   `blob[0x6D0 + 4*i] ^= seed[i & 1]` (read @`0xC05A0F2C`, xor
+   @`0xC05A0F3C`, store @`0xC05A0F40`, stride @`0xC05A0F44`).
+5. `zip_init(blob + 0x6D0, 0x100)` @`0xC05A0F7C`–`0xC05A0F84` → tree in the
+   global table. Return 0.
+
+(The `0xC0879561 "ebc %s(%d): "` / `0xC087956E "waveform crc err…"` strings
+belong to the CRC-failure printk path — pool slots `0xC05A0FC0/0xC05A0FC4` —
+*not* to the XOR seeds; an earlier pool-arithmetic misread was disproved by
+emulation, which pinned the seeds to `0xC07DE444`/`0xC07DE44C`.)
+
+Both magic paths were validated by emulating `epd_lut_analying` end-to-end on
+synthetic blobs (CRC appended via the in-image `crc_32`): return 0 and the
+resulting tree matches `zip_ref.zip_init(deXORed_weights)` exactly.
+
+Since `weights[i]` is meant to be byte i's frequency, the vendor's offline
+encoder evidently counted byte frequencies of the waveform rows, embedded
+them (XOR-obfuscated) at `blob+0x6D0`, and emitted each row byte as its
+Huffman code. The blob itself is read from SPI flash or NAND at init:
+`epd_lut_analying` is called from `epd_lut_from_nand_init+0xC`
+(`0xC05A0FDC`) and `epd_lut_from_spi_init+0x228` (`0xC05A1278`).
+
+## 6. `epd_lut_data_get` call sites and the record format
+
+Every record is `[u8 count][3 bytes unused][bitstream at record+4]`; the
+decompressed length is `count × unit`, unit varying by table:
+
+| site (BL) | count read | decompressed len | post-processing → final buffer |
+|---|---|---|---|
+| `0xC05A0990` | `record[0]` @`0xC05A0960` | `(count+3)/4` @`0xC05A0964/6C` | `rst_format_change` @`0xC05A09C8` → `count*64` |
+| `0xC05A0B6C` | @`0xC05A0B48` | `count*8` @`0xC05A0B4C` | `gray2_data_change` @`0xC05A0B98` → `count*64` |
+| `0xC05A0C44` | @`0xC05A0C14` | `count*64` @`0xC05A0C20` | none — decode goes straight into the `count*64` buffer |
+| `0xC05A0CE4` | @`0xC05A0CBC` | `count*8` @`0xC05A0CC0` | inline 2-bit repack @`0xC05A0CF8`–`0xC05A0D44` → `count*64` |
+| `0xC05A0E00` | @`0xC05A0DC0` | `count*64` @`0xC05A0DD8` | none |
+
+In all sites the source is `record+4` (`add r1, r8, #4` @`0xC05A0988`,
+`@0xC05A0B60`, `@0xC05A0CD8`; `add r7, r7, #4` @`0xC05A0C18`,
+`@0xC05A0DD4`) and the destination is a fresh `kmalloc` of exactly the
+decompressed length. The final LUT buffer (`kmalloc(count*64)`; e.g.
+`lsl r6, r6, #6` @`0xC05A0998`, `kmalloc` @`0xC05A09B0`) is stored in the
+caller's struct at `[r4] = count`, `[r4,#4] = buffer`.
+
+Post-processing steps (peripheral, for completeness):
+
+* `rst_format_change` @`0xC05A06E0`: for each u32 of the intermediate
+  (16 2-bit fields), broadcast each field into a 64-byte segment of a word
+  with the same 2-bit value in all 16 lanes (@`0xC05A0708`–`0xC05A0744`);
+  4 intermediate bytes → 1 KiB (256×).
+* `gray2_data_change` @`0xC05A0768`: consumes the intermediate 8 bytes per
+  iteration (`add r2, r2, #8` @`0xC05A078C`), writes 0x40 bytes (@`0xC05A0780`).
+* Site-4 inline repack @`0xC05A0CF8`–`0xC05A0D44`: per 8 intermediate bytes,
+  emits 16 output words whose bits `[1:0]` and `[31:30]` are replaced by
+  2-bit fields stepped from the two source words
+  (`bic r8, r8, #0xc0000003` … @`0xC05A0D18`–`0xC05A0D28`).
+
+## 7. Reference implementation
+
+Full file: `/tmp/texet-work/zip_ref.py` (self-testing;
+`python zip_ref.py` runs the suite). Validation harness:
+`/tmp/texet-work/zip_emu_check.py` (Unicorn; loads `kernel_0.Image` at
+`0xC0408000`, maps BSS over the tree table, calls the real `zip_init` /
+`zip_decode` / `crc_32` / `epd_lut_analying`).
+
+```python
+INT_MAX = 0x7FFFFFFF
+N_SYMBOLS = 256
+ROOT = 0x1FE                      # zip_decode's hardcoded root (2*256-2)
+TABLE_VA = 0xC095D458             # static tree table shared init/decode
+
+def _s32(x):
+    x &= 0xFFFFFFFF
+    return x - 0x100000000 if x & 0x80000000 else x
+
+def zip_init(weights):
+    """Faithful port of zip_init @ 0xC05A19F8. Returns 2n-1 entries
+    [weight, parent, child0, child1]."""
+    n = len(weights)
+    table = [[0, -1, -1, -1] for _ in range(2*n - 1)]     # init loop @0xC05A1A1C..38
+    for i in range(n):                                    # weight copy @0xC05A1A48..5C
+        table[i][0] = weights[i] & 0xFFFFFFFF
+    for k in range(n - 1):                                # outer loop @0xC05A1B48
+        limit = n + k                                     # scan bound sp[8] @0xC05A1B5C/70
+        w1, i1 = INT_MAX, 0                               # (r1,r3)  init @0xC05A1B54..6C
+        w2, i2 = INT_MAX, 0                               # (r6,ip)
+        for i in range(limit):                            # scan @0xC05A1A80..B08
+            w = _s32(table[i][0])
+            free = table[i][1] == -1                      # cmn r8,#1 @0xC05A1A98/0xC05A1AB4
+            if w < w1 and free:                           # bge @0xC05A1A90; parent @0xC05A1A94
+                w2, i2 = w1, i1                           # shift @0xC05A1AE0/E4
+                w1, i1 = w, i                             # commit @0xC05A1AF0/F4
+            elif w < w2 and free:                         # bge @0xC05A1AA8; parent @0xC05A1AB0..B8
+                w2, i2 = w, i                             # shuffle @0xC05A1ABC..D0
+        node = n + k
+        table[node][0] = (w1 + w2) & 0xFFFFFFFF           # @0xC05A1B20/B30 (u32 wrap)
+        table[node][2], table[node][3] = i1, i2           # @0xC05A1B24/B28
+        table[i1][1] = table[i2][1] = node                # @0xC05A1B40/B44
+    return table                                          # root = entry 2n-2 = 510
+
+def zip_decode(stream, out_len, table, root=ROOT):
+    """Faithful port of zip_decode @ 0xC05A1B8C."""
+    out, node, bitpos = bytearray(), root, 0
+    for byte in stream:
+        while bitpos < 8:
+            bit = (byte >> (7 - bitpos)) & 1              # tst #0x80 / lsl @0xC05A1BA4/B0
+            bitpos += 1
+            node = table[node][3] if bit else table[node][2]
+            if table[node][2] == -1:                      # leaf: cmn r7,#1 @0xC05A1BD8
+                out.append(node & 0xFF)                   # strb ip,[r0],#1 @0xC05A1BDC
+                node = root                               # movweq ip,#0x1fe @0xC05A1BE8
+                if len(out) == out_len:
+                    return bytes(out)
+        bitpos = 0
+    raise ValueError("bitstream exhausted after %d of %d bytes" % (len(out), out_len))
+
+def _codes(table, n=N_SYMBOLS):
+    """Encoder side: root->leaf paths by walking parent links."""
+    out = []
+    for sym in range(n):
+        bits, node = [], sym
+        while table[node][1] != -1:
+            p = table[node][1]
+            bits.append(1 if table[p][3] == node else 0)
+            node = p
+        bits.reverse()                                    # collected leaf->root
+        out.append(bits)
+    return out
+
+def zip_encode(data, weights, table=None):
+    """Reference encoder: same tree (zip_init), each byte's code packed
+    MSB-first, final byte zero-padded (decoder never inspects pad bits)."""
+    table = table or zip_init(weights)
+    codes = _codes(table, len(weights))
+    acc = nbits = 0
+    out = bytearray()
+    for b in data:
+        for bit in codes[b]:
+            acc = (acc << 1) | bit
+            nbits += 1
+            if nbits == 8:
+                out.append(acc); acc = nbits = 0
+    if nbits:
+        out.append(acc << (8 - nbits))
+    return bytes(out)
+
+def encode_bytes(data):
+    """Vendor-style convenience: weights = byte frequencies (what the blob
+    carries, de-XORed, at +0x6D0)."""
+    w = [0] * N_SYMBOLS
+    for b in data:
+        w[b] += 1
+    return zip_encode(data, w), w
+
+def decode_bytes(stream, out_len, weights):
+    return zip_decode(stream, out_len, zip_init(weights))
+```
+
+Encoder notes:
+
+* The encoder must reproduce the *same* tree as `zip_init` — the stream
+  carries no tree data. Code for symbol i = path from entry 510 to leaf i,
+  edge `0` on `child0`, `1` on `child1` (mirrors §4).
+* Frequency weights are what make the compression effective, but the codec
+  is indifferent: any (data, weights) pair round-trips as long as both sides
+  use the same weight array. Kraft sum of the derived codes is ≤ 1 in all
+  tests (prefix-free).
+* Maximum expansion of a well-formed stream is 8× (every byte ≥ 1 bit);
+  maximum compression depends on the weight skew (single dominant symbol →
+  1 bit/byte → 8×, as in the all-zeros test below).
+
+## 8. Validation results
+
+### 8.1 Reference round-trip (`zip_ref.py`, all PASS)
+
+| corpus | in | out (compressed) | ratio | note |
+|---|---|---|---|---|
+| all-zeros 4 KiB | 4096 | 512 | 8.00× | 1 bit/byte, the codec's ceiling |
+| random 1 KiB | 1024 | 1003 | 1.02× | near-uniform weights |
+| incrementing u32 | 1024 | 383 | 2.67× | byte 0 has 3/4 of the mass |
+| text-like words | 1056 | 585 | 1.81× | skewed letter frequencies |
+| skewed runs (0x00×6000 + 0xFF×100) | 6100 | 775 | 7.87× | |
+| record wrapper (`count*64` site-3 form) | 128 | — | — | `make_record`/`parse_record` mirror `[count][pad3][bits]` |
+
+Adversarial weight sets (tie-breaking, degenerate cases) also round-trip:
+all-equal weights (perfectly balanced tree, 8-bit codes), single-symbol,
+two-symbol, powers-of-two ties, all-zero weights, ties-everywhere,
+`[0x7FFFFFFF, 1×255]`. Kraft inequality verified ≤ 1 for each.
+
+### 8.2 Unicorn cross-check against the actual kernel (`zip_emu_check.py`, all PASS)
+
+For every corpus *and* every adversarial weight set:
+
+1. Emulated `zip_init` (real kernel bytes at `0xC05A19F8`) writes a table at
+   `0xC095D458` that is **bit-identical in all 511×4 words** to
+   `zip_ref.zip_init` — this is what pins down the exact scan semantics
+   (strict `<`, lowest-index tie-break, scan limit `n+k`, parent-free
+   requirement, signed compares).
+2. Emulated `zip_decode` (real bytes at `0xC05A1B8C`) fed with the reference
+   encoder's bitstreams reproduces the original data byte-for-byte.
+3. Emulated `epd_lut_analying` on synthetic CRC'd blobs returns 0 and builds
+   the expected tree for **both** magic variants ("Einks" and "OED"),
+   confirming the `+0x6D0` weight location, the parity-XOR seed application
+   and `zip_init(blob+0x6D0, 0x100)`.
+
+```
+all-zeros-4k             tree OK, kernel-decode OK, ref-decode OK
+random-1k                tree OK, kernel-decode OK, ref-decode OK
+incrementing-u32         tree OK, kernel-decode OK, ref-decode OK
+text-words               tree OK, kernel-decode OK, ref-decode OK
+adv:all-equal            tree OK, kernel-decode(adv payload) OK
+adv:single-symbol        tree OK, kernel-decode(adv payload) OK
+adv:two-symbol           tree OK, kernel-decode(adv payload) OK
+adv:power-ties           tree OK, kernel-decode(adv payload) OK
+adv:all-zero-weights     tree OK, kernel-decode(adv payload) OK
+adv:ties-everywhere      tree OK, kernel-decode(adv payload) OK
+adv:big-and-small        tree OK, kernel-decode(adv payload) OK
+blob(Einks,de-xor@0x6d0) ret=0, tree OK
+blob(OED,de-xor@0x6d0)   ret=0, tree OK
+EMU CROSS-CHECK: ALL PASSED
+```
+
+## 9. What remains uncertain
+
+1. **`crc_32` exact standard** @`0xC05A0648`: table-driven, MSB-first,
+   init 0, polynomial read from `pool[0xC05A06DC]` = `0x04C10DB7` — note
+   this is *not* the standard CRC-32 poly `0x04C11DB7` (third nibble `0` vs
+   `1`); likely a vendor typo baked into the driver, but the surrounding
+   code was only skimmed, not fully audited. Peripheral (integrity check,
+   not compression).
+2. **`record[1..3]`** are never read by any call site; presumed padding.
+3. **The vendor encoder itself is not in the kernel** (decoder-only, as
+   typical). The reconstruction in §7 is *behaviourally* proven — the real
+   kernel decodes its output and the reference decodes streams the kernel
+   accepts — but byte-level choices of the original tool (e.g. zero-pad vs
+   one-pad of the final byte, exact count-vs-length convention for
+   `(count+3)/4` tables) cannot be recovered from the kernel alone. A real
+   waveform blob from the SPI flash waveform partition would settle them.
+4. **"OED" blob variant**: only 3 magic bytes are checked
+   (@`0xC05A0EE4`–`0xC05A0F00`); its semantic difference from "Einks" blobs
+   (besides the phase-swapped seeds) is unknown. Both paths were validated
+   by emulation.
+5. **`epd_lut_data_get` plumbing details** (peripheral): which ioctl/mode
+   selects which record-offset table (jump table @`0xC05A0D0`, offset
+   arrays at struct `+0x74/+0xB4/+0xF4/+0x134/+0x174`), and the
+   temperature-boundary byte arrays (`+0x91/+0xD1/+0x111/+0x151/+0x191`,
+   clamped temp ∈ [0, 0x31]) were traced only far enough to establish the
+   argument conventions of `zip_decode`.
+6. **Symbol absence for `0xC095D458`**: the recovered kallsyms stops at
+   `_etext` (`0xC08BE000`), so the 0x1FF0-byte tree table (511×16) and the
+   neighbouring globals are anonymous BSS. The address itself is
+   beyond doubt (shared literal-pool constant of both functions).
+
+## 10. File inventory
+
+* `/tmp/texet-work/zip_ref.py` — reference codec + round-trip self-tests.
+* `/tmp/texet-work/zip_emu_check.py` — Unicorn cross-validation harness
+  (needs `pip install unicorn` in `/tmp/texet-venv`; installed).
+* `/tmp/texet-work/xref.py`, `xref2.py` — BL xref scans used in §0/§5.
+* Run: `/tmp/texet-venv/bin/python zip_ref.py` and
+  `/tmp/texet-venv/bin/python zip_emu_check.py`.

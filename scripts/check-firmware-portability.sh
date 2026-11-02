@@ -33,6 +33,7 @@ FIRMWARE_CRATES=(
     texet-media-core
     texet-network-core
     streaming-protocol
+    texet-platform-rk29
 )
 
 echo "==> Building ${#FIRMWARE_CRATES[@]} firmware crates for ${TARGET} (no_std)"

@@ -12,7 +12,7 @@ The teXet TB-176FL was not available during this work. Consequently:
 | Claim | Actual status |
 |---|---|
 | "The kernel boots" | **QEMU-verified only** — on QEMU's `realview-pb-a8` (ARM Cortex-A8). It has not executed on teXet silicon. |
-| "The E-Ink driver works" | There is **no E-Ink driver**. The panel interface was recovered from the factory ROM; the controller protocol is still unknown. |
+| "The E-Ink driver works" | There is **no bare-metal E-Ink driver running on hardware**. MISSION-002 (2026-10-31) recovered the factory kernel's EBC driver — ABI, modes, registers, waveform container — and built the verified-only `texet-platform-rk29` HAL with a simulation backend; see `research/eink/EPD-ABI-AND-MODES.md`. What does not exist yet is the driver *execution* on teXet silicon. |
 | "Touch works" | No touch driver. |
 | "Wi-Fi works" | No network driver. The controller was identified but no bare-metal driver exists. |
 | "Storage works" | No NAND driver. |
@@ -22,10 +22,14 @@ repository to keep this distinction visible.
 
 ---
 
-## 2. The RK2918 has no verified register map
+## 2. The RK2918 register map is verified at source level, not on device
 
-The factory image does **not** contain the peripheral base addresses, and
-there is no physical device to read them from. Consequences:
+*Update 2026-10-31 (MISSION-002):* the peripheral map now exists
+(`research/rk29-reference/RK2918-PERIPHERAL-MAP.md`, sourced from the public
+tree), and the EBC subsystem is additionally verified against the factory
+kernel's own board data. What has *not* changed: no address has been
+confirmed on the physical device, so the write rules below stand.
+Consequences:
 
 * `firmware/kernel`'s `rk2918` feature is **off by default** and compiles
   only.
@@ -47,14 +51,20 @@ Recovered from the factory ROM (`VERIFIED`):
 * a partial-write path exists (`"write partial (%d of %d)"`);
 * the frontlight is a sysfs LED (`/sys/class/leds/lcd-backlight/brightness`).
 
-**Not** recovered (`UNKNOWN`):
+Recovered since 2026-10-31 (MISSION-002, `VERIFIED` — see
+`research/eink/EPD-ABI-AND-MODES.md`): the EBC register block
+(`0x10114000`, IRQ 47), the ioctl ABI (`0x7000–0x7003`), the 13-mode
+dispatch, the waveform container (per-mode temperature tables, records,
+16-level × u32 phase tables), the temperature source (TPS65185), and
+`WAV_ADDR` = the EBC waveform buffer.
 
-* the panel part number and controller type;
-* the controller register map and command protocol;
-* the waveform/LUT format and how waveforms are selected;
-* the temperature-compensation mechanism;
-* which refresh modes the panel really implements and their timings;
-* the meaning of `WAV_ADDR = 0x6be00000` in practice.
+**Still** open (`UNKNOWN` / `BLOCKED_HARDWARE`):
+
+* the panel part number;
+* the semantic names of the 13 refresh modes and their timings;
+* the waveform *contents* (needs a device dump of `0x6BE00000`);
+* the vendor `zip` record compression (needed to reconstruct waveforms);
+* the exact userspace call sites of `requestEpdMode`.
 
 The refresh *scheduler* in `crates/eink-core` uses the generic vocabulary of
 this panel class (`Full`, `Partial`, `FastMono`, and the
@@ -65,10 +75,13 @@ a confirmed teXet capability.
 
 ## 4. The ghosting model is artificial
 
-`crates/eink-simulator` models residual image with three hand-tuned
-coefficients (`partial_residue`, `fast_residue`, `full_residue`). It exists
-so the scheduler can be exercised — ghosting accumulates, a full refresh
-clears it — and it is **not** a physical simulation. Its timings
+*Updated 2026-10-31 (MISSION-002 P3):* the residue model is now a
+phase-count curve, `residue = floor + span / phases`, derived from the
+recovered waveform structure (phases × 16 grey levels) and calibrated on
+the two points the old hand-tuned model carried. It exists so the scheduler
+can be exercised — ghosting accumulates, a full refresh clears it — and it
+is **not** a physical simulation; per-mode phase counts remain
+`BLOCKED_HARDWARE`. Its timings
 (`full_refresh_ms = 1200`, `partial_refresh_ms = 180`, `fast_refresh_ms = 90`)
 are placeholders with the right order of magnitude for this panel class, not
 measurements. Do not quote them as panel characteristics.
@@ -82,7 +95,7 @@ measurements. Do not quote them as panel characteristics.
 | TXT | Working |
 | Markdown | Working — a deliberate CommonMark subset (headings, paragraphs, lists, fenced code, quotes, rules, inline emphasis/strong/code/link) |
 | JSON | Working — a minimal parser with an explicit nesting limit; the block mapping is simple and documented |
-| EPUB | **Stubbed.** `parse()` returns `ParseError::Unsupported`. Needs a ZIP reader (including DEFLATE), an OPF reader and an XHTML pull-parser. |
+| EPUB | **Working (2026-10-31)** — a bounded pipeline in `crates/document-formats/src/epub/`: ZIP reader (stored + raw-DEFLATE, pinned against zlib reference vectors), minimal XML pull-parser, OPF (title/creator/language/manifest/spine) and an XHTML subset (headings, paragraphs, lists, quotes, em/strong/code, img/hr) → DocumentIR. Not supported: DRM, CSS, images rendering, NCX/nav page lists, exotic XHTML. Verified against a real deflate-compressed fixture. |
 | PDF, FB2, HTML, RTF, DOC, DOCX, ODT, CSV, XLS, XLSX | Not implemented. The IR and renderer interfaces exist for them; the parsers do not. |
 
 Fixed-layout formats (PDF) are deliberately *not* routed through the reflowable
@@ -108,8 +121,9 @@ in the preview are approximate.
 
 * `crates/media-core` defines the pipeline and a mock backend. **No decoder
   is implemented.**
-* Hardware video decode is **unconfirmed** for this SoC; see
-  `research/media/H264-VPU.md`.
+* Hardware video decode is **confirmed at source level** (2026-10-31): the
+  RK29xx VCODEC window holds Hantro VEPU/VDPU cores with H.264/VP8 decode;
+  see `research/media/RK29-VPU-REVERSE.md`. No bare-metal decoder exists.
 * Software AV1/H.264 on a single Cortex-A8 is not assumed to be feasible in
   real time; the honest assessment and the reduced-mode options are in
   `research/media/AV1-FEASIBILITY.md`.

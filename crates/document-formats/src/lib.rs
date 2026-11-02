@@ -20,6 +20,11 @@
 
 extern crate alloc;
 
+#[cfg(test)]
+extern crate std;
+
+pub mod epub;
+
 use alloc::format;
 use alloc::string::{String, ToString};
 use alloc::vec;
@@ -68,9 +73,7 @@ pub fn parse(input: &[u8], format: Format) -> Result<Document, ParseError> {
         Format::PlainText => parse_plain_text(input),
         Format::Markdown => parse_markdown(input),
         Format::Json => parse_json(input),
-        Format::Epub => Err(ParseError::Unsupported(
-            "EPUB parsing lives in the epub module (feature `epub`)".into(),
-        )),
+        Format::Epub => epub::parse_epub(input),
         Format::Unknown => Err(ParseError::InvalidFormat("unknown format".into())),
     }
 }
@@ -848,11 +851,12 @@ mod tests {
     }
 
     #[test]
-    fn epub_is_explicitly_unsupported_not_silently_empty() {
-        // The EPUB parser is not implemented yet. It must fail loudly rather
-        // than return an empty document, which would look like a parsed book.
+    fn epub_fails_loudly_on_non_epub() {
+        // The EPUB pipeline is implemented (valid EPUBs are exercised in
+        // `epub::reader::tests`); non-EPUB input must fail loudly rather
+        // than return an empty document that would look like a parsed book.
         let err = parse(b"PK\x03\x04", Format::Epub).unwrap_err();
-        assert!(matches!(err, ParseError::Unsupported(_)), "got {err:?}");
+        assert!(matches!(err, ParseError::InvalidFormat(_)), "got {err:?}");
         assert!(parse(b"", Format::Epub).is_err());
     }
 

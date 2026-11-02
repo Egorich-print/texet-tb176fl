@@ -1,0 +1,317 @@
+//! Typed EBC registers and the driver core.
+//!
+//! Every encoding below mirrors a value the factory EBC driver writes; the
+//! doc comments name the recovered function. Semantics beyond what the
+//! binary shows are marked `INFERRED` and never widened.
+//!
+//! The driver core is exercised through the [`EbcHal`] seam so that the
+//! register behaviour is testable on the host ([`crate::backend::
+//! SimulatorBackend`]) and drivable on hardware ([`crate::backend::
+//! MmioBackend`]) — the same seam pattern the compositor established one
+//! layer up.
+
+use crate::mode::ModeId;
+use crate::regs;
+
+/// Panel geometry as the factory kernel programs it.
+///
+/// The TB-176FL panel is 800×600 (`set_epd_info` constants 0x320/0x258;
+/// `VERIFIED`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PanelGeometry {
+    pub width: u16,
+    pub height: u16,
+}
+
+impl PanelGeometry {
+    /// The factory panel geometry (800×600).
+    pub const TB176FL: PanelGeometry = PanelGeometry {
+        width: 800,
+        height: 600,
+    };
+}
+
+/// Register `0x04` — scan/timing control.
+///
+/// `ebc_power_set` writes `((A + 3) >> 2) + (B + 5)` in the high half and
+/// `0x6400 | 3` in the low half, where `A = ebc_info[0x94]` (the 800 panel
+/// dimension) and `B = ebc_info[0x9C]` (a small timing field, 20 on this
+/// board — `set_epd_info` constant). Evidence: factory disassembly,
+/// `VERIFIED` as an encoding; the bit-field *meanings* are `INFERRED`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ScanCtrl(u32);
+
+impl ScanCtrl {
+    /// The factory value of the `ebc_info` timing field consumed by the
+    /// scan-control encoding (`set_epd_info` writes 0x14 there).
+    pub const FACTORY_TIMING_B: u32 = 0x14;
+
+    /// Encodes the value for a panel dimension and timing field, exactly as
+    /// the factory driver does.
+    pub const fn encode(dim_a: u32, timing_b: u32) -> Self {
+        let high = ((dim_a + 3) >> 2) + timing_b + 5;
+        ScanCtrl((high << 16) | regs::SCAN_CTRL_FLAGS)
+    }
+
+    /// The scan control for the factory panel info
+    /// (`dim_a = 800`, `timing_b = 0x14`).
+    pub const fn tb176fl() -> Self {
+        Self::encode(800, Self::FACTORY_TIMING_B)
+    }
+
+    /// The raw register word.
+    pub const fn bits(self) -> u32 {
+        self.0
+    }
+}
+
+/// Register `0x08` — DSP control.
+///
+/// `ebc_dsp_ctl_set` writes `0xC000_0000 | 0x3_0000 | r2 | r3`. Evidence:
+/// factory disassembly, `VERIFIED` as an encoding.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DspCtrl(u32);
+
+impl DspCtrl {
+    /// The fixed flag bits every observed write carries.
+    pub const BASE_FLAGS: u32 = 0xC000_0000 | 0x3_0000;
+
+    /// Encodes a DSP-control word from the two runtime fields.
+    pub const fn new(field_a: u32, field_b: u32) -> Self {
+        DspCtrl(Self::BASE_FLAGS | field_a | field_b)
+    }
+
+    /// The raw register word.
+    pub const fn bits(self) -> u32 {
+        self.0
+    }
+}
+
+/// The update window, in panel coordinates.
+///
+/// The submit ioctl carries x/y/w/h plus a **third-scale flag**: when set,
+/// y and height arrive in thirds (the fast modes run on a third-height
+/// buffer) and the driver multiplies them back by 3. Evidence: `VERIFIED`
+/// code path; the x/y assignment is `INFERRED` from the register plumbing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Window {
+    pub x: u16,
+    pub y: u16,
+    pub width: u16,
+    pub height: u16,
+    pub third_scale: bool,
+}
+
+impl Window {
+    /// Expands third-scale coordinates back to panel coordinates, as the
+    /// submit path does (multiply y and height by 3).
+    pub const fn to_panel(self) -> Self {
+        if self.third_scale {
+            Window {
+                x: self.x,
+                y: self.y * 3,
+                width: self.width,
+                height: self.height * 3,
+                third_scale: false,
+            }
+        } else {
+            self
+        }
+    }
+}
+
+/// The dispatch plan the factory kernel's `ebc_register_update` produces for
+/// a mode: which op paths run and with which argument words. Pure evidence
+/// — see [`crate::mode`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DispatchPlan {
+    /// The first `op[0x10]` call runs (modes 1, 5, 8, 10).
+    pub op10_a: bool,
+    /// The alternative `op[0x14]` call runs (modes 0, 9, 11, 12). The two
+    /// op masks are disjoint: no mode runs both.
+    pub op14: bool,
+    /// The second `op[0x10]` flag word applies (modes 2, 3, 6, 7).
+    pub op10_b: bool,
+    /// The jump-table argument tuple for the final op call
+    /// (`(r1, r2, r3)` with r3 = the mode id).
+    pub args: (u32, u32, u32),
+}
+
+impl DispatchPlan {
+    /// Derives the plan for a mode id, verbatim from the dispatcher.
+    pub const fn for_mode(mode: ModeId) -> Self {
+        DispatchPlan {
+            op10_a: mode.in_mask_op10_a(),
+            op14: mode.in_mask_op14(),
+            op10_b: mode.in_mask_op10_b(),
+            args: mode.jump_table_args(),
+        }
+    }
+}
+
+/// The hardware seam. Implementations are [`crate::backend::SimulatorBackend`]
+/// (host) and [`crate::backend::MmioBackend`] (device).
+pub trait EbcHal {
+    type Error;
+
+    /// Writes the 32-bit register at `offset` (from [`crate::regs`]).
+    fn write_reg(&mut self, offset: u16, value: u32) -> Result<(), Self::Error>;
+
+    /// Reads the 32-bit register at `offset`.
+    fn read_reg(&mut self, offset: u16) -> Result<u32, Self::Error>;
+
+    /// Blocks until the EBC raises its interrupt ([`regs::EBC_IRQ`]) and
+    /// returns the raw status the IRQ handler would observe in
+    /// [`regs::IRQ_STATUS`]. The driver acks through [`Self::write_reg`].
+    fn wait_irq(&mut self) -> Result<u32, Self::Error>;
+}
+
+/// The driver core: programs the EBC exactly as the recovered factory
+/// sequence does, through [`EbcHal`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct EbcDriver {
+    panel: PanelGeometry,
+}
+
+impl EbcDriver {
+    /// Creates a driver for the given panel geometry.
+    pub const fn new(panel: PanelGeometry) -> Self {
+        EbcDriver { panel }
+    }
+
+    /// The factory panel geometry driver.
+    pub const fn tb176fl() -> Self {
+        EbcDriver::new(PanelGeometry::TB176FL)
+    }
+
+    /// The panel geometry in use.
+    pub const fn panel(&self) -> PanelGeometry {
+        self.panel
+    }
+
+    /// The scan/timing control word for the panel (`REG 0x04`).
+    pub fn scan_ctrl(&self) -> ScanCtrl {
+        ScanCtrl::tb176fl()
+    }
+
+    /// Programs `REG 0x04` (scan control).
+    pub fn program_scan_ctrl<H: EbcHal>(&self, hal: &mut H) -> Result<(), H::Error> {
+        let value = self.scan_ctrl().bits();
+        hal.write_reg(regs::SCAN_CTRL, value)
+    }
+
+    /// Programs `REG 0x08` (DSP control) with the two runtime fields, as
+    /// `ebc_dsp_ctl_set` does.
+    pub fn program_dsp_ctrl<H: EbcHal>(
+        &self,
+        hal: &mut H,
+        field_a: u32,
+        field_b: u32,
+    ) -> Result<(), H::Error> {
+        hal.write_reg(regs::DSP_CTRL, DspCtrl::new(field_a, field_b).bits())
+    }
+
+    /// Programs the image source address pair (`REG 0x24`/`0x28`), as
+    /// `ebc_image_addr_set` does.
+    pub fn program_image_addr<H: EbcHal>(
+        &self,
+        hal: &mut H,
+        addr_a: u32,
+        addr_b: u32,
+    ) -> Result<(), H::Error> {
+        hal.write_reg(regs::IMAGE_ADDR, addr_a)?;
+        hal.write_reg(regs::IMAGE_ADDR_2, addr_b)
+    }
+
+    /// Clears the border registers (`REG 0x40..0x4C`), as
+    /// `ebc_border_set` does.
+    pub fn clear_border<H: EbcHal>(&self, hal: &mut H) -> Result<(), H::Error> {
+        for off in [0x40u16, 0x44, 0x48, 0x4C] {
+            hal.write_reg(off, 0)?;
+        }
+        Ok(())
+    }
+
+    /// The IRQ acknowledge for one status bit, matching the factory
+    /// handler's single-register-write pattern: the kernel keeps the
+    /// IRQ-enable shadow in `ebc_info` and issues **one** write of the
+    /// updated shadow to `REG 0x3C` per acked bit. This models the shadow
+    /// locally (read the register as the shadow source, toggle the bit,
+    /// single write).
+    pub fn ack_bit<H: EbcHal>(&self, hal: &mut H, bit: u32) -> Result<(), H::Error> {
+        let shadow = hal.read_reg(regs::IRQ_STATUS)?;
+        hal.write_reg(regs::IRQ_STATUS, (shadow & !bit) | bit)
+    }
+
+    /// The completion write the driver issues after an update finishes:
+    /// `REG 0x50 = 0xFFFF` ("all lines").
+    pub fn write_completion<H: EbcHal>(&self, hal: &mut H) -> Result<(), H::Error> {
+        hal.write_reg(regs::LINE_COUNT, regs::LINE_COUNT_ALL)
+    }
+
+    /// The full dispatch plan for a refresh mode.
+    pub fn dispatch(&self, mode: ModeId) -> DispatchPlan {
+        DispatchPlan::for_mode(mode)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn scan_ctrl_matches_the_factory_formula() {
+        // ((800 + 3) >> 2 + 0x14 + 5) << 16 | 0x6403 — the ebc_power_set
+        // encoding with the set_epd_info constants.
+        let ctrl = ScanCtrl::tb176fl();
+        assert_eq!(ctrl.bits(), (225u32 << 16) | 0x6403);
+        assert_eq!(ctrl.bits(), 14_771_203);
+    }
+
+    #[test]
+    fn dsp_ctrl_carries_the_fixed_flags() {
+        let ctrl = DspCtrl::new(0x1234, 0x5678);
+        assert_eq!(ctrl.bits(), 0xC000_0000 | 0x3_0000 | 0x1234 | 0x5678);
+    }
+
+    #[test]
+    fn third_scale_multiplies_y_and_height_by_three() {
+        let win = Window {
+            x: 10,
+            y: 5,
+            width: 40,
+            height: 60,
+            third_scale: true,
+        };
+        let panel = win.to_panel();
+        assert_eq!(
+            (panel.x, panel.y, panel.width, panel.height),
+            (10, 15, 40, 180)
+        );
+        let plain = Window {
+            x: 10,
+            y: 5,
+            width: 40,
+            height: 60,
+            third_scale: false,
+        };
+        assert_eq!(plain.to_panel(), plain);
+    }
+
+    #[test]
+    fn dispatch_plans_follow_the_mode_masks() {
+        let m1 = DispatchPlan::for_mode(ModeId::new(1).unwrap());
+        assert!(m1.op10_a && !m1.op14 && !m1.op10_b);
+        let m8 = DispatchPlan::for_mode(ModeId::new(8).unwrap());
+        assert!(m8.op10_a && !m8.op14 && !m8.op10_b);
+        let m0 = DispatchPlan::for_mode(ModeId::new(0).unwrap());
+        assert!(!m0.op10_a && m0.op14 && !m0.op10_b);
+        let m2 = DispatchPlan::for_mode(ModeId::new(2).unwrap());
+        assert!(!m2.op10_a && !m2.op14 && m2.op10_b);
+        let m11 = DispatchPlan::for_mode(ModeId::new(11).unwrap());
+        assert!(!m11.op10_a && m11.op14 && !m11.op10_b);
+        let m4 = DispatchPlan::for_mode(ModeId::new(4).unwrap());
+        assert!(!m4.op10_a && !m4.op14 && !m4.op10_b);
+        assert_eq!(m0.args, (5, 0, 0));
+    }
+}

@@ -1,0 +1,391 @@
+# EPD ABI, modes and waveform format — teXet TB-176FL factory kernel
+
+**Date:** 2026-10-31 · **Status:** recovered by static analysis, nothing executed
+**Confidence vocabulary:** as in `research/EVIDENCE-INDEX.md`.
+
+This document is the P1 deliverable of MISSION-002: the E-Ink driver
+reconstructed out of the **factory kernel image**. It closes the gap left by
+MISSION-001 ("controller type, register map, waveform format — UNKNOWN") to
+the extent the factory image allows, and states plainly what is still open.
+
+Everything here was produced by *reading* the factory kernel — no binary was
+executed, the original firmware image was never written to. Disassembly
+artifacts used: `/tmp/texet-work/` (`kernel_0.Image`, `System.map`,
+`ebc_driver.asm`, `ebc_io_ctl.asm`, `epd_lut_data_get.asm`, `set_epd_info.asm`);
+these are regenerable with the method in `research/eink/EPD-REVERSE-METHOD.md`.
+
+---
+
+## 1. The factory kernel
+
+Both RKFW boot images (normal and recovery) carry the **byte-identical**
+kernel Image (SHA-256
+`8d4c01a89bd54ce12adfb9ab8b758a2003c077733c73f1178e64c54e52b74b5c`,
+5 339 176 bytes, uncompressed ARM Image, load address `0x60408000`,
+virtual `0xC0408000`):
+
+```
+Linux version 2.6.32.27 (songhongyang@xrz123-OptiPlex-780)
+    (gcc version 4.4.0 (GCC)) #1870 PREEMPT Thu Jan 23 10:16:11 CST 2014
+```
+
+`VERIFIED` — carved from the image at offsets `0x67E40` / `0x627E40`
+(Android `bootimg` headers at `0x63E40` / `0x623E40`, page size 16 KiB,
+`kernel_addr=0x60408000` = `KERNEL_IMG`, `tags_addr=0x60088000` = the tree's
+`params_phys`, `ramdisk_addr=0x62000000` = the cmdline's `initrd=`).
+
+The kernel keeps a full **kallsyms** table (28 604 symbols), which was
+recovered to `System.map` — this is what makes the reconstruction
+*symbol-accurate* rather than guesswork. Every function below is named from
+that table.
+
+**The vendor EBC driver is built into the kernel.** The public RK2918 tree
+has no EBC driver; the factory kernel does. 66 `ebc`/`epd` symbols, spanning
+`0xC05A05A8..0xC05A8C50` plus init/I2C hooks. `VERIFIED`.
+
+---
+
+## 2. Device model and buffer management
+
+The driver registers a **character device named `/dev/ebc`** (`rk29_ebc_init`:
+`register_chrdev_region` + `cdev_add` + `class_create` + `device_create`;
+name string `"ebc"` at pool `0xC0863454`), distinct from `fb0` — `VERIFIED`.
+
+Frame buffers are a **pool of 4-bpp EBC-format buffers** allocated in
+`rk29_ebc_probe`:
+
+* pool size = `width × height × bpp / 8` with `bpp = 4`
+  (`[info+0x2C] = 4`) — `VERIFIED`;
+* working image copy `width × height × 2` bytes (`VERIFIED`, probe);
+* per-buffer phys offset handed to user space, `ebc_mmap` maps it
+  (`ebc_phy_buf_base_get` called from `ebc_mmap`) — `VERIFIED`;
+* panel geometry is **800 × 600** (`set_epd_info`: 0x320=800, 0x258=600,
+  plus derived values 896 and 270; scale `VERIFIED` from disasm constants).
+  The panel is run in portrait: the *kernel* sees 800 wide / 600 high.
+
+`set_epd_info(info+0x94, info+0x40, NULL, NULL)` is called **both** by
+`rk29_ebc_probe` and by `rk29fb_probe` — the fb driver and the EBC driver
+share the panel-info structure. `VERIFIED` (cross-reference scan).
+
+---
+
+## 3. The ioctl ABI (`ebc_io_ctl`, `0xC05A4C88`)
+
+Entry: `sub r1, r1, #0x7000; cmp r1, #3; ldrls pc, [pc, r1, lsl #2]` —
+**four ioctl commands numbered 0x7000–0x7003** plus a default that returns 0.
+`VERIFIED`.
+
+| Cmd | Direction | Arg | Semantics |
+|---|---|---|---|
+| `0x7000` | kernel→user | 56-byte struct | **Get empty buffer.** Takes a buffer from the empty list (`ebc_empty_buf_get`), fills the descriptor, `copy_to_user` 0x38 bytes, then `blocking_notifier_call_chain(&ebc_notifier, 1, NULL)`. |
+| `0x7001` | user→kernel | 56-byte struct | **Submit update.** `copy_from_user` 0x38 bytes; validates phys offset (`ebc_find_buf_by_phy_addr(phy_base + offset)`); fills the buffer struct's window fields; `ebc_add_to_dsp_buf_list`; wakes `ebc_thread` (`__wake_up_sync`). If the struct's mode field == 8, the ioctl **blocks** until the update completes (`prepare_to_wait`/`schedule` loop on `[info+0x168]`). |
+| `0x7002` | user→kernel | 40-byte struct | **Read current LUT state.** `copy_from_user` 0x28 bytes; then writes 30 bytes read from `[lut_ctx+0x1E]`, **bit-inverted per byte**, at offset +8 of the user buffer (loop `ldrb/mvn/strb` over 0x1E bytes). |
+| `0x7003` | kernel→user | 56-byte struct | **Get current buffer info** — same descriptor fields as `0x7000` but without allocating an empty buffer. |
+
+The 56-byte descriptor layout (relative offsets in the user struct, from the
+`copy_to_user` field moves):
+
+| Offset | Field (best reading) | Source field in `ebc_info` |
+|---|---|---|
+| `+0x00` | buffer offset in the pool (empty-buffer path) / — | `ebc_empty_buf_get` |
+| `+0x04` | (used by submit as **mode**) | user-provided |
+| `+0x08` | phys/virt base A | `[info+0x98]` |
+| `+0x0C` | phys/virt base B | `[info+0x94]` |
+| `+0x10` | value | `[info+0xB4]` |
+| `+0x14` | value | `[info+0xB0]` |
+| `+0x18` | value | `[info+0xBC]` |
+| `+0x1C` | value | `[info+0xC0]` |
+| `+0x20` | value | `[info+0xC4]` |
+| `+0x34` | value | `[info+0xC8]` |
+
+Submit-path window fields consumed from the user struct: `+0x20` is a
+**1/3-scale flag** (when set, the y and height fields `+0x24`/`+0x2C` are
+multiplied by 3 — the fast/mono modes run on a third-height buffer), `+0x24`
+→ y, `+0x28` → x, `+0x2C` → height, `+0x30` → width (stored into the buffer
+struct at `+0x14/+0x18/+0x1C/+0x20`). `VERIFIED` as code behaviour; the
+*x vs y* naming of the window fields is `INFERRED` from the register-writing
+functions below.
+
+Bootup animation support: `support_bootup_ani()` returns 1, and `0x7000`
+tears down the boot animation workqueue if one is running
+(`boot_ani_deinit` + `destroy_workqueue`). `VERIFIED`.
+
+### Reconciliation with `requestEpdMode`
+
+MISSION-001 observed `android::DisplayHardware::requestEpdMode(int)` and
+`android::FramebufferNativeWindow::requestEpdMode(int)` calling `ioctl` on
+`/dev/graphics/fb0`. The kernel side explains the mechanism: **the int
+argument is the raw ioctl command** (the ebc handler consumes it verbatim as
+`cmd − 0x7000`; no `_IOC` encoding). No literal `0x7000..0x7003` constants
+appear in the carved userspace ELF — the constant arrives as the caller's
+argument. The exact user-space call sites (which command SurfaceFlinger
+passes for which transition) are an open item, closable by disassembling the
+carved `elf_10`/`elf_15` (their section headers are nonstandard; method noted
+in the reverse-method doc).
+
+---
+
+## 4. Refresh modes
+
+`ebc_register_update` (`0xC05A2130`) is the mode dispatcher. `VERIFIED`:
+
+* the current mode is `[mode_tbl+0xC]` where `mode_tbl = [info+0x174]`;
+* the mode must be **0..12** (`cmp r3, #0xc; bhi → error path`);
+* a jump table over the 13 modes selects argument tuples for the panel-op
+  call, and three bitmask tests select *which* op is invoked:
+
+| Bitmask test | Modes | Op called |
+|---|---|---|
+| `1<<m & 0x522` | 1, 5, 8, 10 | `op[0x10]` with (r1=0, r2=0x10000000, r3=0x08000000) |
+| `1<<m & 0x1A01` | 0, 9, 11, 12 | `op[0x14]` with (r0=info pointer, r1=0, r2=0) |
+| `1<<m & 0xCC` | 2, 3, 6, 7 | `op[0x10]` with (r1=0x20000000, r2=0x10000000, r3=0x08000000) |
+
+  The masks are computed by the dispatcher as `1 + 0x1A00` (= 0x1A01) and
+  `1 + 0x522` patterns over the mode bit; **the two op masks are disjoint**
+  — no mode runs both op paths. Modes outside all three masks (e.g. 4, 13+)
+  skip the first op call entirely. *(Correction 2026-10-31, found in audit:
+  an earlier revision of this table misread the second mask as 0x1A02.)*
+
+Per-mode argument tuples into the final `blx` (jump table at `0xC05A21E4`,
+code blocks at `0xC05A2218..0xC05A2268`). **`r3` is the mode id itself** in
+every path — the special paths set it redundantly, the default paths leave
+the dispatch loop's mode id in place — so the per-mode content is `(r1, r2)`:
+
+| Mode | r1 | r2 | Reading |
+|---|---|---|---|
+| 0 | 5 | 0 | special |
+| 2, 12 | 6 | 0 | special |
+| 5 | 1 | 0 | special |
+| 6 | 4 | 0 | special |
+| 10 | 3 | 0 | special |
+| 1, 3, 4, 7, 8, 9, 11 | 2 | 0 | default |
+
+*(Correction 2026-10-31, found in audit: an earlier revision listed `r3=0`
+for the default rows and `r3=6` for mode 6 — the raw paths carry the mode
+id in `r3`.)*
+
+This **matches the onyx-rc2-ebc user-space mode numbering (0–12, with a hole
+at 7 there)** in range, which is strong corroboration for the Rockchip EBC
+ABI being stable across generations — while the *register* semantics remain
+RK29xx-specific. The semantic *names* (which number = full/partial/A2/REAGL)
+are **not yet recovered** — the mapping above is the raw dispatch evidence.
+`epd_lut_data_get` special-cases modes 1–6 for waveform selection and uses
+default tables for the rest (see §7), which is consistent with 1–6 being the
+primary greyscale refresh modes.
+
+---
+
+## 5. EBC register map (write surface observed in the driver)
+
+All through the ioremapped register base (`[info+0xD8]`; physical
+`"ebc reg"` resource, see §6). Only offsets the driver actually writes are
+listed — **no address is asserted that the binary does not touch.**
+
+| Offset | Written by | Value / meaning (as far as the code shows) |
+|---|---|---|
+| `0x04` | `ebc_power_set` | scan/timing: `(((info[0x94] + 3) >> 2) + info[0x9C] + 5) << 16 \| 0x6400 \| 3` — the 800 panel dimension and a `0x14` timing constant |
+| `0x08` | `ebc_dsp_ctl_set` | DSP control: `0xC0000000 \| 0x30000 \| r2 \| r3` |
+| `0x0C, 0x10, 0x14, 0x18, 0x1C, 0x20, 0x2C, 0x30, 0x34, 0x38` | `ebc_panel_scan_set` / `ebc_win_dsp_set` | panel scan + window parameter block (per-field values from the mode/window data) |
+| `0x24, 0x28` | `ebc_image_addr_set` | image source address pair |
+| `0x3C` | `rk29_ebc_irq` (read + write) | **interrupt status/ack**; ack by writing bits: `0x40, 0x80, 0x100, 0x10` |
+| `0x40, 0x44, 0x48, 0x4C` | `ebc_border_set` | border control, cleared to 0 |
+| `0x50` | `ebc_dsp_ctl_set`, `ebc_image_addr_set`, `rk29_ebc_irq` | window line count — `0xFFFF` = "all lines" |
+
+`VERIFIED` as a write set with call-site attribution. The bit-field *names*
+above that go beyond "written by" (e.g. which field is window x vs y) are
+`INFERRED` from the ioctl window plumbing and marked as such in the source
+annotations. A same-generation comparison (RK3568 upstream EBC) is
+architecture-only and must not be mapped onto these offsets.
+
+---
+
+## 6. Platform resources — the hardware anchors
+
+From the factory kernel's board data (the only occurrence of these values in
+the image; `VERIFIED`):
+
+| Resource | Start | End | Flags | Meaning |
+|---|---|---|---|---|
+| `"ebc reg"` | `0x10114000` | `0x10117FFF` | IORESOURCE_MEM | EBC register block, 16 KiB — **matches the public tree's `RK29_EBC_PHYS`/`SZ_16K`** (`arch/arm/mach-rk29/include/mach/rk29_iomap.h`) |
+| `"ebc irq"` | `47` | `47` | IORESOURCE_IRQ | **IRQ 47** — matches `IRQ_EBC = RK29XX_IRQ(15)` in the tree |
+| `"ebc buf"` | `0x6BE00000` | `0x6BEFFFFF` | IORESOURCE_MEM | **the waveform/LUT buffer window — this is `WAV_ADDR`** (1 MiB) |
+
+The probe ioremaps `"ebc reg"` → `[info+0xD8]` and the second MEM resource
+(`"ebc buf"`) → `[info+0x16C]`, then:
+
+```
+get_lut_position() == 1  →  epd_lut_from_nand_init(lut_window)
+otherwise                →  epd_lut_from_spi_init()
+epd_lut_op_register(&info[0x130])
+```
+
+`get_lut_position` is a compiled-in stub returning **1** → **this device
+loads the waveform from the `0x6BE00000` window** (filled by the bootloader
+from NAND — the loader prints `wav_addr = %x`, `VERIFIED` in the decrypted
+`FlashBoot`). The SPI-flash path exists (`epd_spi_flash_register` is called
+from `spi_flash_probe`) but is not taken on this board.
+
+**`WAV_ADDR = 0x6BE00000` is thereby resolved** (see
+`RK2918-MEMORY-MAP.md` §WAV_ADDR): it is the EPD waveform buffer that the
+bootloader populates. Because it lies above the 128 MiB DRAM figure that the
+RKAF *template* states, that figure must be the template's value, not this
+board's DRAM size; the board's real DRAM must cover `0x6BF00000`
+(≥ 192 MiB ⇒ a 256 MiB part). `INFERRED` (strong).
+
+Clocks (from the probe's `clk_get` name arguments, `VERIFIED`):
+`aclk_lcdc` (re-parented to `general_pll`, then `clk_set_rate` from board
+data), `hclk_lcdc`, `hclk_disp_matrix`, `aclk_ddr_lcdc`, `aclk_disp_matrix`,
+`hclk_cpu_display`, power domain `pd_display`; failure strings name
+`ebook_hclk`. The EBC hangs off the **LCDC/display-matrix clock domain**, not
+a dedicated EBC clock.
+
+Temperature source: `is_use_tps85185()` returns **1** (compiled-in), so
+`epd_lut_data_get` takes temperature from `tps65185_temperature_get()`
+(I²C PMIC); the alternative path is `epd_get_temperature()` (NTC ADC).
+`VERIFIED`. The panel power PMIC is the **TPS65185** (`tps65185_probe_after_ebc`,
+`tps65185_power_set`, `papyrus_hw_send_powerdown` strings) — `VERIFIED`.
+
+---
+
+## 7. Waveform (LUT) container format
+
+Reconstructed from `epd_lut_from_spi_init` (header check), `epd_lut_data_get`
+(selection), `zip_decode`/`rst_format_change` (decompression). Confidence:
+`VERIFIED` for the code paths cited, `INFERRED` where noted.
+
+### 7.1 Source and header
+
+The waveform lives in the 1 MiB window at `0x6BE00000` (§6). The SPI-flash
+variant of the loader validates an 18-byte header at the start of the
+waveform file:
+
+```
++8:  'r' 'k' 'f' ':' 'v'      (bytes at header offsets 8..12)
++13: version digit A          (used ×100)
++15: version digit B          (used ×10)
++17: checksum byte            (100*A + 10*B + (b17 − K) == 0x65, K = 0x14D0
+                               as decoded; exact constant re-derive before
+                               writing a parser — see open items)
+```
+
+i.e. a `"rkf:v…"` version header with a decimal checksum — the same
+version-string convention as `Loader DDR Init Version 2.06` in the DDR blob.
+`VERIFIED` as a byte-check sequence; the exact checksum constant is flagged.
+
+### 7.2 Per-mode temperature tables and records
+
+`epd_lut_data_get(mode, …)`:
+
+1. temperature is clamped to `0..49` (0x31);
+2. the mode selects a **temperature-boundary table** (byte scan, 0-terminated,
+   up to 50 entries) and an **offset table** (u32 offsets into the blob):
+
+| Mode path | temp table at | offset table at |
+|---|---|---|
+| 1 | `0x91` | `0x74` |
+| 2 | `0xD1` | `0xB4` |
+| 3 | `0x151` | `0x134` |
+| 4 | `0x191` | `0x174` |
+| 5 | `0xD1` | `0xB4` (shares 2) |
+| 6 | `0x191` | `0x174` (shares 4) |
+| default (0, 7–12) | `0x111` | `0xF4` |
+
+   Offset table base = temp-table base − 0x1D in every case.
+3. `wave_record = blob[off_tbl[idx]]` where `idx` = number of boundary bytes
+   ≤ temperature;
+4. `wave_record` = `{u32 size; u8 zip_data[size]}` (size read as the low
+   byte, so size < 256);
+5. `zip_decode(dst, record+4, (size+3)/4)` decompresses, then
+   `rst_format_change(src, dst2)` converts into the final form: a
+   `size × 64`-byte buffer — **`size` phases × 16 grey levels × 4 bytes**;
+6. the per-pixel application (`full_win_mode_data_change`) extracts the 4-bit
+   grey level of each source pixel (`ubfx` nibble extraction) and indexes a
+   **16-entry u32 table** per phase — the per-level command word for that
+   phase.
+
+So the runtime LUT model is: *for each phase of the waveform, one u32
+command word per 4-bit grey level*, exactly the shape the datasheet's
+"programmable LUT / 16 grey levels / multi-phase" language predicts, applied
+by the driver rather than generated on-the-fly by the EBC block. The claim
+"the RK2918 EPD block computes the waveform itself" is therefore **not**
+supported: the driver unpacks per-level phase words from flash and the EBC
+consumes them. `VERIFIED` (code) / `INFERRED` (hardware division of labour).
+
+The `zip_*` codec is **byte-level static Huffman** (256 symbols, weights
+transmitted separately in the blob; MSB-first bitstream, decode root entry
+510). Fully recovered and validated by emulating the actual kernel code
+under Unicorn — algorithm, table layout and the blob-level facts below are
+in `research/eink/VENDOR-LUT-CODEC.md`; a Rust decoder lives in
+`crates/platform-rk29/src/lutcodec.rs`. *(Correction 2026-11-02, found by
+whole-image BL xref: `spi_flash_write` does NOT use the codec — the real
+callers are `epd_lut_data_get` (decode ×5) and `epd_lut_analying` (the one
+`zip_init`).)*
+
+The NAND-path blob layout (from `epd_lut_analying`):
+`[data …][u32 size @ +0][CRC @ end]` — the function checks
+`size ≤ 0x40000`, verifies a `crc_32` over the data against the trailing
+word (CRC polynomial `0x04C10DB7`, i.e. CRC-32/MPEG-2 family), checks the
+magic `"Einks"` or `"OED"` at **blob+0x1C**, then de-obfuscates the 256 u32
+weights at **blob+0x6D0** by XOR with the parity seeds
+`0xAA55AA55`/`0x55AA55AA` (Einks order, pool `0xC07DE444`; OED uses the
+phase-swapped order) and feeds them to `zip_init`. The SPI-flash path
+additionally carries the `"rkf:v…"` version header (§7.1).
+
+### 7.3 What this gives the project
+
+A waveform **parser is writable today** against a dumped `0x6BE00000`
+window: header check (§7.1), per-mode tables (§7.2), record walk. What a
+parser cannot do without the device is name the 13 modes semantically or
+validate the checksum constant — both are listed as open items.
+
+---
+
+## 8. Update flow (mechanism)
+
+1. Android opens `fb0`/`ebc`, gets the empty buffer (`0x7000`), draws 4-bpp
+   pixels into the mapped pool window;
+2. submits the update (`0x7001`): buffer offset + mode + window
+   (+ 1/3-scale flag for the fast modes);
+3. `ebc_thread` (woken via `__wake_up_sync` on a wait queue) takes the
+   buffer from the DSP list, `ebc_register_update` dispatches by mode,
+   panel ops program the EBC registers (§5) and start the frame
+   (`ebc_frame_start`);
+4. EBC raises **IRQ 47**; `rk29_ebc_irq` acks via `REG 0x3C`
+   (bits `0x10/0x40/0x80/0x100`), re-arms, writes `REG 0x50 = 0xFFFF`,
+   and the completion is signalled (the `0x7001` mode-8 sync path and the
+   `0x7000` notifier both observe it);
+5. VCOM/panel power is managed by `ebc_power_set` (TPS65185 power states,
+   `ebc_vcom_power_on/off` GPIOs) with an auto-power-off timer
+   (`rk29_ebc_set_auto_power_off`, `rk29_ebc_vdd_power_timeout`).
+
+`VERIFIED` at the call-graph level; individual register write *values* per
+mode are partially recovered (§5) and constitute the continuing work.
+
+---
+
+## 9. Open items (each with its closing method)
+
+| Item | Method |
+|---|---|
+| Semantic names of modes 0–12 | **Partially closed 2026-11-02 (R1)** — see `research/eink/ALREADER-EINK-STACK.md`: the shipping reader (AlReader via the Onyx EPD SDK, profile `EINK_TEXET176`) selects between full / partial / A2 / auto — the four families the kernel dispatch suggests. Per-id ordinals still need `framework.jar` from the device (`BLOCKED_HARDWARE` — the class is not in the update image). |
+| Exact checksum constant of the `rkf:v` header | Re-derive the two `sub` immediates from the raw instruction encodings at `epd_lut_from_spi_init` — `c05a110c: sub r3, r3, #0x14C0` (imm12 `0x3D5` = rot 3, imm `0x53`, i.e. `0x53 ror 26`) and `c05a1114: sub r3, r3, #0x10` — total `0x14D0`. |
+| Full bit meanings of `REG 0x04/0x08/0x0C..0x38` | Finish the per-function annotation of `ebc_panel_scan_set`, `ebc_win_dsp_set`, `set_epd_info` register-init block; cross-check against the RK2918 datasheet EPD chapter. |
+| ~~`zip_decode` algorithm~~ **CLOSED 2026-11-02 (R1):** byte-level static Huffman; full recovery with Unicorn cross-validation in `research/eink/VENDOR-LUT-CODEC.md`, Python reference in `tools/kernel-recover/zip_ref.py`, Rust decoder in `crates/platform-rk29/src/lutcodec.rs` (tested against reference vectors). |
+| Userspace `requestEpdMode` call sites | **Partially closed 2026-11-02 (R1)** — the native surface is `requestEpdMode(int)` + `setA2Region(Region)` + `setUpdateRegion(Region)` (`ALREADER-EINK-STACK.md` §2). Exact ioctl integers stay `UNKNOWN`: the carrying ELFs have destroyed section headers and a truncated PT_DYNAMIC (anti-RE), and the reflection target `android.hardware.EpdController` is not in the image. Device-day method: pull `/system/framework` + `/system/lib` from the running device. |
+| ~~`/dev` node name of the EBC char device~~ **CLOSED 2026-10-31 (R1):** the `device_create` name argument is the string `"ebc"` (pool at `0xC0863454`) — the node is **`/dev/ebc`**. |
+| Waveform contents | Requires the device (NAND dump / `/dev/mem` of `0x6BE00000`) — `BLOCKED_HARDWARE`. *(The waveform file is NOT anywhere in the factory update image — verified 2026-10-31 by scanning the full package for the `rkf:v` magic and waveform-related strings; all hits were Android media-framework false positives.)* |
+
+---
+
+## 10. Source index
+
+* Factory kernel Image: `research/factory-firmware/extracted/MANIFEST.json`
+  (`kernels[0]`, bootimg headers at `0x63E40`/`0x623E40`). Carving and
+  kallsyms recovery are now a repository tool:
+  `tools/kernel-recover/recover_kernel.py` (+ `disasm.py`); scratch copies
+  live in `/tmp/texet-work/` (regenerable from the image).
+* Disassembly listings: `ebc_driver.asm`, `ebc_io_ctl.asm`,
+  `set_epd_info.asm`, `epd_lut_data_get.asm` (annotated, symbol-accurate via
+  the recovered `System.map`).
+* Onyx comparison: `research/rk29-reference/REFERENCE-MINING.md` §B.
+* Datasheet chapter summary: `research/rk29-reference/RK2918-EPD-CONTROLLER.md`.

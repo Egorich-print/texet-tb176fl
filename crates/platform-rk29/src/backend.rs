@@ -1,0 +1,359 @@
+//! Implementations of the [`crate::ebc::EbcHal`] seam.
+//!
+//! * [`SimulatorBackend`] — a host model: registers are plain memory, every
+//!   write is recorded, and the test decides when the EBC "raises its
+//!   interrupt". This is what keeps the driver core testable without
+//!   hardware.
+//! * [`MmioBackend`] — the real thing, over [`crate::mmio::MmioWindow`].
+//!   It exists so the driver core runs unchanged on the device; it is never
+//!   exercised by tests.
+
+use crate::ebc::EbcHal;
+use crate::mmio::MmioWindow;
+use crate::regs;
+
+/// Number of 32-bit registers covered by the verified block.
+const REG_COUNT: usize = (regs::EBC_SIZE / 4) as usize;
+
+/// A recorded register write.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RegWrite {
+    pub offset: u16,
+    pub value: u32,
+}
+
+/// Host simulation of the EBC register window.
+///
+/// Register semantics modelled here are exactly the ones the factory driver
+/// exercises: plain storage, plus the [`regs::IRQ_STATUS`] completion bit
+/// that [`SimulatorBackend::raise_irq`] arms and [`EbcHal::wait_irq`]
+/// consumes. Everything else the panel does is deliberately unmodelled.
+#[derive(Debug)]
+pub struct SimulatorBackend {
+    regs: [u32; REG_COUNT],
+    log: heapless_vec::Vec<RegWrite, 512>,
+    pending_irq: bool,
+}
+
+// A tiny bounded vec keeps the crate `no_std` + dependency-free (the
+// firmware rule: empty third-party dependency graph). 512 recorded writes
+// cover any single update sequence with headroom.
+mod heapless_vec {
+    pub struct Vec<T, const N: usize> {
+        buf: [core::mem::MaybeUninit<T>; N],
+        len: usize,
+    }
+
+    impl<T, const N: usize> core::fmt::Debug for Vec<T, N> {
+        fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+            f.debug_struct("Vec").field("len", &self.len).finish()
+        }
+    }
+
+    impl<T, const N: usize> Vec<T, N> {
+        pub const fn new() -> Self {
+            Vec {
+                buf: [const { core::mem::MaybeUninit::uninit() }; N],
+                len: 0,
+            }
+        }
+
+        pub fn push(&mut self, value: T) -> Result<(), T> {
+            if self.len == N {
+                return Err(value);
+            }
+            self.buf[self.len].write(value);
+            self.len += 1;
+            Ok(())
+        }
+
+        pub fn len(&self) -> usize {
+            self.len
+        }
+    }
+
+    impl<T: Copy, const N: usize> Vec<T, N> {
+        pub fn get(&self, index: usize) -> Option<T> {
+            if index < self.len {
+                // SAFETY: index < len, and every slot below len was
+                // initialised by push.
+                Some(unsafe { self.buf[index].assume_init() })
+            } else {
+                None
+            }
+        }
+    }
+}
+
+impl SimulatorBackend {
+    /// Creates a simulator with all registers at 0.
+    pub fn new() -> Self {
+        SimulatorBackend {
+            regs: [0; REG_COUNT],
+            log: heapless_vec::Vec::new(),
+            pending_irq: false,
+        }
+    }
+
+    /// The recorded write log, oldest first.
+    pub fn writes(&self) -> impl Iterator<Item = RegWrite> + '_ {
+        (0..self.log.len()).filter_map(move |i| self.log.get(i))
+    }
+
+    /// Number of recorded writes.
+    pub fn write_count(&self) -> usize {
+        self.log.len()
+    }
+
+    /// Simulates the EBC completing a frame: arms the frame-done bit in the
+    /// IRQ status register.
+    pub fn raise_irq(&mut self) {
+        self.pending_irq = true;
+        self.regs[(regs::IRQ_STATUS / 4) as usize] |= regs::IRQ_FRAME_DONE;
+    }
+
+    fn index(offset: u16) -> usize {
+        (offset / 4) as usize
+    }
+}
+
+impl Default for SimulatorBackend {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl EbcHal for SimulatorBackend {
+    type Error = SimError;
+
+    fn write_reg(&mut self, offset: u16, value: u32) -> Result<(), Self::Error> {
+        if (offset as u32) >= regs::EBC_SIZE || !offset.is_multiple_of(4) {
+            return Err(SimError::BadOffset(offset));
+        }
+        self.regs[Self::index(offset)] = value;
+        let _ = self.log.push(RegWrite { offset, value });
+        Ok(())
+    }
+
+    fn read_reg(&mut self, offset: u16) -> Result<u32, Self::Error> {
+        if (offset as u32) >= regs::EBC_SIZE || !offset.is_multiple_of(4) {
+            return Err(SimError::BadOffset(offset));
+        }
+        Ok(self.regs[Self::index(offset)])
+    }
+
+    fn wait_irq(&mut self) -> Result<u32, Self::Error> {
+        // The model is cooperative: a test must call `raise_irq` first.
+        if !self.pending_irq {
+            return Err(SimError::NoInterrupt);
+        }
+        self.pending_irq = false;
+        let status = self.regs[Self::index(regs::IRQ_STATUS)];
+        self.regs[Self::index(regs::IRQ_STATUS)] &= !regs::IRQ_FRAME_DONE;
+        Ok(status)
+    }
+}
+
+/// Simulator error cases.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SimError {
+    /// The offset is outside the verified register block, or unaligned.
+    BadOffset(u16),
+    /// `wait_irq` was called with no pending interrupt.
+    NoInterrupt,
+}
+
+impl core::fmt::Display for SimError {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            SimError::BadOffset(o) => {
+                write!(f, "register offset {o:#06x} outside the verified block")
+            }
+            SimError::NoInterrupt => write!(f, "no EBC interrupt pending"),
+        }
+    }
+}
+
+#[cfg(feature = "std")]
+impl std::error::Error for SimError {}
+
+/// The real-hardware backend over an [`MmioWindow`].
+///
+/// Construction is deliberately explicit and `unsafe`-adjacent: the caller
+/// must be running on RK29xx hardware with the EBC clocks enabled. Tests
+/// never construct this type.
+#[derive(Debug)]
+pub struct MmioBackend {
+    window: MmioWindow,
+}
+
+impl MmioBackend {
+    /// # Safety
+    ///
+    /// `base` must be the mapped physical base of the EBC register block —
+    /// on the TB-176FL, [`crate::regs::EBC_BASE`] — and the block's clocks
+    /// (`aclk_lcdc`/`hclk_lcdc` domain) must be running.
+    #[allow(unsafe_code)]
+    pub const unsafe fn new(base: u32) -> Self {
+        // SAFETY: the caller upholds the MmioWindow contract.
+        MmioBackend {
+            window: unsafe { MmioWindow::new(base) },
+        }
+    }
+}
+
+impl EbcHal for MmioBackend {
+    type Error = MmioError;
+
+    fn write_reg(&mut self, offset: u16, value: u32) -> Result<(), Self::Error> {
+        self.window.write32(offset, value);
+        Ok(())
+    }
+
+    fn read_reg(&mut self, offset: u16) -> Result<u32, Self::Error> {
+        Ok(self.window.read32(offset))
+    }
+
+    fn wait_irq(&mut self) -> Result<u32, Self::Error> {
+        // Spin on the frame-done status bit — the minimal polling model of
+        // what the kernel does with IRQ 47. An interrupt-driven backend
+        // replaces this on the real bring-up path.
+        loop {
+            let status = self.window.read32(regs::IRQ_STATUS);
+            if status & regs::IRQ_FRAME_DONE != 0 {
+                return Ok(status);
+            }
+        }
+    }
+}
+
+/// MMIO backend error cases. Bounds violations panic inside
+/// [`MmioWindow`] by contract, so this is single-variant for now.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MmioError {}
+
+impl core::fmt::Display for MmioError {
+    fn fmt(&self, _f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ebc::{EbcDriver, Window};
+    use std::vec;
+    use std::vec::Vec;
+
+    #[test]
+    fn simulator_records_writes_in_order() {
+        let mut sim = SimulatorBackend::new();
+        let driver = EbcDriver::tb176fl();
+        driver.clear_border(&mut sim).unwrap();
+        driver.write_completion(&mut sim).unwrap();
+
+        let writes: Vec<_> = sim.writes().collect();
+        assert_eq!(
+            writes,
+            vec![
+                RegWrite {
+                    offset: 0x40,
+                    value: 0
+                },
+                RegWrite {
+                    offset: 0x44,
+                    value: 0
+                },
+                RegWrite {
+                    offset: 0x48,
+                    value: 0
+                },
+                RegWrite {
+                    offset: 0x4C,
+                    value: 0
+                },
+                RegWrite {
+                    offset: 0x50,
+                    value: 0xFFFF
+                },
+            ]
+        );
+    }
+
+    #[test]
+    fn simulator_rejects_out_of_block_offsets() {
+        let mut sim = SimulatorBackend::new();
+        assert_eq!(sim.write_reg(0x4000, 1), Err(SimError::BadOffset(0x4000)));
+        assert_eq!(sim.write_reg(0x02, 1), Err(SimError::BadOffset(0x02)));
+    }
+
+    #[test]
+    fn irq_roundtrip_arms_and_clears_frame_done() {
+        let mut sim = SimulatorBackend::new();
+        assert_eq!(sim.wait_irq(), Err(SimError::NoInterrupt));
+        sim.raise_irq();
+        let status = sim.wait_irq().unwrap();
+        assert_eq!(status & regs::IRQ_FRAME_DONE, regs::IRQ_FRAME_DONE);
+        // consumed
+        assert_eq!(sim.wait_irq(), Err(SimError::NoInterrupt));
+    }
+
+    #[test]
+    fn driver_ack_issues_a_single_register_write() {
+        let mut sim = SimulatorBackend::new();
+        sim.write_reg(crate::regs::IRQ_STATUS, 0x1D0).unwrap();
+        let driver = EbcDriver::tb176fl();
+        driver.ack_bit(&mut sim, regs::IRQ_BIT_40).unwrap();
+        // One ack write on top of the setup write, carrying the toggled
+        // bit — the factory single-shadow-write pattern (no intermediate
+        // half-state reaches the hardware).
+        let writes: Vec<_> = sim.writes().collect();
+        assert_eq!(writes.len(), 2);
+        assert_eq!(
+            writes[1],
+            RegWrite {
+                offset: crate::regs::IRQ_STATUS,
+                value: 0x1D0 | regs::IRQ_BIT_40,
+            }
+        );
+    }
+
+    #[test]
+    fn window_programming_writes_the_documented_pair() {
+        let mut sim = SimulatorBackend::new();
+        let driver = EbcDriver::tb176fl();
+        driver
+            .program_image_addr(&mut sim, 0x1234_5678, 0x9ABC_DEF0)
+            .unwrap();
+        driver.program_dsp_ctrl(&mut sim, 0, 0).unwrap();
+        let _ = Window {
+            x: 0,
+            y: 0,
+            width: 0,
+            height: 0,
+            third_scale: false,
+        };
+        let writes: Vec<_> = sim.writes().collect();
+        assert_eq!(
+            writes[0],
+            RegWrite {
+                offset: 0x24,
+                value: 0x1234_5678
+            }
+        );
+        assert_eq!(
+            writes[1],
+            RegWrite {
+                offset: 0x28,
+                value: 0x9ABC_DEF0
+            }
+        );
+        assert_eq!(
+            writes[2],
+            RegWrite {
+                offset: 0x08,
+                value: crate::ebc::DspCtrl::BASE_FLAGS,
+            }
+        );
+    }
+}

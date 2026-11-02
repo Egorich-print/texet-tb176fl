@@ -15,6 +15,8 @@ Source consolidated from `research/hardware/HARDWARE-INVENTORY.md`,
 Confidence tags per EVIDENCE-INDEX vocabulary (VERIFIED / CORROBORATED / INFERRED / UNKNOWN).
 Image-derived claims cite `SRC-IMG` (sha256 `1804e8b4…884665c`) or offset.
 
+> ⚠️ **Superseded 2026-10-31 (MISSION-002):** the 128 MiB figure is the RKAF *SDK template's* value, not this board's DRAM. The board's DRAM must cover `0x6BF00000` (≥ 192 MiB, likely a 256 MiB part), and `WAV_ADDR 0x6BE00000` is the EBC waveform buffer. See `research/rk29-reference/RK2918-MEMORY-MAP.md` and `research/EVIDENCE-INDEX.md` (`E-029b`, `E-024`).
+
 ## SoC and core
 
 | Item | Value | Confidence | Evidence / source |

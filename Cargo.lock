@@ -3349,6 +3349,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "texet-platform-rk29"
+version = "0.1.0"
+
+[[package]]
 name = "texet-text-layout"
 version = "0.1.0"
 dependencies = [

@@ -1,0 +1,170 @@
+//! The EBC refresh-mode enumeration and its dispatch evidence.
+//!
+//! Source: `ebc_register_update` (`0xC05A2130`) in the factory kernel — the
+//! mode dispatcher. The full derivation lives in
+//! `research/eink/EPD-ABI-AND-MODES.md` §4. What the binary shows:
+//!
+//! * the mode id is 0..=12 (`cmp r3, #0xc; bhi → error`);
+//! * three bitmask tests select *which panel op* runs:
+//!   `1<<m & 0x522` (modes 1, 4, 9) and `1<<m & 0xCC` (modes 2, 3, 6, 7)
+//!   invoke `op[0x10]`; `1<<m & 0x1A02` (modes 1, 9, 11, 12) invokes
+//!   `op[0x14]` — modes 1 and 9 take **both**;
+//! * a 13-entry jump table then supplies the per-mode argument tuple.
+//!
+//! The *semantic* names (which number means full / partial / A2 / …) are an
+//! explicit open item — this module encodes the dispatch, not guesses.
+
+/// The bitmask selecting the first panel op (`op[0x10]`) — modes 1, 5, 8, 10.
+pub const MASK_OP10_A: u32 = 0x522;
+
+/// The bitmask selecting the alternative op path (`op[0x14]`) — modes
+/// 0, 9, 11, 12. (`1 + 0x1A00`, computed by the dispatcher as
+/// `mov r2,#1; add r2,r2,#0x1a00`.) Disjoint from [`MASK_OP10_A`]: no mode
+/// runs both ops.
+pub const MASK_OP14: u32 = 0x1A01;
+
+/// The bitmask selecting the second `op[0x10]` flag word — modes 2, 3, 6, 7.
+pub const MASK_OP10_B: u32 = 0xCC;
+
+/// One of the 13 refresh-mode ids accepted by the factory dispatcher.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct ModeId(u8);
+
+impl ModeId {
+    /// Constructs a mode id, or `None` outside the verified 0..=12 range.
+    pub const fn new(id: u8) -> Option<Self> {
+        match id {
+            0..=12 => Some(ModeId(id)),
+            _ => None,
+        }
+    }
+
+    /// The raw id.
+    pub const fn get(self) -> u8 {
+        self.0
+    }
+
+    /// The `1 << id` bit used by the dispatcher's bitmask tests.
+    pub const fn bit(self) -> u32 {
+        1 << self.0
+    }
+
+    /// Whether `1<<m & 0x522` selects the first op path for this mode.
+    pub const fn in_mask_op10_a(self) -> bool {
+        self.bit() & MASK_OP10_A != 0
+    }
+
+    /// Whether `1<<m & 0x1A02` selects the alternative op path.
+    pub const fn in_mask_op14(self) -> bool {
+        self.bit() & MASK_OP14 != 0
+    }
+
+    /// Whether `1<<m & 0xCC` selects the second op flag word.
+    pub const fn in_mask_op10_b(self) -> bool {
+        self.bit() & MASK_OP10_B != 0
+    }
+
+    /// The argument tuple the jump-table path supplies for this mode's
+    /// final op call: `(r1, r2, r3)` where **r3 is the mode id itself**
+    /// (the explicit paths set `r3` to the id redundantly; the default path
+    /// leaves the dispatch loop's mode id in place). `r1`/`r2` verbatim
+    /// from the code blocks at `0xC05A2218..0xC05A2268`.
+    pub const fn jump_table_args(self) -> (u32, u32, u32) {
+        let r1 = match self.0 {
+            0 => 5,
+            2 | 12 => 6,
+            5 => 1,
+            6 => 4,
+            10 => 3,
+            _ => 2,
+        };
+        (r1, 0, self.0 as u32)
+    }
+
+    /// The flag word the dispatcher passes to the *first* op call before the
+    /// jump-table call: modes 2/3/6/7 get `0x2000_0000`, everything else
+    /// `0x1000_0000` (or the mode is not on that path at all).
+    pub const fn op10_flag_word(self) -> u32 {
+        if self.in_mask_op10_b() {
+            0x2000_0000
+        } else {
+            0x1000_0000
+        }
+    }
+
+    /// The fixed third argument of both `op[0x10]` paths.
+    pub const OP10_ARG3: u32 = 0x0800_0000;
+}
+
+impl core::fmt::Display for ModeId {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        write!(f, "mode {}", self.0)
+    }
+}
+
+impl TryFrom<u8> for ModeId {
+    type Error = ();
+
+    fn try_from(value: u8) -> Result<Self, Self::Error> {
+        ModeId::new(value).ok_or(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::vec;
+    use std::vec::Vec;
+
+    #[test]
+    fn mode_range_is_0_to_12() {
+        for id in 0..=12u8 {
+            assert!(ModeId::new(id).is_some());
+        }
+        for id in 13..=255u8 {
+            assert!(ModeId::new(id).is_none());
+        }
+    }
+
+    #[test]
+    fn bitmask_groups_match_the_disassembly() {
+        let bits = |f: fn(ModeId) -> bool| -> Vec<u8> {
+            (0..=12).filter(|&m| f(ModeId::new(m).unwrap())).collect()
+        };
+        assert_eq!(bits(ModeId::in_mask_op10_a), vec![1, 5, 8, 10]);
+        assert_eq!(bits(ModeId::in_mask_op14), vec![0, 9, 11, 12]);
+        assert_eq!(bits(ModeId::in_mask_op10_b), vec![2, 3, 6, 7]);
+        // The two op masks are disjoint — no mode runs both ops.
+        for m in 0..=12u8 {
+            let id = ModeId::new(m).unwrap();
+            assert!(!(id.in_mask_op10_a() && id.in_mask_op14()));
+        }
+    }
+
+    #[test]
+    fn jump_table_matches_the_disassembly() {
+        // (r1, r2, r3) with r3 = the mode id; r1 verbatim from the
+        // dispatcher's code blocks.
+        let expected: [(u8, u32); 13] = [
+            (0, 5),
+            (1, 2),
+            (2, 6),
+            (3, 2),
+            (4, 2),
+            (5, 1),
+            (6, 4),
+            (7, 2),
+            (8, 2),
+            (9, 2),
+            (10, 3),
+            (11, 2),
+            (12, 6),
+        ];
+        for (id, r1) in expected {
+            assert_eq!(
+                ModeId::new(id).unwrap().jump_table_args(),
+                (r1, 0, id as u32)
+            );
+        }
+    }
+}

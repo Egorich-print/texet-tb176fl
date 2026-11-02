@@ -2,16 +2,23 @@
 //!
 //! The simulator implements the same [`PanelBackend`] trait as the future
 //! teXet controller driver, so the whole UI and document pipeline can be
-//! developed and tested without the hardware. It records every refresh, models
-//! an *artificial* ghosting effect, and can render the result to PGM/PNG-ish
-//! text output for eyeballing.
+//! developed and tested without the hardware. It records every refresh,
+//! models a residual-image effect, and can render the result to PGM/text
+//! output for eyeballing.
 //!
-//! # The ghosting model is artificial
+//! # The ghosting model is structural, not physical
 //!
-//! The residual-image behaviour modelled here is a hand-tuned approximation of
-//! how a greyscale E-Ink panel smears, chosen so the scheduler can be exercised
-//! (ghosting accumulates, a full refresh clears it). It is **not** a physical
-//! simulation and its numbers must not be quoted as panel characteristics.
+//! Since MISSION-002 P1, the residue is derived from the *recovered
+//! waveform structure* rather than three independent magic numbers: the
+//! factory driver decomposes every waveform into `phases × 16 grey levels`,
+//! and the model makes the surviving residual fall off with the phase
+//! count — `residue = floor + span / phases`. The two calibration constants
+//! are the old measured points: `floor` is what a full refresh leaves
+//! (0.02), `span` is set so a single-phase drive leaves the old fast-mono
+//! residue (0.55). Per-mode phase counts arrive with the real waveform blob
+//! (`BLOCKED_HARDWARE`); until then [`MechanismProfile`] supplies the
+//! structural minimums. The numbers must still not be quoted as panel
+//! characteristics.
 
 #![cfg_attr(not(feature = "std"), no_std)]
 #![forbid(unsafe_code)]
@@ -24,25 +31,42 @@ use alloc::vec::Vec;
 
 use texet_common::{Dimensions, Gray, Point, Rect};
 use texet_eink_compositor::{BackendError, PanelBackend};
-use texet_eink_core::{Frame, PixelFormat, RefreshMode, RefreshPlan};
+use texet_eink_core::{Frame, MechanismProfile, PixelFormat, RefreshMode, RefreshPlan};
 
 /// How the simulator models the residual image left on the panel.
+///
+/// The residue of an update is `floor + span / phases` where `phases` is
+/// the waveform phase count of the plan's [`MechanismProfile`]. The default
+/// calibration pins `floor = 0.02` (the previous full-refresh constant) and
+/// `span = 0.53` (so a single-phase update leaves 0.55, the previous
+/// fast-mono constant).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct GhostingModel {
-    /// How much of the previous tone survives a partial refresh (0..1).
-    pub partial_residue: f32,
-    /// How much of the previous tone survives a fast mono refresh (0..1).
-    pub fast_residue: f32,
-    /// How much survives a full refresh (0..1). Full refreshes clear ghosting.
-    pub full_residue: f32,
+    /// Residual image left by an infinitely long (many-phase) waveform.
+    pub floor: f32,
+    /// Calibration span: a single-phase update leaves `floor + span`.
+    pub span: f32,
+}
+
+impl GhostingModel {
+    /// The residue for a mechanism with the given phase count, clamped to
+    /// `floor..=1`.
+    pub fn residue_for_phases(&self, phases: u8) -> f32 {
+        let phases = phases.max(1) as f32;
+        (self.floor + self.span / phases).clamp(self.floor, 1.0)
+    }
+
+    /// The residue for a refresh mode under the default mechanism mapping.
+    pub fn residue_for_mode(&self, mode: RefreshMode) -> f32 {
+        self.residue_for_phases(MechanismProfile::for_refresh_mode(mode).phases)
+    }
 }
 
 impl Default for GhostingModel {
     fn default() -> Self {
         GhostingModel {
-            partial_residue: 0.35,
-            fast_residue: 0.55,
-            full_residue: 0.02,
+            floor: 0.02,
+            span: 0.53,
         }
     }
 }
@@ -132,12 +156,8 @@ impl SimulatedPanel {
         s
     }
 
-    fn residue_for(&self, mode: RefreshMode) -> f32 {
-        match mode {
-            RefreshMode::Full => self.ghosting.full_residue,
-            RefreshMode::Partial => self.ghosting.partial_residue,
-            RefreshMode::FastMono => self.ghosting.fast_residue,
-        }
+    fn residue_for(&self, plan: &RefreshPlan) -> f32 {
+        self.ghosting.residue_for_phases(plan.mechanism.phases)
     }
 }
 
@@ -146,7 +166,7 @@ impl PanelBackend for SimulatedPanel {
         if frame.dims() != self.dims {
             return Err(BackendError::OutOfRange);
         }
-        let residue = self.residue_for(plan.mode);
+        let residue = self.residue_for(plan);
         let r = plan.region.clip_to(self.dims.width, self.dims.height);
         for y in r.y..r.bottom() {
             for x in r.x..r.right() {
@@ -216,6 +236,7 @@ mod tests {
         let plan = RefreshPlan {
             mode: RefreshMode::Partial,
             waveform: texet_eink_core::WaveformProfile::Partial,
+            mechanism: MechanismProfile::for_refresh_mode(RefreshMode::Partial),
             region: dims.bounds(),
             changed_pixels: 100,
             driven_pixels: 100,
@@ -237,6 +258,7 @@ mod tests {
         let plan = RefreshPlan {
             mode: RefreshMode::Full,
             waveform: texet_eink_core::WaveformProfile::Full,
+            mechanism: MechanismProfile::for_refresh_mode(RefreshMode::Full),
             region: dims.bounds(),
             changed_pixels: 100,
             driven_pixels: 100,
@@ -253,21 +275,39 @@ mod tests {
     }
 
     #[test]
-    fn ghosting_coefficients_are_pinned() {
-        // These coefficients are deliberately hand-tuned placeholders, not a
-        // physical model. They are pinned here so that changing them is an
-        // explicit, visible act rather than a silent behaviour change.
+    fn ghosting_model_is_pinned() {
+        // The model is a phase-count curve calibrated on the two points the
+        // previous hand-tuned model carried (full → 0.02 floor, fast mono →
+        // 0.55 at one phase). Changing the constants or the mapping is an
+        // explicit, visible act — that is what this test pins.
         let g = GhostingModel::default();
-        assert_eq!(g.full_residue, 0.02);
-        assert_eq!(g.partial_residue, 0.35);
-        assert_eq!(g.fast_residue, 0.55);
-        // A full refresh must clear the residue best, a fast refresh worst.
-        assert!(g.full_residue < g.partial_residue);
-        assert!(g.partial_residue < g.fast_residue);
-        // All three are fractions.
-        for v in [g.full_residue, g.partial_residue, g.fast_residue] {
-            assert!((0.0..=1.0).contains(&v));
-        }
+        assert_eq!(g.floor, 0.02);
+        assert_eq!(g.span, 0.53);
+        // Single phase = the old fast-mono residue (float-accurate).
+        assert!((g.residue_for_phases(1) - 0.55).abs() < 1e-6);
+        // Two phases = the default partial profile.
+        assert!((g.residue_for_phases(2) - 0.285).abs() < 1e-6);
+        // Full profile = 16 phases (all grey levels traversed).
+        assert!(
+            (g.residue_for_phases(MechanismProfile::LEVELS) - (0.02 + 0.53 / 16.0)).abs() < 1e-6
+        );
+        // Ordering: more phases, less residue; floor is the limit.
+        assert!(g.residue_for_phases(1) > g.residue_for_phases(2));
+        assert!(g.residue_for_phases(16) > g.residue_for_phases(32));
+        assert!(g.residue_for_phases(64) >= g.floor);
+        // The mechanism mapping agrees with the structural minimums.
+        assert_eq!(
+            MechanismProfile::for_refresh_mode(RefreshMode::FastMono).phases,
+            1
+        );
+        assert_eq!(
+            MechanismProfile::for_refresh_mode(RefreshMode::Partial).phases,
+            2
+        );
+        assert_eq!(
+            MechanismProfile::for_refresh_mode(RefreshMode::Full).phases,
+            MechanismProfile::LEVELS
+        );
     }
 
     #[test]

@@ -1,0 +1,53 @@
+//! Typed RK29xx hardware abstraction for the teXet TB-176FL.
+//!
+//! This crate is the `platform-rk29` work package of MISSION-002: a `no_std`,
+//! dependency-free HAL whose **register map contains only addresses and
+//! offsets that the reconstruction actually verified**. Every constant cites
+//! its evidence — the factory kernel's own board data and disassembled EBC
+//! driver, or the public RK2918 tree. Where the evidence stops, the map
+//! stops.
+//!
+//! # What is verified vs what is not
+//!
+//! * The EBC subsystem (registers, IRQ, waveform window, clocks) is anchored
+//!   in the **factory kernel's board data** — see
+//!   `research/eink/EPD-ABI-AND-MODES.md` §5–§6. This is the strongest
+//!   evidence class available short of the physical device.
+//! * Other RK29xx peripherals (UART, I2C, …) are mapped in
+//!   `research/rk29-reference/RK2918-PERIPHERAL-MAP.md` from the public tree.
+//!   They are deliberately **absent** from this crate's write surface: the
+//!   tree is the SDK, not this board, and ADR 0009 (no unverified MMIO
+//!   writes) outranks completeness.
+//! * Nothing in this crate writes to hardware on its own. MMIO access exists
+//!   only behind [`backend::MmioBackend`], which must be instantiated
+//!   deliberately on real hardware; the host path uses
+//!   [`backend::SimulatorBackend`].
+//!
+//! # Layout
+//!
+//! * [`regs`] — the verified constant map.
+//! * [`mode`] — the 13 refresh-mode ids and their dispatch evidence.
+//! * [`ebc`] — typed register values and the driver core, exercised through
+//!   the [`ebc::EbcHal`] seam.
+//! * [`waveform`] — the waveform-container parser (structure only; the
+//!   vendor record compression is an explicit open item).
+//! * [`mmio`] — the single module allowed to touch raw pointers.
+//! * [`backend`] — simulator and MMIO implementations of [`ebc::EbcHal`].
+
+#![cfg_attr(not(feature = "std"), no_std)]
+#![deny(unsafe_code)]
+
+// Host tests link std even when the crate itself builds no_std (the
+// portability gate builds without `cfg(test)`, so the firmware path never
+// sees this).
+#[cfg(test)]
+extern crate std;
+
+#[allow(unsafe_code)]
+pub mod backend;
+pub mod ebc;
+pub mod lutcodec;
+pub mod mmio;
+pub mod mode;
+pub mod regs;
+pub mod waveform;
