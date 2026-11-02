@@ -89,7 +89,6 @@ fi
 rm -f "$CLIPPY_LOG"
 
 step "firmware portability (no_std ARMv7-A)" scripts/check-firmware-portability.sh
-
 # QEMU boot smoke test.
 if command -v qemu-system-arm >/dev/null 2>&1; then
     step "QEMU boot smoke (12 milestones)" scripts/run-qemu-smoke.sh
