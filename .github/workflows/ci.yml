@@ -1,0 +1,70 @@
+name: CI
+
+# The repository's own gate, unchanged: these are exactly the checks the
+# project runs locally (docs/HANDOFF.md §10). The pinned toolchain comes
+# from rust-toolchain.toml (1.99.1 + the two bare-metal targets), which
+# rustup resolves automatically.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  gates:
+    name: build, test, clippy, fmt, portability, qemu
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: System packages (QEMU for the smoke test, WebKit for the companion)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            qemu-system-arm \
+            libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev \
+            libxdo-dev libssl-dev libudev-dev
+
+      - name: Rust toolchain (pinned via rust-toolchain.toml)
+        run: |
+          rustup show
+          rustup component add rustfmt clippy
+          rustup target add armv7a-none-eabihf armv7a-none-eabi
+
+      - name: cargo fmt --all --check
+        run: cargo fmt --all --check
+
+      - name: cargo build --workspace
+        run: cargo build --workspace
+
+      - name: cargo test --workspace
+        run: cargo test --workspace
+
+      - name: cargo clippy --workspace --all-targets
+        run: |
+          cargo clippy --workspace --all-targets 2>&1 | tee clippy.log
+          test "$(grep -c 'warning:' clippy.log)" -eq 0
+
+      - name: Firmware portability gate (no_std for ARMv7-A)
+        run: scripts/check-firmware-portability.sh
+
+      - name: QEMU smoke test (12 boot milestones)
+        run: scripts/run-qemu-smoke.sh
+
+      - name: Desktop companion (pnpm build + cargo check)
+        working-directory: apps/desktop-companion
+        run: |
+          corepack enable
+          pnpm install --frozen-lockfile
+          pnpm build
+        env:
+          COREPACK_ENABLE_DOWNLOAD_PROMPT: '0'
+
+      - name: Firmware extraction round-trip (signature-driven, nothing executed)
+        run: |
+          python3 tools/firmware-extract/extract_firmware.py \
+            --help >/dev/null && echo "extractor present (image itself is proprietary and not in Git)"

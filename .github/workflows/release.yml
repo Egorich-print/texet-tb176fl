@@ -1,0 +1,51 @@
+name: Release
+
+# Tag-driven release (v*): builds the host simulator CLI and the bare-metal
+# kernel ELF and attaches them to a GitHub Release. The vendor firmware
+# image is proprietary and never ships from here.
+
+on:
+  push:
+    tags: ['v*']
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Rust toolchain (pinned via rust-toolchain.toml)
+        run: |
+          rustup show
+          rustup target add armv7a-none-eabihf
+
+      - name: Build host simulator CLI
+        run: cargo build --release -p simulator-cli
+
+      - name: Build bare-metal kernel (ARMv7-A ELF)
+        working-directory: firmware/kernel
+        run: cargo build --release --target armv7a-none-eabihf
+
+      - name: Stage artifacts
+        run: |
+          mkdir -p stage
+          cp target/release/tb176fl-sim stage/tb176fl-sim-linux-x86_64
+          cp firmware/kernel/target/armv7a-none-eabihf/release/tb176fl-kernel \
+             stage/tb176fl-kernel-armv7a.elf
+          sha256sum stage/* | tee stage/SHA256SUMS
+          ls -la stage
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: |
+            stage/tb176fl-sim-linux-x86_64
+            stage/tb176fl-kernel-armv7a.elf
+            stage/SHA256SUMS
+          fail_on_unmatched_files: true
