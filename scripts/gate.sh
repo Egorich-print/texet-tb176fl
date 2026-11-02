@@ -88,6 +88,12 @@ else
 fi
 rm -f "$CLIPPY_LOG"
 
+# The kernel links with `-Map=target/tb176fl-kernel.map` (relative, see
+# firmware/kernel/.cargo/config.toml). With an external CARGO_TARGET_DIR
+# (the Jenkins container uses one) that directory may not exist when lld
+# opens the map file — create it first.
+mkdir -p firmware/kernel/target
+
 step "firmware portability (no_std ARMv7-A)" scripts/check-firmware-portability.sh
 # QEMU boot smoke test.
 if command -v qemu-system-arm >/dev/null 2>&1; then
