@@ -1,4 +1,15 @@
 # Flashing routes for the teXet TB-176FL
+> ✅ **Correction (2026-11-03, 21:35): macOS *can* talk to the Rockchip loader —
+> the missing-driver blocker is refuted.** `rkflashtool v6.1` is installed on this
+> host as a **native macOS arm64 binary linked against libusb 1.0.30**
+> (`/opt/homebrew/bin/rkflashtool`, `otool -L` → `libusb-1.0.0.dylib`). It binds
+> the device through libusb and does **not** need the Windows `rockusb` kernel
+> driver. Run without a device it reports `rkflashtool: fatal: cannot open
+> device` — the tool works, there was simply nothing in MASKROM/LOADER mode.
+> `scripts/rkflashtool-watch.sh` polls for the device and then runs **read-only**
+> commands only (`v` chip version, `n` NAND info, `p` parameter block,
+> `r <part>` partition reads). The destructive half (`w`, `e`, `P`, `M`, `B`) is
+> never invoked.
 
 **Short answer: no, flashing is not SD-card-only — and on a Mac the SD card
 is in fact the *most* practical route.**
@@ -51,9 +62,11 @@ That is almost certainly the explanation for the empty USB bus I measured:
 | `/dev/tty.usb*`, `/dev/cu.usb*` | none |
 | IOKit log | **no enumeration attempt at all** — nothing even tried |
 
-On macOS there is **no `rockusb` driver**, and the Rockchip loader's USB
-descriptors are not something Apple's stack is expected to bind. A book in
-LOADER/MASKROM mode connected to this Mac is therefore very likely *present
+On macOS there is **no `rockusb` driver**, and Apple's stack does not bind the
+Rockchip loader itself — but **libusb does**: `rkflashtool v6.1` is installed
+here as a native macOS arm64 binary linked against libusb 1.0.30, and it speaks
+the same protocol. So a book in LOADER/MASKROM mode connected to this Mac is
+*present
 on the wire but invisible to the OS* — which is exactly consistent with the
 manual's instruction to install a driver for an "unknown device".
 

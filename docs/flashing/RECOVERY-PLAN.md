@@ -20,8 +20,8 @@ Prefer non-destructive steps before any flash write:
 ## See also
 
 * [`FLASHING-ROUTES.md`](FLASHING-ROUTES.md) — the four ways to flash this
-  device, which one the vendor documents, and why a Mac cannot see the book
-  over USB (there is no `rockusb` driver for macOS).
+  device, which one the vendor documents, and how the book is brought into
+  MASKROM/LOADER mode so that `rkflashtool` (libusb, native macOS) can see it.
 * `tools/make-sdcard-update.sh` — builds the FAT32 SD-card update image.
 * `scripts/device-watch.sh` — watches for the device and runs the read-only
   probes (`rkflashtool v` / `n` / `p`) the moment it appears.

@@ -1,11 +1,25 @@
 # tpl-listener — macOS USB Task-Port-Layer listener
+> ✅ **Correction (2026-11-03, 21:35): macOS *can* talk to the Rockchip loader —
+> the missing-driver blocker is refuted.** `rkflashtool v6.1` is installed on this
+> host as a **native macOS arm64 binary linked against libusb 1.0.30**
+> (`/opt/homebrew/bin/rkflashtool`, `otool -L` → `libusb-1.0.0.dylib`). It binds
+> the device through libusb and does **not** need the Windows `rockusb` kernel
+> driver. Run without a device it reports `rkflashtool: fatal: cannot open
+> device` — the tool works, there was simply nothing in MASKROM/LOADER mode.
+> `scripts/rkflashtool-watch.sh` polls for the device and then runs **read-only**
+> commands only (`v` chip version, `n` NAND info, `p` parameter block,
+> `r <part>` partition reads). The destructive half (`w`, `e`, `P`, `M`, `B`) is
+> never invoked.
 
 A "Device Manager for macOS" for the teXet bring-up.
 
 The teXet TB-176FL in Rockchip LOADER/MASKROM mode enumerates on USB but has
 **no driver** — the vendor manual literally instructs the user to install a
 driver for an "unknown device", and it ships only Windows `rockusb` drivers.
-On macOS there is no such driver at all.
+On macOS there is no such kernel driver at all — but the *protocol* is
+reachable: `rkflashtool v6.1` (native macOS arm64, libusb 1.0.30) binds the
+device without it. The listener therefore stays a detector, and `rkflashtool`
+is the tool that does the talking.
 
 This tool registers an IOKit matching notification against the USB plane and
 prints **every device the kernel publishes, bound or not** — the macOS

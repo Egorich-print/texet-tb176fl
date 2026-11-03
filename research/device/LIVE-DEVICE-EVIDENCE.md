@@ -2,6 +2,30 @@
 
 **Date:** 2026-11-03 · **Status:** `VERIFIED` (observed directly on the wire)
 
+> ⚠️ **Update 2026-11-03, 21:15 — the device currently has NO IP address, and
+> that invalidates the "no open port" reading as a statement about the device.**
+> After the 2026-11-03 power-on the reader keeps re-sending DHCP **REQUEST**
+> packets (`0.0.0.0:68 → 255.255.255.255:67`, `Requested-IP 192.168.1.6`,
+> `Server-ID 0.0.0.0`) every ~1–2 minutes — at 18:07, 18:19, 19:12, 21:01,
+> 21:02 and 21:12 MSK — and **no DHCP server answers**: not a single OFFER or
+> ACK appears in the capture, although the same router (192.168.1.1,
+> "TomatoUSB") did answer at 17:44 when the lease was first obtained.
+> Consequences:
+> * the reader is **alive and running its userland** (`dhcpcd 4.0.15` is a
+>   userspace daemon, so the SDK/Android userland *is* up) — it just cannot get
+>   an address;
+> * it does **not** answer ARP for `192.168.1.6` and does **not** answer ICMP
+>   any more — it no longer owns that address, so the earlier "full 65 535-port
+>   scan found nothing" result was measured against a host that could not
+>   answer. It remains true that *no port was open at 17:44–18:00*, but it is
+>   **not** evidence that the device has no services;
+> * the LAN route is therefore blocked by the **absence of a lease**, not by the
+>   device's service set. The owner's decision (2026-11-03, 21:12): do not build
+>   a local DHCP server; the UART console takes priority.
+>
+> A local DHCP server (root, UDP/67) would settle it in one command — the
+> script was written and then withdrawn at the owner's request.
+
 This is the first data ever collected from the actual device rather than from
 the factory firmware image. Everything here was observed on the local
 network; **no write operation was performed on the device**.
@@ -10,9 +34,11 @@ network; **no write operation was performed on the device**.
 
 ## 1. How the device was found
 
-The device never enumerated on USB — macOS has no `rockusb` driver for the
-Rockchip loader, and the book was in charge-only USB mode. It was found on the
-**LAN** instead, by parsing the DHCP exchange on the wire
+The device never enumerated on USB — the book was in charge-only USB mode, and
+while the *kernel driver* `rockusb` is indeed Windows-only, `rkflashtool v6.1`
+(libusb, native macOS) can still bind a device that is in MASKROM/LOADER mode.
+So the USB route is blocked by **the device's USB state**, not by the host. It
+was found on the **LAN** instead, by parsing the DHCP exchange on the wire
 (`scripts/lan-dhcp-watch.py`):
 
 ```
