@@ -61,24 +61,29 @@ device) · `INFERRED` (reasoned from indirect evidence) · `HYPOTHESIS` ·
 
 | Property | Value | Confidence |
 |---|---|---|
-| SoC | **Rockchip RK29xx generation**, board model `rk29sdk` | `VERIFIED` |
-| Physical part | most likely **RK2918** | `INFERRED` (medium) — see §3 |
-| CPU | Single ARM Cortex-A8, ARMv7-A | `CORROBORATED` |
-
-| DRAM | **≥ 192 MiB (256 MiB likely); exact total UNKNOWN** — the earlier 128 MiB was the RKAF template value | `INFERRED` (strong) — see `research/rk29-reference/RK2918-MEMORY-MAP.md` |
-| Storage | NAND-style MTD; **physical part `UNKNOWN`** | `VERIFIED` / `UNKNOWN` |
-| Console | `ttyS1`, 115200 8N1 | `VERIFIED` |
+| SoC | **Rockchip RK2906** (`APSB284`, date code `1347`) | `VERIFIED` — chip top mark, teardown photo |
+| Board | PCB `IDIG P020 -V1.1`, built 2013-09-16, UL `E353925` | `VERIFIED` — silkscreen |
+| CPU | Single ARM core, ARMv7-A (**A7 vs A8 unresolved**) | single core `VERIFIED`; A7/A8 `UNKNOWN` |
+| DRAM | **256 MiB** @ `0x60000000`; square BGA next to the SoC (mark `VP5T0291339NF-P-F9`, part `UNKNOWN`) | `INFERRED` (strong) |
+| Storage | NAND-style MTD; **physical part = Micron 4 GB x8 MLC TSOP-48** (mark `29F32G08CBACA`) | `VERIFIED` (marking) |
+| Wi-Fi | **Realtek RTL8188EUS** (USB 2.0, 802.11n 1×1) on a daughterboard | `VERIFIED` — chip top mark |
+| Debug port | **4 gold pads `TX` / `RX` / `3.3V` / `GND`** — a 3.3 V serial console | `VERIFIED` — teardown photo |
+| Console | `ttyS1`, 115200 8N1 — the pads above | `VERIFIED` |
 | Factory OS | Android, Linux 2.6.32.27 | `VERIFIED` |
 | Panel interface | `/dev/graphics/fb0` + `requestEpdMode(int)` ioctl | `VERIFIED` |
 | Frontlight | `/sys/class/leds/lcd-backlight/brightness` | `VERIFIED` |
-| Panel controller / registers / waveform / modes | — | `UNKNOWN` |
-| RK2918 peripheral base addresses | — | `UNKNOWN` |
+| Panel controller / registers / waveform / modes | — | `UNKNOWN` (the controller is on the panel module) |
+| RK2906 peripheral base addresses | — | `UNKNOWN` (the known map is RK2918-tree values — different die) |
 
-**Nothing has run on a physical teXet.** The device was never available. No
-document in the repository claims otherwise, and you must not introduce such a
-claim. The firmware crates keep an empty third-party dependency graph and the
-`rk2918` board package is compile-only and off by default, precisely so that
-no unverified MMIO address is ever written.
+**Our firmware has never run on the physical device.** The device itself has now
+been inspected: it was disassembled by the owner, and the teardown photographs
+settled the SoC, the NAND, the DRAM size, the Wi-Fi part and the board identity
+(`research/device/TEARDOWN-EVIDENCE.md`). It also answers on the LAN at
+`192.168.1.6` but exposes **no TCP service and no ADB**, so nothing of ours has
+been deployed to it. No document in the repository claims otherwise, and you must
+not introduce such a claim. The firmware crates keep an empty third-party
+dependency graph and the `rk2918` board package is compile-only and off by
+default, precisely so that no unverified MMIO address is ever written.
 
 ---
 

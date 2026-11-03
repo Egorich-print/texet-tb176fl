@@ -1,0 +1,278 @@
+# Teardown evidence — teXet TB-176FL (photos of the opened device)
+
+**Date:** 2026-11-03 · **Source:** three photographs taken by the device owner after
+disassembling the reader · **Status:** primary evidence, `VERIFIED` for what the
+photos literally show, `INFERRED` where a deduction is needed.
+
+This document supersedes the part-level guesses that were made from the factory
+firmware alone. Where a previous claim is contradicted, the correction is listed
+explicitly in §5 — the firmware-derived claims stay in the index, they are only
+re-weighted.
+
+---
+
+## 1. Artefacts
+
+The photographs are stored in the repository with all metadata stripped (no EXIF,
+no GPS, no camera model) so they can be committed as evidence.
+
+| File | Content | Resolution | SHA-256 |
+|---|---|---|---|
+| `research/device/teardown/photo1-soc-nand.jpg` | SoC + NAND + DRAM close-up | 1280×960 | `efcd1e5767d6a1f2650833f7008802b2d57d7c1d4e2abd3754f35fbf72fd5643` |
+| `research/device/teardown/photo2-board-full.jpg` | Whole main board (stored landscape; the device is shown portrait) | 1280×960 | `00aeeb99aaf9630c8109a4ad12627748cc291e0354d96091701e66613a56c973` |
+| `research/device/teardown/photo3-wifi-module.jpg` | Wi-Fi daughterboard | 1440×1920 | `8a2b4e4762b9a6c6c679dd47ac0c29a8a71e2625336d27c2a1ef25bd06244797` |
+
+**Reproducibility.** Every transcription below can be re-derived with
+
+```bash
+tools/teardown-markings/extract-markings.sh     # → research/device/teardown/markings/*.jpg
+```
+
+The script crops, rotates and contrast-stretches the stored photos; it performs no
+recognition, so the human reading of the marking stays auditable against the crop.
+
+---
+
+## 2. Component identification
+
+### 2.1 SoC — Rockchip RK2906 `VERIFIED`
+
+The SoC's laser mark reads, verbatim:
+
+```
+Rockchip   RK2906   APSB284   1347
+```
+
+* `RK2906` — the part number.
+* `APSB284` — Rockchip's internal part/assembly code.
+* `1347` — date code (2013, week 47), consistent with the board's `20130916` silkscreen.
+
+Two independent lines now agree on this part:
+
+1. **Top mark** (this document) — `RK2906`.
+2. **GPU family in the factory kernel** — the image carries the **Vivante Galcore**
+   driver parameter `galcore.baseAddress` (`VERIFIED`, image offset `0x4499f1`).
+   RK2918 carries a **Mali-400**; RK2906 carries a **Vivante GC800**. The firmware's
+   own GPU is therefore *not* RK2918's.
+
+Public description: *"The RK2906 is basically a cost-reduced version of the RK2918,
+also targeted at e-readers as of 2013"* — [Wikipedia, List of Rockchip products](https://en.wikipedia.org/wiki/List_of_Rockchip_products).
+
+Rockchip's own DDR support list places **RK2906** on the `rk29` platform with
+**DDR2 / DDR3 / DDR3L** support, reference circuit `RK2906_PMIC_REF_V20_0418`
+([Firefly mirror of the Rockchip DDR support list](https://forum.t-firefly.com/uploads/short-url/jBp0kkMQoN433eppwvmKrn54F8S.pdf)).
+
+> **Consequence:** RK2906 and RK2918 are *different dies*. Every peripheral address
+> that was taken from the public RK2918 tree (`research/rk29-reference/RK2918-PERIPHERAL-MAP.md`)
+> is now **RK2918-flavoured evidence** and must be re-derived from an RK2906 source
+> before anything is written to a register (ADR 0009 unchanged: still off by default).
+
+### 2.2 NAND — Micron 4 GB (32 Gbit) x8 MLC, TSOP-48 `VERIFIED`
+
+Top mark of the TSOP package (Micron logo present):
+
+```
+29F32G08CBACA          (second line: WP, C, 8NNZ, I-7)
+```
+
+Decoded against Micron's own part-numbering guide
+([Non-DRAM part numbering guide](https://e2e.ti.com/cfs-file/__key/communityserver-discussions-components-files/791/numnand.pdf)):
+
+| Field | Value | Meaning |
+|---|---|---|
+| `29F` | NAND flash family | |
+| `32G` | 32 Gbit | **= 4 GB** |
+| `08` | 8-bit bus | x8 organisation |
+| `C` | 2-bit/cell | MLC |
+| `B` | classification | SLC/MLC, 2 die, 1 CE#, 1 I/O |
+| `A` | mark / die / voltage | 3.3 V |
+| `WP` | package code | **48-pin TSOP-I (CPL)** — printed separately on the package |
+
+This matches the published family `MT29F32G08CBADBWPR` — *"32Gb, Asynchronous/Synchronous
+NAND, 48-pin TSOP, x8"*
+([datasheet mirror](https://www.farnell.com/datasheets/3761294.pdf)).
+
+**Therefore the physical NAND is a 4 GB x8 MLC NAND.** The earlier
+"Hynix NAND" inference (from Hynix read-retry strings inside the decrypted
+`FlashBoot`, `research/rk29-reference/NAND-STORAGE.md`) is **retracted**: those
+strings are generic Rockchip SDK loader code and say nothing about the part that
+is actually soldered on this board.
+
+**Bonus consistency check.** The factory `mtdparts` table ends at `0x24c000`
+sectors = 1.15 GiB and defines `user` as *the rest of the device*. With a 4 GB
+NAND that leaves ≈ 2.85 GB for the book library — exactly the shape of an e-reader.
+The partition table in the `PARMw` cmdline is therefore consistent with **this**
+board, not only with the SDK template.
+
+### 2.3 DRAM — square BGA next to the SoC, part `UNKNOWN`
+
+| Item | Value | Confidence |
+|---|---|---|
+| Package | square BGA, roughly 13×13 mm class, fine ball grid visible | `VERIFIED` (photo) |
+| Top mark | `VP5T0291339NF-P-F9` / second line `1342104281` | `VERIFIED` (transcription; first two characters uncertain) |
+| Part / vendor | — | `UNKNOWN` — no datasheet or catalogue entry found for this marking |
+| Role | the system DRAM | `INFERRED` (strong) — RK2906 has no integrated DRAM and no other memory package is on the board |
+| Size | **256 MiB** | `INFERRED` (strong) — see below |
+
+Size deduction:
+
+1. The factory kernel reserves the platform resource `"ebc buf"` at
+   `0x6BE00000..0x6BEFFFFF` (`VERIFIED`), so DRAM must cover ≥ `0x6BF00000`,
+   i.e. **≥ 192 MiB** above the `0x60000000` base.
+2. Rockchip's DDR support list states that RK2906 packages **lack address pin A15**
+   and therefore *cannot* use 512M×8 DDR3 — the ceiling is 256M×8 = **256 MB**.
+3. Exactly one square BGA memory package exists on the board.
+
+256 MB is therefore the only size that satisfies both bounds.
+
+### 2.4 Wi-Fi — Realtek RTL8188EUS `VERIFIED`
+
+The blue daughterboard carries:
+
+```
+RTL8188EUS
+D6J83P1
+GD39        ← date code: 2013, week 39
+TAIWAN
+```
+
+plus a `24.000` MHz crystal, an `SL` inductor, an `A15HB` transistor, an `ANT`
+test point with a coax pigtail, and a gold `EARF` antenna element.
+
+`RTL8188EUS` is the **USB** 2.0 member of the RTL8188E family (the SDIO variant is
+`RTL8188ETV`), 802.11n 1×1. This upgrades the firmware-derived claim `E-045`
+("RTL8188EU(S) USB dongle", `CORROBORATED`) to `VERIFIED`, and confirms the
+firmware's `rtl8188e_iol_efuse_patch` strings belong to the fitted part.
+
+> **Open discrepancy.** The main board silkscreen reads `BK6024L` — a **Beken**
+> part number — right next to the RF module, yet the module that is actually
+> soldered in carries a **Realtek** chip. Either the silkscreen names the PCB /
+> assembly variant of a board family that shipped with different RF options, or the
+> silkscreen is simply out of date. The physical chip wins; the reason for the
+> silkscreen is `UNKNOWN`.
+
+### 2.5 Main board identity `VERIFIED`
+
+Silkscreen, verbatim:
+
+```
+IDIG P020 -V1.1
+BK6024L
+20130916
+E35 3925        ← UL file number E353925
+94V-0           ← UL flammability rating
+```
+
+### 2.6 UART test pads — `TX  RX  3.3V  GND` `VERIFIED`
+
+Four gold-plated test pads on the board edge, silkscreened `TX`, `RX`, `3.3V`,
+`GND`. The factory kernel command line is
+
+```
+console=ttyS1,115200n8n
+```
+
+(`PARMw` block, `E-027` `VERIFIED`), so these pads are the **boot console**.
+
+This is the single most useful thing the teardown produced: it replaces the
+"no data service on the LAN" dead end with a first-class access path.
+
+### 2.7 Touch panel `VERIFIED` (flex), controller `UNKNOWN`
+
+An orange flex marked `-01A-V2` with a chip-on-flex controller (marking not
+legible) and its own component designators `C2 C3 C4 C5`, `R1`, `R2`, `D1`, `L1`
+— the classic capacitive-touch electrode network. The factory image names a
+**Cypress CYTTSP** controller (`E-046`, `CORROBORATED`); the COG on this flex is
+probably that part, but the marking could not be read, so it stays `UNKNOWN`.
+
+### 2.8 E-Ink panel, battery, crystals
+
+| Item | Observation | Confidence |
+|---|---|---|
+| E-Ink panel interface | orange flex from the board to the panel, with a white assembly label (legible fragment `1.73` in photo 2, `3.7V` on a neighbouring label in photo 1) | `VERIFIED` (presence), label meaning `UNKNOWN` |
+| E-Ink controller | **not visible** — it lives on the panel module, which was not opened | unchanged (`UNKNOWN`, `Q-003`) |
+| Battery | LiPo pouch cell, red/black leads soldered to the board, a third grey wire | `VERIFIED` |
+| Crystal on the main board | `24.000` | `VERIFIED` |
+| Crystal on the RF board | `24.000` | `VERIFIED` |
+| Antenna | `ANT` pad + coax pigtail, `EARF` element on the RF board | `VERIFIED` (text) |
+
+---
+
+## 3. What the teardown settles
+
+| Previously open question | Status after the teardown |
+|---|---|
+| Exact SoC | **CLOSED** — RK2906 (`VERIFIED`, top mark + GPU family cross-check) |
+| Physical NAND | **CLOSED** — Micron 4 GB x8 MLC TSOP-48 (`VERIFIED`) |
+| DRAM size | **NARROWED** — 256 MiB (`INFERRED`, strong); part number still `UNKNOWN` |
+| Register map | still open — but the **UART console** is now a practical way to read `/proc/iomem` |
+| E-Ink controller | still open — the controller is on the panel module, not on this board |
+| Wi-Fi | **CLOSED** — RTL8188EUS on USB (`VERIFIED`) |
+| Board identity | **CLOSED** — `IDIG P020 V1.1`, 2013-09-16 |
+
+---
+
+## 4. Consequences for the firmware work
+
+1. **The RK2918 peripheral map must be re-derived.** `research/rk29-reference/RK2918-PERIPHERAL-MAP.md`
+   is a tree of the *wrong die*. The EBC entries (`0x10114000`, IRQ 47) are still
+   the best evidence available because they were cross-checked against the factory
+   kernel's own board data; every other address is RK2918-flavoured and needs an
+   RK2906 source (RK2906 TRM / kernel tree) before use.
+2. **The `rk2918` cargo feature is compile-only and stays off** (ADR 0009). Its
+   contents are now explicitly labelled "RK2918-tree addresses, unverified on
+   RK2906".
+3. **The E-Ink work is unaffected** by the SoC change: the EBC driver, ioctl ABI
+   (`0x7000–0x7003`), the 13 refresh modes and the LUT codec were all recovered
+   from the factory kernel itself, not from a public tree.
+4. **The DRAM at 256 MiB** matches the firmware's own arithmetic (the EBC waveform
+   buffer is 1 MiB at `0x6BE00000`, i.e. the 190th MiB of DRAM) and the
+   `WAV_ADDR` story (`E-024`) is unaffected.
+
+---
+
+## 5. Corrections to the evidence base
+
+| ID | Previous claim | New status |
+|---|---|---|
+| `E-002b` | Physical part "RK2918-class silicon (RK2908/RK2918), `INFERRED`" | **REJECTED** → the part is **RK2906**, `VERIFIED` |
+| `E-009` | "single ARM Cortex-A8 core (ARMv7-A)" `CORROBORATED` | still single-core ARMv7-A (`VERIFIED`), but **A7 vs A8 unresolved** — the "A8" label came from an RK2918 profile, and RK2918 is itself an A7 part; see `research/device/RK2906-SOFTWARE-RECON.md` |
+| `E-008b` | Physical NAND `UNKNOWN`; "Hynix inferred" from the loader | **CLOSED** — Micron **4 GB** x8 MLC TSOP-48, `VERIFIED`; the Hynix inference is retracted |
+| `E-029b` | DRAM ≥ 192 MiB, "likely 256 MiB", exact total `UNKNOWN` | **NARROWED** to 256 MiB, `INFERRED` (strong) |
+| `E-045` | Wi-Fi RTL8188EU(S), `CORROBORATED` | **VERIFIED** — RTL8188EUS on USB |
+| `E-048` | RK2918 peripheral base addresses "tree-`VERIFIED`" | now **RK2918-flavoured**, must be re-derived for RK2906 |
+
+---
+
+## 6. Recommended next step — the UART console
+
+Nothing else in this document unlocks as much as the four pads. With a 3.3 V
+USB-TTL adapter (`TX`→`RX` pad, `RX`→`TX` pad, `GND`→`GND`; the `3.3V` pad is
+only for a reference or for powering a 3.3 V device — **do not feed the board from
+it**) the reader's own boot log becomes readable at 115200 8N1:
+
+* `dmesg` → actual DRAM size, NAND geometry/ID, detected peripherals, panel size;
+* `/proc/iomem` → the **real** peripheral map of *this* board, which replaces the
+  RK2918 tree guess;
+* `/proc/mtd` → the device's own partition table (and whether the `mtdparts`
+  string in the factory cmdline is really the one in force);
+* the loader/`FlashBoot` output → the real `wav_addr` and the NAND read-retry path;
+* if the vendor userland starts a shell on `ttyS1` (Rockchip SDK images often do),
+  a full userspace with `busybox`, and the E-Ink `/dev/ebc` node.
+
+That route needs no ADB, no USB driver, no network service — the three things that
+are currently unavailable on this device.
+
+A helper is included:
+
+```bash
+scripts/uart-console.sh                       # auto-detect the adapter
+scripts/uart-console.sh /dev/cu.usbserial-0001 # or name the port explicitly
+```
+
+It sets 115200 8N1 raw mode and writes the capture to `research/device/uart/`
+(git-ignored — the captures are device data, not repository content).
+
+**Safety.** The reader must be on battery or its own charger while the serial
+adapter is attached, and the adapter must be **3.3 V** — feeding 5 V into
+`3.3V`/`RX` risks the SoC. Do not power the board from the adapter's VCC.

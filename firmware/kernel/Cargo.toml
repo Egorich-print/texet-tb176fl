@@ -23,12 +23,17 @@ default = []
 # The QEMU Versatile/AB platform (ARM926EJ-S). This is the configuration that
 # is actually executed and verified in CI.
 qemu = []
-# The physical teXet board. Enabling this compiles the RK2918 platform code.
+# The physical teXet board. Enabling this compiles the RK29 platform code.
 #
-# WARNING: the RK2918 peripheral base addresses are PROVISIONAL. They were not
-# recovered from the factory firmware image and are not verified against the
-# device. See docs/hardware/HARDWARE-UNKNOWNS.md. Nothing in this feature may
-# be used to drive real hardware until the addresses are confirmed.
+# WARNING: the SoC on this board is a Rockchip RK2906 (VERIFIED 2026-11-03 from
+# the chip's top mark — research/device/TEARDOWN-EVIDENCE.md), but the address
+# constants below are taken from the public **RK2918** kernel tree, which is a
+# DIFFERENT die. They are PROVISIONAL: not recovered from the factory firmware
+# image and not verified against the device. The board's own console is
+# **UART1** (`console=ttyS1,115200n8n`) on the `TX/RX/3.3V/GND` test pads, so
+# the UART0 base below is not even the console port.
+# See docs/hardware/HARDWARE-UNKNOWNS.md. Nothing in this feature may be used
+# to drive real hardware until the addresses are confirmed on the device.
 rk2918 = []
 
 [dependencies]

@@ -5,18 +5,28 @@ section 6 (Q-001 .. Q-007). Every item here requires the physical device or its 
 the factory image alone did not settle it.
 
 > ⚠️ **Superseded 2026-10-31 (MISSION-002):** the 128 MiB figure is the RKAF *SDK template's* value, not this board's DRAM. The board's DRAM must cover `0x6BF00000` (≥ 192 MiB, likely a 256 MiB part), and `WAV_ADDR 0x6BE00000` is the EBC waveform buffer. See `research/rk29-reference/RK2918-MEMORY-MAP.md` and `research/EVIDENCE-INDEX.md` (`E-029b`, `E-024`).
+>
+> ⚠️ **Updated 2026-11-03 (teardown):** DRAM is **256 MiB** (`INFERRED`, strong), the NAND is a **Micron 4 GB x8 MLC TSOP-48** (`VERIFIED`), the SoC is an **RK2906** (`VERIFIED`), and the board has **UART console pads** `TX/RX/3.3V/GND`. See `research/device/TEARDOWN-EVIDENCE.md`.
 
 ## Blockers (settling list)
 
+> **The teardown changed the tool available for every item below (2026-11-03).**
+> The board carries four gold test pads silkscreened `TX`, `RX`, `3.3V`, `GND`
+> (`E-091`) — a 3.3 V serial console that matches the factory cmdline
+> `console=ttyS1,115200n8n`. A 3.3 V USB-TTL adapter on those pads turns every
+> "read it on the device" row into a five-minute job, with **no ADB, no USB
+> driver and no network service** — the three routes that are currently closed.
+> See `research/device/TEARDOWN-EVIDENCE.md` §6.
+
 | ID | Question | How to settle | Status |
 |---|---|---|---|
-| `Q-001` | Exact NAND size, geometry and `user` partition size | NAND id + `/proc/mtd` over UART | BLOCKED_HARDWARE |
-| `Q-002` | RK2918 peripheral base addresses (UART, GPIO, I2C, SPI, ADC, PWM, EBC, VPU) | `/proc/iomem` + board file on device; cross-check TRM (E-048) | BLOCKED_HARDWARE |
-| `Q-003` | E-Ink panel part number, controller type, register map, waveform format | Carve EPDC driver from device `/system` or capture SPI/I2C traffic | BLOCKED_HARDWARE |
-| `Q-004` | Which refresh modes the panel really implements and timings | Time full/partial updates with logic analyser | BLOCKED_HARDWARE |
-| `Q-005` | Frontlight PWM channel, brightness levels, wiring | Read backlight driver on device; step drive and observe | BLOCKED_HARDWARE |
-| `Q-006` | Touch controller resolution and report rate | Read input driver on device | BLOCKED_HARDWARE |
-| `Q-007` | Battery capacity, charger IC behaviour, power rails | Read `/sys/class/power_supply` | BLOCKED_HARDWARE |
+| `Q-001` | NAND **geometry** (page size, OOB, block count) and the partition layout actually in force | `/proc/mtd` + `dmesg` over the UART console. Density is solved: **4 GB** Micron x8 MLC (`E-008b`) | `BLOCKED_HARDWARE` → *needs one UART session* |
+| `Q-002` | **RK2906** peripheral base addresses (UART, GPIO, I2C, SPI, ADC, PWM, EBC, VPU) | `/proc/iomem` over the UART console; cross-check an RK2906 TRM. The RK2918-tree map (`E-048`) is RK2918-flavoured and must be re-derived | `BLOCKED_HARDWARE` → *needs one UART session* |
+| `Q-003` | E-Ink panel part number, controller type, register map, waveform format | The controller is **on the panel module**, not on the main board (`E-095`) — open the panel module, or carve the EPDC driver from the device's `/system` | `BLOCKED_HARDWARE` |
+| `Q-004` | Which refresh modes the panel really implements and timings | Time full/partial updates with logic analyser | `BLOCKED_HARDWARE` |
+| `Q-005` | Frontlight PWM channel, brightness levels, wiring | Read backlight driver on device; step drive and observe | `BLOCKED_HARDWARE` |
+| `Q-006` | Touch controller resolution and report rate | The COG controller on the `-01A-V2` flex is illegible in the photos (`E-094`); read the input driver on device | `BLOCKED_HARDWARE` |
+| `Q-007` | Battery capacity, charger IC behaviour, power rails | Read `/sys/class/power_supply` | `BLOCKED_HARDWARE` |
 
 ## Additional unknowns (from research)
 
@@ -29,11 +39,14 @@ the factory image alone did not settle it.
   (POWER-TREE.md.)
 
 ### Storage / media
-- Whether NAND controller geometry matches `rk28xxnand` driver assumptions (page size, OOB).
-- Whether RK2918 VPU actually decodes video on this kernel build: strings show
+- NAND **part and density are known** (Micron 4 GB x8 MLC, `E-008b`); what is still
+  open is the **geometry** the driver reports at probe (page size, OOB, block count)
+  and whether it matches the `rk28xxnand`/`rk29xxnand` driver assumptions.
+- Whether RK2906's VPU actually decodes video on this kernel build: strings show
   `VPU_SERVICE: Compatible HW found` (CORROBORATED) but no codec USERSPACE component verified
   (`docs/research/H264-VPU.md`). Runtime decode capability is UNVERIFIED.
-- Galcore `baseAddress` is a runtime config, not a fixed map.
+- Galcore `baseAddress` is a runtime config, not a fixed map. (Galcore = Vivante —
+  this is the GPU of RK2906, and the cross-check that refuted "RK2918".)
 
 ### E-Ink
 - Controller register map / opcodes (E-043; no `epdc` string in carved ELF).
@@ -44,8 +57,9 @@ the factory image alone did not settle it.
 - e-ink boot console `KDSETMODE` path exists in `elf_10`; whether usable for bring-up UNKNOWN.
 
 ### Wi-Fi / network
-- RTL8188EU(S) is USB-attached (likely), but controller bus address, antenna layout and
-  regulatory calibration UNKNOWN. No bare-metal driver exists.
+- The module is a **Realtek RTL8188EUS on USB** (`VERIFIED`, teardown). Still unknown:
+  the USB bus address it enumerates at, the antenna layout (an `EARF` element is
+  fitted), and the regulatory calibration. No bare-metal driver exists.
 
 ### Asset unknowns carried in
 - `SRC-APK` (AlReader teXet build) not yet analysed; may document the E-Ink ioctl in far more detail.

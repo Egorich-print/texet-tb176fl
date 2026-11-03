@@ -1,13 +1,15 @@
 # Hardware Inventory — teXet TB-176FL
 
-> **SoC identification (revised 2026-10-30).** The factory image identifies the
+> **SoC identification (revised 2026-11-03 — teardown).** The factory image identifies the
 > **Rockchip RK29xx generation** and the board model `rk29sdk` — `VERIFIED`, from two
-> independent configuration documents. The **physical part is most likely RK2918** —
-> `INFERRED`, not verified: `MACHINE: 2929` is a machine id, and the package's own SDK
-> template names `rk2818sdk` (RK2818 and RK2918 are the same silicon under two names).
-> "RK2918" is used throughout this document as a working label. See
-> `research/rk29-reference/P0-FACTORY-EVIDENCE.md` and
-> `research/EVIDENCE-INDEX.md` (`E-002`, `E-002b`).
+> independent configuration documents. The **physical part is Rockchip RK2906** —
+> `VERIFIED`: the chip's own top mark reads `Rockchip RK2906 APSB284 1347`, and the
+> factory kernel's GPU is Vivante Galcore (RK2906's GC800), not RK2918's Mali-400.
+> The earlier "most likely RK2918" label is **REJECTED** — RK2906 and RK2918 are
+> different dies, so addresses taken from the public RK2918 tree are *RK2918-flavoured*
+> and must be re-derived for RK2906 before use. See
+> `research/device/TEARDOWN-EVIDENCE.md` and
+> `research/EVIDENCE-INDEX.md` (`E-002`, `E-002b`, `E-090`..`E-095`).
 
 
 Source consolidated from `research/hardware/HARDWARE-INVENTORY.md`,
@@ -21,18 +23,19 @@ Image-derived claims cite `SRC-IMG` (sha256 `1804e8b4…884665c`) or offset.
 
 | Item | Value | Confidence | Evidence / source |
 |---|---|---|---|
-| SoC | **Rockchip RK29xx generation**, board model `rk29sdk` | VERIFIED | `MACHINE_MODEL=rk29sdk`, `MACHINE=2929` (PARMw @ 0x57640) + `RKAF` descriptor @ 0x2ae40, loader `RK29xxLoader(L)_V2.37.bin` (E-002) |
-| Physical part | most likely **RK2918** | INFERRED | machine id only; SDK template says `rk2818sdk`; needs a hardware chip id (E-002b) |
-| CPU | ARM Cortex-A8, ARMv7-A (single core) | CORROBORATED | RK2918 profile (E-009); `rk29_cpufreq` symbols; kernel string `CPU architecture` (HARDWARE-INVENTORY) |
-| RAM | **≥ 192 MiB** (likely a 256 MiB part; exact total `UNKNOWN`) @ physical base `0x60000000` | `INFERRED` (strong) | base `VERIFIED` (`RKAF` `base_addr=0x60000000`, kernel tree `RK29_SDRAM_PHYS`); size: the kernel's `"ebc buf"` resource at `0x6BE00000..0x6BEFFFFF` requires DRAM ≥ `0x6BF00000` (E-029, E-029b) |
+| SoC | **Rockchip RK2906** (`APSB284`, date code `1347`) | VERIFIED | Chip top mark in the teardown photo; cross-checked by the factory kernel's Vivante GPU (`galcore.baseAddress`) — RK2906's GC800, not RK2918's Mali-400 (E-002, E-002b, E-009) |
+| Board model | SDK `rk29sdk` (from the firmware); PCB `IDIG P020 -V1.1`, built 2013-09-16 | VERIFIED | `PARMw` `MACHINE_MODEL=rk29sdk`; board silkscreen (E-090) |
+| CPU | single ARM core, ARMv7-A — **A7 vs A8 unresolved** | single core VERIFIED; A7/A8 UNKNOWN | `__v7_setup` + `v7_processor_functions` in the factory kernel kallsyms; the old "Cortex-A8" label came from an RK2918 profile and was unsound (E-009) |
+| RAM | **256 MiB** @ physical base `0x60000000`; package: square BGA next to the SoC, top mark `VP5T0291339NF-P-F9` (part `UNKNOWN`) | `INFERRED` (strong) | ≥ 192 MiB from the kernel's `"ebc buf"` at `0x6BE00000`; RK2906 cannot take 512M×8 DDR3 (no A15 pin, Rockchip DDR support list); exactly one BGA memory on the board (E-029b, E-092) |
 | RAM (ATAGS) | ATAG block `0x60000800`; kernel load `0x60408000` | VERIFIED | `PARMw` at SRC-IMG offset `0x57640` (E-022, E-023) |
 | Waveform/LUT | `WAV_ADDR = 0x6be00000` | VERIFIED | `PARMw` (E-024); contents UNKNOWN until read from device |
 | Internal storage | NAND-style MTD storage | VERIFIED | `mtdparts=rk29xxnand:` cmdline (E-008) |
-| Physical NAND part | — | UNKNOWN | the image carries **both** `mtd_id=rk28xxnand` and `mtdparts=rk29xxnand` — driver-family names, not a part (E-008b) |
+| Physical NAND part | **Micron 32 Gbit (4 GB) x8 MLC NAND, 48-pin TSOP-I** (mark `29F32G08CBACA`, package code `WP`) | VERIFIED | Teardown photo; decoding matches Micron's `MT29F32G08CBADBWPR` family (E-008b). The "Hynix" inference from the loader is **retracted** |
+| Debug port | **4 gold test pads `TX`, `RX`, `3.3V`, `GND`** — a 3.3 V serial console, matching `console=ttyS1,115200n8n` | VERIFIED | Teardown photo (E-091, E-027) |
 | Display transport | `/dev/graphics/fb0` + `requestEpdMode(int)` ioctl | VERIFIED | carved `elf_10` @ `0x018C1A40`, `elf_15` @ `0x0197E240` (E-040, E-042) |
 | Frontlight | sysfs LED `/sys/class/leds/lcd-backlight/brightness` | VERIFIED | `elf_00` @ `0x0172CE40` (E-041) |
-| Wi-Fi | Realtek RTL8188EU(S) (USB dongle) | CORROBORATED | `8188eu`, `rtl8188e_iol_efuse_patch` strings (E-045) |
-| Touch | Cypress TrueTouch CYTTSP | CORROBORATED | `cytts_touch_ts_resume` strings (E-046) |
+| Wi-Fi | **Realtek RTL8188EUS** (802.11n 1×1, USB 2.0) on a blue daughterboard, 24.000 MHz crystal, `ANT` pad + coax, `EARF` element | VERIFIED | Teardown photo, mark `RTL8188EUS / D6J83P1 / GD39 / TAIWAN` (E-045) |
+| Touch | capacitive touch flex `-01A-V2` with a COG controller (marking illegible); firmware names Cypress CYTTSP | flex VERIFIED; controller CORROBORATED | Teardown photo (E-094); `cytts_touch_ts_resume` strings (E-046) |
 | PMIC / E-ink rails | TI TPS65185 ("papyrus") | CORROBORATED | `pmic-tps65185-i2c.c` (E-047) |
 | VPU | RK VPU service present (`VPU_SERVICE`, `vpu_mem`) | CORROBORATED | `arch/arm/mach-rk29/vpu_mem.c`, `VPU_SERVICE: Compatible HW found` (E-050, INVESTIGATED) |
 | GPIO | 7 RK29 GPIO banks (A..G) | VERIFIED | `rk29_gpio_irq_setup: %d gpio irqs in 7 banks` (offset `0x4c18ad`) |
@@ -46,9 +49,16 @@ Image-derived claims cite `SRC-IMG` (sha256 `1804e8b4…884665c`) or offset.
 
 ## Critical corrections
 
-- RK2918 peripheral **base addresses are UNKNOWN** (`E-048`). No driver in this repo writes any RK2918 register. See `docs/hardware/SOC-REGISTER-MAP.md` (ADR 0009).
-- The original Allwinner-A13 assumption was REFUTED by the factory firmware (E-001). PocketBook/A13 material is an *architecture* reference only.
-- No E-Ink controller type, waveform/LUT or refresh-mode set has been recovered (E-043, E-044).
+- The SoC is an **RK2906**, not an RK2918 (`E-002b`). Every address taken from the
+  public RK2918 tree is therefore *RK2918-flavoured* and must be re-derived from an
+  RK2906 source before use. No driver in this repo writes any RK29 register —
+  see `docs/hardware/SOC-REGISTER-MAP.md` (ADR 0009).
+- The original Allwinner-A13 assumption was REFUTED by the factory firmware (E-001).
+  PocketBook/A13 material is an *architecture* reference only.
+- The E-Ink controller type, waveform/LUT format and refresh-mode set **were**
+  recovered from the factory kernel on 2026-10-31 (`E-043`, `E-044`) — but the
+  controller *chip* itself is still unknown: it lives on the panel module, which
+  the teardown did not open (`E-095`).
 
 ## Partition map (pointer)
 

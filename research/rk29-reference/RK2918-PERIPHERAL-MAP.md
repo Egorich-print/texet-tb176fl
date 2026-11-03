@@ -1,5 +1,20 @@
 # RK2918 peripheral address / IRQ map
 
+> ⚠️ **Downgraded 2026-11-03 (teardown): the SoC on this board is an RK2906, not
+> an RK2918.** The chip's top mark reads `Rockchip RK2906 APSB284 1347`, and the
+> factory kernel's GPU is Vivante Galcore (RK2906's GC800) rather than RK2918's
+> Mali-400 — see `research/device/TEARDOWN-EVIDENCE.md` §2.1. RK2906 and RK2918
+> are **different dies**.
+>
+> What this means for everything below:
+> * the EBC entries (base `0x10114000`, IRQ 47) remain the **strongest** evidence
+>   available, because they were cross-checked against the *factory kernel's own
+>   board data* — that is a device-side fact, independent of the tree;
+> * every other address is **RK2918-flavoured**: correct for the RK2918 SDK tree,
+>   unconfirmed for this board. It must be re-derived from an RK2906 source
+>   (RK2906 TRM or an RK2906 kernel tree) before anything is written to a register
+>   (ADR 0009 — the `rk2918` cargo feature stays compile-only and off).
+
 **Status:** 2026-10-31 (MISSION-002 P0.4) · extracted from the public
 Rockchip RK2918 Linux 3.0.8 kernel tree, commit
 `39c3d4980d3a7451d5d7e0d7f64feb03f5516d72` (read-only clone; regenerate by

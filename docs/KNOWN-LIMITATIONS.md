@@ -7,7 +7,12 @@ the honest boundary between what has been built and what has been *proven*.
 
 ## 1. Nothing has run on the physical device
 
-The teXet TB-176FL was not available during this work. Consequently:
+The teXet TB-176FL has **not executed any of our code**. The device itself *was*
+inspected — the owner disassembled it on 2026-11-03 and the teardown photographs
+settled the SoC, NAND, DRAM size, Wi-Fi part and board identity
+(`research/device/TEARDOWN-EVIDENCE.md`) — but it exposes no data service on the
+LAN (no open TCP ports, ADB refused) and macOS has no Rockchip USB driver, so
+nothing has been deployed to it. Consequently:
 
 | Claim | Actual status |
 |---|---|
@@ -22,23 +27,31 @@ repository to keep this distinction visible.
 
 ---
 
-## 2. The RK2918 register map is verified at source level, not on device
+## 2. The register map is RK2918-flavoured; this board is an RK2906
 
-*Update 2026-10-31 (MISSION-002):* the peripheral map now exists
-(`research/rk29-reference/RK2918-PERIPHERAL-MAP.md`, sourced from the public
-tree), and the EBC subsystem is additionally verified against the factory
-kernel's own board data. What has *not* changed: no address has been
-confirmed on the physical device, so the write rules below stand.
-Consequences:
+*Update 2026-11-03 (teardown):* the SoC's top mark reads **RK2906**, and the
+factory kernel's GPU is Vivante Galcore (RK2906's GC800) rather than RK2918's
+Mali-400. RK2906 and RK2918 are **different dies**. So the peripheral map that
+was extracted from the public RK2918 tree
+(`research/rk29-reference/RK2918-PERIPHERAL-MAP.md`) is correct for that tree
+and **unconfirmed for this board** — it must be re-derived from an RK2906 source
+before use. The EBC entries remain the strongest evidence, because they were
+cross-checked against the factory kernel's *own* board data (a device-side fact).
 
-* `firmware/kernel`'s `rk2918` feature is **off by default** and compiles
-  only.
-* The RK2918 UART base (`0x11000000`) comes from public documentation, not
-  from this device — it is labelled `PROVISIONAL` in the source.
-* No driver in this repository writes to any RK2918 register.
+The write rules are unchanged:
+
+* `firmware/kernel`'s `rk2918` feature is **off by default** and compiles only.
+* The RK29 UART base (`0x11000000`) comes from public documentation, not from
+  this device — it is labelled `PROVISIONAL` in the source. The board's console
+  is in any case **UART1** (`console=ttyS1,115200n8n`) on the `TX/RX/3.3V/GND`
+  test pads, not UART0.
+* No driver in this repository writes to any RK29 register.
 
 Writing drivers against guessed addresses is exactly how a device gets
-bricked, so this is a deliberate wall, not an oversight.
+bricked, so this is a deliberate wall, not an oversight. **The wall now has a
+door:** one 3.3 V USB-TTL adapter on those four pads yields `/proc/iomem`,
+`/proc/mtd` and `dmesg` from the device itself, which converts most of this
+section into measured fact.
 
 ---
 

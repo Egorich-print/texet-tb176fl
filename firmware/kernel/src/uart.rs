@@ -9,11 +9,15 @@
 //! * [`Pl011Uart`] — **QEMU-verified**. The ARM PrimeCell PL011 at
 //!   `0x0900_0000` is the console of QEMU's `versatileab` machine. Running the
 //!   kernel under QEMU proves the address and register offsets.
-//! * [`Rk2918Uart`] — **PROVISIONAL, OFF BY DEFAULT**. The RK29 UART base
-//!   address was *not* recovered from the factory firmware image. The
-//!   constants below come from public RK29 documentation and are compiled only
-//!   when the `rk2918` feature is explicitly enabled. They must not be used
-//!   to drive real hardware until they are confirmed against the device.
+//! * [`Rk2918Uart`] — **PROVISIONAL, OFF BY DEFAULT**. The SoC on this board is
+//!   a **Rockchip RK2906** (VERIFIED 2026-11-03 from the chip's top mark), but
+//!   the constants below come from the public **RK2918** tree — a different die
+//!   — and were *not* recovered from the factory firmware image. They are
+//!   compiled only when the `rk2918` feature is explicitly enabled and must not
+//!   be used to drive real hardware until they are confirmed against the device.
+//!   Note also that this board's console is **UART1** (`console=ttyS1,
+//!   115200n8n`, on the `TX/RX/3.3V/GND` test pads), so the UART0 base below is
+//!   not the console port.
 
 #![allow(unsafe_code)]
 // The RK2918 UART is only reachable with the `rk2918` feature, which is off
@@ -147,9 +151,10 @@ impl Uart for Pl011Uart {
     }
 }
 
-// --- RK2918 (PROVISIONAL) --------------------------------------------------
+// --- RK29 (PROVISIONAL, RK2918-tree values) --------------------------------
 
-/// RK29 family UART.
+/// RK29 family UART (board is an **RK2906**; these constants are RK2918-tree
+/// values).
 ///
 /// **PROVISIONAL.** The base address below was *not* recovered from the
 /// factory firmware image. It is compiled only under the `rk2918` feature and
@@ -160,7 +165,8 @@ pub struct Rk2918Uart {
 }
 
 // The RK29 datasheet family commonly maps UART0 at 0x1100_0000. This is a
-// public-document value, not one recovered from the teXet image.
+// public-document value taken from the RK2918 tree, not one recovered from the
+// teXet image — and the board's console is UART1, not UART0.
 const RK29_UART0_BASE_PROVISIONAL: usize = 0x1100_0000;
 
 const UART_DR: usize = 0x000;

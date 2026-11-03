@@ -32,5 +32,7 @@ research/device/probes/part-*.bin
 # Process noise.
 research/device/watcher.out
 research/device/watch.log
+# Serial console captures from the UART test pads.
+research/device/uart/
 # The compiled listener binary.
 tools/macos-tpl-listener/tpl-listener

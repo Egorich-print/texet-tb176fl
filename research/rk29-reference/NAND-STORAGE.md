@@ -21,20 +21,29 @@ RK29xx generation:
 
 ## Physical part
 
-* **Hynix-family evidence (strong, INFERRED):** the decrypted factory
-  bootloader (`FlashBoot`, RC4-off) contains Hynix-specific read-retry
-  strings — `Hynix row=0x%x offset = %d , try count = %d ,status=%x` — i.e.
-  the shipped loader carries the Hynix OTP read-retry path. The public tree's
-  `rk29_nand.c` has **no** vendor retry tables (grep-verified absence), so
-  this logic is a factory addition matched to the fitted flash.
-* **Exact part number, capacity, geometry: `UNKNOWN`.** Nothing in the image
-  states a density; the `"user"` partition is `-@0x0024c000` ("rest of
-  device"), which is itself size evidence only at runtime.
+* **Micron 32 Gbit (4 GB) x8 MLC NAND in 48-pin TSOP-I — `VERIFIED` (2026-11-03).**
+  The teardown photo of the package top reads `29F32G08CBACA` (package code `WP`
+  printed separately). Decoded against Micron's own part-numbering guide this is
+  the `32G` / `08` / `C`(MLC) family, i.e. the published part line
+  `MT29F32G08CBADBWPR` — *"32 Gb, x8, MLC, 48-pin TSOP"*. Source and method:
+  `research/device/TEARDOWN-EVIDENCE.md` §2.2.
+* ~~**Hynix-family evidence (strong, INFERRED)**~~ — **RETRACTED 2026-11-03.**
+  The decrypted factory bootloader (`FlashBoot`, RC4-off) does contain
+  Hynix-specific read-retry strings (`Hynix row=0x%x offset = %d , try count =
+  %d ,status=%x`), and the public tree's `rk29_nand.c` has no vendor retry tables
+  (grep-verified absence), so the earlier reading was "a factory addition matched
+  to the fitted flash". The teardown shows the fitted flash is **Micron**, so those
+  strings are **generic Rockchip SDK loader code** shipped for all vendors — they
+  are evidence about the *loader*, not about the *board*.
+* **Exact geometry (page size, OOB, block count): still `UNKNOWN`** — the top mark
+  fixes the density and organisation, not the geometry. `NANDC` reports the chip
+  id and geometry at probe; read them on the device.
 
 ## How to close it (hardware day)
 
-1. Boot to RAM, read `/proc/mtd` + `dmesg` (the driver prints the detected
-   chip id, page size, OOB and block count at probe).
+1. Attach a 3.3 V USB-TTL adapter to the board's `TX`/`RX`/`GND` test pads
+   (`E-091`) and read `/proc/mtd` + `dmesg` — the driver prints the detected chip
+   id, page size, OOB and block count at probe.
 2. Or read `NANDC_VER` at `0x10500160` from a bare-metal probe.
 
 Until then every layout statement beyond the ten `PARMw` partitions stays
