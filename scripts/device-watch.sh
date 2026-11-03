@@ -129,19 +129,19 @@ run_probes() {
         # `v` reads the chip version/id. This is the single command that
         # settles RK29xx vs RK2918.
         timeout 30 rkflashtool v > "$PROBE_DIR/chip-version.txt" 2>&1
-        log "chip version -> $OUT_DIR/chip-version.txt"
+        log "chip version -> $PROBE_DIR/chip-version.txt"
         sed 's/^/    /' "$PROBE_DIR/chip-version.txt" | tee -a "$LOG"
 
         # `n` reads the NAND info: type, size, geometry.
         timeout 30 rkflashtool n > "$PROBE_DIR/nand-info.txt" 2>&1
-        log "nand info    -> $OUT_DIR/nand-info.txt"
+        log "nand info    -> $PROBE_DIR/nand-info.txt"
         sed 's/^/    /' "$PROBE_DIR/nand-info.txt" | tee -a "$LOG"
 
         # `p` fetches the device's OWN parameter block. Compare it with the
         # factory one (research/factory-firmware/extracted/parameter.txt): a
         # difference means the shipped mtdparts differs from the template.
         timeout 30 rkflashtool p > "$PROBE_DIR/device-parameter.bin" 2>&1
-        log "device parameter -> $OUT_DIR/device-parameter.bin ($(wc -c < "$PROBE_DIR/device-parameter.bin") bytes)"
+        log "device parameter -> $PROBE_DIR/device-parameter.bin ($(wc -c < "$PROBE_DIR/device-parameter.bin") bytes)"
 
         # `r` reads a partition by name — read-only.
         for part in parameter system boot kernel recovery; do
@@ -151,6 +151,23 @@ run_probes() {
         done
     fi
 
+    # The book on the LAN answers ping but exposes no service by default. If
+    # ADB-over-network is ever enabled on it, pick it up here.
+    if command -v adb >/dev/null 2>&1; then
+        for h in ${BOOK_IPS:-192.168.1.6}; do
+            if ping -c 1 -W 800 "$h" >/dev/null 2>&1; then
+                timeout 15 adb connect "$h:5555" >/dev/null 2>&1 || true
+            fi
+        done
+    fi
+
+    # Collect the device's own facts over ADB, if a reader is attached.
+    local reader_serial
+    reader_serial="$(detect_adb || true)"
+    if [ -n "$reader_serial" ]; then
+        log "=== ADB device present ($reader_serial); collecting its facts ==="
+        collect_adb_facts "$reader_serial"
+    fi
 
     log "=== probes complete ==="
     log "NOTE: nothing was written to the device. No flash operation was attempted."
