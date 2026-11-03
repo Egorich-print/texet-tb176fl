@@ -26,6 +26,10 @@ scratch/
 # The text reports (chip version, NAND info, the device's own parameter block
 # and /proc dumps) are evidence and ARE committed. The raw partition dumps are
 # large binary blobs of the device's flash and are not.
+# Raw partition dumps: large binary blobs of the device's flash.
 research/device/part-*.bin
+# Process noise.
 research/device/watcher.out
 research/device/watch.log
+# The compiled listener binary.
+tools/macos-tpl-listener/tpl-listener

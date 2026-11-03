@@ -1,0 +1,49 @@
+# tpl-listener — macOS USB Task-Port-Layer listener
+
+A "Device Manager for macOS" for the teXet bring-up.
+
+The teXet TB-176FL in Rockchip LOADER/MASKROM mode enumerates on USB but has
+**no driver** — the vendor manual literally instructs the user to install a
+driver for an "unknown device", and it ships only Windows `rockusb` drivers.
+On macOS there is no such driver at all.
+
+This tool registers an IOKit matching notification against the USB plane and
+prints **every device the kernel publishes, bound or not** — the macOS
+equivalent of Device Manager's "show unknown devices". It does not depend on a
+driver, a `/dev` node or a user-space binding existing.
+
+## Build
+
+```bash
+clang -O2 -framework Foundation -framework IOKit -o tpl-listener tpl-listener.m
+```
+
+## Run
+
+```bash
+./tpl-listener                # stream to stdout
+./tpl-listener --log FILE     # append to FILE (unattended)
+```
+
+## What it prints
+
+For each device: the IORegistry path, the name, the vendor/product id, the
+USB class/subclass/protocol, the product and vendor strings, the serial number
+and the bcdDevice revision. Rockchip's ids are called out explicitly
+(`0x2207`), as are the mass-storage/MTP interface (class 8 / proto 80, 98)
+and the vendor-specific interface that Rockchip's ADB and loader modes use.
+
+## Limits — read this
+
+* It sees what **macOS's XHCI driver enumerates**. If the Apple stack refuses
+  a device at the descriptor level, no user-space listener can see it, because
+  the node is never published. The listener therefore answers "is the device
+  visible to macOS at all?", which is the question that actually matters here.
+* It is a *detector*, not a driver. It cannot claim the device or read from it.
+
+## Related
+
+* `scripts/device-watch.sh` — the surrounding bring-up watcher (runs the
+  read-only `rkflashtool` probes the moment a device appears).
+* `docs/flashing/FLASHING-ROUTES.md` — why a Mac sees nothing, and the four
+  flashing routes.

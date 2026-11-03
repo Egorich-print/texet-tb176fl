@@ -1,0 +1,2 @@
+rkflashtool: info: rkflashtool v6.1
+rkflashtool: fatal: cannot open device

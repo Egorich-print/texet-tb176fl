@@ -22,6 +22,7 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 OUT_DIR="$ROOT/research/device"
 LOG="$OUT_DIR/watch.log"
 INTERVAL="${INTERVAL:-20}"
+HEARTBEAT="${HEARTBEAT:-1}"
 ONCE=0
 [ "${1:-}" = "--once" ] && ONCE=1
 
@@ -43,10 +44,81 @@ detect_rkflashtool() {
     return 1
 }
 
+# Echoes the serial of an attached ADB device that is plausibly the READER.
+#
+# The operator's own phone is also an ADB device, and counting it would make
+# the watcher re-run the (pointless) loader probes every cycle. The reader is
+# identified by what it reports about itself; anything that looks like a
+# handset is skipped.
 detect_adb() {
     command -v adb >/dev/null 2>&1 || return 1
-    adb devices 2>/dev/null | grep -qE "^[^ ]+\s+device" && return 0
+    local serial model manu
+    for serial in $(adb devices 2>/dev/null | awk '$2=="device"{print $1}'); do
+        model=$(adb -s "$serial" shell getprop ro.product.model 2>/dev/null | tr -d '\r\n')
+        manu=$(adb -s "$serial" shell getprop ro.product.manufacturer 2>/dev/null | tr -d '\r\n')
+        case "$manu $model" in
+            *Nothing*|*A065*|*Pong*|*Pixel*|*Samsung*|*Xiaomi*|*Redmi*|*OnePlus*)
+                continue ;;
+        esac
+        echo "$serial"
+        return 0
+    done
     return 1
+}
+
+# The TPL listener (tools/macos-tpl-listener) is the primary detector: it
+# reports every USB device macOS publishes, bound or not. If its log grows,
+# something new appeared on the bus.
+TPL_LOG="$OUT_DIR/tpl.log"
+tpl_seen() {
+    [ -f "$TPL_LOG" ] || return 1
+    local size
+    size=$(wc -c < "$TPL_LOG" 2>/dev/null || echo 0)
+    if [ "${TPL_SIZE:-0}" != "$size" ]; then
+        TPL_SIZE="$size"
+        return 0
+    fi
+    return 1
+}
+
+# Collect the device's own facts over ADB. Read-only.
+collect_adb_facts() {
+    local serial="$1"
+    {
+        echo "# Collected $(date -u +%Y-%m-%dT%H:%M:%SZ) from the running device ($serial)"
+        echo
+        echo "## identity"
+        echo "model        : $(adb -s "$serial" shell getprop ro.product.model 2>&1 | tr -d '\r')"
+        echo "manufacturer : $(adb -s "$serial" shell getprop ro.product.manufacturer 2>&1 | tr -d '\r')"
+        echo "device       : $(adb -s "$serial" shell getprop ro.product.device 2>&1 | tr -d '\r')"
+        echo "board        : $(adb -s "$serial" shell getprop ro.product.board 2>&1 | tr -d '\r')"
+        echo "platform     : $(adb -s "$serial" shell getprop ro.board.platform 2>&1 | tr -d '\r')"
+        echo
+        echo "## /proc/cpuinfo"
+        adb -s "$serial" shell cat /proc/cpuinfo 2>&1 | tr -d '\r'
+        echo
+        echo "## /proc/meminfo"
+        adb -s "$serial" shell cat /proc/meminfo 2>&1 | tr -d '\r' | head -12
+        echo
+        echo "## /proc/mtd"
+        adb -s "$serial" shell cat /proc/mtd 2>&1 | tr -d '\r'
+        echo
+        echo "## /proc/partitions"
+        adb -s "$serial" shell cat /proc/partitions 2>&1 | tr -d '\r'
+        echo
+        echo "## /proc/iomem  (the register map)"
+        adb -s "$serial" shell cat /proc/iomem 2>&1 | tr -d '\r'
+        echo
+        echo "## device tree model"
+        adb -s "$serial" shell cat /proc/device-tree/model 2>&1 | tr -d '\000\r'
+        echo
+        echo "## E-Ink / display sysfs"
+        adb -s "$serial" shell ls -la /sys/class/leds/ /sys/class/backlight/ /sys/class/graphics/ 2>&1 | tr -d '\r'
+        echo
+        echo "## dmesg: E-Ink / ebc / epd / fb / lcdc / waveform"
+        adb -s "$serial" shell dmesg 2>&1 | tr -d '\r' | grep -iE "ebc|epd|eink|panel|framebuffer|fb0|lcdc|waveform|backlight" | head -120
+    } > "$OUT_DIR/device-facts-$serial.txt" 2>&1
+    log "device facts -> $OUT_DIR/device-facts-$serial.txt"
 }
 
 run_probes() {
@@ -78,48 +150,25 @@ run_probes() {
         done
     fi
 
-    if command -v adb >/dev/null 2>&1 && adb devices 2>/dev/null | grep -qE "^[^ ]+\s+device"; then
-        log "=== ADB device present; collecting the device's own facts ==="
-        {
-            echo "# Collected $(date -u +%Y-%m-%dT%H:%M:%SZ) from the running device"
-            echo
-            echo "## /proc/cpuinfo"
-            timeout 20 adb shell cat /proc/cpuinfo 2>&1
-            echo
-            echo "## /proc/meminfo (first 12 lines)"
-            timeout 20 adb shell cat /proc/meminfo 2>&1 | head -12
-            echo
-            echo "## /proc/mtd"
-            timeout 20 adb shell cat /proc/mtd 2>&1
-            echo
-            echo "## /proc/partitions"
-            timeout 20 adb shell cat /proc/partitions 2>&1
-            echo
-            echo "## /proc/iomem (the register map)"
-            timeout 20 adb shell cat /proc/iomem 2>&1
-            echo
-            echo "## device tree model"
-            timeout 20 adb shell cat /proc/device-tree/model 2>&1 | tr -d '\000'
-            echo
-            echo "## E-Ink / display sysfs"
-            timeout 20 adb shell ls -la /sys/class/leds/ /sys/class/backlight/ 2>&1
-            echo
-            echo "## dmesg (E-Ink / ebc / epd / fb lines)"
-            timeout 30 adb shell dmesg 2>&1 | grep -iE "ebc|epd|eink|panel|framebuffer|fb0|lcdc|waveform" | head -120
-        } > "$OUT_DIR/device-facts.txt" 2>&1
-        log "device facts -> $OUT_DIR/device-facts.txt"
-    fi
 
     log "=== probes complete ==="
     log "NOTE: nothing was written to the device. No flash operation was attempted."
 }
 
 while true; do
-    if detect_usb || detect_rkflashtool || detect_adb; then
+    if detect_usb || detect_rkflashtool || detect_adb || tpl_seen; then
         run_probes
         [ "$ONCE" -eq 1 ] && break
     else
-        [ "$ONCE" -eq 1 ] && { log "no Rockchip/ADB device visible"; break; }
+        if [ "$ONCE" -eq 1 ]; then
+            log "no Rockchip/ADB device visible"
+            break
+        fi
+        # Heartbeat, so a watcher that is alive but idle is distinguishable
+        # from one that died.
+        if [ -n "${HEARTBEAT:-}" ]; then
+            log "waiting (tpl bytes: $(wc -c < "$TPL_LOG" 2>/dev/null || echo 0))"
+        fi
     fi
     sleep "$INTERVAL"
 done
