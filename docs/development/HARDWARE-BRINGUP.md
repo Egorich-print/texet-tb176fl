@@ -1,5 +1,14 @@
 # Hardware Bring-up Plan — teXet TB-176FL
 
+> ⚠️ **SoC correction (2026-11-03, teardown):** the SoC on this board is a **Rockchip
+> RK2906** — `VERIFIED`, from the chip's top mark `Rockchip RK2906 APSB284 1347` —
+> **not** an RK2918. RK2906 and RK2918 are different dies, so every address mined
+> from the public RK2918 tree is *RK2918-flavoured* and unconfirmed for this board.
+> The NAND is a **Micron 4 GB x8 MLC TSOP-48**, the DRAM is **256 MiB**, and the
+> board carries `TX/RX/3.3V/GND` serial-console pads. Full evidence:
+> `research/device/TEARDOWN-EVIDENCE.md`; index rows `E-002b`, `E-008b`, `E-029b`,
+> `E-090`–`E-095`.
+
 Safe, ordered. **No step that writes flash or changes partitioning may run before the
 RAM-only boot path works.** Each such step is flagged `DESTRUCTIVE / NOT VERIFIED ON DEVICE`.
 

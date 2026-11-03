@@ -1,4 +1,13 @@
-# SoC Register Map — RK2918 (PROVISIONAL)
+# SoC Register Map — RK2906 (PROVISIONAL; addresses mined from the RK2918 tree)
+
+> ⚠️ **SoC correction (2026-11-03, teardown):** the SoC on this board is a **Rockchip
+> RK2906** — `VERIFIED`, from the chip's top mark `Rockchip RK2906 APSB284 1347` —
+> **not** an RK2918. RK2906 and RK2918 are different dies, so every address mined
+> from the public RK2918 tree is *RK2918-flavoured* and unconfirmed for this board.
+> The NAND is a **Micron 4 GB x8 MLC TSOP-48**, the DRAM is **256 MiB**, and the
+> board carries `TX/RX/3.3V/GND` serial-console pads. Full evidence:
+> `research/device/TEARDOWN-EVIDENCE.md`; index rows `E-002b`, `E-008b`, `E-029b`,
+> `E-090`–`E-095`.
 
 **Honest statement first (ADR 0009, E-048):** the factory firmware image does NOT contain the
 RK2918 peripheral base addresses, and there is no physical device to read them from. No numeric

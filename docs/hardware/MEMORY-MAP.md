@@ -1,4 +1,13 @@
-# Memory Map — teXet TB-176FL (RK2918)
+# Memory Map — teXet TB-176FL (RK2906)
+
+> ⚠️ **SoC correction (2026-11-03, teardown):** the SoC on this board is a **Rockchip
+> RK2906** — `VERIFIED`, from the chip's top mark `Rockchip RK2906 APSB284 1347` —
+> **not** an RK2918. RK2906 and RK2918 are different dies, so every address mined
+> from the public RK2918 tree is *RK2918-flavoured* and unconfirmed for this board.
+> The NAND is a **Micron 4 GB x8 MLC TSOP-48**, the DRAM is **256 MiB**, and the
+> board carries `TX/RX/3.3V/GND` serial-console pads. Full evidence:
+> `research/device/TEARDOWN-EVIDENCE.md`; index rows `E-002b`, `E-008b`, `E-029b`,
+> `E-090`–`E-095`.
 
 > **SoC identification (revised 2026-10-30).** The factory image identifies the
 > **Rockchip RK29xx generation** and the board model `rk29sdk` — `VERIFIED`, from two
