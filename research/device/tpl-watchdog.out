@@ -1,5 +1,7 @@
-18:02:00 watchdog starting
-18:02:00   listener : /Volumes/Netac_SSD/ai-workstation/Projects/texet-tb176fl/tools/macos-tpl-listener/tpl-listener
-18:02:00   log      : /Volumes/Netac_SSD/ai-workstation/Projects/texet-tb176fl/research/device/tpl.log
-18:02:00   probes   : /Volumes/Netac_SSD/ai-workstation/Projects/texet-tb176fl/research/device/probes
-18:02:00 listener not running - starting it
+18:04:41 watchdog starting
+18:04:41   listener : /Volumes/Netac_SSD/ai-workstation/Projects/texet-tb176fl/tools/macos-tpl-listener/tpl-listener
+18:04:41   log      : /Volumes/Netac_SSD/ai-workstation/Projects/texet-tb176fl/research/device/tpl.log
+18:04:41   probes   : /Volumes/Netac_SSD/ai-workstation/Projects/texet-tb176fl/research/device/probes
+18:04:41 listener not running - starting it
+/Volumes/Netac_SSD/ai-workstation/Projects/texet-tb176fl/scripts/tpl-watchdog.sh: line 109: 51263 Killed: 9               nohup "$LISTENER" --log "$LOG" "${WATCH_ARGS[@]}" >> "$OUT_DIR/tpl-listener.out" 2>&1
+18:04:53 listener not running - starting it

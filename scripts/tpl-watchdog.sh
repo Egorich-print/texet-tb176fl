@@ -100,5 +100,10 @@ while true; do
         LAST_SIZE=$SIZE
     fi
 
+    # Heartbeat, so an idle watchdog is distinguishable from a dead one.
+    if [ -n "${HEARTBEAT:-}" ]; then
+        log "watching (tpl bytes: $(wc -c < "$LOG" 2>/dev/null || echo 0), listener pid: $(pgrep -f 'tpl-listener --log' | head -1))"
+    fi
+
     sleep "$INTERVAL"
 done
