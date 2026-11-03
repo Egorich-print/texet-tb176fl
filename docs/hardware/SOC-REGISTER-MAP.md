@@ -41,15 +41,24 @@ are **not** recovered from the image.
 
 ## Explicitly PROVISIONAL numeric values
 
-Only one published value is carried anywhere in this repo, and it is labelled:
+Two published values are carried anywhere in this repo, and they are labelled:
 
 ```
-RK29_UART0_BASE_PROVISIONAL = 0x11000000   // E-049, public RK29 documentation only
+RK29_UART0_BASE_PROVISIONAL = 0x20030000   // E-049, RK29xx tree rk29_iomap.h:143 (APB window)
+RK29_UART1_BASE_PROVISIONAL = 0x20060000   // E-049, rk29_iomap.h:182 — the console UART (ttyS1)
 ```
 
-Compiled only behind the `rk2918` feature (OFF by default). It is the UART0 console address used
-by the stock image's `ttyS1` mapping in at least one public source; RK2918 has at least one UART
-and the console in this image is UART1, so do NOT treat it as UART1's base either. confidence PROVISIONAL.
+Compiled only behind the `rk2918` feature (OFF by default). **Corrected 2026-11-03:** the
+previous value `0x11000000` was wrong for this platform — in the RK29 IO map `0x11000000`
+is **SMC Bank0**, not a UART. The UARTs sit in the APB window (physical `0x20000000`,
+640 KiB). `ttyS1` is **UART1**: the tty index is the Linux platform-device id
+(`rk_serial.c:1746`), and `rk29_device_uart1` has `.id = 1` (`devices.c:405-412`).
+
+The console UART is also the one wired to the board's `TX`/`RX` test pads
+(`E-091`) — so this constant is the one that matters for bring-up. It remains
+**PROVISIONAL** for this board: no RK2906 TRM is published (`E-099`), and the
+RK2906/RK2918 relationship is family-level, not die-verified. Nothing is written
+to it (ADR 0009).
 
 ## What is NOT here (on purpose)
 

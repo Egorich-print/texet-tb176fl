@@ -74,7 +74,9 @@ dispatch, the waveform container (per-mode temperature tables, records,
 **Still** open (`UNKNOWN` / `BLOCKED_HARDWARE`):
 
 * the panel part number;
-* the semantic names of the 13 refresh modes and their timings;
+* the **timings** of the 13 refresh modes — their *names* are now known
+  (`EPD_AUTO` … `EPD_A2`, `CORROBORATED` by Rockchip's public `ebc-dev` ABI,
+  `E-097`), but the names were not read off this device;
 * the waveform *contents* (needs a device dump of `0x6BE00000`);
 * the vendor `zip` record compression (needed to reconstruct waveforms);
 * the exact userspace call sites of `requestEpdMode`.

@@ -11,8 +11,22 @@
 //!   `op[0x14]`. The two op paths are **disjoint** — no mode runs both;
 //! * a 13-entry jump table then supplies the per-mode argument tuple.
 //!
-//! The *semantic* names (which number means full / partial / A2 / …) are an
-//! explicit open item — this module encodes the dispatch, not guesses.
+//! The *semantic* names (which number means full / partial / A2 / …) are now
+//! known — but not from this device: Rockchip's public `ebc-dev` header
+//! (`drivers/gpu/drm/rockchip/ebc-dev/ebc_dev.h`) defines exactly the same
+//! ioctl set this device exposes (`EBC_GET_BUFFER (0x7000)`,
+//! `EBC_SEND_BUFFER (0x7001)`, `EBC_GET_BUFFER_INFO (0x7002)`,
+//! `EBC_SET_FULL_MODE_NUM (0x7003)`) and a `panel_refresh_mode` enum whose
+//! **first thirteen** entries are `EPD_AUTO = 0 … EPD_A2 = 12` — the same
+//! count as this dispatcher accepts.
+//!
+//! The structural cross-check is strong: the vendor enum is
+//! `AUTO, OVERLAY, FULL×5, PART×5, A2`, and this dispatcher indeed has five
+//! distinct full modes (2..=6) and five distinct partial modes (7..=11).
+//! The id→name assignment below is therefore **`CORROBORATED` by the vendor
+//! ABI**, not read off this device — treat it as a strong prior, not as a
+//! measurement. See `research/device/RK2906-SOFTWARE-RECON.md` §4.2 and
+//! `research/EVIDENCE-INDEX.md` (`E-097`).
 
 /// The bitmask selecting the first panel op (`op[0x10]`) — modes 1, 5, 8, 10.
 pub const MASK_OP10_A: u32 = 0x522;
@@ -94,6 +108,41 @@ impl ModeId {
 
     /// The fixed third argument of both `op[0x10]` paths.
     pub const OP10_ARG3: u32 = 0x0800_0000;
+
+    /// The vendor name of this mode, from Rockchip's `panel_refresh_mode`
+    /// enum (`ebc-dev/ebc_dev.h`). `CORROBORATED` by the vendor ABI — see the
+    /// module docs — not read from this device.
+    pub const fn vendor_name(self) -> &'static str {
+        match self.0 {
+            0 => "EPD_AUTO",
+            1 => "EPD_OVERLAY",
+            2 => "EPD_FULL_GC16",
+            3 => "EPD_FULL_GL16",
+            4 => "EPD_FULL_GLR16",
+            5 => "EPD_FULL_GLD16",
+            6 => "EPD_FULL_GCC16",
+            7 => "EPD_PART_GC16",
+            8 => "EPD_PART_GL16",
+            9 => "EPD_PART_GLR16",
+            10 => "EPD_PART_GLD16",
+            11 => "EPD_PART_GCC16",
+            12 => "EPD_A2",
+            _ => "EPD_UNKNOWN",
+        }
+    }
+
+    /// The coarse family of this mode: auto, overlay, full, partial or A2.
+    /// `CORROBORATED` by the vendor ABI — see [`ModeId::vendor_name`].
+    pub const fn vendor_family(self) -> &'static str {
+        match self.0 {
+            0 => "auto",
+            1 => "overlay",
+            2..=6 => "full",
+            7..=11 => "partial",
+            12 => "a2",
+            _ => "unknown",
+        }
+    }
 }
 
 impl core::fmt::Display for ModeId {
@@ -139,6 +188,35 @@ mod tests {
             let id = ModeId::new(m).unwrap();
             assert!(!(id.in_mask_op10_a() && id.in_mask_op14()));
         }
+    }
+
+    #[test]
+    fn vendor_names_match_the_rockchip_ebc_dev_enum() {
+        // Rockchip's `panel_refresh_mode` (ebc-dev/ebc_dev.h), first 13 entries.
+        let vendor: [(u8, &str); 13] = [
+            (0, "EPD_AUTO"),
+            (1, "EPD_OVERLAY"),
+            (2, "EPD_FULL_GC16"),
+            (3, "EPD_FULL_GL16"),
+            (4, "EPD_FULL_GLR16"),
+            (5, "EPD_FULL_GLD16"),
+            (6, "EPD_FULL_GCC16"),
+            (7, "EPD_PART_GC16"),
+            (8, "EPD_PART_GL16"),
+            (9, "EPD_PART_GLR16"),
+            (10, "EPD_PART_GLD16"),
+            (11, "EPD_PART_GCC16"),
+            (12, "EPD_A2"),
+        ];
+        for (id, name) in vendor {
+            let m = ModeId::new(id).unwrap();
+            assert_eq!(m.vendor_name(), name);
+        }
+        // The structural cross-check with this device's dispatcher: five full
+        // modes (2..=6) and five partial modes (7..=11).
+        let family = |id: u8| ModeId::new(id).unwrap().vendor_family();
+        assert_eq!((2..=6).map(family).collect::<Vec<_>>(), vec!["full"; 5]);
+        assert_eq!((7..=11).map(family).collect::<Vec<_>>(), vec!["partial"; 5]);
     }
 
     #[test]

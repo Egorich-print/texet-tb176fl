@@ -33,8 +33,9 @@ simulation backend. The compositor now carries the hardware's mechanism
 vocabulary and a *structurally* waveform-derived ghosting model (the shape is
 derived; the calibration constants are still hand-tuned — the real per-mode phase
 counts live in the waveform blob, which is not on the device). The remaining
-hardware-shaped unknowns (per-mode semantic names, waveform contents, exact
-DRAM size, NAND part) are listed with closing methods in
+hardware-shaped unknowns (waveform contents, per-mode timings) — the per-mode
+semantic names are now known (`E-097`) and the NAND part / DRAM size are known
+from the teardown are listed with closing methods in
 `research/eink/EPD-ABI-AND-MODES.md` §9.
 
 ---

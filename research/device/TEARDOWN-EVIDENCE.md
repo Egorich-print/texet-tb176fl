@@ -104,26 +104,35 @@ NAND that leaves ≈ 2.85 GB for the book library — exactly the shape of an e-
 The partition table in the `PARMw` cmdline is therefore consistent with **this**
 board, not only with the SDK template.
 
-### 2.3 DRAM — square BGA next to the SoC, part `UNKNOWN`
+### 2.3 DRAM — WINS VP5TQ2G1635FFP-F9, 256 MiB DDR3
 
 | Item | Value | Confidence |
 |---|---|---|
-| Package | square BGA, roughly 13×13 mm class, fine ball grid visible | `VERIFIED` (photo) |
-| Top mark | `VP5T0291339NF-P-F9` / second line `1342104281` | `VERIFIED` (transcription; first two characters uncertain) |
-| Part / vendor | — | `UNKNOWN` — no datasheet or catalogue entry found for this marking |
-| Role | the system DRAM | `INFERRED` (strong) — RK2906 has no integrated DRAM and no other memory package is on the board |
-| Size | **256 MiB** | `INFERRED` (strong) — see below |
+| Package | square BGA, ~96-ball FBGA, fine ball grid visible | `VERIFIED` (photo) |
+| Top mark | **`VP5TQ2G1635FFP-F9`** (second line: a lot/date code) | `VERIFIED` (transcription, re-read at 900 % with local contrast) |
+| Part | **WINS `VP5TQ2G1635FFP-F9`** — 2 Gbit, 128M×16, **DDR3**, 96-ball | `CORROBORATED` — the same device is listed in Rockchip's own DDR support list as **√ validated for RK290x/RK2918** (reference circuit `RK2906_PMIC_REF_V20_0418`) |
+| Size | **256 MiB** (2 Gbit) | `VERIFIED` — the part number states the density |
+| Role | the system DRAM | `VERIFIED` (role) — RK2906 has no integrated DRAM and no other memory package is on the board |
 
-Size deduction:
+The part number closes the loop with the firmware-side arithmetic:
 
 1. The factory kernel reserves the platform resource `"ebc buf"` at
    `0x6BE00000..0x6BEFFFFF` (`VERIFIED`), so DRAM must cover ≥ `0x6BF00000`,
    i.e. **≥ 192 MiB** above the `0x60000000` base.
 2. Rockchip's DDR support list states that RK2906 packages **lack address pin A15**
    and therefore *cannot* use 512M×8 DDR3 — the ceiling is 256M×8 = **256 MB**.
-3. Exactly one square BGA memory package exists on the board.
+3. The fitted part is `128M×16` (a 256 MB organisation, **not** a 512M×8 part), so
+   the A15 restriction does not apply to it.
+4. Exactly one square BGA memory package exists on the board.
 
-256 MB is therefore the only size that satisfies both bounds.
+So the earlier "`≥ 192 MiB, likely 256 MiB`" inference is now a **measured part**:
+256 MiB, DDR3, 128-bit wide — and a part Rockchip validated for exactly this SoC
+family.
+
+> The first pass at this crop misread the marking as `VP5T0291339NF-P-F9`; the
+> `Q`/`G`/`6`/`F` glyphs only resolve with a stronger contrast stretch. The
+> corrected reading is the one that matches a catalogue part, and it was
+> re-verified independently before being written here.
 
 ### 2.4 Wi-Fi — Realtek RTL8188EUS `VERIFIED`
 
@@ -204,7 +213,7 @@ probably that part, but the marking could not be read, so it stays `UNKNOWN`.
 |---|---|
 | Exact SoC | **CLOSED** — RK2906 (`VERIFIED`, top mark + GPU family cross-check) |
 | Physical NAND | **CLOSED** — Micron 4 GB x8 MLC TSOP-48 (`VERIFIED`) |
-| DRAM size | **NARROWED** — 256 MiB (`INFERRED`, strong); part number still `UNKNOWN` |
+| DRAM | **CLOSED** — WINS `VP5TQ2G1635FFP-F9`, 2 Gbit = **256 MiB** DDR3 (128M×16, 96-ball); a Rockchip-validated RK290x part |
 | Register map | still open — but the **UART console** is now a practical way to read `/proc/iomem` |
 | E-Ink controller | still open — the controller is on the panel module, not on this board |
 | Wi-Fi | **CLOSED** — RTL8188EUS on USB (`VERIFIED`) |
@@ -236,9 +245,9 @@ probably that part, but the marking could not be read, so it stays `UNKNOWN`.
 | ID | Previous claim | New status |
 |---|---|---|
 | `E-002b` | Physical part "RK2918-class silicon (RK2908/RK2918), `INFERRED`" | **REJECTED** → the part is **RK2906**, `VERIFIED` |
-| `E-009` | "single ARM Cortex-A8 core (ARMv7-A)" `CORROBORATED` | still single-core ARMv7-A (`VERIFIED`), but **A7 vs A8 unresolved** — the "A8" label came from an RK2918 profile, and RK2918 is itself an A7 part; see `research/device/RK2906-SOFTWARE-RECON.md` |
+| `E-009` | "single ARM Cortex-A8 core (ARMv7-A)" `CORROBORATED` | **CONFIRMED** — single Cortex-A8 core. The SDK defconfig builds for an A8-class core (`CONFIG_VFP=y`, `CONFIG_VFPv3=y`, `CONFIG_NEON=y`, no `CONFIG_VFPv4`), which excludes A7. See `research/device/RK2906-SOFTWARE-RECON.md` §1.4 |
 | `E-008b` | Physical NAND `UNKNOWN`; "Hynix inferred" from the loader | **CLOSED** — Micron **4 GB** x8 MLC TSOP-48, `VERIFIED`; the Hynix inference is retracted |
-| `E-029b` | DRAM ≥ 192 MiB, "likely 256 MiB", exact total `UNKNOWN` | **NARROWED** to 256 MiB, `INFERRED` (strong) |
+| `E-029b` | DRAM ≥ 192 MiB, "likely 256 MiB", exact total `UNKNOWN` | **CLOSED** — 256 MiB, `VERIFIED` from the part number (`VP5TQ2G1635FFP-F9`, 2 Gbit DDR3) |
 | `E-045` | Wi-Fi RTL8188EU(S), `CORROBORATED` | **VERIFIED** — RTL8188EUS on USB |
 | `E-048` | RK2918 peripheral base addresses "tree-`VERIFIED`" | now **RK2918-flavoured**, must be re-derived for RK2906 |
 

@@ -167,8 +167,32 @@ id in `r3`.)*
 This **matches the onyx-rc2-ebc user-space mode numbering (0–12, with a hole
 at 7 there)** in range, which is strong corroboration for the Rockchip EBC
 ABI being stable across generations — while the *register* semantics remain
-RK29xx-specific. The semantic *names* (which number = full/partial/A2/REAGL)
-are **not yet recovered** — the mapping above is the raw dispatch evidence.
+RK29xx-specific.
+
+**The semantic names are now known (2026-11-03), from Rockchip's own header.**
+`drivers/gpu/drm/rockchip/ebc-dev/ebc_dev.h` defines the same four ioctls
+this device exposes (`EBC_GET_BUFFER (0x7000)`, `EBC_SEND_BUFFER (0x7001)`,
+`EBC_GET_BUFFER_INFO (0x7002)`, `EBC_SET_FULL_MODE_NUM (0x7003)`) and a
+`panel_refresh_mode` enum whose first thirteen entries are:
+
+| id | vendor name | id | vendor name |
+|---|---|---|---|
+| 0 | `EPD_AUTO` | 7 | `EPD_PART_GC16` |
+| 1 | `EPD_OVERLAY` | 8 | `EPD_PART_GL16` |
+| 2 | `EPD_FULL_GC16` | 9 | `EPD_PART_GLR16` |
+| 3 | `EPD_FULL_GL16` | 10 | `EPD_PART_GLD16` |
+| 4 | `EPD_FULL_GLR16` | 11 | `EPD_PART_GCC16` |
+| 5 | `EPD_FULL_GLD16` | 12 | `EPD_A2` |
+| 6 | `EPD_FULL_GCC16` | | |
+
+The structural cross-check is exact: the vendor enum is `AUTO, OVERLAY, FULL×5,
+PART×5, A2`, and the device's dispatcher indeed carries five distinct full
+modes (2..=6) and five distinct partial modes (7..=11). The id→name mapping is
+therefore **`CORROBORATED` by the vendor ABI** — not read off this device, so
+still a strong prior rather than a measurement (`E-097`,
+`research/device/RK2906-SOFTWARE-RECON.md` §4.2). The names are exposed in code
+as `ModeId::vendor_name()` / `ModeId::vendor_family()`.
+
 `epd_lut_data_get` special-cases modes 1–6 for waveform selection and uses
 default tables for the rest (see §7), which is consistent with 1–6 being the
 primary greyscale refresh modes.
@@ -336,8 +360,8 @@ additionally carries the `"rkf:v…"` version header (§7.1).
 
 A waveform **parser is writable today** against a dumped `0x6BE00000`
 window: header check (§7.1), per-mode tables (§7.2), record walk. What a
-parser cannot do without the device is name the 13 modes semantically or
-validate the checksum constant — both are listed as open items.
+parser still cannot do without the device is validate the checksum constant
+(§3 above) — the mode names arrived from the vendor ABI on 2026-11-03.
 
 ---
 

@@ -20,9 +20,10 @@
 //!   not the console port.
 
 #![allow(unsafe_code)]
-// The RK2918 UART is only reachable with the `rk2918` feature, which is off
-// by default, so its constants look unused in a default build.
-#![cfg_attr(not(feature = "rk2918"), allow(dead_code))]
+// The two UART back-ends are mutually exclusive — the `rk2918` feature selects
+// the RK29 one instead of PL011 — and the `rk2918` path is compile-only (it is
+// never executed), so whichever side is not in use is dead code in any build.
+#![allow(dead_code)]
 
 use core::fmt::Write;
 
@@ -164,10 +165,18 @@ pub struct Rk2918Uart {
     base: usize,
 }
 
-// The RK29 datasheet family commonly maps UART0 at 0x1100_0000. This is a
-// public-document value taken from the RK2918 tree, not one recovered from the
-// teXet image — and the board's console is UART1, not UART0.
-const RK29_UART0_BASE_PROVISIONAL: usize = 0x1100_0000;
+// The RK29 IO map puts the UARTs in the **APB window** (physical 0x2000_0000,
+// 640 KiB) — see the IO-map comment block in `rk29_iomap.h`. Values below are
+// taken from that tree (rk29_iomap.h:143 / :182), *not* recovered from the
+// teXet image.
+//
+// The older note in this file ("UART0 at 0x1100_0000") was wrong for this
+// platform: in the same IO map 0x1100_0000 is **SMC Bank0**, not a UART.
+const RK29_UART0_BASE_PROVISIONAL: usize = 0x2003_0000;
+
+/// UART1 — the factory kernel's console (`console=ttyS1,115200n8n`) and the
+/// UART wired to the board's `TX`/`RX` test pads (rk29_iomap.h:182, IRQ 67).
+const RK29_UART1_BASE_PROVISIONAL: usize = 0x2006_0000;
 
 const UART_DR: usize = 0x000;
 const UART_SR: usize = 0x004;
@@ -175,12 +184,25 @@ const UART_SR_TX_EMPTY: u32 = 1 << 7; // transmitter empty
 const UART_SR_RX_READY: u32 = 1 << 5; // receiver data ready
 
 impl Rk2918Uart {
+    /// UART0 base — provisional (RK29xx tree value, `rk29_iomap.h:143`).
     pub const BASE_PROVISIONAL: usize = RK29_UART0_BASE_PROVISIONAL;
 
+    /// UART1 base — provisional (RK29xx tree value, `rk29_iomap.h:182`, IRQ 67).
+    /// **This is the factory kernel's console** (`console=ttyS1,115200n8n`) and
+    /// the UART wired to the board's `TX`/`RX` test pads.
+    pub const CONSOLE_BASE_PROVISIONAL: usize = RK29_UART1_BASE_PROVISIONAL;
+
     pub const fn new() -> Self {
-        Rk2918Uart {
-            base: RK29_UART0_BASE_PROVISIONAL,
-        }
+        Self::at(RK29_UART0_BASE_PROVISIONAL)
+    }
+
+    /// The console UART (ttyS1) — the one that reaches the test pads.
+    pub const fn console() -> Self {
+        Self::at(RK29_UART1_BASE_PROVISIONAL)
+    }
+
+    const fn at(base: usize) -> Self {
+        Rk2918Uart { base }
     }
 
     #[inline]

@@ -25,8 +25,8 @@ Image-derived claims cite `SRC-IMG` (sha256 `1804e8b4…884665c`) or offset.
 |---|---|---|---|
 | SoC | **Rockchip RK2906** (`APSB284`, date code `1347`) | VERIFIED | Chip top mark in the teardown photo; cross-checked by the factory kernel's Vivante GPU (`galcore.baseAddress`) — RK2906's GC800, not RK2918's Mali-400 (E-002, E-002b, E-009) |
 | Board model | SDK `rk29sdk` (from the firmware); PCB `IDIG P020 -V1.1`, built 2013-09-16 | VERIFIED | `PARMw` `MACHINE_MODEL=rk29sdk`; board silkscreen (E-090) |
-| CPU | single ARM core, ARMv7-A — **A7 vs A8 unresolved** | single core VERIFIED; A7/A8 UNKNOWN | `__v7_setup` + `v7_processor_functions` in the factory kernel kallsyms; the old "Cortex-A8" label came from an RK2918 profile and was unsound (E-009) |
-| RAM | **256 MiB** @ physical base `0x60000000`; package: square BGA next to the SoC, top mark `VP5T0291339NF-P-F9` (part `UNKNOWN`) | `INFERRED` (strong) | ≥ 192 MiB from the kernel's `"ebc buf"` at `0x6BE00000`; RK2906 cannot take 512M×8 DDR3 (no A15 pin, Rockchip DDR support list); exactly one BGA memory on the board (E-029b, E-092) |
+| CPU | **single ARM Cortex-A8 core** (ARMv7-A, VFPv3 + NEON) | `VERIFIED` (SDK tree) | `CONFIG_VFP=y`, `CONFIG_VFPv3=y`, `CONFIG_NEON=y`, no `CONFIG_VFPv4` in `rk29_LB_defconfig:464-466` — the A8 signature; `__v7_setup` + `v7_processor_functions` (single core) (E-009) |
+| RAM | **256 MiB** DDR3, 128-bit wide — part **WINS `VP5TQ2G1635FFP-F9`** (2 Gbit, 128M×16, 96-ball FBGA), @ physical base `0x60000000` | `VERIFIED` (marking) / `CORROBORATED` (list entry) | Top mark in the teardown photo; the same device is √-validated for RK290x in Rockchip's DDR support list; ≥ 192 MiB also required by the kernel's `"ebc buf"` at `0x6BE00000` (E-029b, E-092) |
 | RAM (ATAGS) | ATAG block `0x60000800`; kernel load `0x60408000` | VERIFIED | `PARMw` at SRC-IMG offset `0x57640` (E-022, E-023) |
 | Waveform/LUT | `WAV_ADDR = 0x6be00000` | VERIFIED | `PARMw` (E-024); contents UNKNOWN until read from device |
 | Internal storage | NAND-style MTD storage | VERIFIED | `mtdparts=rk29xxnand:` cmdline (E-008) |

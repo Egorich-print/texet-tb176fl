@@ -63,8 +63,8 @@ device) · `INFERRED` (reasoned from indirect evidence) · `HYPOTHESIS` ·
 |---|---|---|
 | SoC | **Rockchip RK2906** (`APSB284`, date code `1347`) | `VERIFIED` — chip top mark, teardown photo |
 | Board | PCB `IDIG P020 -V1.1`, built 2013-09-16, UL `E353925` | `VERIFIED` — silkscreen |
-| CPU | Single ARM core, ARMv7-A (**A7 vs A8 unresolved**) | single core `VERIFIED`; A7/A8 `UNKNOWN` |
-| DRAM | **256 MiB** @ `0x60000000`; square BGA next to the SoC (mark `VP5T0291339NF-P-F9`, part `UNKNOWN`) | `INFERRED` (strong) |
+| CPU | Single ARM **Cortex-A8** core (ARMv7-A, VFPv3 + NEON) | `VERIFIED` (SDK defconfig) |
+| DRAM | **256 MiB** DDR3 (128-bit) — part **WINS `VP5TQ2G1635FFP-F9`** (2 Gbit, 96-ball FBGA), @ `0x60000000` | `VERIFIED` (marking) / `CORROBORATED` (Rockchip DDR list) |
 | Storage | NAND-style MTD; **physical part = Micron 4 GB x8 MLC TSOP-48** (mark `29F32G08CBACA`) | `VERIFIED` (marking) |
 | Wi-Fi | **Realtek RTL8188EUS** (USB 2.0, 802.11n 1×1) on a daughterboard | `VERIFIED` — chip top mark |
 | Debug port | **4 gold pads `TX` / `RX` / `3.3V` / `GND`** — a 3.3 V serial console | `VERIFIED` — teardown photo |

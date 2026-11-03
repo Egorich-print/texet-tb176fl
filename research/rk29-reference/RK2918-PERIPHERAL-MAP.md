@@ -14,6 +14,17 @@
 >   unconfirmed for this board. It must be re-derived from an RK2906 source
 >   (RK2906 TRM or an RK2906 kernel tree) before anything is written to a register
 >   (ADR 0009 — the `rk2918` cargo feature stays compile-only and off).
+>
+> Two things changed on 2026-11-03 that matter for this map:
+> * **No RK2906 TRM is published** (`E-099`), so "RK2906 = these addresses" stays an
+>   inference from family identity. The RK2906 board in the RK29 SDK is
+>   `MACH_RK29_newton` (the Onyx Boox i63ML Newton) — see
+>   `research/device/RK2906-SOFTWARE-RECON.md` §2.2.
+> * **`0x11000000` is not a UART.** In the IO map it is **SMC Bank0**. The UARTs
+>   are in the APB window (physical `0x20000000`, 640 KiB): UART0 `0x20030000`,
+>   **UART1 `0x20060000` (IRQ 67) = `ttyS1` = the factory console**, UART2
+>   `0x20064000`, UART3 `0x20068000`. The repository's provisional constant was
+>   corrected accordingly (`E-049`).
 
 **Status:** 2026-10-31 (MISSION-002 P0.4) · extracted from the public
 Rockchip RK2918 Linux 3.0.8 kernel tree, commit

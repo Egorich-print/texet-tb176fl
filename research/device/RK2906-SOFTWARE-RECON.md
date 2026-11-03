@@ -353,7 +353,7 @@ without Address Input pin A15: **RK2906-6, RK2906-8, RK3066**."*
 The chip matrix columns are: `RK281x` | **`RK290x / RK2918`** | `RK2928/RK3028A/RK3128` |
 `RK2926/RK3026/RK3036/RK3036G` | `RK3066/RK3066A/PX2/RK3168/RK3188/PX3/RK3126` | `RK3288` |
 `RK3368/RK3228A/RK3228B/RK3229/RK3228H/RK3399/RK3328/RK3036…` | …
-→ **RK2906 shares one merged "RK290x / RK2918" column with RK2918.** 68 part rows carry a mark in it.
+→ **RK2906 shares one merged "RK290x / RK2918" column with RK2918.** 75 part rows carry a mark in it.
 **CONFIRMED.**
 
 Legend: `√` = fully tested and mass production; `T/A` = fully tested and applicable;
@@ -362,8 +362,9 @@ is significant.)
 
 ### 5.3 Full RK290x column, as extracted from the PDF
 
-Manufacturer labels are the PDF's own; grouped here by part-number prefix where the PDF's label was not
-recoverable by the text extractor.
+75 part rows carry a mark in the **RK290x / RK2918** column. Manufacturer names below are the PDF's own
+column entries (the PDF prints them on an arbitrary row inside each manufacturer block); where the
+extracted text did not expose the label, the part-number prefix is given instead.
 
 | Mfr (PDF) | Part number | Density | Organisation | Type | Package | RK290x |
 |---|---|---|---|---|---|---|
@@ -375,8 +376,8 @@ recoverable by the text extractor.
 | Elpida | EDJ2116EEBG | 2G bit | 128M×16 | DDR3L | 96ball | T/A |
 | Elpida | EDJ4216BASE | 4G bit | 256M×16 | DDR3 | 96ball | √ |
 | Elpida | EDJ4216BBBG | 4G bit | 256M×16 | DDR3 | 96ball | √ |
-| Elpida | EDJ4216EBBG | 4G bit | 256M×8 | DDR3L | 96ball | T/A |
-| Elpida | EDJ4218EFBG | 4G bit | 256M×16 | DDR3L | 96ball | T/A |
+| Elpida | EDJ4216EBBG | 4G bit | 256M×16 | DDR3L | 96ball | T/A |
+| Elpida | EDJ4216EFBG | 4G bit | 256M×16 | DDR3L | 96ball | T/A |
 | Micron | MT47H64M16HR-25 | 1G bit | 64M×16 | DDR2 | 84ball | √ |
 | Micron | MT41J128M8JP-15E:G(D9MNL) | 1G bit | 128M×8 | DDR3 | 78ball | √ |
 | Micron | MT41J128M16HA-15E:D(D9LGQ) | 2G bit | 128M×16 | DDR3 | 96ball | √ |
@@ -417,12 +418,25 @@ recoverable by the text extractor.
 | Samsung | K4B2G1646E | 2G bit | 128M×16 | DDR3 | 96ball | T/A |
 | Samsung | K4B2G1646Q | 2G bit | 128M×16 | DDR3 | 96ball | T/A |
 | Samsung | K4B4G1646B-xCxx | 4G bit | 256M×16 | DDR3 | 96ball | √ |
-| (N2 series) | N2TU1G16GG-AC | 1G bit | 64M×16 | DDR2 | 84ball | √ |
-| (N2 series) | N2CB1G80GN | 1G bit | 128M×8 | DDR3 | 78ball | √ |
-| (N2 series) | N2CB2G80GN | 2G bit | 256M×8 | DDR3 | 78ball | √ |
-| (N2 series) | N2CB2G16BP-CG | 2G bit | 128M×16 | DDR3 | 96ball | √ |
-| SMART | S4B2G0846C-HYH9 | 2G bit | 256M×8 | DDR3 | 78ball | T/A |
-| SMART | S4B2G0846D-HYK0 | 2G bit | 256M×8 | DDR3 | 78ball | T/A |
+| Spectek | PE918-15E | 2G bit | 256M×8 | DDR3 | 78ball | T/A |
+| Spectek | PE936-15E | 2G bit | 256M×8 | DDR3 | 78ball | T/A |
+| Spectek | PEB15-15E | 4G bit | 256M×16 | DDR3 | 96ball | T/A |
+| Elixir | N2TU1G16GG-AC | 1G bit | 64M×16 | DDR2 | 84ball | √ |
+| Elixir | N2CB1G80GN-CG | 1G bit | 128M×8 | DDR3 | 78ball | √ |
+| Elixir | N2CB2G80GN | 2G bit | 256M×8 | DDR3 | 78ball | √ |
+| Elixir | N2CB2G16BP-CG | 2G bit | 128M×16 | DDR3 | 96ball | √ |
+| Eorex | EM47EM0888SBA-150 | 2G bit | 256M×8 | DDR3 | 78ball | T/A |
+| Eorex | EM47EM1688SBA-150 | 4G bit | 256M×16 | DDR3 | 96ball | T/A |
+| Etron Tech | EM68B16CWPA-25H | 512M bit | 32M×16 | DDR2 | 84ball | √ |
+| Etron Tech | EM6GE16EW5B-15H | 4G bit | 256M×16 | DDR3 | 96ball | T/A |
+| MIRA | P3R1GE4CFF-G8E | 1G bit | 64M×16 | DDR2 | 84ball | √ |
+| MIRA | P3R1GE3FGF-G8E | 1G bit | 128M×8 | DDR2 | 84ball | √ |
+| UniIC | HXB18T1G160AF-25D | 1G bit | 64M×16 | DDR2 | 84ball | √ |
+| UniIC | HXB18T2G160AF-25D | 2G bit | 128M×16 | DDR2 | 84ball | √ |
+| SCSemicon | HXB15H4G160BF-15H | 4G bit | 256M×16 | DDR3 | 96ball | T/A |
+| ProMOS | V59C1G01168QBASXJ25 | 1G bit | 64M×16 | DDR2 | 84ball | √ |
+| ProMOS | V73CAG01808RA JI9 | 1G bit | 128M×8 | DDR3 | 78ball | √ |
+| ProMOS | V59C1G02168QB | 2G bit | 128M×16 | DDR2 | 84ball | √ |
 | πPM | PMF510816ABR-G8DN | 1G bit | 64M×16 | DDR3 | 96ball | √ |
 | πPM | PMF511816ABR-G8DN | 2G bit | 128M×16 | DDR3 | 96ball | √ |
 | πPM | PMF511816DBR-KADN | 2G bit | 128M×16 | DDR3 | 96ball | T/A |
@@ -432,24 +446,14 @@ recoverable by the text extractor.
 | **WINS** | **VP5TQ1G0835-F9** | 1G bit | 128M×8 | DDR3 | 78ball | **√** |
 | **WINS** | **VP5TQ2G1635FFP-F9** | **2G bit** | **128M×16** | **DDR3** | **96ball** | **√** |
 | **WINS** | **VP5TQ2G0835L-F9** | 2G bit | 256M×8 | DDR3 | 78ball | **√** |
-| ProMOS | V59C1G01168QBASXJ25 | 1G bit | 64M×16 | DDR2 | 84ball | √ |
-| ProMOS | V59C1G02168QB | 2G bit | 128M×16 | DDR2 | 84ball | √ |
-| ProMOS | V73CAG01808RA JI9 | 1G bit | 128M×8 | DDR3 | 78ball | √ |
-| (Etron) | EM47EM0888SBA-150 | 2G bit | 256M×8 | DDR3 | 78ball | T/A |
-| (Etron) | EM47EM1688SBA-150 | 4G bit | 256M×16 | DDR3 | 96ball | T/A |
-| (Etron) | EM68B16CWPA-25H | 512M bit | 32M×16 | DDR2 | 84ball | √ |
-| (Etron) | EM6GE16EW5B-15H | 4G bit | 256M×16 | DDR3 | 96ball | T/A |
-| (P3R series) | P3R1GE4CFF-G8E | 1G bit | 64M×16 | DDR2 | 84ball | √ |
-| (P3R series) | P3R1GE3FGF-G8E | 1G bit | 128M×8 | DDR2 | 84ball | √ |
-| (HXB series) | HXB18T1G160AF-25D | 1G bit | 64M×16 | DDR2 | 84ball | √ |
-| (HXB series) | HXB18T2G160AF-25D | 2G bit | 128M×16 | DDR2 | 84ball | √ |
-| (HXB series) | HXB15H4G160BF-15H | 4G bit | 256M×16 | DDR3 | 96ball | T/A |
-| axeme | H2A402G1666BFBC | 2G bit | 128M×16 | DDR3 | 96ball | T/A |
-| axeme | H2A404G0866CD8C | 4G bit | 512M×8 | DDR3 | 78ball | T/A |
+
+**Not in the RK290x column** (checked, so that they are not wrongly credited to RK2906): SMART `S4B2G0846C/D`,
+Kingston `D5128EETBPGGBU` / `D2516EC4BXGGB`, axeme `H2A402G1666BFBC` / `H2A404G0866CD8C`,
+ISDT `IL2BR20E8H`, Winbond `W632GG6KB-*` / `W634GG6LB-*`, and all Elpida `EDJ4208*` 512M×8 parts.
 
 > **The three WINS `VP5TQ*` rows are the direct match for this board's DRAM** — see §6.
-> Note also: **no 512M×8 part may be used on RK2906-6 / RK2906-8** (no A15 pin) — the `EDJ4208*`
-> (512M×8) rows are `T/A`/`N/A` for the neighbouring columns but are excluded for RK2906 outright.
+> Note also: **no 512M×8 part may be used on RK2906-6 / RK2906-8** (no A15 pin) — the Elpida `EDJ4208*`
+> (512M×8) parts carry **no** mark at all in the RK290x column; they are excluded for RK2906 outright.
 
 ---
 
