@@ -33,6 +33,58 @@
 
 static FILE *g_log = NULL;
 
+// Watch list: VID:PID pairs and MAC prefixes we are specifically hunting for.
+// The teXet is known by:
+//   - Wi-Fi MAC 00:11:7f:8d:9a:9f (seen on the LAN, 2026-11-03)
+//   - USB VID 0x2207 (Rockchip: loader / MASKROM / ADB)
+//   - USB VID 0x18d1 (Google: Android ADB / MTP)
+static int g_watch_vid[16], g_watch_pid[16], g_watch_count = 0;
+static char g_watch_mac[8][18];
+static int g_watch_mac_count = 0;
+static char g_ignore_serial[8][32];
+static int g_ignore_count = 0;
+
+static void addIgnoreSerial(const char *s) {
+    if (g_ignore_count >= 8) return;
+    snprintf(g_ignore_serial[g_ignore_count], 32, "%s", s);
+    g_ignore_count++;
+}
+
+static int isIgnoredSerial(const char *s) {
+    if (!s) return 0;
+    for (int i = 0; i < g_ignore_count; i++) {
+        if (strcmp(g_ignore_serial[i], s) == 0) return 1;
+    }
+    return 0;
+}
+
+static void addWatch(int vid, int pid) {
+    if (g_watch_count >= 16) return;
+    g_watch_vid[g_watch_count] = vid;
+    g_watch_pid[g_watch_count] = pid;
+    g_watch_count++;
+}
+
+static void addWatchMac(const char *m) {
+    if (g_watch_mac_count >= 8) return;
+    snprintf(g_watch_mac[g_watch_mac_count], 18, "%s", m);
+    g_watch_mac_count++;
+}
+
+static int isWatched(int vid, int pid, const char *mac) {
+    if (isIgnoredSerial(mac)) return 0;
+    for (int i = 0; i < g_watch_count; i++) {
+        if (g_watch_vid[i] == vid && g_watch_pid[i] == pid) return 1;
+        if (g_watch_vid[i] == vid && g_watch_pid[i] < 0) return 1; // any PID
+    }
+    if (mac) {
+        for (int i = 0; i < g_watch_mac_count; i++) {
+            if (strncasecmp(mac, g_watch_mac[i], strlen(g_watch_mac[i])) == 0) return 1;
+        }
+    }
+    return 0;
+}
+
 static void emit(const char *fmt, ...) {
     va_list ap;
     va_start(ap, fmt);
@@ -141,6 +193,14 @@ static void describe(io_service_t service, const char *plane) {
         else if (pid == 0x350C) emit("  *** Rockchip MASKROM mode ***\n");
         else emit("  (Rockchip)\n");
     }
+    if (isWatched(vid, pid, serial)) {
+        emit("  ################################################################\n");
+        emit("  #  *** WATCHED DEVICE DETECTED -- THIS IS THE BOOK ***\n");
+        emit("  #      VID:PID %04x:%04x   MAC %s\n", vid, pid, serial);
+        emit("  #      product: %s\n", product);
+        emit("  ################################################################\n");
+    }
+
     if (cls == 8 && (proto == 98 || proto == 80)) {
         emit("  *** mass-storage / MTP interface: usable without any driver ***\n");
     }
@@ -208,19 +268,52 @@ static void pollOnce(const char *className, const char *plane) {
 
 int main(int argc, char **argv) {
     for (int i = 1; i < argc; i++) {
+        if (strcmp(argv[i], "--watch") == 0 && i + 1 < argc) {
+            // "vid:pid", hex, with pid 0 meaning "any pid".
+            unsigned vid = 0, pid = 0;
+            char *spec = argv[++i];
+            char *colon = strchr(spec, ':');
+            if (colon) { *colon = 0; vid = strtoul(spec, NULL, 16); pid = strtoul(colon + 1, NULL, 16); }
+            else { vid = strtoul(spec, NULL, 16); }
+            // pid 0 means "any pid".
+            addWatch((int)vid, pid == 0 ? -1 : (int)pid);
+            continue;
+        }
+        if (strcmp(argv[i], "--ignore-serial") == 0 && i + 1 < argc) {
+            addIgnoreSerial(argv[++i]);
+            continue;
+        }
+        if (strcmp(argv[i], "--watch-mac") == 0 && i + 1 < argc) {
+            addWatchMac(argv[++i]);
+            continue;
+        }
         if (strcmp(argv[i], "--log") == 0 && i + 1 < argc) {
             g_log = fopen(argv[i + 1], "a");
             if (!g_log) {
                 fprintf(stderr, "tpl-listener: cannot open %s\n", argv[i + 1]);
                 return 1;
             }
-            break;
+            continue;
         }
     }
 
     emit("[tpl] macOS USB Task-Port-Layer listener\n");
     emit("[tpl] reports EVERY usb device the kernel publishes, bound or not\n");
     emit("[tpl] the teXet in Rockchip mode has no macOS driver; this sees it anyway\n");
+
+    if (g_watch_count || g_watch_mac_count) {
+        emit("[tpl] watching for:\n");
+        for (int i = 0; i < g_watch_count; i++) {
+            if (g_watch_pid[i] < 0)
+                emit("[tpl]   VID %04x, any PID\n", g_watch_vid[i]);
+            else
+                emit("[tpl]   VID %04x PID %04x\n", g_watch_vid[i], g_watch_pid[i]);
+        }
+        for (int i = 0; i < g_watch_mac_count; i++)
+            emit("[tpl]   MAC prefix %s\n", g_watch_mac[i]);
+        for (int i = 0; i < g_ignore_count; i++)
+            emit("[tpl]   ignoring serial %s\n", g_ignore_serial[i]);
+    }
 
     // Report what is already attached.
     pollOnce("IOUSBDevice", "present");

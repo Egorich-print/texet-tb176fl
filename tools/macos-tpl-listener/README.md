@@ -25,6 +25,22 @@ clang -O2 -framework Foundation -framework IOKit -o tpl-listener tpl-listener.m
 ./tpl-listener --log FILE     # append to FILE (unattended)
 ```
 
+## Watching for a specific device
+
+```bash
+./tpl-listener --watch 0x2207:0        # Rockchip, any product id
+./tpl-listener --watch 0x18d1:4ee2      # one exact VID:PID
+./tpl-listener --watch-mac 00:11:7f     # a MAC prefix
+./tpl-listener --ignore-serial 48a859ee # exclude a known non-target device
+```
+
+A watched device produces a loud banner. `--watch 0x2207:0` means "vendor
+0x2207, any product id"; the exit status and the format are otherwise
+unchanged.
+
+**Argument order matters less than it looks:** all flags are parsed before
+the listener starts, so `--log` may come first.
+
 ## What it prints
 
 For each device: the IORegistry path, the name, the vendor/product id, the
@@ -47,3 +63,12 @@ and the vendor-specific interface that Rockchip's ADB and loader modes use.
   read-only `rkflashtool` probes the moment a device appears).
 * `docs/flashing/FLASHING-ROUTES.md` — why a Mac sees nothing, and the four
   flashing routes.
+
+## The supervisor
+
+`scripts/tpl-watchdog.sh` wraps the listener for the teXet bring-up: it
+keeps the listener alive, watches for **the book specifically** (Rockchip
+`0x2207`, Google/Android `0x18d1`, and the book's known Wi-Fi MAC prefix
+`00:11:7f`, with the operator's phone excluded by USB serial), and the
+moment the book appears it runs the read-only probes and writes the evidence
+to `research/device/`.
