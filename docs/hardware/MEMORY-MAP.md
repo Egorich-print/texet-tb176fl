@@ -20,13 +20,13 @@ Consolidated from `research/hardware/MEMORY-MAP.md`, `research/factory-firmware/
 | Region | Address / size | Confidence | Source |
 |---|---|---|---|
 | RAM base | `0x60000000` | VERIFIED | `base_addr=0x60000800` flash param (image 0x2b6c0; E-029) |
-| RAM size | 128 MiB | CORROBORATED | flash param `BEGIN RAM size=128` (E-029) |
+| RAM size | **≥ 192 MiB** (likely a 256 MiB part; exact total `UNKNOWN`) | `INFERRED` (strong) | the kernel's `"ebc buf"` resource at `0x6BE00000..0x6BEFFFFF` requires DRAM ≥ `0x6BF00000` (E-029b) |
 | ATAG block | `0x60000800` | VERIFIED | `PARMw` (E-022) |
 | Kernel load | `0x60408000` | VERIFIED | `KERNEL_IMG` (E-023) |
 | Initrd | `0x62000000`, length `0x00800000` (8 MiB) | VERIFIED | CMDLINE `initrd=0x62000000,0x800000` (E-028) |
 | E-Ink waveform/LUT | `WAV_ADDR = 0x6be00000` | VERIFIED | `PARMw` (E-024); content unread |
 
-RAM total is 128 MiB (not 512 MiB as in some PocketBook A13 references — do not transfer).
+RAM is at least 192 MiB (likely 256 MiB; exact total `UNKNOWN`). Do not transfer the 512 MiB figures from PocketBook A13 references — that is a different SoC.
 
 ## NAND partition map (`mtdparts=rk29xxnand`)
 
@@ -68,8 +68,8 @@ Cross-ref: `docs/hardware/HARDWARE-UNKNOWNS.md`, `docs/research/FIRMWARE-ANALYSI
 | Item | Before | After |
 |---|---|---|
 | DRAM base | `0x60000000`, `CORROBORATED` | `0x60000000`, **`VERIFIED`** (`RKAF` `BEGIN RAM` `base_addr=0x60000000`) |
-| DRAM size | 128 MiB, `CORROBORATED` | **128 MiB, `VERIFIED`** (`RKAF` `BEGIN RAM` `size=128`) → window `0x60000000..0x68000000` |
-| `WAV_ADDR` | `0x6be00000`, listed as a plain fact | `0x6be00000` is **190 MiB into DRAM — 62 MiB past the end of a 128 MiB part**. The value is `VERIFIED`; its interpretation is `UNKNOWN` (stale template field, or a non-DRAM window). |
+| DRAM size | 128 MiB, `CORROBORATED` | **≥ 192 MiB** (likely a 256 MiB part; exact total `UNKNOWN`) — the `RKAF` `size=128` is the SDK *template's* value, not this board's; the kernel's `"ebc buf"` resource at `0x6BE00000..0x6BEFFFFF` requires DRAM ≥ `0x6BF00000` |
+| `WAV_ADDR` | `0x6be00000`, listed as a plain fact | **RESOLVED** — it is the **EBC waveform buffer** base (the kernel's `"ebc buf"` resource, `0x6BE00000..0x6BEFFFFF`, 1 MiB), a genuine device address. The old "62 MiB past the end of a 128 MiB part" reading was an artefact of the SDK template's `size=128`. |
 | Kernel address | `KERNEL_IMG = 0x60408000` | Conflicting: `PARMw` `KERNEL_IMG=0x60408000` vs `RKAF` `krnl_addr=0x60008000`. The ATAG address (`0x60000800`) agrees in both. |
 | Storage | "NAND flash, `VERIFIED`" | NAND-style MTD storage `VERIFIED`; the **physical part is `UNKNOWN`** — the image carries both `mtd_id=rk28xxnand` and `mtdparts=rk29xxnand`, which are driver-family names. |
 | Partition table | one table | **Two**: the device's (`PARMw` cmdline) and the SDK template's (`RKAF`, `rk2818sdk`). |

@@ -29,12 +29,12 @@ and an ARM cross toolchain — both blockers for this project's pinned 1.99.1 st
 - openh264 (cisco): BSD, ~150-300 KB code size, H.264 Main/High; real-time-ish
   on ~1GHz Cortex-A8 only at small resolutions (QVGA-ish). GPL/LGPL: none.
 - ffmpeg: LGPL 2.1+ (or GPL depending config). Heavy RAM (~tens of MB) — risky
-  on 128 MB total. Licensing friction for embedded product.
+  on a ≥ 192 MiB board. Licensing friction for embedded product.
 - h264-reader / Rust decoder crates: typically pure-Rust, slower, educational;
   not production real-time on Cortex-A8.
 
 ## Honest verdict
-Real-time H.264 or AV1 software decode on a single ~1 GHz Cortex-A8 with 128 MB
+Real-time H.264 or AV1 software decode on a single ~1 GHz Cortex-A8 with ≥ 192 MiB
 RAM is **not plausible** at E-Ink panel resolutions. Arithmetic: 600x800 = 480k
 pixels; at 2 fps = 960k px/s. A software H.264 decoder on Cortex-A8 costs on the
 order of hundreds of cycles/pixel (~200-500) => ~200M-500M cycles/s, exceeding

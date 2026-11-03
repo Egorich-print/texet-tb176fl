@@ -3,6 +3,19 @@
 **Mission:** autonomous firmware research and bare-metal development for the
 teXet TB-176FL E-Ink reader.
 **Date:** 30 October 2026.
+
+> **CORRECTION (2026-11-03).** This report was written at the end of the first
+> autonomous pass and three of its claims were later found to be too strong.
+> They are corrected here rather than rewritten, so the record of what was
+> believed when is preserved:
+>
+> | Claim here | Corrected to |
+> |---|---|
+> | "Rockchip **RK2918**" | **RK29xx generation** `VERIFIED`; RK2918 `INFERRED`. The loader's `emSupportChip` is `0x50` = `RK29_DEVICE`, the family, with no sub-chip selector. |
+> | RAM "128 MB" | base `0x60000000` `VERIFIED`; size **≥ 192 MiB** (likely 256 MiB), exact total `UNKNOWN`. The `128` is the SDK *template's* value. |
+> | `WAV_ADDR` listed as a plain fact | **RESOLVED** — the EBC waveform buffer at `0x6BE00000..0x6BEFFFFF`, a genuine device address. |
+>
+> See `research/EVIDENCE-INDEX.md` and `research/rk29-reference/`.
 **Executor:** MiniMax M3.1 Flash / MiniMax Code, with 8 parallel research
 subagents on the Heterion Router.
 
@@ -15,7 +28,8 @@ The headline finding is a **correction of the mission's own premise**.
 The brief assumed an **Allwinner A13 (sun5i)** E-Ink reader. The factory
 firmware says otherwise: the image is a **Rockchip RKFW** package whose
 parameter block identifies the machine as **`rk29sdk` / `2929`** — a
-**Rockchip RK2918**, single-core ARM Cortex-A8, ARMv7-A, 128 MB RAM and
+**Rockchip RK29xx** (most likely RK2918), single-core ARM Cortex-A8, ARMv7-A,
+≥ 192 MiB of RAM and
 **NAND** flash. Everything downstream was re-based on that finding, and the
 `research/` tree explicitly separates teXet facts from PocketBook A13 facts
 so the two can never be silently mixed.
@@ -55,7 +69,7 @@ being verified on the device first.
 |---|---|---|
 | SoC | Rockchip RK2918 (`rk29sdk`, machine `2929`, `MACHINE_ID: 007`) | `CORROBORATED` |
 | CPU | Single ARM Cortex-A8, ARMv7-A, ~1 GHz | `CORROBORATED` |
-| RAM | 128 MB @ `0x60000000` | `CORROBORATED` |
+| RAM | base `0x60000000` `VERIFIED`; size **≥ 192 MiB** (likely 256 MiB), exact total `UNKNOWN` | `INFERRED` (strong) |
 | Storage | **NAND**, 10 `mtdparts` partitions | `VERIFIED` |
 | Kernel (factory) | Linux 2.6.32.27 + Android, `init=/init` | `VERIFIED` |
 | Console | `ttyS1`, 115200 8N1 | `VERIFIED` |
@@ -314,7 +328,7 @@ isolated in `goose/` and Rust remains the kernel language (ADR 0008).
 | The **RK2918 register map** differs from public documentation | Medium | High | Read `/proc/iomem` on the running device; keep the board package compile-only until then (ADR 0009) |
 | The `backup` partition scheme is **not** an A/B update system | Medium | Medium | Treat it as a data partition until proven otherwise; RAM-boot before any write |
 | The **NAND command set** is non-standard | Low–Medium | High | Identify the NAND part from the device's bootloader strings and the MTD partition list |
-| The 128 MB RAM figure is wrong | Low | High | Read the real size from the device's `/proc/meminfo`; the parameter block does not state it |
+| The DRAM total is still not exact | High | Medium | Read the real size from the device's `/proc/meminfo`; only the *lower bound* (≥ 192 MiB) is proven today |
 | Software AV1/H.264 becomes a **user expectation** | Medium | Medium | Keep the honest verdict visible in the product UI; offer server-side transcoding |
 | `unrar`/`unar` availability for reproducing the extraction | Low | Low | `tools/firmware-extract` is reproducible from the image; the archive extraction is documented |
 | Scope creep into a full OS before a vertical slice works | Medium | Medium | The roadmap keeps EPUB, fonts and tests ahead of any scheduler, VFS or IPC |

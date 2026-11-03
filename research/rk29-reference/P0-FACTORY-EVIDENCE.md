@@ -179,66 +179,66 @@ specifically, and the first pass's "RK2918 confirmed" was wrong.
 
 ## 3. Question 2 — RAM size and the `WAV_ADDR` contradiction
 
-### RAM: 128 MiB is `VERIFIED`, and it is right
+> **Updated 2026-10-31.** This section originally concluded that the board had
+> 128 MiB and that `WAV_ADDR` could not be a DRAM address. **Both were wrong**,
+> and both errors came from the same mistake: treating the `RKAF` template's
+> values as this board's values. The corrected resolution is below.
 
-`RKAF` `BEGIN RAM` states `base_addr=0x60000000` and **`size=128`** — the
-DRAM size in megabytes, in the same block that states the base address. The
-first pass had 128 MiB as merely `CORROBORATED`; it is now `VERIFIED` from the
-image itself.
+### The trap: the `RKAF` block is a *template*, not a board description
 
-The DRAM window for a 128 MiB part at base `0x60000000` is:
+The `RKAF` descriptor carries the **SDK template**, and its own
+`MACHINE_INFO` says so: `machine_model=rk2818sdk`, `machine_id=1616`, and a
+partition table that differs from the device's. `BEGIN RAM size=128` belongs
+to that template — it is the RK28xx-era reference board's DRAM size, not the
+teXet's.
 
-```
-0x60000000 .. 0x68000000      (128 MiB)
-```
+Confirmed independently against Rockchip's own tooling: `rkparameters` v6.1
+regenerates the factory parameter block byte-compatibly (`PARM` + u32 length
++ text) and emits the **identical** `MACHINE: 2929`, `MACHINE_ID: 007`,
+`ATAG: 0x60000800`, `KERNEL_IMG: 0x60408000` and `CHECK_MASK: 0x80` for
+*its own default reference board*. Those fields are **SDK constants**, and
+only `MACHINE_MODEL` is board-specific — and even that names an SDK, not a
+chip. See `research/rk29-reference/PARAMETER-BLOCK-VALIDATION.md`.
 
-### `WAV_ADDR = 0x6be00000` is **outside** that window
+### The device's DRAM: ≥ 192 MiB (a 256 MiB density)
 
-```
-0x6be00000 - 0x60000000 = 0xBE00000 = 199 229 440 bytes = 190 MiB
-```
+The decisive fact is device-side and comes from the factory kernel's board
+data: the platform resource **`"ebc buf"` = `0x6BE00000..0x6BEFFFFF`** (1 MiB),
+ioremapped by `rk29_ebc_probe` and parsed by the EBC driver as its waveform
+source. For that window to hold real data, DRAM must cover `0x6BF00000`, i.e.
+**≥ 192 MiB** — and the next commercial JEDEC density above 192 MiB is
+**256 MiB**. There is no `mem=` in the command line; the size reaches the
+kernel through the ATAG block from the bootloader.
 
-190 MiB into a 128 MiB DRAM is 62 MiB past the end. **The review's arithmetic
-is correct**, and the first pass listed `WAV_ADDR` without this caveat — that
-was an omission.
+| Item | Value | Confidence |
+|---|---|---|
+| DRAM base | `0x60000000` | `VERIFIED` (RKAF `BEGIN RAM` + kernel tree `rk29_iomap.h` `RK29_SDRAM_PHYS`) |
+| DRAM size, this board | **≥ 192 MiB (a 256 MiB density); exact total `UNKNOWN`** | `INFERRED` (strong) |
+| The `RKAF` `size=128` | the **SDK template's** value — not this board's | `VERIFIED` (same template section names `rk2818sdk` and a different partition table) |
 
-### So `WAV_ADDR` is not a DRAM address on this configuration
+### `WAV_ADDR = 0x6be00000` — RESOLVED
 
-The available readings, in order of likelihood:
+It is **the EBC waveform buffer base**, and it is a genuine device address —
+the very same address as the kernel's `"ebc buf"` platform resource. The
+bootloader populates it from NAND (`wav_addr = %x` in the decrypted
+`FlashBoot`).
 
-1. **It is a stale field.** The parameter block is produced by the SDK build
-   and copied between board configurations; `WAV_ADDR` is a *waveform/LUT
-   load address* template value that this board never uses.
-2. **It names an address in a different memory space.** Rockchip parts map
-   flash (and sometimes a dedicated EPD buffer/SRAM) into a CPU-visible
-   window outside DRAM. `0x6be00000` could be in such a window.
-3. **It is only meaningful with a larger DRAM**, i.e. the parameter block
-   came from a board with more RAM than this one has.
+The original "62 MiB past the end of a 128 MiB DRAM" contradiction was an
+artefact of trusting the template's 128 MiB. With the real size (≥ 192 MiB)
+the address lands comfortably inside DRAM, and the field is explained rather
+than merely present.
 
-The factory image does **not** contain enough information to choose between
-these. What it does contain is decisive evidence for the *conflict* itself,
-which is recorded in the evidence index.
-
-**This does not invalidate the parameter block.** `ATAG = 0x60000800` appears
-in *both* documents and agrees, and `base_addr = 0x60000000` agrees too, so
-the block is demonstrably about this machine. One field in it does not fit.
+**This is the strongest available confirmation that `WAV_ADDR` is meaningful
+on this board** — it is the one parameter that the newer SDK tool added
+precisely because the E-Ink path needs it.
 
 ### The kernel address also differs between the two documents
 
-| Field | `PARMw` | `RKAF` | Agree? |
+| Field | `PARMw` | `RKAF` | Note |
 |---|---|---|---|
-| ATAG | `0x60000800` | `0x60000800` | ✅ |
-| DRAM base | (`0x60000000` implied) | `0x60000000` | ✅ |
-| Kernel | `KERNEL_IMG = 0x60408000` | `krnl_addr = 0x60008000` | ❌ |
-| RAM size | — | `128` | — |
-| Storage driver | `rk29xxnand` | `rk28xxnand` | ❌ |
-
-`0x60008000` is 32 KiB into DRAM — immediately after the ATAG block, which is
-where an early-boot loader would place the kernel. `0x60408000` is 4 MiB in.
-Both are plausible for different boot stages; the image alone does not say
-which stage `KERNEL_IMG` describes.
-
----
+| ATAG | `0x60000800` | `0x60000800` | agree — but both are SDK constants |
+| Kernel | `KERNEL_IMG = 0x60408000` | `krnl_addr = 0x60008000` | two candidates; `0x60408000` matches where the kernel is actually loaded in the factory image |
+| RAM size | — | `128` | template value, **not** this board's |
 
 ## 4. Consequence: the physical storage type is `UNKNOWN`
 
@@ -291,21 +291,21 @@ the SDK lineage.
 
 | Claim | Before | After |
 |---|---|---|
-| SoC | "RK2918, `CORROBORATED`" / "RK2918 confirmed" | **RK29xx generation, board model `rk29sdk`** `VERIFIED`; **RK2918** `INFERRED` pending a chip id |
-| RAM | 128 MiB `CORROBORATED` | 128 MiB `VERIFIED` (`RKAF` `size=128`), base `0x60000000` `VERIFIED` |
-| `WAV_ADDR` | listed as a plain fact | `0x6be00000` `VERIFIED` as a value, **flagged as lying outside the 128 MiB DRAM window** — interpretation `UNKNOWN` |
-| Storage | "NAND flash `VERIFIED`" | NAND-style MTD storage `VERIFIED`; **physical part `UNKNOWN`** (two conflicting `mtd_id` strings) |
-| Partition map | "the partition map" | **two** partition tables: the device's (`PARMw`) and the SDK template's (`RKAF`) |
-| `mtdparts=rk29xxnand` | treated as proof of NAND | driver-family name, not physical proof |
-
----
+| SoC | "RK2918, `CORROBORATED`" / "RK2918 confirmed" | **RK29xx generation, board model `rk29sdk`** `VERIFIED`; **RK2918** `INFERRED` pending a chip id (`E-002`, `E-002b`) |
+| `MACHINE: 2929` | treated as part-level evidence | **SDK constant** — the vendor's own tool emits it for its default board (`E-053`) |
+| `ATAG`, `KERNEL_IMG`, `CHECK_MASK`, `MACHINE_ID`, `MANUFACTURER`, `MAGIC` | listed as device facts | **SDK constants** (`E-053`) |
+| DRAM size | 128 MiB `VERIFIED` (from `RKAF`) | **≥ 192 MiB, likely 256 MiB**, `INFERRED` (strong); the 128 MiB was the template's (`E-029b`) |
+| `WAV_ADDR` | listed as a plain fact | **RESOLVED** — the EBC waveform buffer at `0x6BE00000..0x6BEFFFFF`, a genuine device address (`E-024`) |
+| `COMBINATION_KEY` | recorded as set | **commented out — not set** (`E-026`) |
+| Storage | "NAND flash `VERIFIED`" | NAND-style MTD storage `VERIFIED`; **physical part `UNKNOWN`** (two conflicting `mtd_id` strings, `E-008b`) |
+| Partition map | "the partition map" | **two** tables: the device's (`PARMw`) and the SDK template's (`RKAF`), and the device's is **reproduced by the vendor tool** (`E-008c`, `E-054`) |
 
 ## 7. Open items this pass could not close
 
 | Item | Why it is open |
 |---|---|
-| Hardware chip id | Not in the image; needs the device or an authoritative chip-code table. |
-| Meaning of `WAV_ADDR` | Contradicted by the DRAM size; three readings remain open. |
+| Hardware chip id | **Narrowed to the family** (`emSupportChip = 0x50` = `RK29_DEVICE`, no sub-chip selector). The part itself still needs the device or a chip-code table. |
+| Meaning of `WAV_ADDR` | **CLOSED** — it is the EBC waveform buffer (`0x6BE00000..0x6BEFFFFF`). |
 | Which `KERNEL_IMG` stage it describes | Two candidate addresses, no discriminator in the image. |
 | Physical NAND part | Both `mtd_id` strings name driver families only. |
 | `rk2818sdk` vs `rk29sdk` | Needs the chip-code mapping — see `research/rk29-reference/RK29-CHIP-IDENTIFICATION.md`. |

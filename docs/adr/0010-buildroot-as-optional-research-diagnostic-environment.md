@@ -40,7 +40,7 @@ Negative / cost:
 
 1. Buildroot as the product. Rejected: it would make Linux the shipping
    runtime and turn the bare-metal work into a prototype (ADR-0001), while
-   still paying the Linux boot cost on 128 MiB.
+   still paying the Linux boot cost on a ~192–256 MiB board.
 2. No Buildroot at all, probe in pure bare metal. Rejected: Linux saves
    time when resolving unknown registers (Q-002, Q-003) because the factory
    Android drivers are already wired to them. We use it as a tool, then

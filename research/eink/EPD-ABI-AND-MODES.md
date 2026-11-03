@@ -264,13 +264,14 @@ waveform file:
 +13: version digit A          (used ×100)
 +15: version digit B          (used ×10)
 +17: checksum byte            (100*A + 10*B + (b17 − K) == 0x65, K = 0x14D0
-                               as decoded; exact constant re-derive before
-                               writing a parser — see open items)
+                               — the constant is RE-DERIVED from the raw
+                               instruction encodings, see §7.1a)
 ```
 
 i.e. a `"rkf:v…"` version header with a decimal checksum — the same
 version-string convention as `Loader DDR Init Version 2.06` in the DDR blob.
-`VERIFIED` as a byte-check sequence; the exact checksum constant is flagged.
+`VERIFIED` as a byte-check sequence, **and the constant is now re-derived**
+from the instruction encodings rather than quoted (see §7.1a).
 
 ### 7.2 Per-mode temperature tables and records
 
@@ -368,7 +369,7 @@ mode are partially recovered (§5) and constitute the continuing work.
 | Item | Method |
 |---|---|
 | Semantic names of modes 0–12 | **Partially closed 2026-11-02 (R1)** — see `research/eink/ALREADER-EINK-STACK.md`: the shipping reader (AlReader via the Onyx EPD SDK, profile `EINK_TEXET176`) selects between full / partial / A2 / auto — the four families the kernel dispatch suggests. Per-id ordinals still need `framework.jar` from the device (`BLOCKED_HARDWARE` — the class is not in the update image). |
-| Exact checksum constant of the `rkf:v` header | Re-derive the two `sub` immediates from the raw instruction encodings at `epd_lut_from_spi_init` — `c05a110c: sub r3, r3, #0x14C0` (imm12 `0x3D5` = rot 3, imm `0x53`, i.e. `0x53 ror 26`) and `c05a1114: sub r3, r3, #0x10` — total `0x14D0`. |
+| ~~Exact checksum constant of the `rkf:v` header~~ **CLOSED 2026-11-03:** **re-derived** from the raw instruction encodings by `tools/kernel-recover/derive_lut_checksum.py` — `0xE2433D53` = A32 `SUB (immediate)`, imm12 field **`0xD53`** (rotate_imm=13, imm8=0x53) → `0x53 ROR 26 = 0x14C0`; `0xE2433010` → `0x10`; total **K = 0x14D0**. *(The earlier note said the imm12 field was `0x3D5`; that was a nibble-order slip — the field is `0xD53`, rotate_imm in the high nibble. The value `0x14D0` was correct.)* |
 | Full bit meanings of `REG 0x04/0x08/0x0C..0x38` | Finish the per-function annotation of `ebc_panel_scan_set`, `ebc_win_dsp_set`, `set_epd_info` register-init block; cross-check against the RK2918 datasheet EPD chapter. |
 | ~~`zip_decode` algorithm~~ **CLOSED 2026-11-02 (R1):** byte-level static Huffman; full recovery with Unicorn cross-validation in `research/eink/VENDOR-LUT-CODEC.md`, Python reference in `tools/kernel-recover/zip_ref.py`, Rust decoder in `crates/platform-rk29/src/lutcodec.rs` (tested against reference vectors). |
 | Userspace `requestEpdMode` call sites | **Partially closed 2026-11-02 (R1)** — the native surface is `requestEpdMode(int)` + `setA2Region(Region)` + `setUpdateRegion(Region)` (`ALREADER-EINK-STACK.md` §2). Exact ioctl integers stay `UNKNOWN`: the carrying ELFs have destroyed section headers and a truncated PT_DYNAMIC (anti-RE), and the reflection target `android.hardware.EpdController` is not in the image. Device-day method: pull `/system/framework` + `/system/lib` from the running device. |
@@ -389,3 +390,20 @@ mode are partially recovered (§5) and constitute the continuing work.
   the recovered `System.map`).
 * Onyx comparison: `research/rk29-reference/REFERENCE-MINING.md` §B.
 * Datasheet chapter summary: `research/rk29-reference/RK2918-EPD-CONTROLLER.md`.
+
+---
+
+## Corroboration from the artefacts (independent pass, 2026-11-03)
+
+A second, independent pass over the **same** artefacts reached the same
+ioctl codes and the same mode range from a different direction:
+
+* `research/eink/EPD-ABI-FROM-ARTIFACTS.md` — the raw-word command numbers
+  recovered from the carved binaries.
+* `research/eink/EPD-MODE-ENUMERATION.md` — the mode enumeration and the
+  `epd.rk29board.so` helper surface.
+
+Both passes agree on: commands `0x7000`–`0x7003`, **raw words rather than
+`_IOC`-encoded request codes**, the `/dev/ebc` character device, and kernel
+modes `0..12`. The semantics of the individual modes remain `UNKNOWN` in both
+passes — the mode *numbers* are recovered, their *meanings* are not.

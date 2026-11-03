@@ -21,7 +21,9 @@ driver's ABI/modes/registers/waveform container are recovered from the
 factory kernel (symbol-accurate), the `WAV_ADDR` and DRAM-size questions are
 resolved, and the verified-only `texet-platform-rk29` HAL exists with a host
 simulation backend. The compositor now carries the hardware's mechanism
-vocabulary and a waveform-structure-derived ghosting model. The remaining
+vocabulary and a *structurally* waveform-derived ghosting model (the shape is
+derived; the calibration constants are still hand-tuned — the real per-mode phase
+counts live in the waveform blob, which is not on the device). The remaining
 hardware-shaped unknowns (per-mode semantic names, waveform contents, exact
 DRAM size, NAND part) are listed with closing methods in
 `research/eink/EPD-ABI-AND-MODES.md` §9.
@@ -69,10 +71,10 @@ against the image and **both were real**:
 2. **The SoC is identified at family level, not at part level.** The loader
    header's `emSupportChip` is `0x50` = `RK29_DEVICE` — RK29xx, with no
    sub-chip selector. "RK2918" is now `INFERRED`, not `CORROBORATED`.
-3. **The RAM figure is now stronger, not weaker**: 128 MiB at `0x60000000` is
-   `VERIFIED` (`BEGIN RAM size=128`), which makes the review's `WAV_ADDR`
-   arithmetic decisive — `0x6be00000` is 62 MiB *past* the end of DRAM, so it
-   cannot be a DRAM address on this configuration.
+3. **The RAM figure was traced to its source and corrected**: the `RKAF`
+   `BEGIN RAM size=128` is the SDK *template's* value, not this board's. The
+   board's DRAM must cover `0x6BF00000` (the kernel's `"ebc buf"` waveform
+   resource at `0x6BE00000..0x6BEFFFFF`), i.e. **≥ 192 MiB, likely 256 MiB**.
    *(Superseded 2026-10-31: the 128 MiB turned out to be the RKAF template's
    value, and `WAV_ADDR` is the EBC waveform buffer — see §2b.)*
 4. **The physical NAND part is `UNKNOWN`**: the image carries both
@@ -80,6 +82,76 @@ against the image and **both were real**:
    names, not a part number.
 
 Details: `research/rk29-reference/P0-FACTORY-EVIDENCE.md`.
+
+## 2d. Session of 2026-11-03 — vendor-tooling validation and a device that would not appear
+
+The owner reported the physical teXet **connected**. It never appeared on the
+bus. Everything below was achieved without it, and every claim is
+independently sourced.
+
+### The device did not enumerate
+
+| Path | Result |
+|---|---|
+| `ioreg -p IOUSB` (root) | one device only: `Netac MobileDataStar` (VID `0x0DD8`, PID `0x0562`) — the **Netac SSD's own bridge**, not the e-reader |
+| `adb devices` | empty |
+| `diskutil list` | only the internal disk, the Netac SSD and the iOS simulator image |
+| `/dev/tty.usb*`, `/dev/cu.usb*` | none — no USB-serial adapter either |
+| LAN sweep `192.168.1.0/24` | live hosts were the router, this Mac and two unidentified randomised-MAC hosts (`.35`, `.43`) that answer neither ping nor any common port |
+| mDNS / Bonjour | no services advertised |
+
+Most likely a **charge-only cable** or a device that is not powered/enumerating.
+A watcher (`/tmp/usbwatch.log`) polls the bus every 20 s. **Nothing was
+written to any device, and no flash operation was attempted.**
+
+### What the vendor tooling proved
+
+The host already had **Rockchip `rockchip-tools` v6.1**
+(`rkparameters`, `rkparametersblock`, `rkflashtool`, `rkcrc`, …). Used as an
+oracle, they settled several open questions:
+
+1. **The parameter block is byte-compatible with Rockchip's own output** —
+   `"PARM"` + a u32 little-endian length + the text body. The image declares
+   631 bytes and its content matches. The extractor now validates this.
+2. **`MACHINE: 2929` is an SDK constant, not a part number.** The tool emits
+   the identical `MACHINE`, `MACHINE_ID`, `ATAG`, `KERNEL_IMG` and
+   `CHECK_MASK` for *its own default reference board*. Only `MACHINE_MODEL` is
+   board-specific, and even that names an SDK. This is independent
+   confirmation of the chip-id verdict.
+3. **The partition map is the vendor tool's own output** — `rkparameters`
+   renders exactly the `mtdparts` string the factory image carries.
+4. **`COMBINATION_KEY` is commented out** in the factory block — it is
+   **not set**. The extractor now distinguishes disabled fields from active
+   ones; reading a disabled field as a fact was a real defect.
+5. The `RKAF` package descriptor at `0x2ae40` is parsed and emitted as
+   `RKAF.json`.
+
+Full comparison: `research/rk29-reference/PARAMETER-BLOCK-VALIDATION.md`.
+
+### Tooling fixes made here
+
+* `tools/firmware-extract/extract_firmware.py` — parses the `RKAF` block;
+  honours `#` comments; validates the self-describing length field; keeps
+  disabled fields out of the key/value list.
+* `scripts/gate.sh` — the empty-array expansion `"${WORKSPACE_ARGS[@]}"`
+  under `set -u` is an *unbound variable* error on bash 3.2 (macOS) and
+  bash < 4.4, so the gate aborted before the build stage. Fixed with the
+  portable `${arr[@]+"${arr[@]}"}` idiom; the gate now runs to completion on
+  macOS and reports **ALL CHECKS PASSED**.
+
+### EPD ioctl ABI — independently corroborated
+
+A separate artefact pass (the vendor APK plus the carved ELFs) recovered the
+same result as the disassembly pass: commands **`0x7000`** get empty buffer,
+**`0x7001`** submit update (blocks when the mode field is 8), **`0x7002`** read
+LUT state (bit-inverted), **`0x7003`** current buffer info — **raw words, not
+`_IOC`-encoded** — on **`/dev/ebc`**, with kernel modes `0..12`. The new
+finding the earlier pass had not connected: **`epd.rk29board.so`**
+(`elf_124..126`) exposes `GET_EBC_BUFFER` / `SET_EBC_SEND_BUFFER` over
+`/dev/ebc` + `/dev/graphics/fb0`, so the userspace surface sits on the same
+node the kernel driver serves.
+
+---
 
 ## 3. Completed work
 
@@ -182,6 +254,11 @@ context is required. The detailed next-mission brief is
 
 | Task | Owner | State |
 |---|---|---|
+| **MISSION-002** (P0→P4) | other session | **complete** — committed `d608426`, tag `v0.2.0`; EBC driver reconstructed, `crates/platform-rk29/` added, EPUB support |
+| CI / gate plumbing | other session | GitHub Actions + Jenkinsfile + `scripts/gate.sh` |
+| Independent audit of MISSION-002 | verifier | **done** — `docs/audit/AUDIT-002.md`: PASS on all 12 criteria, 0 Critical / 5 Major / 5 Minor. All 5 Major findings fixed (ghosting claim corrected, `WAV_ADDR` contradiction retracted, 128 MiB claims corrected across 16 documents, `mode.rs` mask prose corrected, LUT checksum constant re-derived from the raw encodings). |
+| Vendor-tooling validation of the parameter block | lead | done — `research/rk29-reference/PARAMETER-BLOCK-VALIDATION.md` |
+| Device bring-up attempt (USB + LAN) | lead | **blocked**: the device does not enumerate on USB and is not on the LAN |
 | A07 redo — VPU / AV1 feasibility | worker | done (`research/media/`) |
 | Architecture / ADR / development docs | worker | done |
 | Hardware / research doc consolidation | worker | done |

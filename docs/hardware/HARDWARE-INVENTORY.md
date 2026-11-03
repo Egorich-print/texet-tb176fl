@@ -24,7 +24,7 @@ Image-derived claims cite `SRC-IMG` (sha256 `1804e8b4…884665c`) or offset.
 | SoC | **Rockchip RK29xx generation**, board model `rk29sdk` | VERIFIED | `MACHINE_MODEL=rk29sdk`, `MACHINE=2929` (PARMw @ 0x57640) + `RKAF` descriptor @ 0x2ae40, loader `RK29xxLoader(L)_V2.37.bin` (E-002) |
 | Physical part | most likely **RK2918** | INFERRED | machine id only; SDK template says `rk2818sdk`; needs a hardware chip id (E-002b) |
 | CPU | ARM Cortex-A8, ARMv7-A (single core) | CORROBORATED | RK2918 profile (E-009); `rk29_cpufreq` symbols; kernel string `CPU architecture` (HARDWARE-INVENTORY) |
-| RAM | **128 MiB** @ physical base `0x60000000` | **VERIFIED** | `RKAF` descriptor `BEGIN RAM`: `base_addr=0x60000000`, `size=128` (E-029, E-029b); window `0x60000000..0x68000000` |
+| RAM | **≥ 192 MiB** (likely a 256 MiB part; exact total `UNKNOWN`) @ physical base `0x60000000` | `INFERRED` (strong) | base `VERIFIED` (`RKAF` `base_addr=0x60000000`, kernel tree `RK29_SDRAM_PHYS`); size: the kernel's `"ebc buf"` resource at `0x6BE00000..0x6BEFFFFF` requires DRAM ≥ `0x6BF00000` (E-029, E-029b) |
 | RAM (ATAGS) | ATAG block `0x60000800`; kernel load `0x60408000` | VERIFIED | `PARMw` at SRC-IMG offset `0x57640` (E-022, E-023) |
 | Waveform/LUT | `WAV_ADDR = 0x6be00000` | VERIFIED | `PARMw` (E-024); contents UNKNOWN until read from device |
 | Internal storage | NAND-style MTD storage | VERIFIED | `mtdparts=rk29xxnand:` cmdline (E-008) |

@@ -282,8 +282,9 @@ corrected facts, the references and the acceptance criteria). Summary:
   controller, GPIO, I2C, SPI, PWM, ADC, **EBC/EPD**, VPU, USB, SDMMC — every
   entry sourced and labelled. Do not copy addresses from a different SoC.
 * Resolve the physical NAND, or state that it stays `UNKNOWN`.
-* Reconcile `WAV_ADDR = 0x6be00000`: which memory space is it in, given it is
-  above a 128 MiB DRAM?
+* ~~Reconcile `WAV_ADDR = 0x6be00000`~~ — **RESOLVED**: it is the EBC
+  waveform buffer at `0x6BE00000..0x6BEFFFFF`, and the board's DRAM is
+  ≥ 192 MiB (the `RKAF` `size=128` is the SDK template's value).
 
 ### P1 — Deep EPD reconstruction (the core)
 
@@ -317,9 +318,10 @@ corrected facts, the references and the acceptance criteria). Summary:
   hardware's real modes — in particular the datasheet's distinction between
   **direct/LUT** and **full/differential**, and **single-phase vs
   multi-phase** waveforms.
-* Replace the hand-tuned ghosting coefficients with a model derived from the
-  recovered waveform data. Keep the existing pinning test so the change stays
-  explicit.
+* The ghosting model's *shape* is already waveform-derived (`floor + span /
+  phases`). What remains is the **calibration**: the per-mode phase counts live in
+  the waveform blob, which is not on the device. Re-pin the existing pinning
+  test when they arrive.
 * Keep scheduler *policy* (when to force a full refresh) separate from
   *mechanism* (which waveform the panel accepts).
 * Golden-frame tests over the real waveform set.

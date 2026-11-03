@@ -86,11 +86,20 @@ impl WaveformHeader {
     /// Parses the header from the start of a waveform blob.
     ///
     /// Returns `None` if the blob is too short or the `rkf:v` magic is
-    /// missing. The checksum is *not* enforced here: the recovered rule is
-    /// `100·A + 10·B + (C − 0x14D0) == 0x65` (i.e. `100·A + 10·B + C ==
-    /// 5429`), which has multiple byte solutions and whose intended
-    /// encoding needs the real blob to pin down
-    /// (`research/eink/EPD-ABI-AND-MODES.md` §9).
+    /// missing.
+    ///
+    /// The checksum is *not* enforced here. The rule is
+    /// `100·A + 10·B + (C − 0x14D0) == 0x65` (i.e. `100·A + 10·B + C == 5429`).
+    /// The constant `0x14D0` was **re-derived from the raw instruction
+    /// encodings** (`tools/kernel-recover/derive_lut_checksum.py`): the two
+    /// `sub r3, r3, #imm` instructions in `epd_lut_from_spi_init` contribute
+    /// `0x14C0` (`0x53 ROR 26`) and `0x10`.
+    ///
+    /// What is still open is which *bytes* carry `A`, `B` and `C`: the rule
+    /// has multiple byte solutions, and the loader's copy step is what maps
+    /// the stack slots onto the file offsets. The waveform blob is not in the
+    /// factory update image, so pinning that mapping needs the device
+    /// (`research/eink/EPD-ABI-AND-MODES.md` §7.1a, §9).
     pub fn parse(blob: &[u8]) -> Option<Self> {
         if blob.len() < 0x12 {
             return None;

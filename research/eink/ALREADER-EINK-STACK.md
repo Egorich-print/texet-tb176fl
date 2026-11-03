@@ -80,3 +80,31 @@ away. `BLOCKED_HARDWARE` (image-side).
 * The region setters (`setA2Region`, `setUpdateRegion`) should be exposed by
   our compositor backend the same way — they already are, functionally
   (window fields in the submit ioctl).
+
+---
+
+## Addendum (2026-11-03): the `epd.rk29board.so` helper
+
+An artefact pass over the carved binaries found a board-specific native
+helper that the earlier pass had not connected to the EBC device:
+
+* `elf_124` / `elf_125` / `elf_126` — **`epd.rk29board.so`**, the
+  Rockchip board helper for this platform.
+* It exposes **`GET_EBC_BUFFER`** and **`SET_EBC_SEND_BUFFER`** and talks to
+  **`/dev/ebc`** together with **`/dev/graphics/fb0`** — i.e. the userspace
+  side of the same character device the kernel's `ebc_io_ctl` serves.
+* That closes one link in the chain: the userspace surface
+  (`requestEpdMode` + the region setters) is not a private SurfaceFlinger
+  convention — it sits on the same `/dev/ebc` node the kernel driver exposes.
+
+**Still `UNKNOWN`:** the mapping from the helpers to the raw command numbers
+`0x7000`–`0x7003`. The helpers take a descriptor, not a command word, so the
+correspondence has to be established from the call sites.
+
+**Also confirmed:** the vendor **APK carries no native libraries and no LUT
+blob**. The `EPDMode`/`UpdateMode`/`EINK_WAVEFORM_MODE` vocabulary above
+comes entirely from the DEX string tables; the waveform data is not in the
+APK.
+
+See `research/eink/EPD-ABI-FROM-ARTIFACTS.md` and
+`research/eink/EPD-MODE-ENUMERATION.md`.

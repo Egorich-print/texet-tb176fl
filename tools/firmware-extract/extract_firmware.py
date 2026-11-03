@@ -99,14 +99,37 @@ def parse_parameter_block(mm: mmap.mmap) -> tuple[dict[str, str], int] | None:
     off = mm.find(SIG_PARW)
     if off < 0:
         return None
-    window = mm[off:off + 0x400]
+    # The block is self-describing: "PARM" + u32 little-endian length, and
+    # the text body follows. Parsing from the declared length avoids both
+    # swallowing the first field with the magic prefix and reading past the
+    # end of the block.
+    declared = struct.unpack_from("<I", mm, off + 4)[0]
+    body_off = off + 8
+    body_len = declared if 0 < declared <= 0x10000 else 0x400
+    window = mm[body_off:body_off + body_len]
     # The block mixes 4-byte-length-prefixed lines; decode tolerantly by
     # scanning for "KEY:VALUE" pairs directly.
     params: dict[str, str] = {}
-    for m in re.finditer(rb"([A-Z_][A-Z0-9_]{1,30}):\s*([^\x00\r\n]{1,600})", window):
+    commented: list[str] = []
+    for raw in window.split(b"\r\n"):
+        line = raw.strip()
+        if not line:
+            continue
+        # Rockchip parameter blocks use '#' to disable a field. A commented
+        # field is NOT set -- recording it as active would invent a fact.
+        if line.startswith(b"#"):
+            name = line[1:].split(b":", 1)[0].decode("ascii", "replace").strip()
+            if name:
+                commented.append(name)
+            continue
+        m = re.match(rb"([A-Z_][A-Z0-9_]{1,30}):\s*([^\x00\r\n]{1,600})", line)
+        if not m:
+            continue
         key = m.group(1).decode()
         val = m.group(2).decode("ascii", "replace").strip()
         params.setdefault(key, val)
+    params["__commented__"] = ",".join(commented)
+    params["__declared_length__"] = str(declared)
     return params, off
 
 
@@ -384,8 +407,18 @@ def main() -> int:
         boot = parse_boot_entry(mm)
         rkaf = parse_rkaf(mm)
         param = parse_parameter_block(mm)
-        params = param[0] if param else {}
+        params = dict(param[0]) if param else {}
         param_off = param[1] if param else None
+        commented_fields = [
+            f for f in params.pop("__commented__", "").split(",") if f
+        ]
+        # The block is self-describing: "PARM" + u32 little-endian length.
+        param_len = None
+        param_len_ok = None
+        if param_off is not None and param_off + 8 <= len(mm):
+            param_len = struct.unpack_from("<I", mm, param_off + 4)[0]
+            body = mm[param_off + 8:param_off + 8 + param_len]
+            param_len_ok = b"CMDLINE" in body or b"FIRMWARE_VER" in body
         parts = parse_mtdparts(params)
 
         # --- kernel(s) ---
@@ -503,7 +536,13 @@ def main() -> int:
                 out.write(f"# image offset: 0x{param_off:x}\n")
                 out.write(f"# image sha256: {src_sha}\n\n")
                 for k, v in params.items():
+                    if k.startswith("__"):
+                        continue
                     out.write(f"{k}={v}\n")
+                if commented_fields:
+                    out.write("# commented out in the factory block (not set):\n")
+                    for f in commented_fields:
+                        out.write(f"#   {f}\n")
             entries.append(Entry(kind="parameter-block", offset=param_off,
                                  length=0x400, sha256="", path="parameter.txt",
                                  detail={"keys": sorted(params)}))
@@ -535,7 +574,13 @@ def main() -> int:
                 out.write(f"| {i} | {p['name']} | {size_txt} | `{p['size_sectors_hex']}` "
                           f"| {p['offset_sectors']} | `{p['offset_sectors_hex']}` |\n")
             out.write("\n## Combination key\n\n")
-            out.write(f"`{params.get('COMBINATION_KEY', '(not found)')}`\n")
+            if "COMBINATION_KEY" in commented_fields:
+                out.write(
+                    "`COMBINATION_KEY` is **commented out** in the factory block "
+                    "(`#COMBINATION_KEY:0,6,A,1,0`) - it is **not set** on this board.\n"
+                )
+            else:
+                out.write(f"`{params.get('COMBINATION_KEY', '(not set)')}`\n")
 
         if rkaf:
             with open(os.path.join(args.outdir, "RKAF.json"), "w", encoding="utf-8") as out:
@@ -558,7 +603,10 @@ def main() -> int:
             "rkaf_package_descriptor": rkaf,
             "parameter_block": {
                 "offset": param_off,
+                "declared_length": param_len,
+                "length_field_plausible": param_len_ok,
                 "params": params,
+                "commented_out_fields": commented_fields,
                 "partitions": parts,
             },
             "kernels": kernels,
@@ -579,7 +627,8 @@ def main() -> int:
             print(f"rkaf machine_info  : {mi}")
             print(f"rkaf ram           : {ram}")
             print(f"rkaf mtd_id        : {rkaf.get('mtd_id')}  loader={rkaf.get('loader_file')}")
-        print(f"parameter block    : 0x{param_off:x} ({len(params)} keys)")
+        print(f"parameter block    : 0x{param_off:x} len_field={param_len} plausible={param_len_ok}")
+        print(f"  commented out    : {', '.join(commented_fields) or '(none)'}")
         print(f"partitions         : {len(parts)}")
         print(f"kernel banners     : {len(kernels)}")
         print(f"gzip streams       : {len(gzips)}")

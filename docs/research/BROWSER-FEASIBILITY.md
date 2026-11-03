@@ -2,7 +2,7 @@
 
 Consolidates `research/browser/BROWSER-FEASIBILITY.md`, `CRATE-EVALUATION.md`,
 `REMOTE-RENDERING-PROTOCOL.md`, `KOREADER-COMPARISON.md`, plus measured media costs
-(VIDEO-BENCHMARK.md) and device RAM (128 MiB, E-029).
+(VIDEO-BENCHMARK.md) and device RAM (≥ 192 MiB, likely 256 MiB — E-029b).
 
 ## Recommendation (unchanged)
 
@@ -40,10 +40,11 @@ full-browser) rejected.** Do not build a general web browser on the device.
 - Offline: server-side cache for EPUB; air-gap fallback to B.
 - Privacy trade-off: server sees visited URLs; user-controlled server mitigates.
 
-## RAM budget (teXet device, 128 MiB total — do NOT claim 512 MB)
+## RAM budget (teXet device, ≥ 192 MiB and likely 256 MiB — do NOT claim 512 MB)
 
-RK29xx-class DDR per some references is ~512 MiB; THIS device has 128 MiB (VERIFIED base 0x60000000,
-size plausible but only corroborated — treat 128 MiB as the conservative figure).
+RK29xx-class DDR per some references is ~512 MiB; THIS device's DRAM is at least
+192 MiB and most likely a 256 MiB part (base 0x60000000 is VERIFIED; the exact
+total is UNKNOWN — budget against 192 MiB as the conservative figure).
 Assumed OS/runtime ~120 MiB; app usable ~196–256 MiB budgeting uncertainty;
 **browser app ≤ 96 MiB peak**:
 - tile cache 40 MiB

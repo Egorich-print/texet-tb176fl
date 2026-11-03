@@ -8,9 +8,9 @@
 //!
 //! # The ghosting model is structural, not physical
 //!
-//! Since MISSION-002 P1, the residue is derived from the *recovered
-//! waveform structure* rather than three independent magic numbers: the
-//! factory driver decomposes every waveform into `phases × 16 grey levels`,
+//! The *shape* of the model was derived from the recovered waveform
+//! structure rather than three independent magic numbers: the factory
+//! driver decomposes every waveform into `phases × 16 grey levels`,
 //! and the model makes the surviving residual fall off with the phase
 //! count — `residue = floor + span / phases`. The two calibration constants
 //! are the old measured points: `floor` is what a full refresh leaves

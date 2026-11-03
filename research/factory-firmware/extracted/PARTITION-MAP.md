@@ -44,4 +44,4 @@ console=ttyS1,115200n8n androidboot.console=ttyS1 init=/init initrd=0x62000000,0
 
 ## Combination key
 
-`0,6,A,1,0`
+`COMBINATION_KEY` is **commented out** in the factory block (`#COMBINATION_KEY:0,6,A,1,0`) - it is **not set** on this board.

@@ -37,8 +37,9 @@ regress them.
 | SoC is **Rockchip RK29xx generation**, board model `rk29sdk` | `VERIFIED` | `PARMw` block @ `0x57640` **and** `RKAF` descriptor @ `0x2ae40` |
 | The loader's `emSupportChip` = `0x50` = `RK29_DEVICE` — the **family**, no sub-chip selector | `VERIFIED` | `BOOTf` header @ `0x66`, field at byte +21 |
 | The physical part is most likely **RK2918** | `INFERRED` (medium) | RK2818/RK2918 are the same silicon under two names; needs a hardware chip id |
-| DRAM **128 MiB** @ `0x60000000` | `VERIFIED` | `RKAF` `BEGIN RAM`: `base_addr=0x60000000`, `size=128` → window `0x60000000..0x68000000` |
-| `WAV_ADDR = 0x6be00000` lies **62 MiB past the end of DRAM** | `VERIFIED` as a value; interpretation `UNKNOWN` | 190 MiB into a 128 MiB part |
+| DRAM base `0x60000000` | `VERIFIED` | `RKAF` `BEGIN RAM` `base_addr=0x60000000`; kernel tree `RK29_SDRAM_PHYS` |
+| DRAM size | **≥ 192 MiB** (likely 256 MiB; exact total `UNKNOWN`) | `INFERRED` (strong) | the kernel's `"ebc buf"` resource at `0x6BE00000..0x6BEFFFFF` requires DRAM ≥ `0x6BF00000`. The `RKAF` `size=128` is the SDK *template's* value, not this board's |
+| `WAV_ADDR = 0x6be00000` | **RESOLVED** — the EBC waveform buffer base (`0x6BE00000..0x6BEFFFFF`), a genuine device address | `VERIFIED` |
 | Storage is NAND-style MTD; the **physical part is `UNKNOWN`** | `VERIFIED` / `UNKNOWN` | the image carries both `mtd_id=rk28xxnand` and `mtdparts=rk29xxnand` — driver families, not parts |
 | There are **two** partition tables: the device's (`PARMw`) and the SDK template's (`RKAF`, `rk2818sdk`) | `VERIFIED` | `research/rk29-reference/P0-FACTORY-EVIDENCE.md` |
 | E-Ink interface: `/dev/graphics/fb0` + `requestEpdMode(int)` ioctl; partial-write path; frontlight via sysfs LED | `VERIFIED` | carved Android ELFs |
@@ -84,8 +85,10 @@ Use these; they are the highest-value public sources for this device class.
    * the kernel's `mach-rk29` / cpufreq / clock strings for part-specific evidence;
    * the `machine_id` values (`007` in the package header, `1616` in the SDK template) — find the authoritative mapping.
    * **Deliverable:** `research/rk29-reference/RK29-CHIP-IDENTIFICATION.md` extended with the final verdict: which part, on what evidence, with what residual uncertainty.
-2. **DRAM size and address map.** Reconcile the **128 MiB** figure from `RKAF` with the datasheet's "up to 1 GB per rank × 2" and with `WAV_ADDR = 0x6be00000`:
-   * is 128 MiB the *configured* size while the part supports more? (Most likely. Say so, with evidence.)
+2. **DRAM size and address map.** ~~Reconcile the 128 MiB figure from `RKAF`~~ —
+   **DONE**: the `size=128` is the SDK template's value; the board's DRAM is
+   ≥ 192 MiB (likely 256 MiB), pinned by the kernel's `"ebc buf"` resource.
+   Remaining: the exact total, which needs the device.
    * what address space is `0x6be00000` in, given it is above DRAM?
    * **Deliverable:** `research/rk29-reference/RK2918-MEMORY-MAP.md` — the full map with every region labelled `VERIFIED` / `INFERRED` / `UNKNOWN`, including the RAM window, the ATAG/kernel addresses, the EPD/LUT window and whatever else the datasheet and tree establish.
 3. **Storage.** Determine the physical NAND from the kernel's NAND driver: the geometry tables, the `mtd_id` handling and the bootloader's NAND init in the RK2918 tree, cross-checked against the image. **Deliverable:** the NAND part/geometry with evidence, or an explicit statement that it stays `UNKNOWN`.
@@ -164,7 +167,7 @@ Keep the research branches; they must not block the kernel. No new engineering t
 | 5 | The waveform/LUT format is documented well enough to write a parser, and the waveform-selection rule is stated. |
 | 6 | `crates/platform-rk29/` exists, is `no_std`, has zero third-party dependencies, and contains **no** unverified address. |
 | 7 | The HAL is exercisable on the host through a simulation backend. |
-| 8 | The compositor's refresh vocabulary matches the real hardware modes, and the ghosting model is derived from real waveform data rather than hand-tuned constants. |
+| 8 | The compositor's refresh vocabulary matches the real hardware modes, and the ghosting model's **shape** is derived from the recovered waveform decomposition. *(Partially met: the calibration constants remain hand-tuned because the per-mode phase counts live in the waveform blob, which is not on the device — see `docs/audit/AUDIT-002.md` Finding 1.)* |
 | 9 | `cargo build --workspace`, `cargo test --workspace`, `cargo clippy --workspace --all-targets`, `cargo fmt --all --check`, `scripts/check-firmware-portability.sh` and `scripts/run-qemu-smoke.sh` all pass. |
 | 10 | `research/EVIDENCE-INDEX.md` is updated with every new fact and every corrected fact. |
 | 11 | An independent verifier has audited the result and its findings are recorded and addressed. |

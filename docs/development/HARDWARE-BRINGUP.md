@@ -70,3 +70,71 @@ flash dump and a known-good image at hand.
 ## Cross-ref
 
 `docs/hardware/HARDWARE-UNKNOWNS.md`, `docs/research/BOOT-CHAIN.md`, `docs/development/BUILD.md`.
+
+---
+
+## macOS / Linux: the vendor tools are Windows-only, but there is a read-only path
+
+The vendor archive ships a **Windows** updater (`teXet FW updater.exe`) plus
+`rockusb` drivers. On macOS there is no driver for the `rockusb` class — but
+**Rockchip's own `rockchip-tools` v6.1** is available on macOS through
+Homebrew and speaks the same protocol:
+
+```bash
+brew install rockchip-tools      # provides rkflashtool, rkparameters, ...
+```
+
+`rkflashtool` is the modern (Linux/macOS) successor to the Windows
+`RKDevTool` / `Upgrade_Tool`. Its command set, with the read-only subset
+marked:
+
+| Command | Effect | |
+|---|---|---|
+| `rkflashtool l` | **list connected Rockchip devices** | read-only |
+| `rkflashtool v` | **read the chip version / chip id** | read-only |
+| `rkflashtool n` | **read NAND flash info** (type, size, geometry) | read-only |
+| `rkflashtool p > param.txt` | **fetch the device's own parameter block** | read-only |
+| `rkflashtool r <partname> > out.bin` | **read a flash partition by name** | read-only |
+| `rkflashtool r <offset> <nsectors> > out.bin` | read raw flash | read-only |
+| `rkflashtool i <offset> <nsectors> > out.bin` | read ID blocks | read-only |
+| `rkflashtool m <offset> <nbytes> > out.bin` | read SDRAM | read-only |
+| `rkflashtool l <ddr.bin>` / `L <loader.bin>` | load DDR init / USB loader (MASK ROM mode) | **enters loader mode** — needed before the reads above |
+| `rkflashtool w`, `j`, `P`, `e`, `M`, `B`, `b` | write / erase / exec / reboot | **DESTRUCTIVE** |
+
+### The first commands to run on the device
+
+Everything above that resolves a currently-`UNKNOWN` item is read-only:
+
+```bash
+rkflashtool l                       # is the device visible at all?
+rkflashtool v                       # -> the CHIP ID. This is the single
+                                    #    command that settles RK29xx vs RK2918
+                                    #    (MISSION-002 criterion 1).
+rkflashtool n                       # -> NAND type, size, geometry
+                                    #    (criterion 3: physical NAND part).
+rkflashtool p > device-param.txt    # -> the device's OWN parameter block:
+                                    #    compare it against the factory one
+                                    #    (research/factory-firmware/extracted/
+                                    #    parameter.txt). A difference means the
+                                    #    shipped mtdparts differs from the
+                                    #    factory template.
+rkflashtool r system > system.bin   # -> a partition for offline analysis
+```
+
+**Order matters.** `v`, `n`, `p` and `r` need the device in **loader mode**,
+which means entering MASK ROM (hardware) or LOADER mode and running
+`rkflashtool l <ddr.bin>` / `L <loader.bin>` first. The `BOOTf` USB-plug
+loader image is already carved from the factory firmware and can be used as
+the `L` payload — see `research/boot/` for its offsets.
+
+> ⚠️ **Never run the destructive half.** `w` (write), `j` (write ID blocks),
+> `P` (write parameters), `e` (erase), `M` (write SDRAM), `B` (exec from
+> SDRAM) and `b` (reboot) modify the device. The RAM-boot path — `l`/`L`
+> followed by `m` (read SDRAM) and `B` (exec) — is itself the preferred
+> first experiment, because it never touches flash.
+
+### Status on this host (2026-11-03)
+
+The device was reported connected but **never enumerated**: `rkflashtool l`
+reports `cannot open device`, `ioreg -p IOUSB` shows only the Netac SSD's
+own bridge, and `adb devices` is empty. Nothing was written to any device.

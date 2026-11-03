@@ -72,3 +72,16 @@ in the tree or the tools; the values identify *package lineage*, not silicon.
 The question is therefore closed as **not-a-chip-id** — the sub-identification
 burden rests on the kernel/mach evidence above, which is sufficient for the
 RK2918-class verdict.
+
+---
+
+## Addendum (2026-10-30): independent confirmation via the vendor's own tooling
+
+`rkparameters` v6.1 (installed at `/opt/homebrew/bin/rkparameters`) regenerates
+the factory parameter block byte-compatibly and shows that the block's
+`MACHINE: 2929` is a **constant of the RK29SDK template** — the tool emits
+the identical value for its own default reference board. That is an
+independent confirmation of the verdict above, from the vendor's code rather
+than from the kernel tree.
+
+See `research/rk29-reference/PARAMETER-BLOCK-VALIDATION.md`.

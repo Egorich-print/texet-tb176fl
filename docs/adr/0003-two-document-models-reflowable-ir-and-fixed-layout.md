@@ -45,7 +45,7 @@ Negative / cost:
    wants to be computed.
 2. Reflow everything, including PDF. Rejected: PDF text streams carry their
    own font mapping and positioning; flattening them into our paragraph IR
-   is lossy and expensive on a 128 MiB board.
+   is lossy and expensive on a 192–256 MiB board.
 3. Keep only FixedDocument. Rejected: TXT/Markdown reflow benefits from
    being reflowed against the panel size at runtime; freezing it at parse
    time would break rotation and font-size changes.

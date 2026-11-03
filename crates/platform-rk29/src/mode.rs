@@ -6,9 +6,9 @@
 //!
 //! * the mode id is 0..=12 (`cmp r3, #0xc; bhi → error`);
 //! * three bitmask tests select *which panel op* runs:
-//!   `1<<m & 0x522` (modes 1, 4, 9) and `1<<m & 0xCC` (modes 2, 3, 6, 7)
-//!   invoke `op[0x10]`; `1<<m & 0x1A02` (modes 1, 9, 11, 12) invokes
-//!   `op[0x14]` — modes 1 and 9 take **both**;
+//!   `1<<m & 0x522` (modes 1, 5, 8, 10) and `1<<m & 0xCC` (modes 2, 3, 6, 7)
+//!   invoke `op[0x10]`; `1<<m & 0x1A01` (modes 0, 9, 11, 12) invokes
+//!   `op[0x14]`. The two op paths are **disjoint** — no mode runs both;
 //! * a 13-entry jump table then supplies the per-mode argument tuple.
 //!
 //! The *semantic* names (which number means full / partial / A2 / …) are an
@@ -54,7 +54,7 @@ impl ModeId {
         self.bit() & MASK_OP10_A != 0
     }
 
-    /// Whether `1<<m & 0x1A02` selects the alternative op path.
+    /// Whether `1<<m & 0x1A01` selects the alternative op path.
     pub const fn in_mask_op14(self) -> bool {
         self.bit() & MASK_OP14 != 0
     }

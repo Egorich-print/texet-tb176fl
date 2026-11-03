@@ -24,12 +24,12 @@ Consolidates `research/media/AV1-FEASIBILITY.md`. Cross-ref H264-VPU.md.
 |---|---|---|
 | dav1d (C) | same codebase; needs cross gcc + NEON asm | BSD |
 | openh264 (Cisco) | ~150–300 KiB; H.264 Main/High; real-time-ish on ~1 GHz Cortex-A8 only at small (QVGA-ish) resolutions | BSD |
-| ffmpeg | LGPL 2.1+ (or GPL depending config); heavy RAM (tens of MB) risky on 128 MiB; licensing friction | LGPL/GPL |
+| ffmpeg | LGPL 2.1+ (or GPL depending config); heavy RAM (tens of MB) risky on a ≥192 MiB board; licensing friction | LGPL/GPL |
 | h264-reader / pure-Rust educational decoders | not production real-time on Cortex-A8 | varies |
 
 ## Honest verdict
 
-Real-time H.264 or AV1 **software** decode on a single ~1 GHz Cortex-A8 with 128 MiB RAM is **not
+Real-time H.264 or AV1 **software** decode on a single ~1 GHz Cortex-A8 with ≥192 MiB RAM is **not
 plausible** at E-Ink panel resolutions (600×800 = 480 kpx; 2 fps = 960 kpx/s). A software H.264
 decoder costs on the order of hundreds of cycles/pixel (~200–500) → 200 M–500 M cycles/s, exceeding
 the ~1e9 budget before OS/IO overhead, with no confirmed SIMD help (RK2918 has NEON? unverified).

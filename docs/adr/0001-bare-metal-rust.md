@@ -18,7 +18,7 @@ Alternatives considered have very different cost shapes: running as an Android
 user app reuses the factory stack but cedes ownership of the panel/flash
 policy to it and still carries the Linux boot chain; Buildroot-first makes
 Linux the product and turns bare metal into an experiment; Rust+Android keeps
-two runtimes alive at once. The device has 128 MiB RAM and a NAND flash
+two runtimes alive at once. The device has ≥192 MiB of RAM and a NAND flash
 budget, so a tiny, allocation-free kernel is realistic.
 
 ## Decision
@@ -33,7 +33,7 @@ ADR-0010).
 ## Consequences
 
 Positive:
-- Tiny footprint and predictable latency on a 128 MiB ARM board.
+- Tiny footprint and predictable latency on a 192–256 MiB ARM board.
 - The whole kernel boot path can be tested on the host's toolchain with
   `cargo build --release --target armv7a-none-eabihf` and under QEMU.
 - `diagnostics` and other early-boot code stay allocation-free by

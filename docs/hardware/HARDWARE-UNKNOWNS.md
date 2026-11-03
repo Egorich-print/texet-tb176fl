@@ -50,7 +50,8 @@ the factory image alone did not settle it.
 ### Asset unknowns carried in
 - `SRC-APK` (AlReader teXet build) not yet analysed; may document the E-Ink ioctl in far more detail.
 - Factory image contains two kernel copies; whether `backup` partition holds a duplicate is UNVERIFIED.
-- RAM is 128 MiB, but whether part is reserved for VPU (like `vpu_mem`) is UNKNOWN size.
+- RAM is **≥ 192 MiB** (likely a 256 MiB part; exact total `UNKNOWN`), but how much of it is reserved for the EBC waveform buffer
+  and the VPU (`vpu_mem`) is UNKNOWN.
 
 ## Items explicitly NOT in scope here
 

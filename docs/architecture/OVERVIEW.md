@@ -34,7 +34,9 @@ The repository holds three kinds of artefacts:
   `E-002`, not Allwinner A13 (`E-001` / `E-003`).
 * CPU: single ARM Cortex-A8, ARMv7-A, VFPv3, no NEON (corroborated,
   `E-009`).
-* RAM: 128 MB at `0x60000000` (`E-029`).
+* RAM: **≥ 192 MiB** (likely a 256 MiB part; exact total `UNKNOWN`) at
+  `0x60000000` — the `RKAF` `size=128` is the SDK *template's* value, not
+  this board's (`E-029b`).
 * Storage: NAND flash, ten MTD partitions recovered verbatim from the
   factory image `mtdparts` string (`E-008`; see
   `research/factory-firmware/extracted/PARTITION-MAP.md`).

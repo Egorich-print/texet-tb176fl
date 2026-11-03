@@ -123,7 +123,8 @@ the EPD controller.
 * ▶ **P2 — typed RK2918 HAL.** A `no_std`, zero-dependency `crates/platform-rk29/`
   containing only verified addresses, with a host simulation backend.
 * ▶ **P3 — E-Ink compositor v2.** The scheduler's vocabulary replaced by the
-  hardware's real modes; the ghosting model derived from real waveform data
+  hardware's real modes; the ghosting model's *shape* derived from the real
+  waveform decomposition (calibration constants still hand-tuned)
   instead of hand-tuned constants; golden frames over the real waveform set.
 * ▶ **P4 — hardware H.264** *(priority raised by the owner)*. The VPU is
   real — the RK2918 datasheet substantiates H.264/VP8 decode and the factory

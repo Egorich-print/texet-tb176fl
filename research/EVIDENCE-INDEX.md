@@ -74,6 +74,18 @@ offsets and hashes so any artefact can be traced back to `SRC-IMG`.
 All values below are read **verbatim** from the `PARMw` parameter block at
 `SRC-IMG` offset `0x57640`. Confidence `VERIFIED`.
 
+> ⚠️ **Refinement (2026-10-30): most of these are SDK constants, not device
+> facts.** The block was validated against Rockchip's own `rkparameters`
+> v6.1 tooling, which reproduces it byte-compatibly (`PARM` + u32 length +
+> text). The tool emits the **identical** `MACHINE: 2929`, `MACHINE_ID: 007`,
+> `ATAG: 0x60000800`, `KERNEL_IMG: 0x60408000` and `CHECK_MASK: 0x80` for
+> *its own default reference board* — so only `MACHINE_MODEL` is
+> board-specific, and even that names an **SDK**, not a chip. `MACHINE: 2929`
+> therefore carries **no part-level information** and must not be used as
+> evidence for a specific SoC. The device-side values that the template does
+> not carry come from the RK2918 kernel tree instead. Full comparison:
+> [`research/rk29-reference/PARAMETER-BLOCK-VALIDATION.md`](../research/rk29-reference/PARAMETER-BLOCK-VALIDATION.md).
+
 | ID | Parameter | Value |
 |---|---|---|
 | `E-020` | `MAGIC` | `0x5041524B` (`PARK`) |
@@ -82,11 +94,11 @@ All values below are read **verbatim** from the `PARMw` parameter block at
 | `E-023` | `KERNEL_IMG` | `0x60408000` — kernel load address |
 | `E-024` | `WAV_ADDR` | `0x6be00000` — **RESOLVED (2026-10-31): it is the EPD waveform/LUT buffer.** The factory kernel's board data carries the platform resource `"ebc buf"` = `0x6BE00000..0x6BEFFFFF` (1 MiB, IORESOURCE_MEM), ioremapped by `rk29_ebc_probe` and parsed by the EBC driver as its waveform source; the bootloader populates it from NAND (`wav_addr = %x` in the decrypted `FlashBoot`). The old "62 MiB past DRAM" contradiction was an artifact of trusting the RKAF template's 128 MiB figure — see `E-029b`. `VERIFIED`. |
 | `E-025` | `CHECK_MASK` | `0x80` |
-| `E-026` | `COMBINATION_KEY` | `0,6,A,1,0` — Rockchip layout key, `A` = Android-style partition set |
+| `E-026` | `COMBINATION_KEY` | `0,6,A,1,0` — Rockchip layout key, `A` = Android-style partition set. **But the field is COMMENTED OUT in the factory block** (`#COMBINATION_KEY`), i.e. **not set** on this board. |
 | `E-027` | Console | `ttyS1`, `115200n8n` — UART1, 115200 baud, 8 data bits, no parity, 1 stop bit |
 | `E-028` | Initrd | `0x62000000`, length `0x800000` (8 MiB) |
 | `E-029` | DRAM base | `0x60000000` — `VERIFIED` (`RKAF` `BEGIN RAM` `base_addr=0x60000000`) |
-| `E-029b` | DRAM size, this board: **≥ 192 MiB (a 256 MiB density); exact total `UNKNOWN`.** The RKAF `size=128` is the **SDK template's** value (the same template section that names `rk2818sdk` and a different partition table) — it is not this board's DRAM size. Decisive device-side fact: the kernel reads the waveform from `"ebc buf"` at `0x6BE00000..0x6BEFFFFF`, so DRAM covers ≥ `0x6BF00000`. No `mem=` in the cmdline; the size arrives via ATAG from the bootloader. | `INFERRED` (strong) | kernel board data (`"ebc buf"` resource, single occurrence in the image); `research/rk29-reference/RK2918-MEMORY-MAP.md`. The first pass's "128 MiB `VERIFIED`" was **withdrawn** on 2026-10-31. |
+| `E-029b` | DRAM size, this board: **≥ 192 MiB (a 256 MiB density); exact total `UNKNOWN`.** The RKAF `size=128` is the **SDK template's** value (the same template section that names `rk2818sdk` and a different partition table) — it is not this board's DRAM size. Decisive device-side fact: the kernel reads the waveform from `"ebc buf"` at `0x6BE00000..0x6BEFFFFF`, so DRAM covers ≥ `0x6BF00000`. No `mem=` in the cmdline; the size arrives via ATAG from the bootloader. |`INFERRED` (strong) — kernel board data (`"ebc buf"` resource, single occurrence in the image); `research/rk29-reference/RK2918-MEMORY-MAP.md`. The first pass's "128 MiB `VERIFIED`" was **withdrawn** on 2026-10-31.|
 | `E-029c` | Kernel load address | `PARMw` `KERNEL_IMG=0x60408000` vs `RKAF` `krnl_addr=0x60008000` — **two different values for the same field name**; the ATAG address (`0x60000800`) agrees in both. Which boot stage each describes is `UNKNOWN`. |
 
 ### NAND partition table (from `mtdparts`)
@@ -130,6 +142,8 @@ All values below are read **verbatim** from the `PARMw` parameter block at
 | `E-050` | ~~VPU UNKNOWN~~ **Resolved (2026-10-31):** the 16 KiB VCODEC window `0x10104000` holds **two Hantro cores** — VEPU `hx280enc` encoder (384 B / 96 swregs) and VDPU decoder (404 B / 101 swregs), IRQs 42/43, HW-ID words `0x6280/0x7280/0x8270` (enc) and `0x8190/0x8170/0x9170/0x9190/0x6731` (dec); user-space ABI `/dev/vpu_service` ioctls `0x40046C01–04` and `/dev/vpu_mem` `0x40047001–09`; the factory kernel ships the same driver lineage (same HW-ID tables present in the Image). H.264/VP8 decode = VDPU. | `VERIFIED` (tree + blob symbols; factory-kernel cross-checked) | `research/media/RK29-VPU-REVERSE.md`. |
 | `E-051` | NAND flash size (and therefore the size of the `user` partition). | `UNKNOWN` | The parameter block gives the offset but not the total device size. The `RKAF` template marks `user` as `0xFFFFFFFF` (rest of device) too. |
 | `E-052` | The image contains a **second, independent configuration document** (`RKAF` package descriptor at `0x2ae40`) that the first pass did not read. | `VERIFIED` | `research/factory-firmware/extracted/RKAF.json`; parsed by `tools/firmware-extract/extract_firmware.py`. |
+| `E-053` | The `PARMw` block is **byte-compatible with Rockchip's own `rkparametersblock` output** (`PARM` + u32 LE length + text); the image's declared length is 631 bytes and its content matches. The block was produced by the vendor's parameter tool with `MACHINE_MODEL=rk29sdk`, `FIRMWARE_VER=1.0.1`. | `VERIFIED` | Regenerated with `rkparameters`/`rkparametersblock` v6.1 and compared field by field; see `research/rk29-reference/PARAMETER-BLOCK-VALIDATION.md`. |
+| `E-054` | The image's **mtdparts string is exactly what `rkparameters` renders** from the same partition list — the partition map is the vendor tool's own output, reproduced. | `VERIFIED` | Same comparison; `research/rk29-reference/PARAMETER-BLOCK-VALIDATION.md` §4. |
 
 ---
 

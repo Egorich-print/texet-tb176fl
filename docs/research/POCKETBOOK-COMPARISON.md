@@ -12,7 +12,7 @@ an *architecture* reference for Linux-on-e-reader integration only (EVIDENCE-IND
 |---|---|---|---|
 | SoC | Rockchip RK2918 (`rk29sdk`, machine 2929) | Allwinner A13 (sun5i, Cortex-A8) | teXet: `PARMw`, kernel banner (VERIFIED); PocketBook: public `pocketbook/Platform_A13` |
 | ISA | ARMv7-A, single core | ARMv7-A, single core | both public |
-| RAM | 128 MiB @ `0x60000000` | varies (PB model) | teXet E-029; PocketBook board docs |
+| RAM | ≥ 192 MiB (likely 256 MiB) @ `0x60000000` | varies (PB model) | teXet E-029b; PocketBook board docs |
 | OS | Android 2.6.32.27, `init=/init` | Linux 3.0 | teXet E-006; PocketBook public |
 | Storage | NAND, `rk29xxnand`, 10-partition mtdparts | MMC / NAND per board | teXet E-008 |
 | Flashing | Rockchip MASKROM/LOADER (rockusb) | Allwinner FEL / proprietary | E-004; PocketBook public |

@@ -20,7 +20,7 @@ Uses MuPDF + own LuaJIT widgets; GPL-3.0. Reusable: incremental redraw, partial 
 
 ## Budgets
 **REFERENCE-PLATFORM DATA, NOT THIS DEVICE:** the figures below come from an RK28xx-class
-reference with ~512 MB DDR — the teXet TB-176FL is an **RK2918 with 128 MB** (see
+reference with ~512 MB DDR — the teXet TB-176FL is an **RK29xx part with ≥ 192 MiB** (likely 256 MiB) (see
 `docs/research/BROWSER-FEASIBILITY.md` for the device budget).
 
 RK28xx ~512 MB DDR; OS/runtime ~120 MB; app usable ~196–256 MB; browser app ≤96 MB peak (tile cache 40, DOM/layout 24, shaping 8, net 16, overhead 8). CPU 1 GHz A8: layout 60–120 ms/page.

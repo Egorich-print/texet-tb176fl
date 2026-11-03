@@ -68,12 +68,12 @@ else
 fi
 
 step "cargo fmt --all --check" cargo fmt --all --check
-step "cargo build --workspace" cargo build --workspace "${WORKSPACE_ARGS[@]}"
-step "cargo test --workspace" cargo test --workspace "${WORKSPACE_ARGS[@]}"
+step "cargo build --workspace" cargo build --workspace ${WORKSPACE_ARGS[@]+"${WORKSPACE_ARGS[@]}"}
+step "cargo test --workspace" cargo test --workspace ${WORKSPACE_ARGS[@]+"${WORKSPACE_ARGS[@]}"}
 
 # clippy: the project policy is zero warnings (docs/HANDOFF.md §4).
 CLIPPY_LOG="$(mktemp)"
-if cargo clippy --workspace --all-targets "${WORKSPACE_ARGS[@]}" >"$CLIPPY_LOG" 2>&1; then
+if cargo clippy --workspace --all-targets ${WORKSPACE_ARGS[@]+"${WORKSPACE_ARGS[@]}"} >"$CLIPPY_LOG" 2>&1; then
     if grep -q "warning:" "$CLIPPY_LOG"; then
         grep "warning:" "$CLIPPY_LOG" | head -5
         echo "==> [gate] FAIL: cargo clippy (warnings present, policy is zero)" >&2
