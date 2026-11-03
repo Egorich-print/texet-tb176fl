@@ -24,6 +24,7 @@ LISTENER="$ROOT/tools/macos-tpl-listener/tpl-listener"
 LOG="$OUT_DIR/tpl.log"
 WATCH_LOG="$OUT_DIR/tpl-watch.log"
 INTERVAL="${INTERVAL:-5}"
+HEARTBEAT="${HEARTBEAT:-1}"
 
 mkdir -p "$OUT_DIR" "$PROBE_DIR"
 

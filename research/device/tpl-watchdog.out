@@ -1,7 +1,14 @@
-18:04:41 watchdog starting
-18:04:41   listener : /Volumes/Netac_SSD/ai-workstation/Projects/texet-tb176fl/tools/macos-tpl-listener/tpl-listener
-18:04:41   log      : /Volumes/Netac_SSD/ai-workstation/Projects/texet-tb176fl/research/device/tpl.log
-18:04:41   probes   : /Volumes/Netac_SSD/ai-workstation/Projects/texet-tb176fl/research/device/probes
-18:04:41 listener not running - starting it
-/Volumes/Netac_SSD/ai-workstation/Projects/texet-tb176fl/scripts/tpl-watchdog.sh: line 109: 51263 Killed: 9               nohup "$LISTENER" --log "$LOG" "${WATCH_ARGS[@]}" >> "$OUT_DIR/tpl-listener.out" 2>&1
-18:04:53 listener not running - starting it
+18:09:51 watchdog starting
+18:09:51   listener : /Volumes/Netac_SSD/ai-workstation/Projects/texet-tb176fl/tools/macos-tpl-listener/tpl-listener
+18:09:51   log      : /Volumes/Netac_SSD/ai-workstation/Projects/texet-tb176fl/research/device/tpl.log
+18:09:51   probes   : /Volumes/Netac_SSD/ai-workstation/Projects/texet-tb176fl/research/device/probes
+18:09:51 watching (tpl bytes:     4676, listener pid: 52808)
+18:09:56 watching (tpl bytes:     4676, listener pid: 52808)
+18:10:01 watching (tpl bytes:     4676, listener pid: 52808)
+18:10:06 watching (tpl bytes:     4676, listener pid: 52808)
+18:10:11 watching (tpl bytes:     4676, listener pid: 52808)
+18:10:16 watching (tpl bytes:     4676, listener pid: 52808)
+18:10:21 watching (tpl bytes:     4676, listener pid: 52808)
+18:10:26 watching (tpl bytes:     4676, listener pid: 52808)
+18:10:32 watching (tpl bytes:     4676, listener pid: 52808)
+18:10:37 watching (tpl bytes:     4676, listener pid: 52808)
