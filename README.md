@@ -130,6 +130,7 @@ docs/             architecture, ADRs, hardware, research, development, reports
 | [`docs/research/EINK-RESEARCH.md`](docs/research/EINK-RESEARCH.md) | The panel interface and what is still unknown |
 | [`docs/research/BROWSER-FEASIBILITY.md`](docs/research/BROWSER-FEASIBILITY.md) | IronFox/Gecko vs a light local engine vs remote rendering |
 | [`docs/flashing/FACTORY-FLASHING-RESEARCH.md`](docs/flashing/FACTORY-FLASHING-RESEARCH.md) | The official update procedure; every write is flagged destructive |
+| [`docs/flashing/FLASHING-ROUTES.md`](docs/flashing/FLASHING-ROUTES.md) | The four ways to flash it (Windows USB / the device's own flasher / microSD / ADB) — and why a Mac sees nothing |
 | [`docs/flashing/RECOVERY-PLAN.md`](docs/flashing/RECOVERY-PLAN.md) | How to recover a bricked device |
 | [`docs/development/HARDWARE-BRINGUP.md`](docs/development/HARDWARE-BRINGUP.md) | The plan for the first day with the real device |
 | [`docs/KNOWN-LIMITATIONS.md`](docs/KNOWN-LIMITATIONS.md) | What does **not** work, stated plainly |

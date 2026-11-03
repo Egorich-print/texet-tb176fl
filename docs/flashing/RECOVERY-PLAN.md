@@ -14,3 +14,14 @@ Prefer non-destructive steps before any flash write:
 
 ## Evidence checklist (live device)
 - UART boot log, `cat /proc/mtd`, `cat /proc/cmdline`, `dmesg`, `ls /dev/block`, flash chip ID (rkdeveloptool), bad-block count, sha256 of read-back partitions.
+
+---
+
+## See also
+
+* [`FLASHING-ROUTES.md`](FLASHING-ROUTES.md) — the four ways to flash this
+  device, which one the vendor documents, and why a Mac cannot see the book
+  over USB (there is no `rockusb` driver for macOS).
+* `tools/make-sdcard-update.sh` — builds the FAT32 SD-card update image.
+* `scripts/device-watch.sh` — watches for the device and runs the read-only
+  probes (`rkflashtool v` / `n` / `p`) the moment it appears.
