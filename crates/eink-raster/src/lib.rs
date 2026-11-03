@@ -57,10 +57,11 @@ pub fn rasterize_page(page: &Page, dims: Dimensions, scale: u32) -> RasterPage {
             for ch in span.text.chars() {
                 let g = font::glyph(ch);
                 let inverted = span.style.bold;
-                for (col, bits) in g.iter().enumerate() {
+                for col in 0..g.width {
+                    let bits = g.cols[col as usize];
                     for row in 0..font::GLYPH_HEIGHT {
                         if bits & (1 << row) != 0 {
-                            let px = x + col as u32 * scale;
+                            let px = x + col * scale;
                             let py = line.y + row * scale;
                             for sy in 0..scale {
                                 for sx in 0..scale {
@@ -77,11 +78,12 @@ pub fn rasterize_page(page: &Page, dims: Dimensions, scale: u32) -> RasterPage {
                         }
                     }
                 }
+                let adv = font::advance(ch) * scale;
                 glyphs.push(GlyphBox {
-                    rect: Rect::new(x, line.y, font::ADVANCE * scale, font::GLYPH_HEIGHT * scale),
+                    rect: Rect::new(x, line.y, adv, font::GLYPH_HEIGHT * scale),
                     ch,
                 });
-                x += font::ADVANCE * scale;
+                x += adv;
             }
         }
     }

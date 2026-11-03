@@ -511,6 +511,31 @@ mod tests {
     }
 
     #[test]
+    fn breaks_never_exceed_column_for_many_samples() {
+        let m = MonospaceMeasurer { advance: 6 };
+        let samples = [
+            "a",
+            "aaa bbb ccc ddd eee",
+            "word ".repeat(50).as_str(),
+            "x ".repeat(100).as_str(),
+            "supercalifragilisticexpialidocious a b c",
+        ];
+        for text in samples {
+            let spans = vec![Span::plain(text.to_string())];
+            for max_width in [1u32, 5, 13, 30, 50, 57, 100, 250, 1000] {
+                for line in break_lines(&spans, max_width, 12, &m) {
+                    let joined: String = line.iter().map(|s| s.text.as_str()).collect();
+                    let w = m.measure(joined.trim_end(), 12);
+                    assert!(
+                        w <= max_width,
+                        "line {joined:?} is {w} px, max {max_width}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
     fn model_dispatch() {
         let doc = Document::new();
         let p = Paginator::new(LayoutConfig::default());

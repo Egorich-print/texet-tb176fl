@@ -138,3 +138,32 @@ the `L` payload — see `research/boot/` for its offsets.
 The device was reported connected but **never enumerated**: `rkflashtool l`
 reports `cannot open device`, `ioreg -p IOUSB` shows only the Netac SSD's
 own bridge, and `adb devices` is empty. Nothing was written to any device.
+
+---
+
+## Unattended detection: `scripts/device-watch.sh`
+
+The owner reported the device connected, but it never enumerated on the host
+(only the Netac SSD's USB bridge was present; `rkflashtool l` said
+`cannot open device`; `adb devices` was empty; a full LAN sweep and mDNS found
+nothing). Rather than poll by hand, the repository carries a watcher:
+
+```bash
+scripts/device-watch.sh            # poll every 20 s
+scripts/device-watch.sh --once     # single check
+```
+
+When a Rockchip device appears it immediately runs the **read-only** probes —
+`rkflashtool v` (chip id), `n` (NAND info), `p` (the device's own parameter
+block), `r <part>` (partition reads) — and, if ADB is reachable, collects
+`/proc/cpuinfo`, `/proc/meminfo`, `/proc/mtd`, `/proc/partitions`,
+**`/proc/iomem`**, the device-tree model, the backlight sysfs and the
+E-Ink-related `dmesg` lines.
+
+Results land in `research/device/`. The text reports are committed as
+evidence; the raw partition dumps are not (they are large binary blobs of the
+device's flash).
+
+> The watcher **never** invokes the destructive half of `rkflashtool`
+> (`w`, `j`, `P`, `e`, `M`, `B`, `b`). Nothing is written to the device and
+> no flash operation is attempted.

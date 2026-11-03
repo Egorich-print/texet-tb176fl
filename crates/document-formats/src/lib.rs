@@ -24,6 +24,7 @@ extern crate alloc;
 extern crate std;
 
 pub mod epub;
+pub mod fb2;
 
 use alloc::format;
 use alloc::string::{String, ToString};
@@ -46,6 +47,7 @@ pub enum Format {
     Markdown,
     Json,
     Epub,
+    Fb2,
     Unknown,
 }
 
@@ -56,6 +58,7 @@ impl Format {
             "md" | "markdown" => Format::Markdown,
             "json" => Format::Json,
             "epub" => Format::Epub,
+            "fb2" => Format::Fb2,
             _ => Format::Unknown,
         }
     }
@@ -74,6 +77,7 @@ pub fn parse(input: &[u8], format: Format) -> Result<Document, ParseError> {
         Format::Markdown => parse_markdown(input),
         Format::Json => parse_json(input),
         Format::Epub => epub::parse_epub(input),
+        Format::Fb2 => fb2::parse_fb2(input),
         Format::Unknown => Err(ParseError::InvalidFormat("unknown format".into())),
     }
 }
