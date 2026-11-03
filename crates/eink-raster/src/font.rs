@@ -62,7 +62,7 @@ pub fn glyph(c: char) -> Glyph {
 /// Width in pixels of `text` at the given (integer) scale.
 pub fn text_width(text: &str, scale: u32) -> u32 {
     let s = scale.max(1);
-    let base: u32 = text.chars().map(|c| advance(c)).sum();
+    let base: u32 = text.chars().map(advance).sum();
     base * s
 }
 

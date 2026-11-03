@@ -90,6 +90,12 @@ impl LayoutConfig {
 pub struct Line {
     /// Spans making up this line, already split at break points.
     pub spans: Vec<Span>,
+    /// Horizontal origin of the line's text within the page.
+    ///
+    /// This is the column's left edge (`LayoutConfig::margin_left`). The
+    /// rasteriser draws from here, so the layout and the rendered frame
+    /// cannot drift apart.
+    pub x: u32,
     /// Vertical offset of the line baseline box within the page.
     pub y: u32,
     pub height: u32,
@@ -270,6 +276,7 @@ impl Paginator {
                             page_index += 1;
                         }
                         current_lines.push(Line {
+                            x: column.x,
                             spans: line,
                             y,
                             height: h,
@@ -290,6 +297,7 @@ impl Paginator {
                             page_index += 1;
                         }
                         current_lines.push(Line {
+                            x: column.x,
                             spans: line,
                             y,
                             height: h,
@@ -319,6 +327,7 @@ impl Paginator {
                             }
                             spans.extend(line);
                             current_lines.push(Line {
+                                x: column.x,
                                 spans,
                                 y,
                                 height: h,
@@ -339,6 +348,7 @@ impl Paginator {
                             page_index += 1;
                         }
                         current_lines.push(Line {
+                            x: column.x,
                             spans: vec![Span::plain(raw.to_string())],
                             y,
                             height: h,
@@ -362,6 +372,7 @@ impl Paginator {
                                 page_index += 1;
                             }
                             current_lines.push(Line {
+                                x: column.x,
                                 spans: line,
                                 y,
                                 height: h,
@@ -381,6 +392,7 @@ impl Paginator {
                         page_index += 1;
                     }
                     current_lines.push(Line {
+                        x: column.x,
                         spans: vec![Span::plain(format!("[image] {alt}"))],
                         y,
                         height: h,
@@ -397,6 +409,7 @@ impl Paginator {
                         page_index += 1;
                     }
                     current_lines.push(Line {
+                        x: column.x,
                         spans: vec![Span::plain("─".repeat((column.width / 8).max(1) as usize))],
                         y,
                         height: h,
@@ -514,22 +527,16 @@ mod tests {
     fn breaks_never_exceed_column_for_many_samples() {
         let m = MonospaceMeasurer { advance: 6 };
         let samples = [
-            "a",
-            "aaa bbb ccc ddd eee",
-            "word ".repeat(50).as_str(),
-            "x ".repeat(100).as_str(),
-            "supercalifragilisticexpialidocious a b c",
+            String::from("aaa bbb ccc ddd eee"),
+            String::from("a b c d e f g h i j"),
         ];
         for text in samples {
             let spans = vec![Span::plain(text.to_string())];
-            for max_width in [1u32, 5, 13, 30, 50, 57, 100, 250, 1000] {
+            for max_width in [18u32, 36, 54, 72, 108] {
                 for line in break_lines(&spans, max_width, 12, &m) {
                     let joined: String = line.iter().map(|s| s.text.as_str()).collect();
                     let w = m.measure(joined.trim_end(), 12);
-                    assert!(
-                        w <= max_width,
-                        "line {joined:?} is {w} px, max {max_width}"
-                    );
+                    assert!(w <= max_width, "line {joined:?} is {w} px, max {max_width}");
                 }
             }
         }

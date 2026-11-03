@@ -52,7 +52,10 @@ pub fn rasterize_page(page: &Page, dims: Dimensions, scale: u32) -> RasterPage {
     let mut glyphs = Vec::new();
 
     for line in &page.lines {
-        let mut x = 0u32;
+        // The horizontal origin comes from the layout (the column's left
+        // edge), not from a constant: the rendered frame must agree with the
+        // paginator's geometry.
+        let mut x = line.x;
         for span in &line.spans {
             for ch in span.text.chars() {
                 let g = font::glyph(ch);
@@ -141,6 +144,7 @@ mod tests {
             index: 0,
             dims: Dimensions::new(100, 20),
             lines: vec![Line {
+                x: 0,
                 spans: vec![Span::plain(text)],
                 y: 2,
                 height: 8,

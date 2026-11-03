@@ -1,20 +1,28 @@
 //! FictionBook 2 (FB2) parser.
+use crate::epub::xml::{Event, XmlError, XmlParser};
+use crate::{MAX_BLOCKS, MAX_INPUT};
 use alloc::format;
 use alloc::string::{String, ToString};
 use alloc::vec;
 use alloc::vec::Vec;
 use texet_document_core::{Block, Document, ParseError, Span, TextStyle};
-use crate::epub::xml::{Event, XmlError, XmlParser};
-use crate::{MAX_BLOCKS, MAX_INPUT};
 
 const MAX_ELEMENTS: usize = 200_000;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Coin { None, Title, Author, Lang }
+enum Coin {
+    None,
+    Title,
+    Author,
+    Lang,
+}
 
 pub fn parse_fb2(input: &[u8]) -> Result<Document, ParseError> {
     if input.len() > MAX_INPUT {
-        return Err(ParseError::LimitExceeded { what: "input size", limit: MAX_INPUT as u64 });
+        return Err(ParseError::LimitExceeded {
+            what: "input size",
+            limit: MAX_INPUT as u64,
+        });
     }
     let data = decode(input)?;
     let mut p = XmlParser::new(&data);
@@ -38,7 +46,11 @@ pub fn parse_fb2(input: &[u8]) -> Result<Document, ParseError> {
     macro_rules! flush_text {
         () => {
             if !current_text.is_empty() {
-                spans.push(Span { text: core::mem::take(&mut current_text), style: current_style, link: current_link.clone() });
+                spans.push(Span {
+                    text: core::mem::take(&mut current_text),
+                    style: current_style,
+                    link: current_link.clone(),
+                });
             }
         };
     }
@@ -48,12 +60,21 @@ pub fn parse_fb2(input: &[u8]) -> Result<Document, ParseError> {
             let text: String = spans.iter().map(|s| s.text.as_str()).collect();
             if !text.trim().is_empty() && !collect_heading {
                 if quote_depth > 0 {
-                    blocks.push(Block::Quote { spans: core::mem::take(&mut spans) });
+                    blocks.push(Block::Quote {
+                        spans: core::mem::take(&mut spans),
+                    });
                 } else {
-                    blocks.push(Block::Paragraph { spans: core::mem::take(&mut spans) });
+                    blocks.push(Block::Paragraph {
+                        spans: core::mem::take(&mut spans),
+                    });
                 }
                 blocks_count += 1;
-                if blocks_count > MAX_BLOCKS { return Err(ParseError::LimitExceeded { what: "blocks", limit: MAX_BLOCKS as u64 }); }
+                if blocks_count > MAX_BLOCKS {
+                    return Err(ParseError::LimitExceeded {
+                        what: "blocks",
+                        limit: MAX_BLOCKS as u64,
+                    });
+                }
             } else if text.trim().is_empty() {
                 spans.clear();
             }
@@ -64,38 +85,144 @@ pub fn parse_fb2(input: &[u8]) -> Result<Document, ParseError> {
         match ev {
             Event::Start { name, attrs } => {
                 element_count += 1;
-                if element_count > MAX_ELEMENTS { return Err(ParseError::LimitExceeded { what: "elements", limit: MAX_ELEMENTS as u64 }); }
+                if element_count > MAX_ELEMENTS {
+                    return Err(ParseError::LimitExceeded {
+                        what: "elements",
+                        limit: MAX_ELEMENTS as u64,
+                    });
+                }
                 match name.as_str() {
                     "description" => in_description = true,
-                    "title-info" => { if in_description { in_title_info = true; } }
-                    "section" => { flush_para!(); section_depth = (section_depth+1).min(8); }
-                    "title" => { flush_para!(); collect_heading = true; heading_level = section_depth.max(1).min(6) as u8; if heading_level==0 { heading_level=1; } }
-                    "subtitle" => { flush_para!(); collect_heading = true; heading_level = (section_depth+1).max(1).min(6) as u8; }
-                    "epigraph" | "cite" => { flush_para!(); quote_depth += 1; }
-                    "p" => { if !collect_heading { flush_para!(); } }
-                    "empty-line" => { flush_para!(); blocks.push(Block::Paragraph { spans: vec![] }); blocks_count += 1; if blocks_count > MAX_BLOCKS { return Err(ParseError::LimitExceeded { what: "blocks", limit: MAX_BLOCKS as u64 }); } }
-                    "poem" | "stanza" | "v" | "text-author" => { flush_para!(); }
-                    "image" => { flush_para!(); let src = attr(&attrs,"l:href").or_else(|| attr(&attrs,"href")).or_else(|| attr(&attrs,"xlink:href")).unwrap_or_default(); blocks.push(Block::Image { src, alt: String::new(), width: None, height: None }); blocks_count += 1; if blocks_count > MAX_BLOCKS { return Err(ParseError::LimitExceeded { what: "blocks", limit: MAX_BLOCKS as u64 }); } }
-                    "binary" => { flush_para!(); in_binary = true; }
-                    "emphasis" | "i" => { flush_text!(); current_style.italic = true; }
-                    "strong" | "b" => { flush_text!(); current_style.bold = true; }
-                    "code" => { flush_text!(); current_style.monospace = true; }
-                    "a" => { flush_text!(); let href = attr(&attrs,"l:href").or_else(|| attr(&attrs,"href")).unwrap_or_default(); current_link = Some(href); }
-                    "book-title" => { if in_title_info { coin = Coin::Title; } }
-                    "first-name" | "last-name" => { if in_title_info { coin = Coin::Author; } }
-                    "lang" => { if in_title_info { coin = Coin::Lang; } }
+                    "title-info" => {
+                        if in_description {
+                            in_title_info = true;
+                        }
+                    }
+                    "section" => {
+                        flush_para!();
+                        section_depth = (section_depth + 1).min(8);
+                    }
+                    "title" => {
+                        flush_para!();
+                        collect_heading = true;
+                        heading_level = section_depth.clamp(1, 6) as u8;
+                        if heading_level == 0 {
+                            heading_level = 1;
+                        }
+                    }
+                    "subtitle" => {
+                        flush_para!();
+                        collect_heading = true;
+                        heading_level = (section_depth + 1).clamp(1, 6) as u8;
+                    }
+                    "epigraph" | "cite" => {
+                        flush_para!();
+                        quote_depth += 1;
+                    }
+                    "p" => {
+                        if !collect_heading {
+                            flush_para!();
+                        }
+                    }
+                    "empty-line" => {
+                        flush_para!();
+                        blocks.push(Block::Paragraph { spans: vec![] });
+                        blocks_count += 1;
+                        if blocks_count > MAX_BLOCKS {
+                            return Err(ParseError::LimitExceeded {
+                                what: "blocks",
+                                limit: MAX_BLOCKS as u64,
+                            });
+                        }
+                    }
+                    "poem" | "stanza" | "v" | "text-author" => {
+                        flush_para!();
+                    }
+                    "image" => {
+                        flush_para!();
+                        let src = attr(&attrs, "l:href")
+                            .or_else(|| attr(&attrs, "href"))
+                            .or_else(|| attr(&attrs, "xlink:href"))
+                            .unwrap_or_default();
+                        blocks.push(Block::Image {
+                            src,
+                            alt: String::new(),
+                            width: None,
+                            height: None,
+                        });
+                        blocks_count += 1;
+                        if blocks_count > MAX_BLOCKS {
+                            return Err(ParseError::LimitExceeded {
+                                what: "blocks",
+                                limit: MAX_BLOCKS as u64,
+                            });
+                        }
+                    }
+                    "binary" => {
+                        flush_para!();
+                        in_binary = true;
+                    }
+                    "emphasis" | "i" => {
+                        flush_text!();
+                        current_style.italic = true;
+                    }
+                    "strong" | "b" => {
+                        flush_text!();
+                        current_style.bold = true;
+                    }
+                    "code" => {
+                        flush_text!();
+                        current_style.monospace = true;
+                    }
+                    "a" => {
+                        flush_text!();
+                        let href = attr(&attrs, "l:href")
+                            .or_else(|| attr(&attrs, "href"))
+                            .unwrap_or_default();
+                        current_link = Some(href);
+                    }
+                    "book-title" => {
+                        if in_title_info {
+                            coin = Coin::Title;
+                        }
+                    }
+                    "first-name" | "last-name" => {
+                        if in_title_info {
+                            coin = Coin::Author;
+                        }
+                    }
+                    "lang" if in_title_info => {
+                        coin = Coin::Lang;
+                    }
                     _ => {}
                 }
             }
             Event::Text(t) => {
-                if in_binary { continue; }
+                if in_binary {
+                    continue;
+                }
                 if in_title_info {
                     let ct = collapse_ws(&t);
                     if !ct.is_empty() {
                         match coin {
-                            Coin::Title => { if doc.title.is_empty() { doc.title = ct; } else { doc.title.push(' '); doc.title.push_str(&ct); } }
-                            Coin::Author => { let a = doc.author.get_or_insert_with(String::new); if !a.is_empty() { a.push(' '); } a.push_str(&ct); }
-                            Coin::Lang => { doc.language = Some(ct); }
+                            Coin::Title => {
+                                if doc.title.is_empty() {
+                                    doc.title = ct;
+                                } else {
+                                    doc.title.push(' ');
+                                    doc.title.push_str(&ct);
+                                }
+                            }
+                            Coin::Author => {
+                                let a = doc.author.get_or_insert_with(String::new);
+                                if !a.is_empty() {
+                                    a.push(' ');
+                                }
+                                a.push_str(&ct);
+                            }
+                            Coin::Lang => {
+                                doc.language = Some(ct);
+                            }
                             Coin::None => {}
                         }
                     }
@@ -105,66 +232,194 @@ pub fn parse_fb2(input: &[u8]) -> Result<Document, ParseError> {
                     let ct = collapse_ws(&t);
                     if !ct.is_empty() {
                         current_text.push_str(&ct);
-                        spans.push(Span { text: core::mem::take(&mut current_text), style: current_style, link: current_link.clone() });
+                        spans.push(Span {
+                            text: core::mem::take(&mut current_text),
+                            style: current_style,
+                            link: current_link.clone(),
+                        });
                     }
                     continue;
                 }
                 let ct = collapse_ws(&t);
-                if !ct.is_empty() { current_text.push_str(&ct); }
+                if !ct.is_empty() {
+                    current_text.push_str(&ct);
+                }
             }
             Event::End { name } => match name.as_str() {
                 "description" => in_description = false,
                 "title-info" => in_title_info = false,
-                "section" => { flush_para!(); if section_depth>0 { section_depth-=1; } collect_heading=false; spans.clear(); current_text.clear(); }
-                "title" => { flush_text!(); if collect_heading && !spans.is_empty() { let lvl=heading_level.max(1).min(6); blocks.push(Block::Heading { level: lvl, spans: core::mem::take(&mut spans) }); blocks_count+=1; if blocks_count>MAX_BLOCKS { return Err(ParseError::LimitExceeded { what:"blocks", limit:MAX_BLOCKS as u64 }); } } else { spans.clear(); } collect_heading=false; }
-                "subtitle" => { flush_text!(); if collect_heading && !spans.is_empty() { let lvl=heading_level.max(1).min(6); blocks.push(Block::Heading { level: lvl, spans: core::mem::take(&mut spans) }); blocks_count+=1; if blocks_count>MAX_BLOCKS { return Err(ParseError::LimitExceeded { what:"blocks", limit:MAX_BLOCKS as u64 }); } } else { spans.clear(); } collect_heading=false; }
-                "epigraph" | "cite" => { flush_para!(); if quote_depth>0 { quote_depth-=1; } }
-                "p" => { if !collect_heading { flush_para!(); } }
-                "v" | "text-author" => { flush_para!(); }
+                "section" => {
+                    flush_para!();
+                    section_depth = section_depth.saturating_sub(1);
+                    collect_heading = false;
+                    spans.clear();
+                    current_text.clear();
+                }
+                "title" => {
+                    flush_text!();
+                    if collect_heading && !spans.is_empty() {
+                        let lvl = heading_level.clamp(1, 6);
+                        blocks.push(Block::Heading {
+                            level: lvl,
+                            spans: core::mem::take(&mut spans),
+                        });
+                        blocks_count += 1;
+                        if blocks_count > MAX_BLOCKS {
+                            return Err(ParseError::LimitExceeded {
+                                what: "blocks",
+                                limit: MAX_BLOCKS as u64,
+                            });
+                        }
+                    } else {
+                        spans.clear();
+                    }
+                    collect_heading = false;
+                }
+                "subtitle" => {
+                    flush_text!();
+                    if collect_heading && !spans.is_empty() {
+                        let lvl = heading_level.clamp(1, 6);
+                        blocks.push(Block::Heading {
+                            level: lvl,
+                            spans: core::mem::take(&mut spans),
+                        });
+                        blocks_count += 1;
+                        if blocks_count > MAX_BLOCKS {
+                            return Err(ParseError::LimitExceeded {
+                                what: "blocks",
+                                limit: MAX_BLOCKS as u64,
+                            });
+                        }
+                    } else {
+                        spans.clear();
+                    }
+                    collect_heading = false;
+                }
+                "epigraph" | "cite" => {
+                    flush_para!();
+                    quote_depth = quote_depth.saturating_sub(1);
+                }
+                "p" => {
+                    if !collect_heading {
+                        flush_para!();
+                    }
+                }
+                "v" | "text-author" => {
+                    flush_para!();
+                }
                 "binary" => in_binary = false,
-                "emphasis" | "i" => { flush_text!(); current_style.italic = false; }
-                "strong" | "b" => { flush_text!(); current_style.bold = false; }
-                "code" => { flush_text!(); current_style.monospace = false; }
-                "a" => { flush_text!(); current_link = None; }
-                "book-title" | "first-name" | "last-name" | "lang" => { coin = Coin::None; }
+                "emphasis" | "i" => {
+                    flush_text!();
+                    current_style.italic = false;
+                }
+                "strong" | "b" => {
+                    flush_text!();
+                    current_style.bold = false;
+                }
+                "code" => {
+                    flush_text!();
+                    current_style.monospace = false;
+                }
+                "a" => {
+                    flush_text!();
+                    current_link = None;
+                }
+                "book-title" | "first-name" | "last-name" | "lang" => {
+                    coin = Coin::None;
+                }
                 _ => {}
             },
             Event::Empty { name, attrs } => {
                 element_count += 1;
-                if element_count > MAX_ELEMENTS { return Err(ParseError::LimitExceeded { what: "elements", limit: MAX_ELEMENTS as u64 }); }
+                if element_count > MAX_ELEMENTS {
+                    return Err(ParseError::LimitExceeded {
+                        what: "elements",
+                        limit: MAX_ELEMENTS as u64,
+                    });
+                }
                 match name.as_str() {
-                    "empty-line" => { flush_para!(); blocks.push(Block::Paragraph { spans: vec![] }); blocks_count += 1; if blocks_count > MAX_BLOCKS { return Err(ParseError::LimitExceeded { what: "blocks", limit: MAX_BLOCKS as u64 }); } }
-                    "image" => { flush_para!(); let src = attr(&attrs,"l:href").or_else(|| attr(&attrs,"href")).or_else(|| attr(&attrs,"xlink:href")).unwrap_or_default(); blocks.push(Block::Image { src, alt: String::new(), width: None, height: None }); blocks_count += 1; if blocks_count > MAX_BLOCKS { return Err(ParseError::LimitExceeded { what: "blocks", limit: MAX_BLOCKS as u64 }); } }
+                    "empty-line" => {
+                        flush_para!();
+                        blocks.push(Block::Paragraph { spans: vec![] });
+                        blocks_count += 1;
+                        if blocks_count > MAX_BLOCKS {
+                            return Err(ParseError::LimitExceeded {
+                                what: "blocks",
+                                limit: MAX_BLOCKS as u64,
+                            });
+                        }
+                    }
+                    "image" => {
+                        flush_para!();
+                        let src = attr(&attrs, "l:href")
+                            .or_else(|| attr(&attrs, "href"))
+                            .or_else(|| attr(&attrs, "xlink:href"))
+                            .unwrap_or_default();
+                        blocks.push(Block::Image {
+                            src,
+                            alt: String::new(),
+                            width: None,
+                            height: None,
+                        });
+                        blocks_count += 1;
+                        if blocks_count > MAX_BLOCKS {
+                            return Err(ParseError::LimitExceeded {
+                                what: "blocks",
+                                limit: MAX_BLOCKS as u64,
+                            });
+                        }
+                    }
                     _ => {}
                 }
             }
         }
     }
     flush_para!();
-    if doc.title.is_empty() { doc.title = "Untitled".to_string(); }
+    if doc.title.is_empty() {
+        doc.title = "Untitled".to_string();
+    }
     doc.blocks = blocks;
     Ok(doc)
 }
 
 fn attr(attrs: &[(String, String)], name: &str) -> Option<String> {
-    attrs.iter().find(|(k, _)| k == name).map(|(_, v)| v.clone())
+    attrs
+        .iter()
+        .find(|(k, _)| k == name)
+        .map(|(_, v)| v.clone())
 }
-fn xml_err(e: XmlError) -> ParseError { ParseError::InvalidFormat(format!("xml: {e}")) }
+fn xml_err(e: XmlError) -> ParseError {
+    ParseError::InvalidFormat(format!("xml: {e}"))
+}
 fn collapse_ws(text: &str) -> String {
-    let mut out = String::new(); let mut in_ws = false;
+    let mut out = String::new();
+    let mut in_ws = false;
     for c in text.chars() {
-        if c.is_whitespace() { in_ws = !out.is_empty(); }
-        else { if in_ws { out.push(' '); in_ws=false; } out.push(c); }
+        if c.is_whitespace() {
+            in_ws = !out.is_empty();
+        } else {
+            if in_ws {
+                out.push(' ');
+                in_ws = false;
+            }
+            out.push(c);
+        }
     }
     out
 }
 fn decode(input: &[u8]) -> Result<Vec<u8>, ParseError> {
     let mut lower = alloc::vec![0u8; input.len()];
-    for (i,&b) in input.iter().enumerate() { lower[i]=b.to_ascii_lowercase(); }
-    let has = contains(&lower,b"windows-1251") || contains(&lower,b"cp1251") || contains(&lower,b"cp-1251");
+    for (i, &b) in input.iter().enumerate() {
+        lower[i] = b.to_ascii_lowercase();
+    }
+    let has = contains(&lower, b"windows-1251")
+        || contains(&lower, b"cp1251")
+        || contains(&lower, b"cp-1251");
     if has {
         let mut out = String::new();
-        for &b in input { out.push(cp1251_char(b)); }
+        for &b in input {
+            out.push(cp1251_char(b));
+        }
         Ok(out.into_bytes())
     } else {
         match core::str::from_utf8(input) {
@@ -174,8 +429,12 @@ fn decode(input: &[u8]) -> Result<Vec<u8>, ParseError> {
     }
 }
 fn contains(hay: &[u8], needle: &[u8]) -> bool {
-    if needle.is_empty() { return true; }
-    (0..hay.len().saturating_sub(needle.len())+1).any(|i| &hay[i..i+needle.len()] == needle)
+    if needle.is_empty() {
+        return true;
+    }
+    // `hay` may be shorter than `needle`; slicing it by `needle.len()` would
+    // panic. `windows` yields only the valid, in-bounds starting positions.
+    hay.windows(needle.len()).any(|w| w == needle)
 }
 fn cp1251_char(b: u8) -> char {
     match b {
@@ -210,11 +469,19 @@ mod tests {
         let title = "Привет";
         let mut cp: Vec<u8> = Vec::new();
         for ch in title.chars() {
-            if (0x0410..=0x042F).contains(&(ch as u32)) { cp.push((0xC0 + (ch as u32 - 0x0410)) as u8); }
-            else if (0x0430..=0x044F).contains(&(ch as u32)) { cp.push((0xE0 + (ch as u32 - 0x0430)) as u8); }
-            else if ch=='Ё' { cp.push(0xA8); }
-            else if ch=='ё' { cp.push(0xB8); }
-            else { for b in ch.to_string().as_bytes() { cp.push(*b); } }
+            if (0x0410..=0x042F).contains(&(ch as u32)) {
+                cp.push((0xC0 + (ch as u32 - 0x0410)) as u8);
+            } else if (0x0430..=0x044F).contains(&(ch as u32)) {
+                cp.push((0xE0 + (ch as u32 - 0x0430)) as u8);
+            } else if ch == 'Ё' {
+                cp.push(0xA8);
+            } else if ch == 'ё' {
+                cp.push(0xB8);
+            } else {
+                for b in ch.to_string().as_bytes() {
+                    cp.push(*b);
+                }
+            }
         }
         let mut bytes = Vec::new();
         bytes.extend_from_slice(b"<?xml version=\"1.0\" encoding=\"windows-1251\"?>");
@@ -228,20 +495,31 @@ mod tests {
     fn nested_sections() {
         let xml = r##"<FictionBook><body><section><title><p>Outer</p></title><section><title><p>Inner</p></title><p>x</p></section></section></body></FictionBook>"##;
         let doc = parse_fb2(xml.as_bytes()).unwrap();
-        assert!(doc.blocks.iter().any(|b| matches!(b, Block::Heading{..})));
+        assert!(
+            doc.blocks
+                .iter()
+                .any(|b| matches!(b, Block::Heading { .. }))
+        );
     }
     #[test]
     fn malformed_xml_rejected() {
         let err = parse_fb2(b"<FictionBook><body><p>oops").unwrap_err();
-        assert!(matches!(err, ParseError::InvalidFormat(_) | ParseError::UnexpectedEof));
+        assert!(matches!(
+            err,
+            ParseError::InvalidFormat(_) | ParseError::UnexpectedEof
+        ));
     }
     #[test]
     fn over_deep_nesting_rejected() {
         let mut s = String::new();
         s.push_str("<FictionBook><body>");
-        for _ in 0..80 { s.push_str("<section>"); }
+        for _ in 0..80 {
+            s.push_str("<section>");
+        }
         s.push_str("<p>x</p>");
-        for _ in 0..80 { s.push_str("</section>"); }
+        for _ in 0..80 {
+            s.push_str("</section>");
+        }
         s.push_str("</body></FictionBook>");
         assert!(parse_fb2(s.as_bytes()).is_err());
     }
