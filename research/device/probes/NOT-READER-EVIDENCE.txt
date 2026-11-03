@@ -1,0 +1,13 @@
+This file is a note, not evidence.
+
+An earlier run of scripts/device-watch.sh collected a device's facts over ADB
+before the reader-specific filter existed. The device it collected was the
+operator's own phone (Nothing Phone (1), model A065, Android 16 — USB
+18d1:4ee2), NOT the teXet TB-176FL.
+
+Its capture was discarded rather than kept, because a file full of another
+device's /proc/iomem and /proc/cpuinfo sitting in the reader's evidence
+directory would be actively misleading.
+
+The tpl-listener identified that device as "Google (Android) / Nothing /
+CAPE-QRD _SN:2CAF7C29", which is how it was ruled out.

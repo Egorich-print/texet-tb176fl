@@ -20,13 +20,14 @@ set -uo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 OUT_DIR="$ROOT/research/device"
+PROBE_DIR="$ROOT/research/device/probes"
 LOG="$OUT_DIR/watch.log"
 INTERVAL="${INTERVAL:-20}"
 HEARTBEAT="${HEARTBEAT:-1}"
 ONCE=0
 [ "${1:-}" = "--once" ] && ONCE=1
 
-mkdir -p "$OUT_DIR"
+mkdir -p "$OUT_DIR" "$PROBE_DIR"
 
 log() { printf '%s %s\n' "$(date +%H:%M:%S)" "$*" | tee -a "$LOG"; }
 
@@ -117,8 +118,8 @@ collect_adb_facts() {
         echo
         echo "## dmesg: E-Ink / ebc / epd / fb / lcdc / waveform"
         adb -s "$serial" shell dmesg 2>&1 | tr -d '\r' | grep -iE "ebc|epd|eink|panel|framebuffer|fb0|lcdc|waveform|backlight" | head -120
-    } > "$OUT_DIR/device-facts-$serial.txt" 2>&1
-    log "device facts -> $OUT_DIR/device-facts-$serial.txt"
+    } > "$OUT_DIR/facts-$serial.txt" 2>&1
+    log "device facts -> $OUT_DIR/facts-$serial.txt"
 }
 
 run_probes() {
@@ -127,25 +128,25 @@ run_probes() {
     if command -v rkflashtool >/dev/null 2>&1; then
         # `v` reads the chip version/id. This is the single command that
         # settles RK29xx vs RK2918.
-        timeout 30 rkflashtool v > "$OUT_DIR/chip-version.txt" 2>&1
+        timeout 30 rkflashtool v > "$PROBE_DIR/chip-version.txt" 2>&1
         log "chip version -> $OUT_DIR/chip-version.txt"
-        sed 's/^/    /' "$OUT_DIR/chip-version.txt" | tee -a "$LOG"
+        sed 's/^/    /' "$PROBE_DIR/chip-version.txt" | tee -a "$LOG"
 
         # `n` reads the NAND info: type, size, geometry.
-        timeout 30 rkflashtool n > "$OUT_DIR/nand-info.txt" 2>&1
+        timeout 30 rkflashtool n > "$PROBE_DIR/nand-info.txt" 2>&1
         log "nand info    -> $OUT_DIR/nand-info.txt"
-        sed 's/^/    /' "$OUT_DIR/nand-info.txt" | tee -a "$LOG"
+        sed 's/^/    /' "$PROBE_DIR/nand-info.txt" | tee -a "$LOG"
 
         # `p` fetches the device's OWN parameter block. Compare it with the
         # factory one (research/factory-firmware/extracted/parameter.txt): a
         # difference means the shipped mtdparts differs from the template.
-        timeout 30 rkflashtool p > "$OUT_DIR/device-parameter.bin" 2>&1
-        log "device parameter -> $OUT_DIR/device-parameter.bin ($(wc -c < "$OUT_DIR/device-parameter.bin") bytes)"
+        timeout 30 rkflashtool p > "$PROBE_DIR/device-parameter.bin" 2>&1
+        log "device parameter -> $OUT_DIR/device-parameter.bin ($(wc -c < "$PROBE_DIR/device-parameter.bin") bytes)"
 
         # `r` reads a partition by name — read-only.
         for part in parameter system boot kernel recovery; do
-            timeout 60 rkflashtool r "$part" > "$OUT_DIR/part-$part.bin" 2>/dev/null
-            sz=$(wc -c < "$OUT_DIR/part-$part.bin" 2>/dev/null || echo 0)
+            timeout 60 rkflashtool r "$part" > "$PROBE_DIR/part-$part.bin" 2>/dev/null
+            sz=$(wc -c < "$PROBE_DIR/part-$part.bin" 2>/dev/null || echo 0)
             log "partition $part: $sz bytes"
         done
     fi

@@ -28,6 +28,7 @@ scratch/
 # large binary blobs of the device's flash and are not.
 # Raw partition dumps: large binary blobs of the device's flash.
 research/device/part-*.bin
+research/device/probes/part-*.bin
 # Process noise.
 research/device/watcher.out
 research/device/watch.log
