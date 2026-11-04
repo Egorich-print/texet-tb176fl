@@ -298,11 +298,13 @@ impl WaveformBlob {
 /// * `source` — the framebuffer as 16-bit words, **four 4-bit greys per
 ///   word**: grey A at bits 8…11, B at 4…7, C at 12…15, D at 0…3
 ///   (`ubfx` @`0xC05A1F40`–`0xC05A1F4C`);
-/// * `lanes` — one 16-bit word per source word, carrying the **lane index**
-///   of each of the four pixels: A at bits 8…11, B at 4…7, C at 0…3,
-///   D at 12…15 (`0xC05A1F54`–`0xC05A1F8C`). This is the panel's **scan
-///   order**, produced by the scan setup (`ebc_panel_scan_set`) and passed
-///   alongside the source window;
+/// * `lanes` — one 16-bit word per source word, with a 4-bit value per
+///   pixel: A at bits 8…11, B at 4…7, C at 0…3, D at 12…15
+///   (`0xC05A1F54`–`0xC05A1F8C`). What the value *means* is `INFERRED` —
+///   most likely the pixel's position in the panel's 16-pixel DSP group (it
+///   fits the `2 × field` shift, and it explains the permuted assignment),
+///   but per-slot timing values fit equally well. The kernel never names it,
+///   so the caller supplies panel data;
 /// * `table` — the phase's table: sixteen u32 lane words, one per grey
 ///   level (the level's u32 holds sixteen 2-bit lane codes);
 /// * `out` — **one byte per source word**, holding the four 2-bit drive
