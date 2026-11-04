@@ -94,13 +94,24 @@ def adb_state():
     return ""
 
 
-def usb_present():
+def usb_state():
+    """(present, node-id) for the book's USB device.
+
+    The node id changes on every re-enumeration, i.e. every time the book
+    reboots or its USB cable is re-plugged — which is the signal that a fresh
+    recovery window may have opened.
+    """
     try:
         out = subprocess.run(["ioreg", "-p", "IOUSB", "-w", "0"],
                              capture_output=True, text=True, timeout=20).stdout
     except Exception:
-        return False
-    return "teXet" in out
+        return False, ""
+    for line in out.splitlines():
+        if "teXet@" in line:
+            name = re.search(r"teXet@[0-9a-fA-F]+", line)
+            node = re.search(r"id 0x[0-9a-fA-F]+", line)
+            return True, " ".join(x.group(0) for x in (name, node) if x)
+    return False, ""
 
 
 def snapshot(tag, script=None):
@@ -203,12 +214,12 @@ def main():
     deadline = time.time() + DEADLINE_S
     last_usb = None
     while time.time() < deadline:
-        usb = usb_present()
+        usb, node = usb_state()
         state = adb_state()
-        if usb != last_usb:
+        if node != last_usb:
             print(f"[{time.strftime('%H:%M:%S')}] usb={'yes' if usb else 'no'} "
-                  f"adb_state='{state or '-'}'", flush=True)
-            last_usb = usb
+                  f"adb_state='{state or '-'}' {node[:70]}", flush=True)
+            last_usb = node
         if state in ("device", "recovery"):
             if snapshot("A", SCRIPT_A):
                 print("batch A captured (critical reads)", flush=True)
