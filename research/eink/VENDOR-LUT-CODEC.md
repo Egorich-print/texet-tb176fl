@@ -600,3 +600,40 @@ tied to this board's panel (`800×600`, VERIFIED from `set_epd_info`), so
 "this is the file in *this* reader" remains `INFERRED`. Reading the device's
 own copy — read-only, in Rockchip LOADER mode — is what closes it
 (`scripts/rkflashtool-nand-hunt.py`).
+
+### 11a. The final expansion, verified against the kernel (2026-11-04)
+
+§6 describes what `rst_format_change` @`0xC05A06E0` does with the decoded
+intermediate: for every group of 16 phases it takes one u32, splits it into
+sixteen 2-bit fields (one per grey level) and **broadcasts each field into all
+sixteen 2-bit lanes of a word**, writing 16 words (one per phase) per level into
+a `[group][level][phase]` buffer of `phases × 64` bytes.
+
+That is now implemented in Rust (`crates/platform-rk29/src/waveform.rs` →
+`expand_rst`) and **checked against the kernel's own code** rather than
+against the disassembly reading:
+
+```
+$ python3 tools/kernel-recover/verify_rst_emulation.py /tmp/texet-work/kernel_0.Image waveform.rkf
+record @0xb24: 125 phases, intermediate 32 bytes
+  kernel  sha256 847e72adb36a41486e21a42bfb4cb5d627a22974a8e61c3ca5284e9de82f7be9
+  ours    sha256 847e72adb36a41486e21a42bfb4cb5d627a22974a8e61c3ca5284e9de82f7be9
+PASS: the expansion matches the kernel's own code byte for byte
+```
+
+The Rust test `the_real_blob_expands_into_a_phase_table` pins the kernel's own
+words for two groups, so the Rust port cannot drift from the driver.
+
+**What the firmware can do with this now:** for a refresh mode and a panel
+temperature, the driver-side answer is fully computable —
+
+```rust
+let view = ModeView::for_mode_id(blob, mode_id);
+let rec = view.record_for_temp(temp_c).unwrap();
+rec.phase_count();   // how many phases this mode runs at this temperature
+```
+
+— and the phase table itself is the `phases × 64` byte buffer the driver hands
+to the EBC. What is still missing is the *other* end: how that buffer is fed
+to the panel (the EBC's register sequence for a refresh), which is the
+hardware-only remainder.

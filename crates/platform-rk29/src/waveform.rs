@@ -19,6 +19,8 @@
 //! No field here is guessed: an offset that the disassembly did not show is
 //! not in this module.
 
+extern crate alloc;
+
 /// The magic bytes at header offsets 8..12 — `'r' 'k' 'f' ':' 'v'`.
 pub const MAGIC: [u8; 5] = *b"rkf:v";
 
@@ -58,6 +60,61 @@ pub fn magic(blob: &[u8]) -> Option<Magic> {
     } else {
         None
     }
+}
+
+/// Expand a decoded record into the driver's final LUT buffer — the port of
+/// `rst_format_change` @`0xC05A06E0`.
+///
+/// The intermediate form is `(phases + 3) / 4` bytes; the driver reads it as
+/// `u32` groups (one group covers 16 phases). Each group holds sixteen 2-bit
+/// fields, one per grey level, and the driver **broadcasts each field into
+/// all sixteen 2-bit lanes of a word**:
+///
+/// ```text
+/// v = (group_word >> (2 * level)) & 3
+/// word = v | v<<2 | v<<4 | … | v<<30
+/// ```
+///
+/// The layout is `[group][level][phase]`: one 64-byte block per grey level,
+/// holding that level's word for the group's 16 phases. The buffer is
+/// `phases * 64` bytes — exactly what the driver allocates
+/// (`kmalloc(count*64)`).
+///
+/// Returns `None` when the intermediate is too short for the phase count.
+pub fn expand_rst(intermediate: &[u8], phases: usize) -> Option<alloc::vec::Vec<u8>> {
+    let groups = phases.div_ceil(16);
+    if intermediate.len() < groups * 4 {
+        return None;
+    }
+    let mut out = alloc::vec![0u8; phases * 64];
+    for group in 0..groups {
+        let base = group * 4;
+        let word = u32::from_le_bytes([
+            intermediate[base],
+            intermediate[base + 1],
+            intermediate[base + 2],
+            intermediate[base + 3],
+        ]);
+        for level in 0..16 {
+            let v = (word >> (2 * level)) & 3;
+            let mut lane = 0u32;
+            let mut shift = 0u32;
+            while shift < 32 {
+                lane |= v << shift;
+                shift += 2;
+            }
+            let bytes = lane.to_le_bytes();
+            let block = group * 1024 + level * 64;
+            for phase in 0..16 {
+                let off = block + phase * 4;
+                if off + 4 > out.len() {
+                    continue;
+                }
+                out[off..off + 4].copy_from_slice(&bytes);
+            }
+        }
+    }
+    Some(out)
 }
 
 /// The 256 de-obfuscated weights at blob+0x6D0, plus the tag that decides
@@ -202,10 +259,17 @@ pub struct ModeView<'a> {
 }
 
 impl RecordRef {
-    /// How many bytes the driver decodes from this record:
+    /// The number of bytes the driver decodes from this record:
     /// `(phases + 3) / 4` (`epd_lut_data_get` @`0xC05A0964`).
     pub const fn decoded_len(&self) -> usize {
         (self.size as usize).div_ceil(4)
+    }
+
+    /// The phase count this record declares — the `u8` the driver reads with
+    /// `ldrb` and then scales by 64 (`lsl r6, r6, #6` @`0xC05A0998`) into the
+    /// final LUT buffer.
+    pub const fn phase_count(&self) -> usize {
+        self.size as usize
     }
 
     /// The compressed stream of a record: everything after its four-byte
@@ -435,5 +499,82 @@ mod tests {
         )
         .expect("the record decodes with the recovered codec");
         assert_eq!(out.len(), 26);
+    }
+
+    #[test]
+    fn the_real_blob_expands_into_a_phase_table() {
+        let Some(blob) = real_blob() else {
+            eprintln!("skipped: the vendor waveform artefact is not present");
+            return;
+        };
+        let (weights, _) = weights(&blob).unwrap();
+        let tree = crate::lutcodec::build_tree(&weights);
+        // mode 1 at 20 °C falls into band 6 (boundaries 3,6,…,18) → 125 phases
+        let view = ModeView::for_mode_id(&blob, 1);
+        let rec = view.record_for_temp(20).unwrap();
+        assert_eq!(rec.phase_count(), 125);
+        let mut intermediate = Vec::new();
+        crate::lutcodec::decode(
+            rec.stream(&blob).unwrap(),
+            &tree,
+            rec.decoded_len(),
+            &mut intermediate,
+        )
+        .expect("the record decodes");
+        let table = expand_rst(&intermediate, rec.phase_count()).unwrap();
+        assert_eq!(table.len(), 125 * 64);
+        // The words the kernel's own `rst_format_change` produces, measured by
+        // emulating it (tools/kernel-recover/verify_rst_emulation.py) — our
+        // expansion must agree with the driver byte for byte.
+        const KERNEL_GROUP0: [u32; 16] = [0x5555_5555; 16];
+        const KERNEL_GROUP1: [u32; 16] = [
+            0x5555_5555,
+            0x5555_5555,
+            0x5555_5555,
+            0x5555_5555,
+            0x5555_5555,
+            0x0000_0000,
+            0x0000_0000,
+            0x0000_0000,
+            0x0000_0000,
+            0x5555_5555,
+            0x5555_5555,
+            0x5555_5555,
+            0x5555_5555,
+            0x5555_5555,
+            0x5555_5555,
+            0xAAAA_AAAA,
+        ];
+        let word_at = |group: usize, level: usize, phase: usize| -> u32 {
+            let off = group * 1024 + level * 64 + phase * 4;
+            u32::from_le_bytes([table[off], table[off + 1], table[off + 2], table[off + 3]])
+        };
+        for (group, expected) in [(0usize, &KERNEL_GROUP0), (1, &KERNEL_GROUP1)] {
+            for (level, want) in expected.iter().enumerate() {
+                assert_eq!(
+                    word_at(group, level, 0),
+                    *want,
+                    "group {group} level {level}"
+                );
+            }
+        }
+        // every grey level's 16 phase-words in a group are identical, and the
+        // word carries the same 2-bit value in all sixteen lanes
+        for level in 0..16 {
+            let first = word_at(0, level, 0);
+            for phase in 0..16 {
+                assert_eq!(
+                    word_at(0, level, phase),
+                    first,
+                    "level {level} phase {phase}"
+                );
+            }
+            let v = first & 3;
+            assert_eq!(
+                first,
+                v.wrapping_mul(0x5555_5555),
+                "level {level}: all sixteen lanes must carry the same 2-bit value"
+            );
+        }
     }
 }
