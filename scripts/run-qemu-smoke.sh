@@ -112,6 +112,13 @@ if ! grep -q "img=ok" "$LOG"; then
     echo "FAIL: the EBC image address does not satisfy the factory's constraint" >&2
     exit 1
 fi
+# The host-side transformation must have produced the drive codes: one byte
+# per source word, per phase — 800x600/4 = 120000 bytes per phase.
+if ! grep -q "codes=1200000/" "$LOG"; then
+    echo "FAIL: the drive codes are missing or the wrong size" >&2
+    grep -o "panel: .*" "$LOG" >&2 || true
+    exit 1
+fi
 
 echo "==> PASS: kernel booted, all 12 milestones emitted in order, sentinel present."
 echo "==> PASS: the real panel driver wrote the factory's register sequence."

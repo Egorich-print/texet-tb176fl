@@ -356,6 +356,43 @@ pub fn apply_phase_lut(source: &[u16], lanes: &[u16], table: &[u8], out: &mut [u
     true
 }
 
+/// Apply the **whole phase table** to a frame — the factory's host-side
+/// transformation, once per phase.
+///
+/// The factory's `full_win_mode_data_change` (@`0xC05A1EA8`) walks the
+/// phases and the output index is **reset at every phase boundary**
+/// (`movlt ip, #0` @`0xC05A1FFC`), so its output buffer holds one byte per
+/// source word **per phase**: `phases × source.len()` bytes. The EBC's DSP
+/// reads the slice of the phase it is driving, and the phase table has the
+/// matching shape — `phases × 64` bytes, one 64-byte block per phase
+/// (`rst_format_change`).
+///
+/// The lane array is one word per source word (not per phase).
+///
+/// Returns `false` when the buffers do not line up.
+pub fn apply_phase_table(
+    source: &[u16],
+    lanes: &[u16],
+    table: &[u8],
+    phases: usize,
+    out: &mut [u8],
+) -> bool {
+    if source.len() != lanes.len() || out.len() != source.len() * phases {
+        return false;
+    }
+    if table.len() < phases * 64 {
+        return false;
+    }
+    for phase in 0..phases {
+        let phase_table = &table[phase * 64..phase * 64 + 64];
+        let slice = &mut out[phase * source.len()..(phase + 1) * source.len()];
+        if !apply_phase_lut(source, lanes, phase_table, slice) {
+            return false;
+        }
+    }
+    true
+}
+
 /// Expand a decoded record into the driver's final LUT buffer — the port of
 /// `rst_format_change` @`0xC05A06E0`.
 ///

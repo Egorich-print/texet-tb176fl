@@ -19,12 +19,14 @@ use core::sync::atomic::{AtomicUsize, Ordering};
 
 /// The size of the kernel heap.
 ///
-/// Eight mebibytes. The panel's **real** geometry (800×600, 4 bpp) already
+/// Sixteen mebibytes. The panel's **real** geometry (800×600, 4 bpp) already
 /// costs about a megabyte of working memory — the compositor's frame, the
-/// panel's residual image, the framebuffer window and the driver's packing
-/// buffer — so a heap sized for a toy frame would not survive the first real
-/// refresh. The board has 256 MiB of DDR; this is a fraction of a percent.
-pub const HEAP_SIZE: usize = 8 * 1024 * 1024;
+/// panel's residual image, the source window and the driver's packing buffer
+/// — and the **drive codes** the EBC reads are one byte per source word *per
+/// phase*: 54 phases × 120 000 bytes = 6.2 MiB on their own. A heap sized
+/// for a toy frame would not survive the first real refresh. The board has
+/// 256 MiB of DDR; this is a fraction of a percent.
+pub const HEAP_SIZE: usize = 16 * 1024 * 1024;
 
 static mut HEAP: [u8; HEAP_SIZE] = [0; HEAP_SIZE];
 static HEAP_USED: AtomicUsize = AtomicUsize::new(0);

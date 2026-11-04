@@ -117,6 +117,32 @@ here **without re-running any research**.
 > Details: `E-133` (corrected), `E-140`, `E-141`;
 > `research/eink/EBC-REFRESH-SEQUENCE.md` §3c.
 
+> ### ✅ 2026-11-04 — the kernel runs the *whole* host-side chain
+>
+> The display milestone now does what the factory does, in the factory's
+> order: the greys go into the **source window**, the **phase table** is
+> applied to them, and the resulting **drive codes** land in the EBC's image
+> buffer — one byte per source word, **per phase** (the factory's output
+> index is reset at every phase boundary). At the panel's real geometry
+> (800×600 = 120 000 source words) a full refresh at 22 °C is 10 phases, so
+> the EBC's buffer is 1.2 MB of codes, and the whole chain runs in ~200 ms
+> under QEMU.
+>
+> ```
+> panel: 14 writes seq=factory offs=04,20,2c,30,34,38,40,44,48,4c,08,24,28,50
+> panel: geometry=800x600 words=120000 irq=0x00000010 img=ok codes=1200000/10ph
+> ```
+>
+> The lane array — the per-source-word panel data — **cannot change the
+> codes**: the expanded waveform table is a broadcast, so every lane of a
+> level's word holds the same code. The kernel therefore uses a zero lane
+> array and says so; the panel's real values remain panel data, and they
+> matter for the DSP's per-lane behaviour, not for the codes.
+>
+> The kernel's heap went from 1 MiB to 16 MiB to hold the codes.
+>
+> Details: `E-142`; `research/eink/EBC-REFRESH-SEQUENCE.md` §3c.
+
 > ### ✅ 2026-11-04 — the E-Ink waveform is no longer a blind spot
 >
 > The **RK2906 OEM data packet's `waveform.rkf`** was re-fetched, and it

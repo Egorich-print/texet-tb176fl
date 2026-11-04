@@ -310,7 +310,11 @@ pub extern "C" fn rust_boot_main() -> ! {
         let _ = write_hex(&mut w, panel.status);
         let _ = w.write_str(" img=");
         let _ = w.write_str(if panel.image_address_ok { "ok" } else { "BAD" });
-        let _ = w.write_str("\n");
+        let _ = w.write_str(" codes=");
+        let _ = write_dec(&mut w, panel.code_bytes);
+        let _ = w.write_str("/");
+        let _ = write_dec(&mut w, panel.phases);
+        let _ = w.write_str("ph\n");
     }
     boot.mark(
         Milestone::InputProbe,

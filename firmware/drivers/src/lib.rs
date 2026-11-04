@@ -65,14 +65,27 @@ impl WaveformSource for texet_platform_rk29::waveform::WaveformBlob {
     }
 }
 
-/// Where the packed frame goes.
+/// Where the packed frame goes — the **source window**.
 ///
-/// On the real device this is the EBC's framebuffer window — the board data
-/// puts `win1 buf` at `0x6BF00000` with 9 MiB (`E-043b`), which is also
-/// where the factory driver points the EBC's image address.
+/// On the real device this is the EBC's framebuffer window: the board data
+/// puts `win1 buf` at `0x6BF00000` with 9 MiB (`E-043b`). It holds the
+/// frame in the factory's *source* format — 16-bit words, four 4-bit greys
+/// each — and it is what the host-side transformation reads.
 pub trait FrameSink {
-    /// The framebuffer window, as 16-bit words the EBC reads.
+    /// The source window, as 16-bit words.
     fn window(&mut self) -> &mut [u16];
+}
+
+/// Where the drive codes go — the **EBC's image buffer**.
+///
+/// The EBC reads **one byte per source word, per phase**: the four 2-bit
+/// drive codes of that phase (`full_win_mode_data_change` @`0xC05A1EA8`).
+/// The factory's output index is reset at every phase boundary
+/// (`movlt ip, #0` @`0xC05A1FFC`), so the buffer is `phases × bytes-per-frame`
+/// long and the EBC reads the slice of the phase it is driving.
+pub trait CodeSink {
+    /// The bytes the drive codes are written into.
+    fn codes(&mut self) -> &mut [u8];
 }
 
 /// The panel driver.
@@ -220,6 +233,51 @@ impl<H: EbcHal<Error: core::fmt::Debug>, W: WaveformSource> Rk29Panel<H, W> {
     /// §3c). The factory fills that second buffer in `ebc_frame_start`, right
     /// after writing the image address; a backend that cannot run the
     /// transformation yet points the EBC at a buffer it has not filled.
+    /// The **whole** host-side chain: the frame is packed into the source
+    /// window, the phase table is applied to it, and the resulting drive
+    /// codes land in the EBC's image buffer — one byte per source word, per
+    /// phase.
+    ///
+    /// This is what the factory does after writing the image address
+    /// (`ebc_frame_start` @`0xC05A27BC` calls `full_win_mode_data_change`
+    /// @`0xC05A1EA8`).
+    ///
+    /// `lanes` is the per-source-word lane array — one 16-bit word per
+    /// source word. **It does not change the codes**: the expanded waveform
+    /// table is a broadcast (every lane of a level's word holds the same
+    /// code), so the `2 × lane` shift cannot change the result. It is still
+    /// part of the factory's call, and the panel's real values are panel
+    /// data (`E-141`).
+    pub fn transform<Sink: FrameSink, Codes: CodeSink>(
+        &self,
+        frame: &Frame,
+        lanes: &[u16],
+        source_window: &mut Sink,
+        codes: &mut Codes,
+        plan: &RefreshPlan,
+    ) -> bool {
+        if !self.publish(frame, source_window) {
+            return false;
+        }
+        let mode_id = match vendor_mode_for(plan.mode) {
+            Some(id) => id.get(),
+            None => return false,
+        };
+        let table = match self.waveform.phase_table(mode_id, self.temperature_c) {
+            Some(table) => table,
+            None => return false,
+        };
+        let dims = frame.dims();
+        let words = (dims.width as usize * dims.height as usize) / PixelWord::PIXELS;
+        let source = &source_window.window()[..words];
+        let phases = usize::from(plan.mechanism.phases);
+        let buffer = codes.codes();
+        if buffer.len() != words * phases {
+            return false;
+        }
+        waveform::apply_phase_table(source, lanes, table, phases, buffer)
+    }
+
     pub fn publish<Sink: FrameSink>(&self, frame: &Frame, sink: &mut Sink) -> bool {
         if frame.format() != PixelFormat::Gray4 {
             return false;

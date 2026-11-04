@@ -249,6 +249,28 @@ c05a1fb0  strb   r6, [r0, ip]  ; one byte out
 it**, and the four codes are written **in the source's own pixel order**
 (D, B, A, C from the low bits up).
 
+**The output is one byte per source word _per phase_.** The factory's output
+index is reset at every phase boundary:
+
+```
+c05a1fbc  add  ip, ip, #1      ; the output index advances per source word
+c05a1ff4  ldr  ip, [r3, #0x98] ; the limit for this phase
+c05a1ffc  movlt ip, #0         ; and it restarts at the phase boundary
+```
+
+⇒ the EBC's image buffer is **`phases × bytes-per-frame`** long, and the
+DSP reads the slice of the phase it is driving — which matches the phase
+table's own shape (`phases × 64` bytes, one 64-byte block per phase).
+
+⇒ the whole host-side chain, as the kernel now runs it:
+
+```
+greyscale frame → 4 bpp, four pixels per 16-bit word  (the source window)
+                 → the phase table applied per pixel      (drive codes)
+                 → one byte per source word, per phase   (the EBC's buffer)
+                 → the EBC's DSP → the panel bus
+```
+
 > **CORRECTION (2026-11-04).** An earlier reading of this code claimed that
 > the second array's fields were *permuted* relative to the greys, and the
 > implementation followed that reading: it packed the output byte as

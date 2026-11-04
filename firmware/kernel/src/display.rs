@@ -27,7 +27,7 @@ use texet_common::{Dimensions, Gray, Point, Rect};
 use texet_eink_compositor::{Compositor, PanelBackend};
 use texet_eink_core::{Frame, PixelFormat, RefreshIntent, RefreshMode};
 use texet_eink_simulator::{SimulatedPanel, vendor_phase_counts};
-use texet_firmware_drivers::{FrameSink, Rk29Panel, WaveformSource};
+use texet_firmware_drivers::{CodeSink, FrameSink, Rk29Panel, WaveformSource};
 use texet_platform_rk29::ebc::{EbcHal, FRAME_START_FLAG, WinDsp, image_address_is_usable};
 use texet_platform_rk29::regs;
 
@@ -64,6 +64,11 @@ pub struct PanelProbe {
     /// (the two high bits must be clear, because the factory *adds* the
     /// frame-start flag to the address).
     pub image_address_ok: bool,
+    /// How many bytes of drive codes the host-side transformation produced
+    /// (one per source word, per phase).
+    pub code_bytes: u32,
+    /// How many phases the buffer holds.
+    pub phases: u32,
 }
 
 /// The panel's geometry, as the factory driver has it.
@@ -139,9 +144,16 @@ pub fn drive_panel(temperature_c: i32) -> PanelProbe {
     // here — the buffer is the driver's own DSP buffer, and it has to live
     // in the low memory. The heap is low memory, so the buffer is allocated
     // there.
+    //
+    // What the EBC reads there are the **drive codes**: one byte per source
+    // word, per phase. The factory's host-side transformation produces them
+    // from the source window and the phase table, and the output index is
+    // reset at every phase boundary — so the buffer is
+    // `phases × bytes-per-frame` long.
     let words = (PANEL_WIDTH as usize * PANEL_HEIGHT as usize) / 4;
-    let mut window = Window::new(words);
-    let image_address = window.address();
+    let mut source_window = Window::new(words);
+    let mut code_buffer = CodeBuffer::new(words * phases);
+    let image_address = code_buffer.address();
 
     // --- the compositor's side, with the **real panel** as its backend ------
     //
@@ -161,13 +173,26 @@ pub fn drive_panel(temperature_c: i32) -> PanelProbe {
 
     // --- the driver's side ----------------------------------------------------
     //
-    // The frame is published into the EBC's image buffer first, the way the
-    // factory driver does it, and only then is the panel driven.
+    // The frame is packed into the source window and transformed into the
+    // EBC's image buffer — the factory's chain, in the factory's order — and
+    // only then is the panel driven.
     let frame = compositor.frame().clone();
-    let published = compositor.backend_mut().publish(&frame, &mut window);
-    if !published {
-        // A failed publish means the frame did not fit the window — the
-        // driver's own refusal. Nothing is driven in that case.
+    let plan = compositor.plan(RefreshIntent::Quality);
+    // The lane array is one word per source word. Its values are panel data
+    // (`E-141`), but they cannot change the codes: the expanded waveform
+    // table is a broadcast, so every lane of a level's word holds the same
+    // code. Zeros stand in for the panel's real values.
+    let lanes = alloc::vec![0u16; words];
+    let transformed = compositor.backend_mut().transform(
+        &frame,
+        &lanes,
+        &mut source_window,
+        &mut code_buffer,
+        &plan,
+    );
+    if !transformed {
+        // The driver's own refusal: the frame did not fit, or the mode has no
+        // waveform. Nothing is driven in that case.
         return PanelProbe {
             writes: Vec::new(),
             status: 0,
@@ -176,11 +201,12 @@ pub fn drive_panel(temperature_c: i32) -> PanelProbe {
             width: PANEL_WIDTH,
             height: PANEL_HEIGHT,
             image_address_ok: false,
+            code_bytes: 0,
+            phases: 0,
         };
     }
 
-    // Plan and drive: the compositor's own refresh, with the panel as the
-    // backend.
+    // Drive: the compositor's own refresh, with the panel as the backend.
     let _ = compositor.refresh(RefreshIntent::Quality);
     let writes = compositor.backend().hal().writes().to_vec();
     // The status the driver saw is the frame-done bit the factory's IRQ
@@ -195,6 +221,8 @@ pub fn drive_panel(temperature_c: i32) -> PanelProbe {
         width: PANEL_WIDTH,
         height: PANEL_HEIGHT,
         image_address_ok: image_address_is_usable(image_address),
+        code_bytes: code_buffer.len() as u32,
+        phases: phases as u32,
     }
 }
 
@@ -356,13 +384,38 @@ impl Window {
         }
     }
 
+}
+
+/// The EBC's image buffer: one byte of drive codes per source word, per
+/// phase.
+#[derive(Debug)]
+pub struct CodeBuffer {
+    codes: Vec<u8>,
+}
+
+impl CodeBuffer {
+    pub fn new(bytes: usize) -> Self {
+        CodeBuffer {
+            codes: vec![0u8; bytes],
+        }
+    }
+
     /// The address the EBC would read this buffer from.
-    ///
-    /// The factory adds the frame-start flag to this word, so the address
-    /// has to have its two high bits clear — the heap does, and the check
-    /// below proves it rather than assuming it.
     pub fn address(&self) -> u32 {
-        self.words.as_ptr() as u32
+        self.codes.as_ptr() as u32
+    }
+}
+
+impl CodeSink for CodeBuffer {
+    fn codes(&mut self) -> &mut [u8] {
+        &mut self.codes
+    }
+}
+
+impl CodeBuffer {
+    /// How many bytes of drive codes the buffer holds.
+    pub fn len(&self) -> usize {
+        self.codes.len()
     }
 }
 
