@@ -578,7 +578,53 @@ One more detail the kernel shows: ids whose offset is `0x68` (96…127, so
 (`cru_clkgate3_con_mirror`) before the register write — the driver keeps the
 mirror so it can do a read-modify-write without racing the power domain.
 
-## (h) Open questions for a bare-metal decoder backend
+## (h) The power domain, step by step (2026-11-04)
+
+Question 6 asked for the write sequence; half of it was in the blob and the
+other half is in **our own kernel**.
+
+**The blob** (`vpu_service_power_on` @`0xCAC`) does, in order:
+
+```
+enable the clocks (dev+0x100 twice, dev+0xFC, dev+0xF8, dev+0xF0)
+__const_udelay(0x10624C)
+pmu_set_power_domain(4 /*PD_VCODEC*/, 1 /*on*/)
+__const_udelay(0x10624C)
+disable the clock dev+0xF4
+vpu_service_power_maintain()
+```
+
+**The kernel** (`pmu_set_power_domain` @`0xC043CB3C`) wraps that call:
+
+```
+wait until the PMU status bit for the domain is clear   (10 x __const_udelay)
+interrupts off
+do_pmu_set_power_domain(pd, on)                        (@0xC043CAD8)
+interrupts back on
+wait again for the domain to settle                    (10 x __const_udelay)
+```
+
+**The registers** come from the tree's `pmu.h`:
+
+| | |
+|---|---|
+| `RK29_PMU_BASE` | `RK29_ADDR_BASE1 + 0x4000` = **`0xFED04000`** |
+| `PMU_PD_CON` | `+0x10` — the control register |
+| `PMU_PD_ST` | `+0x1C` — the status register; bit `1 << pd` set = the domain is **on** |
+| `PD_VCODEC` | 4 (the enum: ARM_CORE, NEON, ETM_DBG, L2_CACHE, **VCODEC**, DISPLAY, GPU, …) |
+
+So a bare-metal backend powers the video codec up by setting bit 4 in the
+PMU's domain control — with a settle delay before and after, and with the
+interrupts disabled around the write.
+
+**What is still not readable from here:** the *polarity* of `PMU_PD_CON`. In
+the factory kernel the final write goes through the PMU core, which calls
+into the secure world (`mrc2 p15, …` / an SMC-style sequence in
+`do_pmu_set_power_domain`), so the user-space blob and the kernel image do
+not contain the bit convention. That one bit needs the PMU core source or a
+read-back on hardware.
+
+## (i) Open questions for a bare-metal decoder backend
 
 The driver is a thin register-shuffler: user space computes all decoder swregs, the kernel only
 manages power/clock/IRQ and copies arrays. A bare-metal implementation needs:
@@ -611,10 +657,14 @@ manages power/clock/IRQ and copies arrays. A bare-metal implementation needs:
    = `0xFED00068`, with the bit `id & 0x1F` — so `ACLK_VEPU` is bit 10,
    `ACLK_VDPU` bit 12, `HCLK_VEPU` bit 18, `HCLK_CPU_VCODEC` bit 20, and so on.
    The formula came from the *factory kernel's* own `gate_mode`.
-6. **Power domain register details.** `pmu_set_power_domain(PD_VCODEC=4, on)` maps to bit 4 of the
-   PMU power-domain registers (`pmu.h:32-49`: `PMU_PD_ST` etc. at `RK29_PMU_BASE`); the write
-   sequence and delays (`__const_udelay(0x10624c)` ≈ hundreds of µs) are in the blob
-   (`vpu_service.o:0xd14-0xd34`).
+6. **Power domain register details.** ~~Half open.~~ **ANSWERED 2026-11-04** (§h): the blob's
+   power-on order (clocks, `__const_udelay(0x10624C)`, `pmu_set_power_domain(4, 1)`,
+   delay, one clock off) and the kernel's wrapper (wait for the status bit,
+   interrupts off, write, wait again) are both decoded, and the registers are
+   `PMU_PD_CON +0x10` / `PMU_PD_ST +0x1C` at `RK29_PMU_BASE = 0xFED04000`, with
+   the domain bit `1 << PD_VCODEC` = bit 4 (status set = powered on). Only the
+   *polarity* of the control bit is still unreadable — it goes through the
+   secure world.
 7. **Soft reset ordering on hang.** Timeout path asserts `SOFT_RST_CPU_VODEC_A2A_AHB (27)`,
    `SOFT_RST_DDR_VCODEC_PORT (79)`, `SOFT_RST_VCODEC_AXI_BUS (82)`, `SOFT_RST_VCODEC_AHB_BUS (83)`,
    delays, then releases 82, 83, 79, 27 in that order, with `aclk_ddr_vepu` gated off during the
