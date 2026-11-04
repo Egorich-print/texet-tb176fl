@@ -26,6 +26,7 @@ extern crate std;
 pub mod csv;
 pub mod epub;
 pub mod fb2;
+pub mod png;
 
 use alloc::format;
 use alloc::string::{String, ToString};

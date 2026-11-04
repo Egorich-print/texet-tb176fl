@@ -29,7 +29,9 @@
 mod common;
 
 use texet_common::{Dimensions, Gray, Rect};
-use texet_document_core::{Block, Cell, Document, DocumentModel, Renderer, Span};
+use texet_document_core::{
+    Block, Cell, Document, DocumentModel, FixedContent, FixedDocument, FixedPage, Renderer, Span,
+};
 use texet_eink_compositor::Compositor;
 use texet_eink_core::{Frame, PixelFormat, RefreshIntent};
 use texet_eink_raster::{draw_page, frame_to_pgm};
@@ -169,6 +171,39 @@ fn golden_csv() {
         frame.dims().width,
         frame.dims().height,
     );
+}
+
+/// A PNG, decoded and drawn on the panel.
+///
+/// The whole chain: a real PNG file, decoded into the panel's own four-bit
+/// grey, laid out as a fixed-layout page and drawn.
+#[test]
+fn golden_picture() {
+    let bytes = fixture("picture.png");
+    let image = texet_document_formats::png::decode_png(&bytes).expect("the PNG must decode");
+    assert_eq!(image.width, 120);
+    assert_eq!(image.height, 90);
+
+    // A fixed-layout page holds the picture's own pixels, and the page's
+    // dimensions are the picture's dimensions.
+    let dims = Dimensions::new(image.width, image.height);
+    let document = FixedDocument {
+        title: "picture".into(),
+        pages: vec![FixedPage {
+            dims,
+            content: FixedContent::Image(image.pixels.clone()),
+        }],
+    };
+    let measurer = FontMeasurer;
+    let renderer = DocumentRenderer::with_measurer(layout(), &measurer);
+    let model = DocumentModel::Fixed(document);
+    let pages = renderer.render(&model, dims).unwrap();
+    assert_eq!(pages.len(), 1);
+
+    let mut frame = Frame::new(dims, PixelFormat::Gray4);
+    frame.fill(Gray::WHITE);
+    let _glyphs = draw_page(&mut frame, &pages[0]);
+    check_golden("picture", &frame_to_pgm(&frame), dims.width, dims.height);
 }
 
 #[test]

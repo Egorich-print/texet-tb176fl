@@ -246,6 +246,26 @@ teXet TB-176FL E-Ink reader.
 > keep the page it was left on) — and the second is what a reader actually
 > does when it opens a book it has read before.
 >
+> **CONTINUATION (2026-11-04, ninth pass).** **PNG** — the first
+> image format, and the one the device can actually show.
+>
+> The decoder produces the panel's **own four-bit grey** (two pixels per
+> byte, low nibble first), so a picture goes straight into a `DrawOp::Image`
+> and onto the screen without another pass. Every colour type PNG defines
+> is supported and reduced to grey, and alpha is composited over the
+> **white paper** — a transparent pixel is the paper showing through, not
+> black.
+>
+> The compressed data is the **same inflate** the EPUB path already had, so
+> no new decompressor was written: only the container, the five scanline
+> filters and the colour handling. What is *not* supported is
+> **interlacing** (Adam7), and that is refused with a clear error rather
+> than decoded wrongly — a half-decoded image reads as a rendering bug,
+> which is worse than an honest refusal.
+>
+> The end-to-end proof is a real PNG file in the repository, decoded and
+> drawn on the panel and pinned by a golden frame.
+>
 > **Executor:** MiniMax M3.1 Flash / MiniMax Code, with 8 parallel research
 > subagents on the Heterion Router.
 

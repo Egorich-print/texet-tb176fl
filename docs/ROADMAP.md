@@ -131,7 +131,19 @@ Legend: **✅** done · **▶** in progress · **○** not started · **🔒** b
   paragraphs. The limits (rows, columns, cell length) are refused *before*
   the memory is taken, not after. The parser is in the adversarial-input
   suite with the shapes that make it work hardest.
-* ○ images (PNG/JPEG), HTML, RTF.
+* ✅ **PNG** — the first image format, and the one the device can
+  actually show: the decoder produces the panel's **own four-bit grey**
+  (two pixels per byte, low nibble first), so a picture goes straight
+  into a `DrawOp::Image` and onto the screen without another pass.
+  Every colour type PNG defines is supported and reduced to grey; alpha
+  is composited over the **white paper**, because a transparent pixel is
+  the paper showing through, not black. Interlaced (Adam7) images are
+  *refused* with a clear error rather than decoded wrongly.
+  The compressed data is the same inflate the EPUB path already uses, so
+  no new decompressor was written — only the container, the filters and
+  the colour handling. A real PNG file is decoded and drawn on the panel
+  end-to-end and pinned by a golden frame.
+* ○ JPEG, HTML, RTF.
 * ○ DOCX / ODT via a zip + XML path; the old binary DOC/XLS formats only if
   there is a reason.
 * ○ PDF — a **separate** renderer (ADR 0003), not another parser.
