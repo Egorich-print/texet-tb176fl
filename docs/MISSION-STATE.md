@@ -110,7 +110,11 @@ independently sourced.
 | LAN sweep `192.168.1.0/24` | live hosts were the router, this Mac and two unidentified randomised-MAC hosts (`.35`, `.43`) that answer neither ping nor any common port |
 | mDNS / Bonjour | no services advertised |
 
-Most likely a **charge-only cable** or a device that is not powered/enumerating.
+**Resolved 2026-11-04: the port is data-capable.** The book enumerates as `teXet`
+(Rockchip VID 0x0BB4) and its recovery adbd is reachable over adb. What was
+missing before was the *mode* (the book must be put into recovery by holding
+"enter main menu" while plugging USB) and a **direct** USB port — through a
+USB 2.0 hub the adb handshake never completes and the device flaps.
 A watcher (`/tmp/usbwatch.log`) polls the bus every 20 s. **Nothing was
 written to any device, and no flash operation was attempted.**
 

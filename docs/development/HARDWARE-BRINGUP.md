@@ -144,9 +144,20 @@ the `L` payload — see `research/boot/` for its offsets.
 
 ### Status on this host (2026-11-03)
 
-The device was reported connected but **never enumerated**: `rkflashtool l`
-reports `cannot open device`, `ioreg -p IOUSB` shows only the Netac SSD's
-own bridge, and `adb devices` is empty. Nothing was written to any device.
+*(2026-11-03, superseded 2026-11-04.)* The device was reported connected but
+**never enumerated**: `rkflashtool l` reported `cannot open device`,
+`ioreg -p IOUSB` showed only the Netac SSD's own bridge, and `adb devices` was
+empty.
+
+**2026-11-04 — the USB route is open.** The book's port *is* data-capable: put it
+into recovery (hold "enter main menu" while plugging USB) and plug it
+**directly** into the Mac. It then enumerates as `teXet` (Rockchip VID 0x0BB4,
+`ro.product.usbfactory=teXet` in the factory image) and `adb devices` lists it
+as `0123456789ABCDEF  recovery`. Two traps, both measured: **a USB 2.0 hub
+breaks it** (the adb handshake never completes and the device flaps), and the
+**recovery adbd only stays up ~10-20 s** before the link drops to `offline` — so
+`scripts/adb-snapshot.py` asks for everything in one `adb shell` invocation and
+retries on every re-plug. Nothing was written to any device.
 
 ---
 

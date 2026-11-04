@@ -151,11 +151,16 @@ image, `ramdisk_1.cpio.gz` = the Android boot image):
 
 ## 1. How the device was found
 
-The device never enumerated on USB — the book was in charge-only USB mode, and
-while the *kernel driver* `rockusb` is indeed Windows-only, `rkflashtool v6.1`
-(libusb, native macOS) can still bind a device that is in MASKROM/LOADER mode.
-So the USB route is blocked by **the device's USB state**, not by the host. It
-was found on the **LAN** instead, by parsing the DHCP exchange on the wire
+*(First contact, 2026-11-03:)* the device did **not** enumerate on USB — the book
+was in charge-only USB mode, so the USB route was blocked by **the device's USB
+state**, not by the host. **Superseded 2026-11-04 — see §0: the port is
+data-capable and the book does enumerate.** (For completeness: the *kernel
+driver* `rockusb` is Windows-only, but `rkflashtool v6.1` (libusb, native
+macOS) can bind a device in MASKROM/LOADER mode — this book instead presents
+the Android/recovery gadget at VID 0x0BB4, which `rkflashtool` does not match,
+so adb is the route that works here.)
+
+On the LAN it was found by parsing the DHCP exchange on the wire
 (`scripts/lan-dhcp-watch.py`):
 
 ```
@@ -236,8 +241,10 @@ Reading (1) fits the observed traffic better.
   service on it. ADB-over-network would have to be enabled by the owner
   (`setprop service.adb.tcp.port 5555` requires a shell, which requires
   ADB, which is the thing we do not have yet).
-* The USB route remains the only way to a shell, and it needs the book to
-  leave charge-only mode so that macOS enumerates a data interface.
+* **The USB route is open (2026-11-04)** — see §0. The book must be in
+  recovery mode (hold "enter main menu" while plugging USB) and plugged
+  **directly** into the Mac: through a USB 2.0 hub the adb handshake never
+  completes and the device flaps. The window is ~10-20 s per plug-in.
 * **The `00:11:7f` MAC is new evidence about the hardware line**: it is an
   OEM SoC vendor rather than Rockchip's own OUI, which is what a
   white-label e-reader built on a Rockchip reference design would show. It
