@@ -363,7 +363,98 @@ All driver message strings from the blobs are present in the factory image at of
 
 ---
 
-## (e) Open questions for a bare-metal decoder backend
+## (e) The IRQ protocol and the job-completion path (2026-11-04)
+
+The blobs are not in the teXet firmware image — they are prebuilt objects in
+the Rockchip BSP tree, and their C sources are absent from it. They are
+re-fetchable and verifiable:
+
+```bash
+tools/media/fetch-vpu-blobs.py /tmp/vpu
+# vpu_service.o  19920 B  sha256 c7058f6a…d888  OK
+# vpu_mem.o      15980 B  sha256 1e59aab7…92ad  OK
+```
+
+(`github.com/DJNoXD/rockchip-kernel-rk2918` @ `39c3d498…`.)
+
+Because the objects are **not stripped**, the whole vendor service can be read.
+Two functions answer the questions that were open.
+
+### The done interrupt (question 3)
+
+`vdpu_isr` (`.text + 0xA7C`, 240 bytes) — the video-decoder half:
+
+```
+r3 = dev[0x08][0x04]          ; the status register, read early
+r5 = dev[0x08][0xF0]          ; a second status register
+if (r3 & 0x100) == 0 → skip to the second status
+
+  ; the done bit is set — wait for the busy bits to clear:
+  status = dev[0x08][0x04]                      (re-read, with `dsb sy`)
+  if ((status & 0x00040001) != 0x00040001) → done
+  while ((status & 0x00040001) == 0x00040001)   ; bits 0 and 18
+      status = dev[0x08][0x04]                  ; spin until they clear
+
+  ; clear the done bit:
+  dev[0x08][0x04] = status & ~0x100             (`dsb sy` around it)
+  job = global[0x5C]
+  if (job == 0) → print the warning at .rodata+0x2AF
+  else          → reg_from_run_to_done(job)
+
+; the second status register has its own done bit and its own pending job:
+if (r5 & 0x100) != 0:
+  dev[0x08][0xF0] = r5 & ~0x100
+  job = global[0x60]
+  if (job == 0) → print the warning at .rodata+0x2DD
+  else          → reg_from_run_to_done(job)
+
+try_set_reg(...)          ; the "pending register" mechanism
+return 1                  ; handled
+```
+
+⇒ **The protocol is now known** (`VERIFIED`):
+
+* the VPU's register block carries **two status registers**, at `+0x04` and
+  `+0xF0` of the driver's register struct;
+* **bit 8 (`0x100`) is the "job done" bit** in each;
+* **bits 0 and 18 (mask `0x00040001`) are the busy bits** — the driver waits
+  for them to clear before acting on the done bit;
+* the handler **clears the done bit by writing back** `status & ~0x100`,
+  with `dsb sy` barriers around the read-modify-write, then finishes the
+  pending job — `global[0x5C]` for the first status register, `global[0x60]`
+  for the second — or warns if none is pending;
+* the interrupt is always reported as handled (`return 1`).
+
+### Finishing a job (question 4)
+
+`reg_from_run_to_done` (`.text + 0x5BC`, 520 bytes) does two things:
+
+1. **It pops the finished job and starts the next one.** The job struct
+   (`r4`) holds a type at `+0x00`, the next job at `+0x04`, the current output
+   pointer at `+0x08`, and two "software register" links at `+0x0C`/`+0x14`;
+   the global struct holds the head of the queue at `+0x48` and the two
+   pending-job slots at `+0x5C`/`+0x60`. The function walks the list, swaps
+   the pointers and re-arms the VPU for the next job — this is the "swreg"
+   mechanism the question asked about: **the software registers are the
+   per-job register words the driver keeps in RAM and pushes into the VPU
+   before a run**, and the completion path is what re-arms them.
+2. **It copies the decoder's output out of the VPU's output buffer**, into
+   the job's buffer at `+0x1C`, with a per-codec-type switch
+   (`cmp r1, #3` + a four-entry jump table at `0x658`):
+
+   | type | source | bytes copied |
+   |---|---|---|
+   | 0 | `global[0xE0]` | 384 (`cmp r2, #0x180`) |
+   | 1 | `global[0xEC]` | 240 (`cmp r2, #0xF0`) |
+   | 2 | `global[0xEC] + 240` | 164 (`cmp r2, #0xA4`) |
+   | 3 | `global[0xEC]` | (the fourth copy) |
+
+   and it clears `global[0x5C]` / `global[0x60]` as it goes.
+
+⇒ For a bare-metal backend the shape is: **queue a job → push its software
+registers → wait for bit 8 of `+0x04` → read the output → start the next.**
+
+## (f) Open questions for a bare-metal decoder backend
 
 The driver is a thin register-shuffler: user space computes all decoder swregs, the kernel only
 manages power/clock/IRQ and copies arrays. A bare-metal implementation needs:
@@ -377,34 +468,42 @@ manages power/clock/IRQ and copies arrays. A bare-metal implementation needs:
    (Hantro G1-style decoder control set: stream/raster bases, DEC_CTRL enable/irq-mask in reg 1,
    gate bit 10 in reg 2, config regs 50/51, fuse 57) must come from Hantro documentation or from
    the later open-source rk vpu_service.c lineage. Not derivable from the tree alone.
-3. **IRQ protocol.** `vdpu_isr` (blob `0xa7c-0xb6c`) wakes the waiter and moves the reg set
-   running→done; the exact "done/irq" bits the ISR reads from HW (and how it clears the interrupt)
-   still need decoding from `vdpu_isr`/`reg_from_run_to_done` disassembly. Factory flags are
-   `IRQF_SHARED` (128) with `request_threaded_irq` — for bare-metal a plain IRQ handler keyed on
-   IRQ 43 suffices, but the ack sequence must be replicated exactly.
-4. **Clock gate register addresses.** We know the gate *names/indices*
+3. **IRQ protocol.** ~~Still open.~~ **ANSWERED 2026-11-04** (§e): the VPU's register block has
+   **two status registers, at `+0x04` and `+0xF0`; bit 8 (`0x100`) is the "job done" bit and bits
+   0 and 18 (mask `0x00040001`) are the busy bits** the handler waits for. The done bit is cleared
+   by writing back `status & ~0x100` (with `dsb sy` barriers), then the pending job is finished
+   (`global[0x5C]` / `global[0x60]`). Factory flags are `IRQF_SHARED` (128) with
+   `request_threaded_irq` — for bare-metal a plain IRQ handler keyed on IRQ 43 suffices, and the
+   ack sequence is now known.
+4. **The swreg *mechanism*.** ~~Unclear.~~ **ANSWERED 2026-11-04** (§e): the driver keeps the
+   per-job register words ("software registers") in RAM, pushes them into the VPU before a run, and
+   `reg_from_run_to_done` re-arms the next job and copies the decoder's output out of the VPU's
+   output buffer (384 / 240 / 164 bytes per codec type). The *bit meanings* of those registers are
+   still opaque (see question 2), but the mechanism no longer is.
+
+5. **Clock gate register addresses.** We know the gate *names/indices*
    (`cru.h:125-135`: ACLK_VEPU, ACLK_DDR_VEPU, ACLK_VDPU, ACLK_DDR_VDPU, HCLK_VEPU, HCLK_VDPU,
    HCLK_CPU_VCODEC) and that `cru_writel` targets `RK29_CRU_BASE` (`cru.h:301`), but the exact
    CLKGATE_CON register/offset for each index is in the closed `clock.o`, not in headers. Same for
    the parents of the 5 clocks the blob uses (`"aclk_vepu"`, `"hclk_vepu"`, `"aclk_ddr_vepu"`,
    `"hclk_cpu_vcodec"`, `"vpu"`) — the factory revision apparently doesn't use `"vpu"`.
-5. **Power domain register details.** `pmu_set_power_domain(PD_VCODEC=4, on)` maps to bit 4 of the
+6. **Power domain register details.** `pmu_set_power_domain(PD_VCODEC=4, on)` maps to bit 4 of the
    PMU power-domain registers (`pmu.h:32-49`: `PMU_PD_ST` etc. at `RK29_PMU_BASE`); the write
    sequence and delays (`__const_udelay(0x10624c)` ≈ hundreds of µs) are in the blob
    (`vpu_service.o:0xd14-0xd34`).
-6. **Soft reset ordering on hang.** Timeout path asserts `SOFT_RST_CPU_VODEC_A2A_AHB (27)`,
+7. **Soft reset ordering on hang.** Timeout path asserts `SOFT_RST_CPU_VODEC_A2A_AHB (27)`,
    `SOFT_RST_DDR_VCODEC_PORT (79)`, `SOFT_RST_VCODEC_AXI_BUS (82)`, `SOFT_RST_VCODEC_AHB_BUS (83)`,
    delays, then releases 82, 83, 79, 27 in that order, with `aclk_ddr_vepu` gated off during the
    reset (`vpu_service.o:0x11b8-0x1240`). Whether bare-metal needs the identical order is untested.
-7. **Memory model.** vpu_mem is just a 64 MB PMEM carveout on the SDK board
+8. **Memory model.** vpu_mem is just a 64 MB PMEM carveout on the SDK board
    (`board-rk29-ddr3sdk.c:179-204`); for bare-metal any physically contiguous buffer works, but the
    driver's requirement that codec buffers be physically contiguous (swregs carry physical
    addresses) is implicit and must be respected. Confirm which board file the TB176FL actually uses
    and its `PMEM_VPU_BASE` (board files in the tree differ).
-8. **Encoder path.** VEPU (`0x10104000`, 96 swregs, gate bit 4 of swreg2, trigger via swreg14,
+9. **Encoder path.** VEPU (`0x10104000`, 96 swregs, gate bit 4 of swreg2, trigger via swreg14,
    IRQ 42) is fully mapped in the blob but is irrelevant to the e-ink reader use case unless we
    want H.264/MPEG4/JPEG *encoding*; treat as out of scope initially.
-9. **Verification plan (no fabrication).** Every register fact above came from the blob's own
+10. **Verification plan (no fabrication).** Every register fact above came from the blob's own
    init/isr/ioctl code; the next step is an on-target probe: read VDPU reg0 (HW ID), dump
    swreg40/41/50/51/57, then attempt a minimal decode driven directly through the VDPU window,
    comparing against Android's libvpu client behavior captured in the ramdisk (the factory ramdisk
