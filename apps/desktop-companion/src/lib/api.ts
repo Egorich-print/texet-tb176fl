@@ -67,6 +67,21 @@ export interface TocEntrySummary {
 	page: number | null;
 }
 
+/** One bookmark the reader left in a document. */
+export interface ReaderBookmark {
+	page: number;
+	label: string;
+}
+
+/** What the reader remembers about a document. */
+export interface ReaderStateSummary {
+	/** The page the reader left it on. */
+	page: number;
+	bookmarks: ReaderBookmark[];
+	/** The documents opened recently, newest first. */
+	history: string[];
+}
+
 export interface LineSummary {
 	y: number;
 	height: number;
@@ -160,6 +175,12 @@ const MOCK_DOCUMENT: DocumentSummary = {
  * mock only has to show the shape, so that the reader view can be worked
  * on in a browser.
  */
+const MOCK_READER_STATE: ReaderStateSummary = {
+	page: 0,
+	bookmarks: [{ page: 0, label: 'the opening' }],
+	history: ['golden-doc.md'],
+};
+
 const MOCK_CONTENTS: TocEntrySummary[] = [
 	{ level: 1, text: 'Golden Fixture', page: 0 },
 	{ level: 2, text: 'A paragraph', page: 0 },
@@ -281,6 +302,23 @@ export const api = {
 			'paginate',
 			{ path, format, width, height, scale },
 			() => MOCK_PAGES,
+		),
+
+	/**
+	 * What the reader remembers about a document: the page it was left on,
+	 * its bookmarks, and what was read recently.
+	 */
+	readerState: (path: string) =>
+		invoke<ReaderStateSummary>('reader_state', { path }, () => MOCK_READER_STATE),
+
+	/**
+	 * Records the page the reader is on.
+	 */
+	setReaderPosition: (path: string, page: number) =>
+		invoke<ReaderStateSummary>(
+			'set_reader_position',
+			{ path, page },
+			() => MOCK_READER_STATE,
 		),
 
 	/**

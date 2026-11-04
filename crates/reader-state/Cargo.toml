@@ -1,0 +1,21 @@
+[package]
+name = "texet-reader-state"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+description = "What the teXet TB-176FL reader remembers between sessions: position, bookmarks and history"
+
+[features]
+default = []
+# `std` is only for the host: reading and writing the store from a file.
+# The firmware target builds no_std, exactly like every other crate in the
+# firmware path.
+std = []
+
+[dependencies]
+
+[lints.rust]
+unsafe_code = "forbid"
+missing_debug_implementations = "warn"

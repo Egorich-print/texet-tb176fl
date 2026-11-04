@@ -1,5 +1,11 @@
 <script lang="ts">
-	import { api, type DocumentSummary, type PageSummary, type TocEntrySummary } from './api';
+	import {
+		api,
+		type DocumentSummary,
+		type PageSummary,
+		type ReaderStateSummary,
+		type TocEntrySummary,
+	} from './api';
 
 	let { path = $bindable(''), format = $bindable('txt') }: { path?: string; format?: string } =
 		$props();
@@ -7,6 +13,7 @@
 	let doc = $state<DocumentSummary | null>(null);
 	let pages = $state<PageSummary[]>([]);
 	let contents = $state<TocEntrySummary[]>([]);
+	let readerState = $state<ReaderStateSummary | null>(null);
 	let page = $state(0);
 	let error = $state<string>('');
 
@@ -19,11 +26,13 @@
 			api.loadDocument(p, f),
 			api.paginate(p, f, 600, 800, 2),
 			api.contents(p, f, 600, 800, 2),
+			api.readerState(p),
 		])
-			.then(([d, ps, toc]) => {
+			.then(([d, ps, toc, rs]) => {
 				doc = d;
 				pages = ps;
 				contents = toc;
+				readerState = rs;
 				if (page >= ps.length) page = 0;
 			})
 			.catch((e) => (error = String(e)));
@@ -44,6 +53,22 @@
 				<span class="k">chars</span><span>{doc.char_count.toLocaleString()}</span>
 				<span class="k">lang</span><span>{doc.language ?? '—'}</span>
 			</div>
+			{#if readerState}
+				<h3 class="toc-title">READING STATE</h3>
+				<div class="meta">
+					<span class="k">page</span><span>{readerState.page + 1}</span>
+					<span class="k">bookmarks</span><span>{readerState.bookmarks.length}</span>
+					<span class="k">recent</span><span>{readerState.history.length}</span>
+				</div>
+				<ul class="toc">
+					{#each readerState.bookmarks as b, i (i)}
+						<li>
+							<span class="lvl">p{b.page + 1}</span>
+							<span class="text">{b.label}</span>
+						</li>
+					{/each}
+				</ul>
+			{/if}
 			{#if contents.length}
 				<h3 class="toc-title">CONTENTS</h3>
 				<ul class="toc">

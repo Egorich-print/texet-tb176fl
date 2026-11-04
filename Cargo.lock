@@ -576,6 +576,7 @@ dependencies = [
  "texet-eink-core",
  "texet-eink-raster",
  "texet-eink-simulator",
+ "texet-reader-state",
  "texet-text-layout",
  "texet-ui-model",
 ]
@@ -3386,6 +3387,10 @@ dependencies = [
 
 [[package]]
 name = "texet-platform-rk29"
+version = "0.1.0"
+
+[[package]]
+name = "texet-reader-state"
 version = "0.1.0"
 
 [[package]]

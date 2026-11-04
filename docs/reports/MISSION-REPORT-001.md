@@ -223,6 +223,29 @@ teXet TB-176FL E-Ink reader.
 > and the table read `["a", "ab", "ab"c"]`. Six of the parser's own tests
 > caught it at once — which is what they are for.
 >
+> **CONTINUATION (2026-11-04, eighth pass).** The reader now **remembers**.
+>
+> `crates/reader-state` holds the position, the bookmarks and the history —
+> the three things that turn a document viewer into a reader. It is its own
+> crate because it is the *application's* knowledge of a document: not the
+> document's contents (the engine's), and not where the panels go (the
+> interface model's).
+>
+> The store is a small hand-written text format, because the firmware's
+> dependency graph must stay empty (§19) and a serialisation format is not
+> worth a dependency. It is **bounded** — the number of documents,
+> bookmarks, history entries and the length of a path are all capped, and
+> the caps are checked *before* the memory is taken — and **tolerant**: a
+> line it does not understand is skipped rather than fatal, so a store
+> written by a later version still loads the part that is understood.
+>
+> The test that mattered was the one that failed: **opening a book reset
+> the page to zero**. The command that reads the state also records the
+> open, and the open set the page. So there are now two operations —
+> `open` (the reader moved to a page) and `touch` (the book was opened,
+> keep the page it was left on) — and the second is what a reader actually
+> does when it opens a book it has read before.
+>
 > **Executor:** MiniMax M3.1 Flash / MiniMax Code, with 8 parallel research
 > subagents on the Heterion Router.
 

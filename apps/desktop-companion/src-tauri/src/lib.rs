@@ -71,6 +71,71 @@ pub struct BlockSummary {
     pub text: String,
 }
 
+/// What the reader remembers about a document.
+#[derive(Debug, Serialize)]
+pub struct ReaderStateSummary {
+    /// The page the reader left it on.
+    pub page: u32,
+    /// The bookmarks on it.
+    pub bookmarks: Vec<ReaderBookmark>,
+    /// The documents opened recently, newest first.
+    pub history: Vec<String>,
+}
+
+/// One bookmark.
+#[derive(Debug, Serialize)]
+pub struct ReaderBookmark {
+    pub page: u32,
+    pub label: String,
+}
+
+/// The reader's state file: where the reader remembers things between runs.
+///
+/// `TEXET_READER_STATE` overrides it, so a development console can be kept
+/// apart from the real one.
+fn reader_state_path() -> PathBuf {
+    if let Ok(path) = std::env::var("TEXET_READER_STATE") {
+        return PathBuf::from(path);
+    }
+    let home = std::env::var("HOME").unwrap_or_else(|_| ".".to_string());
+    PathBuf::from(home).join(".texet").join("reader-state")
+}
+
+/// What the reader remembers about a document, read from the store at
+/// `store`.
+fn reader_state_at(store: &Path, path: &str) -> ReaderStateSummary {
+    let mut state = texet_reader_state::host::load_file(store);
+    // Opening a document puts it in the history and moves it to the front —
+    // but it must keep the page it was left on.
+    state.touch(path);
+    let _ = texet_reader_state::host::save_file(store, &state);
+    summary(&state, path)
+}
+
+/// Records the page the reader is on, in the store at `store`.
+fn set_reader_position_at(store: &Path, path: &str, page: u32) -> ReaderStateSummary {
+    let mut state = texet_reader_state::host::load_file(store);
+    state.open(path, page);
+    let _ = texet_reader_state::host::save_file(store, &state);
+    summary(&state, path)
+}
+
+/// The summary of a document's state.
+fn summary(state: &texet_reader_state::ReaderState, path: &str) -> ReaderStateSummary {
+    ReaderStateSummary {
+        page: state.position(path).unwrap_or(0),
+        bookmarks: state
+            .bookmarks(path)
+            .iter()
+            .map(|b| ReaderBookmark {
+                page: b.page,
+                label: b.label.clone(),
+            })
+            .collect(),
+        history: state.history().to_vec(),
+    }
+}
+
 /// One entry of a document's table of contents.
 #[derive(Debug, Serialize)]
 pub struct TocEntrySummary {
@@ -323,6 +388,22 @@ fn paginate(
                 .collect(),
         })
         .collect())
+}
+
+/// What the reader remembers about a document: the page it was left on,
+/// its bookmarks, and what was read recently.
+///
+/// The store is the reader's own — the same crate the firmware uses — and
+/// it lives in the user's home directory so that it survives between runs.
+#[command]
+fn reader_state(path: String) -> ReaderStateSummary {
+    reader_state_at(&reader_state_path(), &path)
+}
+
+/// Records the page the reader is on.
+#[command]
+fn set_reader_position(path: String, page: u32) -> ReaderStateSummary {
+    set_reader_position_at(&reader_state_path(), &path, page)
 }
 
 /// The document's table of contents, with the page each chapter starts on.
@@ -612,6 +693,8 @@ pub fn run() {
             load_document,
             paginate,
             contents,
+            reader_state,
+            set_reader_position,
             render_page_pgm,
             simulate_refresh,
             read_hardware_facts,
@@ -773,6 +856,32 @@ mod tests {
         assert_eq!(entries[0].text, "Golden Fixture");
         assert_eq!(entries[0].level, 1);
         assert_eq!(entries[0].page, Some(0), "the heading is on the first page");
+    }
+
+    /// The reader's state survives between runs: the position is written
+    /// to the store and read back from it.
+    #[test]
+    fn the_reader_state_survives_between_runs() {
+        let dir = std::env::temp_dir().join("texet-reader-state-test");
+        let _ = std::fs::remove_dir_all(&dir);
+        let store = dir.join("state");
+
+        // First run: the document is opened and the position recorded.
+        let first = set_reader_position_at(&store, "/books/one.txt", 42);
+        assert_eq!(first.page, 42);
+        assert_eq!(first.history, vec!["/books/one.txt".to_string()]);
+
+        // Second run: a fresh read of the store finds the position.
+        let second = reader_state_at(&store, "/books/one.txt");
+        assert_eq!(second.page, 42, "the position must survive");
+        assert_eq!(second.history, vec!["/books/one.txt".to_string()]);
+
+        // A second document joins the history, newest first.
+        let third = reader_state_at(&store, "/books/two.txt");
+        assert_eq!(third.history.len(), 2);
+        assert_eq!(third.history[0], "/books/two.txt");
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// The base64 encoder produces the standard alphabet's output.

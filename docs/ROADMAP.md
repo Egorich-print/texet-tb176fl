@@ -108,6 +108,15 @@ Legend: **✅** done · **▶** in progress · **○** not started · **🔒** b
 * ✅ **FB2** — the dominant Russian format, and this device's audience is
   likely Russian-speaking: an XML parser with `windows-1251` decoding, nested
   sections and the paragraph/emphasis model → DocumentIR.
+* ✅ **The reader's memory** — `crates/reader-state`: the **position**,
+  the **bookmarks** and the **history**, which is what turns a document
+  viewer into a reader. It is its own crate because it is the
+  *application's* knowledge of a document, not the document's contents and
+  not the interface model. The store is a small hand-written text format —
+  the firmware's dependency graph must stay empty — that is **bounded**
+  (documents, bookmarks, history and path length are all capped) and
+  **tolerant** (a line it does not understand is skipped, not fatal). The
+  companion's READER view shows the position and the bookmarks.
 * ✅ **The reader's own structures** — `crates/document-core/src/reader.rs`:
   a **table of contents** built from the document's headings, with the page
   each chapter starts on filled in by the paginator (the only thing that

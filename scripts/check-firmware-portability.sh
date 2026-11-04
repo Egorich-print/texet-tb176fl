@@ -37,6 +37,7 @@ FIRMWARE_CRATES=(
     texet-firmware-drivers
     texet-ui-model
     texet-ui-render
+    texet-reader-state
 )
 
 echo "==> Building ${#FIRMWARE_CRATES[@]} firmware crates for ${TARGET} (no_std)"
