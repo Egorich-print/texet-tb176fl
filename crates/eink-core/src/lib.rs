@@ -217,7 +217,12 @@ impl Frame {
                 let threshold = bayer_threshold(x, y);
                 // v is 0..15 (0=black). Higher threshold => more likely white.
                 let level = v.0 as u32 * 17; // scale 0..15 -> 0..255
-                let white = level + threshold >= 128;
+                // Ordered dithering compares the level against the cell's
+                // threshold: a pixel is white when it is *brighter* than the
+                // threshold. The thresholds span 2..=254 (BAYER*4+2), so black
+                // (level 0) stays black everywhere and white (level 255) stays
+                // white everywhere.
+                let white = level > threshold;
                 out.set(
                     Point::new(x, y),
                     if white { Gray::WHITE } else { Gray::BLACK },
@@ -806,6 +811,72 @@ mod tests {
         f.set(Point::new(8, 0), Gray::BLACK);
         assert_eq!(f.get(Point::new(8, 0)), Some(Gray::BLACK));
         assert_eq!(f.get(Point::new(7, 0)), Some(Gray::WHITE));
+    }
+
+    /// Ordered (Bayer) dithering must keep the extremes intact and spread the
+    /// middle. The mission's host-test list names dithering explicitly, and
+    /// this is the only place it is exercised.
+    #[test]
+    fn ordered_dithering_keeps_extremes_and_spreads_the_middle() {
+        let dims = Dimensions::new(64, 64);
+
+        // A fully black frame must dither to fully black.
+        let mut black = Frame::new(dims, PixelFormat::Gray4);
+        black.fill(Gray::BLACK);
+        let dithered_black = black.to_mono_dithered();
+        let whites = (0..dims.width)
+            .flat_map(|x| (0..dims.height).map(move |y| (x, y)))
+            .filter(|&(x, y)| dithered_black.get(Point::new(x, y)) == Some(Gray::WHITE))
+            .count();
+        assert_eq!(
+            whites, 0,
+            "black must stay black: {whites} of {} pixels came out white",
+            dims.width * dims.height
+        );
+
+        // A fully white frame must dither to fully white.
+        let mut white = Frame::new(dims, PixelFormat::Gray4);
+        white.fill(Gray::WHITE);
+        let dithered_white = white.to_mono_dithered();
+        let blacks = (0..dims.width)
+            .flat_map(|x| (0..dims.height).map(move |y| (x, y)))
+            .filter(|&(x, y)| dithered_white.get(Point::new(x, y)) == Some(Gray::BLACK))
+            .count();
+        assert_eq!(
+            blacks, 0,
+            "white must stay white: {blacks} of {} pixels came out black",
+            dims.width * dims.height
+        );
+
+        // A middle grey must come out roughly half white - and the pattern
+        // must be the Bayer checker, not a flat field.
+        let mut mid = Frame::new(dims, PixelFormat::Gray4);
+        mid.fill(Gray::MID);
+        let dithered_mid = mid.to_mono_dithered();
+        let mid_white = (0..dims.width)
+            .flat_map(|x| (0..dims.height).map(move |y| (x, y)))
+            .filter(|&(x, y)| dithered_mid.get(Point::new(x, y)) == Some(Gray::WHITE))
+            .count();
+        let total = dims.width * dims.height;
+        let ratio = mid_white as f64 / total as f64;
+        assert!(
+            (0.35..0.65).contains(&ratio),
+            "a middle grey must dither to roughly half white, got {ratio:.3}"
+        );
+
+        // The dithered result must differ from a hard threshold on the same
+        // input - otherwise there is no dithering at all.
+        let thresholded = mid.to_mono_threshold(Gray::MID);
+        assert_ne!(dithered_mid.data(), thresholded.data());
+
+        // And the pattern must repeat every 8 pixels in both axes.
+        for &(x, y) in &[(0u32, 0u32), (3, 5), (17, 42)] {
+            assert_eq!(
+                dithered_mid.get(Point::new(x, y)),
+                dithered_mid.get(Point::new(x + 8, y + 8)),
+                "the Bayer tile must repeat every 8 pixels"
+            );
+        }
     }
 
     #[test]
