@@ -325,7 +325,15 @@ pub fn render_text_page(dims: Dimensions, lines: &[&str]) -> Frame {
         });
     }
 
-    let renderer = DocumentRenderer::new(LayoutConfig::default());
+    // The device's own text size: the face at twice its natural size, so
+    // the page is readable on a six-hundred-pixel-wide panel.
+    let renderer = DocumentRenderer::new(LayoutConfig {
+        body_size_pt: 2,
+        heading_size_pt: 4,
+        line_height: (texet_eink_raster::font::GLYPH_HEIGHT * 2) + 4,
+        heading_line_height: (texet_eink_raster::font::GLYPH_HEIGHT * 4) + 6,
+        ..LayoutConfig::default()
+    });
     let pages = renderer
         .render(
             &texet_document_core::DocumentModel::Reflowable(document),
@@ -333,7 +341,7 @@ pub fn render_text_page(dims: Dimensions, lines: &[&str]) -> Frame {
         )
         .unwrap_or_default();
     if let Some(page) = pages.first() {
-        let _glyphs = texet_eink_raster::draw_page(&mut frame, page, 2);
+        let _glyphs = texet_eink_raster::draw_page(&mut frame, page);
     }
     frame
 }

@@ -165,13 +165,15 @@ fn load_document_file(path: &str, format: &str) -> Result<Document, String> {
 }
 
 /// The preview font metrics: a fixed advance, derived from the bitmap font.
-struct PreviewMeasurer {
-    scale: u32,
-}
+///
+/// The size the layout asks about is the **pixel scale** of that text, so
+/// the advance is scaled by it — otherwise a heading would be measured at
+/// the body's width and drawn at twice the size.
+struct PreviewMeasurer;
 
 impl TextMeasurer for PreviewMeasurer {
-    fn measure(&self, text: &str, _size_pt: u16) -> u32 {
-        text.chars().count() as u32 * texet_eink_raster::font::ADVANCE * self.scale
+    fn measure(&self, text: &str, size_pt: u16) -> u32 {
+        text.chars().count() as u32 * texet_eink_raster::font::ADVANCE * size_pt.max(1) as u32
     }
 }
 
@@ -293,7 +295,7 @@ fn paginate(
     let pages = paginator.paginate(
         &texet_document_core::DocumentModel::Reflowable(doc),
         dims,
-        &PreviewMeasurer { scale },
+        &PreviewMeasurer,
     );
     Ok(pages
         .iter()
@@ -330,12 +332,12 @@ fn render_page_pgm(
     let pages = paginator.paginate(
         &texet_document_core::DocumentModel::Reflowable(doc),
         dims,
-        &PreviewMeasurer { scale },
+        &PreviewMeasurer,
     );
     let p = pages
         .get(page as usize)
         .ok_or_else(|| format!("page {page} out of range ({} pages)", pages.len()))?;
-    let raster = rasterize_page(p, dims, scale);
+    let raster = rasterize_page(p, dims);
     Ok(base64_encode(&frame_to_pgm(&raster.frame)))
 }
 
@@ -357,12 +359,12 @@ fn simulate_refresh(
     let pages = paginator.paginate(
         &texet_document_core::DocumentModel::Reflowable(doc),
         dims,
-        &PreviewMeasurer { scale },
+        &PreviewMeasurer,
     );
     let p = pages
         .get(page as usize)
         .ok_or_else(|| format!("page {page} out of range ({} pages)", pages.len()))?;
-    let raster = rasterize_page(p, dims, scale);
+    let raster = rasterize_page(p, dims);
 
     let panel = SimulatedPanel::new(dims);
     let mut compositor = Compositor::new(panel, dims, PixelFormat::Gray4);

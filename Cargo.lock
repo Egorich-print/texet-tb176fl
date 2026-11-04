@@ -3341,8 +3341,12 @@ dependencies = [
  "texet-common",
  "texet-document-core",
  "texet-document-formats",
+ "texet-eink-compositor",
  "texet-eink-core",
+ "texet-eink-simulator",
  "texet-text-layout",
+ "texet-ui-model",
+ "texet-ui-render",
 ]
 
 [[package]]

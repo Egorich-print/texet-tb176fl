@@ -1,0 +1,7 @@
+mode=FastMono
+region=76x26+100+60
+changed_pixels=1456
+driven_pixels=1976
+estimated_ms=90
+escalated_to_full=false
+update_possible=true

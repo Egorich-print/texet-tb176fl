@@ -18,9 +18,15 @@ texet-text-layout = { workspace = true }
 texet-document-core = { workspace = true }
 
 [dev-dependencies]
-# Only for the end-to-end golden test: a real EPUB through the whole
-# document path. Dev-dependencies never enter the firmware build.
+# Only for the golden-frame tests: a real EPUB and a real Markdown/JSON
+# document through the whole document path, the interface's own model and
+# renderer, and the compositor that plans a partial refresh.
+# Dev-dependencies never enter the firmware build.
 texet-document-formats = { workspace = true }
+texet-eink-compositor = { workspace = true }
+texet-eink-simulator = { workspace = true }
+texet-ui-model = { workspace = true }
+texet-ui-render = { workspace = true }
 
 [lints.rust]
 unsafe_code = "forbid"

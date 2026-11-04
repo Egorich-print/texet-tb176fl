@@ -117,6 +117,49 @@ teXet TB-176FL E-Ink reader.
 > benchmark's separate steps produce byte-for-byte the codes the driver's
 > own combined call produces.
 >
+> **CONTINUATION (2026-11-04, fourth pass).** The mission's §20.4 golden
+> frames now exist for all eight of its categories — text, book pages,
+> tables, Markdown, JSON, documents, UI components and partial updates —
+> each with a SHA-256 sidecar so a golden edited on disk without
+> re-blessing fails the test rather than silently passing it. The partial
+> update is pinned **twice**: as the panel's resulting image and as the
+> scheduler's *plan* for it, because what the panel is asked to refresh is
+> as much a part of the behaviour as how it is drawn.
+>
+> Building the corpus paid for itself immediately, in the way a test is
+> supposed to: it exposed a **typographic defect that had been there since
+> the renderer was written**. `size_pt` — the size the layout gave every
+> run — was dead. The measurers ignored it and the rasteriser ignored it,
+> so every heading was *laid out* for twice the glyphs and *drawn* at half
+> the size. Two things were wrong with the reader because of it: a heading
+> looked exactly like a paragraph, and **every line overflowed the column
+> and was clipped at the frame's edge** — visible in the repository's own
+> committed EPUB golden, where the text ran off the right-hand edge.
+>
+> The size is now the **pixel scale** of the text: the measurer measures
+> at it, the rasteriser draws at it, and the two agree. A heading is a
+> heading, and nothing overflows.
+>
+> The corpus also exposed the **table layout**: a row's cells were
+> concatenated into one run, so the table read "regionbasesize" on a
+> single line. The columns now get widths of their own, a cell wraps
+> inside its own share of the width, and a row is as tall as its tallest
+> cell.
+>
+> And a third defect, found by *looking* at the corpus rather than by
+> reading it: a **bold span was invisible**. Bold was drawn by inverting
+> the glyph alone — white glyphs on a white page — so `**world**` simply
+> did not appear. A bold run is now white on a black block, the glyph's
+> own cell filled with the opposite tone. The test that had pinned the
+> old behaviour asserted that no black was painted, which is why the bug
+> survived: the test was written to match the code, not to say what the
+> page should look like.
+>
+> The lesson, again: the corpus was written to *pin* behaviour, and the
+> first thing it pinned was behaviour nobody had looked at. A test that
+> only guards a change you already know about is a test that arrives too
+> late.
+>
 > **Executor:** MiniMax M3.1 Flash / MiniMax Code, with 8 parallel research
 > subagents on the Heterion Router.
 

@@ -1,0 +1,31 @@
+{
+	"title": "Field notes",
+	"author": "the bench",
+	"language": "en",
+	"sections": [
+		{
+			"title": "The panel",
+			"content": [
+				"Six hundred pixels wide, eight hundred tall.",
+				"Four bits of grey in every pixel.",
+				"Nothing on it is lit, so nothing on it costs power to keep."
+			]
+		},
+		{
+			"title": "The refresh",
+			"content": [
+				"A refresh takes time.",
+				"The panel is driven, phase by phase.",
+				"The old image fades into the new one rather than being replaced by it."
+			]
+		},
+		{
+			"title": "The software",
+			"content": [
+				"Rust, on a bare-metal ARM processor.",
+				"No operating system underneath it at all.",
+				"The compositor keeps track of what changed, and the scheduler decides how much of the panel to disturb."
+			]
+		}
+	]
+}

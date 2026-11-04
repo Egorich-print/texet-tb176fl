@@ -20,12 +20,30 @@ use alloc::vec::Vec;
 
 use texet_common::{Dimensions, Rect};
 use texet_document_core::{
-    Block, Document, DocumentModel, DrawOp, FixedContent, RenderedPage, Span,
+    Block, Cell, Document, DocumentModel, DrawOp, FixedContent, RenderedPage, Span,
 };
+
+/// The text of a table cell, for measuring how wide its column must be.
+fn cell_text(cell: &Cell) -> String {
+    let mut text = String::new();
+    for span in &cell.spans {
+        text.push_str(&span.text);
+    }
+    text
+}
 
 /// Supplies advance widths for text.
 pub trait TextMeasurer {
     /// Width of `text` in pixels at `size_pt`.
+    ///
+    /// The size is the **pixel scale** of the text: the bitmap face is
+    /// scaled by that factor, so a scale of 2 doubles both the glyphs and
+    /// the advance. The width returned is in **pixels** at that scale.
+    ///
+    /// A measurer that ignored the size would make the layout measure a
+    /// heading at the body's width while the drawing used the heading's
+    /// glyphs — the text would overflow the rectangle the layout reserved
+    /// for it.
     fn measure(&self, text: &str, size_pt: u16) -> u32;
 }
 
@@ -38,8 +56,10 @@ pub struct MonospaceMeasurer {
 }
 
 impl TextMeasurer for MonospaceMeasurer {
-    fn measure(&self, text: &str, _size_pt: u16) -> u32 {
-        self.advance * text.chars().count() as u32
+    fn measure(&self, text: &str, size_pt: u16) -> u32 {
+        // `advance` is the width of one character at scale 1; the size
+        // scales it.
+        self.advance * text.chars().count() as u32 * size_pt.max(1) as u32
     }
 }
 
@@ -59,9 +79,13 @@ pub struct LayoutConfig {
 
 impl Default for LayoutConfig {
     fn default() -> Self {
+        // The sizes are the **pixel scale** of the text: the body is drawn
+        // at the face's own size and a heading at twice it. The line
+        // heights must fit what is drawn — the face is 13 pixels tall at
+        // scale 1 and 26 at scale 2, so 20 and 28 leave room for leading.
         LayoutConfig {
-            body_size_pt: 12,
-            heading_size_pt: 18,
+            body_size_pt: 1,
+            heading_size_pt: 2,
             line_height: 20,
             heading_line_height: 28,
             margin_left: 24,
@@ -363,25 +387,67 @@ impl Paginator {
                 Block::Table { rows, .. } => {
                     let size = self.config.body_size_pt;
                     let h = self.config.line_height;
+                    // The gap between two columns is one space.
+                    let gap = measurer.measure(" ", size);
+                    let ncols = rows.iter().map(|r| r.len()).max().unwrap_or(0);
+                    if ncols == 0 {
+                        y += self.config.paragraph_spacing;
+                        continue;
+                    }
+                    // The natural width of a column is its widest cell.
+                    let mut widths = vec![0u32; ncols];
                     for row in rows {
-                        let text: Vec<Span> =
-                            row.iter().flat_map(|c| c.spans.iter().cloned()).collect();
-                        let broken = break_lines(&text, column.width, size, measurer);
-                        for line in broken {
-                            if y + h > column.bottom() {
-                                push_page(&mut pages, &mut current_lines, page_index, page_size);
-                                y = column.y;
-                                page_index += 1;
+                        for (index, cell) in row.iter().enumerate() {
+                            let text = cell_text(cell);
+                            let w = measurer.measure(text.trim_end(), size);
+                            if w > widths[index] {
+                                widths[index] = w;
                             }
-                            current_lines.push(Line {
-                                x: column.x,
-                                spans: line,
-                                y,
-                                height: h,
-                                size_pt: size,
-                            });
-                            y += h;
                         }
+                    }
+                    // If the columns do not fit side by side, they share the
+                    // space out equally — a cell then wraps inside its own
+                    // share rather than running into its neighbour.
+                    let total: u32 = widths.iter().sum::<u32>() + gap * (ncols as u32 - 1);
+                    if total > column.width {
+                        let each = (column.width / ncols as u32).max(1);
+                        for w in widths.iter_mut() {
+                            *w = (*w).min(each);
+                        }
+                    }
+                    for row in rows {
+                        // A cell that wraps makes the whole row taller, so
+                        // the row's height is the tallest cell in it — and
+                        // the page break has to be decided before the row is
+                        // emitted, or the cells of one row would land on two
+                        // pages.
+                        let mut row_height = h;
+                        let mut cells: Vec<Vec<Vec<Span>>> = Vec::with_capacity(row.len());
+                        for (index, cell) in row.iter().enumerate() {
+                            let text: Vec<Span> = cell.spans.to_vec();
+                            let broken = break_lines(&text, widths[index].max(1), size, measurer);
+                            row_height = row_height.max(h * broken.len() as u32);
+                            cells.push(broken);
+                        }
+                        if y + row_height > column.bottom() && !current_lines.is_empty() {
+                            push_page(&mut pages, &mut current_lines, page_index, page_size);
+                            y = column.y;
+                            page_index += 1;
+                        }
+                        let mut cell_x = column.x;
+                        for (index, broken) in cells.into_iter().enumerate() {
+                            for (line_index, line) in broken.into_iter().enumerate() {
+                                current_lines.push(Line {
+                                    x: cell_x,
+                                    spans: line,
+                                    y: y + line_index as u32 * h,
+                                    height: h,
+                                    size_pt: size,
+                                });
+                            }
+                            cell_x += widths[index] + gap;
+                        }
+                        y += row_height;
                     }
                     y += self.config.paragraph_spacing;
                 }
@@ -481,7 +547,7 @@ mod tests {
         let m = MonospaceMeasurer { advance: 10 };
         let spans = vec![Span::plain("aaa bbb ccc")];
         // "aaa bbb" is exactly 7 * 10 = 70 px, so it fits and "ccc" wraps.
-        let lines = break_lines(&spans, 70, 12, &m);
+        let lines = break_lines(&spans, 70, 1, &m);
         assert_eq!(lines.len(), 2);
         assert_eq!(lines[0].len(), 2);
         assert_eq!(lines[1].len(), 1);
@@ -494,7 +560,7 @@ mod tests {
         for max_width in [30u32, 50, 70, 90, 120] {
             for line in break_lines(&spans, max_width, 12, &m) {
                 let text: String = line.iter().map(|s| s.text.as_str()).collect();
-                let w = m.measure(text.trim_end(), 12);
+                let w = m.measure(text.trim_end(), 1);
                 assert!(w <= max_width, "line {text:?} is {w} px, max {max_width}");
             }
         }
@@ -521,7 +587,7 @@ mod tests {
     fn explicit_newline_is_hard_break() {
         let m = MonospaceMeasurer { advance: 6 };
         let spans = vec![Span::plain("a\nb")];
-        let lines = break_lines(&spans, 1000, 12, &m);
+        let lines = break_lines(&spans, 1000, 1, &m);
         assert_eq!(lines.len(), 2);
     }
 
@@ -537,7 +603,7 @@ mod tests {
             for max_width in [18u32, 36, 54, 72, 108] {
                 for line in break_lines(&spans, max_width, 12, &m) {
                     let joined: String = line.iter().map(|s| s.text.as_str()).collect();
-                    let w = m.measure(joined.trim_end(), 12);
+                    let w = m.measure(joined.trim_end(), 1);
                     assert!(w <= max_width, "line {joined:?} is {w} px, max {max_width}");
                 }
             }

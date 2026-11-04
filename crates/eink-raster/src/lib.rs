@@ -44,9 +44,14 @@ pub struct RasterPage {
 
 /// Rasterises a laid-out page into a 4-bit grayscale frame.
 ///
-/// `scale` is the pixel scale of the preview font. `bold` spans are rendered
-/// inverted, which is a legible stand-in for weight in a bitmap face.
-pub fn rasterize_page(page: &Page, dims: Dimensions, scale: u32) -> RasterPage {
+/// Each line is drawn at **its own** size: the layout gave every line a
+/// `size_pt` — the pixel scale of that text — and the drawing has to use
+/// it, or a heading is laid out for twice the glyphs and drawn at half the
+/// size.
+///
+/// `bold` spans are rendered inverted, which is a legible stand-in for
+/// weight in a bitmap face.
+pub fn rasterize_page(page: &Page, dims: Dimensions) -> RasterPage {
     let mut frame = Frame::new(dims, PixelFormat::Gray4);
     frame.fill(Gray::WHITE);
     let mut glyphs = Vec::new();
@@ -61,7 +66,7 @@ pub fn rasterize_page(page: &Page, dims: Dimensions, scale: u32) -> RasterPage {
             &line.spans,
             line.x,
             line.y,
-            scale,
+            line.size_pt.max(1) as u32,
             Gray::BLACK,
         ));
     }
@@ -94,6 +99,28 @@ fn draw_spans(
         for ch in span.text.chars() {
             let g = font::glyph(ch);
             let inverted = span.style.bold;
+            if inverted {
+                // A bold span is **white on a black block**: the block is
+                // the glyph's own cell, filled with the opposite tone.
+                //
+                // Inverting the glyph alone would be invisible — the glyph
+                // would be white on a white page. The block is what makes
+                // the weight legible.
+                for col in 0..g.width {
+                    for row in 0..font::GLYPH_HEIGHT {
+                        let px = x + col * scale;
+                        let py = y + row * scale;
+                        for sy in 0..scale {
+                            for sx in 0..scale {
+                                let p = Point::new(px + sx, py + sy);
+                                if p.x < dims.width && p.y < dims.height {
+                                    frame.set(p, invert(tone));
+                                }
+                            }
+                        }
+                    }
+                }
+            }
             for col in 0..g.width {
                 let bits = g.cols[col as usize];
                 for row in 0..font::GLYPH_HEIGHT {
@@ -104,9 +131,7 @@ fn draw_spans(
                             for sx in 0..scale {
                                 let p = Point::new(px + sx, py + sy);
                                 if p.x < dims.width && p.y < dims.height {
-                                    // The "bold" glyphs are the inverted
-                                    // ones, so they take the opposite tone.
-                                    frame.set(p, if inverted { invert(tone) } else { tone });
+                                    frame.set(p, tone);
                                 }
                             }
                         }
@@ -131,12 +156,11 @@ fn draw_spans(
 /// paginator path uses, so a book rendered through `DocumentRenderer` and one
 /// rasterised straight from a `Page` come out identical.
 ///
-/// `scale` is the pixel scale of the preview font.
-pub fn draw_page(
-    frame: &mut Frame,
-    page: &texet_document_core::RenderedPage,
-    scale: u32,
-) -> Vec<GlyphBox> {
+/// Every text run is drawn at **its own** size — the `size_pt` the layout
+/// gave it, which is the pixel scale of that text. That is what makes a
+/// heading a heading: the layout measures it at twice the body's advance
+/// and reserves twice the line height, and the drawing has to agree.
+pub fn draw_page(frame: &mut Frame, page: &texet_document_core::RenderedPage) -> Vec<GlyphBox> {
     let dims = frame.dims();
     let mut glyphs = Vec::new();
     for op in &page.ops {
@@ -151,14 +175,18 @@ pub fn draw_page(
                     }
                 }
             }
-            texet_document_core::DrawOp::Text { rect, spans, .. } => {
+            texet_document_core::DrawOp::Text {
+                rect,
+                spans,
+                size_pt,
+            } => {
                 glyphs.extend(draw_spans(
                     frame,
                     dims,
                     spans,
                     rect.x,
                     rect.y,
-                    scale,
+                    (*size_pt).max(1) as u32,
                     Gray::BLACK,
                 ));
             }
@@ -287,7 +315,7 @@ mod tests {
     #[test]
     fn rasterise_marks_ink() {
         let p = page_with("A");
-        let r = rasterize_page(&p, Dimensions::new(100, 20), 2);
+        let r = rasterize_page(&p, Dimensions::new(100, 20));
         assert_eq!(r.glyphs.len(), 1);
         // The 'A' glyph must put ink somewhere.
         let ink = (0..20)
@@ -300,22 +328,31 @@ mod tests {
     #[test]
     fn pgm_header_is_valid() {
         let p = page_with("HI");
-        let r = rasterize_page(&p, Dimensions::new(40, 10), 1);
+        let r = rasterize_page(&p, Dimensions::new(40, 10));
         let pgm = frame_to_pgm(&r.frame);
         assert!(pgm.starts_with(b"P5\n40 10\n255\n"));
         assert_eq!(pgm.len(), 13 + 400);
     }
 
     #[test]
-    fn bold_is_inverted() {
+    fn bold_is_white_on_a_black_block() {
         let mut page = page_with("A");
         page.lines[0].spans[0].style.bold = true;
-        let r = rasterize_page(&page, Dimensions::new(40, 12), 1);
-        // Inverted text means the glyph area contains white where ink would be.
+        let r = rasterize_page(&page, Dimensions::new(40, 12));
+        // Bold is a legible stand-in for weight in a bitmap face: the
+        // glyph's cell is filled black and the glyph itself is drawn white.
+        //
+        // It used to invert the glyph *alone*, which is white on a white
+        // page — the text was simply invisible, and the test that pinned it
+        // asserted that no black was painted.
         let has_black = (0..12)
             .flat_map(|y| (0..40).map(move |x| (x, y)))
             .any(|(x, y)| r.frame.get(Point::new(x, y)) == Some(Gray::BLACK));
-        assert!(!has_black, "inverted glyph should not paint black");
+        let has_white = (0..12)
+            .flat_map(|y| (0..40).map(move |x| (x, y)))
+            .any(|(x, y)| r.frame.get(Point::new(x, y)) == Some(Gray::WHITE));
+        assert!(has_black, "the bold block must be painted");
+        assert!(has_white, "the bold glyph must be drawn in white on it");
     }
 
     /// The whole document path: a parsed document -> drawable pages -> pixels.
@@ -336,7 +373,7 @@ mod tests {
 
         let mut frame = Frame::new(dims, PixelFormat::Gray4);
         frame.fill(Gray::WHITE);
-        let glyphs = draw_page(&mut frame, &pages[0], 2);
+        let glyphs = draw_page(&mut frame, &pages[0]);
         assert!(!glyphs.is_empty(), "the text produced no glyphs");
         assert!(
             glyphs
@@ -361,14 +398,14 @@ mod tests {
         let pages = DocumentRenderer::new(config).render(&model, dims).unwrap();
         let mut via_ops = Frame::new(dims, PixelFormat::Gray4);
         via_ops.fill(Gray::WHITE);
-        draw_page(&mut via_ops, &pages[0], 2);
+        draw_page(&mut via_ops, &pages[0]);
 
         let laid_out = texet_text_layout::Paginator::new(config).paginate_document(
             &doc,
             dims,
             &texet_text_layout::MonospaceMeasurer { advance: 6 },
         );
-        let via_page = rasterize_page(&laid_out[0], dims, 2);
+        let via_page = rasterize_page(&laid_out[0], dims);
 
         assert_eq!(via_ops.data(), via_page.frame.data());
     }

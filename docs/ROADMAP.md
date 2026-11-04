@@ -54,8 +54,32 @@ Legend: **✅** done · **▶** in progress · **○** not started · **🔒** b
 * ✅ Compositor with the `PanelBackend` seam.
 * ✅ Host simulator with an explicitly artificial ghosting model.
 * ✅ Shared rasteriser used by both the CLI and the desktop app.
-* ✅ **Golden-frame tests** — fix the renderer output so refactors cannot
-  change it silently.
+* ✅ **Golden-frame tests** — the renderer output is pinned so refactors
+  cannot change it silently. The corpus covers all eight of the mission's
+  §20.4 categories — text, book pages, **tables**, **Markdown**, **JSON**,
+  documents, **UI components** and **partial updates** — each with a
+  SHA-256 sidecar, and the partial update is pinned twice: as the panel's
+  resulting image *and* as the scheduler's plan for it, because what the
+  panel is asked to refresh is as much a part of the behaviour as how it
+  is drawn. `python3 scripts/golden-to-png.py tests/golden/*.pgm` turns
+  the corpus into images a human can look at.
+* ✅ **Typographic hierarchy** — the corpus exposed that `size_pt` was
+  dead: the layout measured every run at one size and the rasteriser drew
+  every run at one size, so a heading was *laid out* for twice the glyphs
+  and *drawn* at half — which also meant every line overflowed the column
+  and was clipped at the frame's edge. The size is now the pixel scale of
+  the text, the measurer and the drawing agree, and a heading is a
+  heading.
+* ✅ **Real table layout** — a table's cells used to be concatenated into
+  one run, so a row read "regionbasesize". The columns now get widths of
+  their own, a cell wraps inside its own share, and a row is as tall as
+  its tallest cell.
+* ✅ **Bold text is legible** — a bold span used to be drawn by inverting
+  the *glyph* alone, which is white on a white page: the text was simply
+  **invisible**. A bold run is now white on a black block — the block is
+  the glyph's own cell — and the test that pinned the old behaviour
+  asserted that no black was painted, so it had to be rewritten rather
+  than re-blessed.
 * ✅ **The benchmark suite** (mission §10.5) — `apps/eink-bench`: ten
   scenarios, six quantities measured separately, over the **real** driver
   path. The host numbers are the host's, and the suite says so; what they

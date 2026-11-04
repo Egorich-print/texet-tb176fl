@@ -186,6 +186,10 @@ impl TextMeasurer for FontMeasurer {
 /// The reader's layout.
 fn layout() -> LayoutConfig {
     LayoutConfig {
+        body_size_pt: SCALE as u16,
+        heading_size_pt: (SCALE * 2) as u16,
+        line_height: (texet_eink_raster::font::GLYPH_HEIGHT * SCALE) + 4,
+        heading_line_height: (texet_eink_raster::font::GLYPH_HEIGHT * SCALE * 2) + 6,
         margin_left: 24,
         margin_right: 24,
         margin_top: 24,
@@ -208,7 +212,7 @@ fn reader_page(index: usize) -> Frame {
     let mut frame = Frame::new(PANEL, PixelFormat::Gray4);
     frame.fill(Gray::WHITE);
     if let Some(page) = pages.get(index) {
-        let _glyphs = texet_eink_raster::draw_page(&mut frame, page, SCALE);
+        let _glyphs = texet_eink_raster::draw_page(&mut frame, page);
     }
     frame
 }
@@ -219,7 +223,7 @@ fn edited_page() -> Frame {
     let mut frame = Frame::new(PANEL, PixelFormat::Gray4);
     frame.fill(Gray::WHITE);
     if let Some(page) = pages.first() {
-        let _glyphs = texet_eink_raster::draw_page(&mut frame, page, SCALE);
+        let _glyphs = texet_eink_raster::draw_page(&mut frame, page);
     }
     frame
 }

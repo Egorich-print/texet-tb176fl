@@ -25,7 +25,11 @@ fn the_epub_sample_renders_to_the_golden_frame() {
     // A page small enough to keep the golden image modest - the point is to
     // pin the pipeline, not the device geometry.
     let dims = Dimensions::new(300, 400);
-    let renderer = DocumentRenderer::new(LayoutConfig::default());
+    let renderer = DocumentRenderer::new(LayoutConfig {
+        body_size_pt: 1,
+        heading_size_pt: 2,
+        ..LayoutConfig::default()
+    });
     let pages = renderer
         .render(&DocumentModel::Reflowable(document), dims)
         .expect("the document renders");
@@ -34,7 +38,7 @@ fn the_epub_sample_renders_to_the_golden_frame() {
 
     let mut frame = Frame::new(dims, PixelFormat::Gray4);
     frame.fill(Gray::WHITE);
-    draw_page(&mut frame, &pages[0], 2);
+    draw_page(&mut frame, &pages[0]);
 
     let rendered = frame_to_pgm(&frame);
 

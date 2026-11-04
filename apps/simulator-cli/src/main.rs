@@ -215,7 +215,7 @@ fn main() -> ExitCode {
     let page = &pages[index];
     let mut frame = Frame::new(dims, PixelFormat::Gray4);
     frame.fill(Gray::WHITE);
-    draw_page(&mut frame, page, options.scale);
+    draw_page(&mut frame, page);
 
     // Run the real compositor + scheduler against the simulated panel so the
     // refresh decision is measured rather than asserted.
