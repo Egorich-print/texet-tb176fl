@@ -83,6 +83,40 @@ here **without re-running any research**.
 >
 > Details: `E-139`; `research/eink/EBC-REFRESH-SEQUENCE.md` §3b.
 
+> ### ⚠️ 2026-11-04 — CORRECTION: the drive-code bytes were packed wrongly
+>
+> Re-reading the factory's transformation instruction by instruction
+> (`full_win_mode_data_change` @`0xC05A1EA8`) showed that the published
+> implementation had the **output byte in the wrong order**:
+>
+> ```
+> c05a1f98  lsl  r8, r8, #4        ; code A << 4
+> c05a1fa0  orr  sl, r8, sl, lsl #2
+> c05a1fa8  orr  r7, sl, r7
+> c05a1fac  orr  r6, r7, r2, lsl #6 ; | code C << 6
+> ```
+>
+> ⇒ the four 2-bit codes go out **in the source's own pixel order** —
+> **D in bits 0…1, B in 2…3, A in 4…5, C in 6…7** — while the
+> implementation packed A, B, C, D. The second array's C/D fields were
+> swapped for the same reason: **both arrays address the pixels at the same
+> nibble positions** (A@8…11, B@4…7, C@12…15, D@0…3) — there is **no
+> permutation between them**, and an earlier reading of this code claimed
+> one. The drive-code bytes were therefore wrong for every pixel but one.
+>
+> Fixed; both cases are now pinned by tests that follow the instruction
+> sequence. The arithmetic itself (`code = (table[grey] >> (2·lane)) & 3`)
+> was right, and so was the byte-verified waveform expansion.
+>
+> **A consequence worth having:** the expanded waveform table is a
+> *broadcast* — every lane of a level's word holds the same code — so the
+> lane shift **cannot** change the result. The per-slot array is panel data
+> that matters for the DSP's per-lane behaviour, **not** for the codes. The
+> host-side transformation can therefore be computed without it.
+>
+> Details: `E-133` (corrected), `E-140`, `E-141`;
+> `research/eink/EBC-REFRESH-SEQUENCE.md` §3c.
+
 > ### ✅ 2026-11-04 — the E-Ink waveform is no longer a blind spot
 >
 > The **RK2906 OEM data packet's `waveform.rkf`** was re-fetched, and it

@@ -118,8 +118,10 @@ fn a_frame_becomes_register_writes_and_drive_codes() {
     assert_eq!(sink.0[0], 0xFFF1);
 
     // --- the host-side pixel transformation ----------------------------------
-    // the source word 0x0001 holds greys A=0 (bits 8..11), B=0, C=0, D=1
-    // (bits 0..3); with lane 0 everywhere the codes are the levels themselves
+    // The source word holds four 4-bit greys — A at bits 8..11, B at 4..7,
+    // C at 12..15, D at 0..3 — and the output byte carries the four 2-bit
+    // codes **in the same pixel order**, D in bits 0..1, B in 2..3, A in
+    // 4..5, C in 6..7 (`orr r6, r7, r2, lsl #6` @`0xC05A1FAC`).
     let mut out = [0u8; 1];
     let lanes = [0u16; 1];
     assert!(texet_platform_rk29::waveform::apply_phase_lut(
@@ -128,8 +130,8 @@ fn a_frame_becomes_register_writes_and_drive_codes() {
         &table,
         &mut out,
     ));
-    // grey D = 1 → code 1 in bits 6..7
-    assert_eq!(out[0] & 0xC0, 0x40);
+    // grey D = 1 → code 1 in bits 0..1
+    assert_eq!(out[0] & 0x03, 0x01);
 
     // --- and the register sequence -------------------------------------------
     panel.drive(&plan).expect("the refresh drives");

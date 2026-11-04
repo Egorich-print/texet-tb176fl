@@ -296,20 +296,25 @@ impl WaveformBlob {
 /// result to the EBC's DSP, so a bare-metal backend has to do it too.
 ///
 /// * `source` — the framebuffer as 16-bit words, **four 4-bit greys per
-///   word**: grey A at bits 8…11, B at 4…7, C at 12…15, D at 0…3
-///   (`ubfx` @`0xC05A1F40`–`0xC05A1F4C`);
+///   word**. The factory reads them with `ubfx`/`and` at
+///   `0xC05A1F40`–`0xC05A1F4C`: A at bits 8…11, B at 4…7, C at 12…15,
+///   D at 0…3 — that is, **from the low nibble up: D, B, A, C**;
 /// * `lanes` — one 16-bit word per source word, with a 4-bit value per
-///   pixel: A at bits 8…11, B at 4…7, C at 0…3, D at 12…15
-///   (`0xC05A1F54`–`0xC05A1F8C`). What the value *means* is `INFERRED` —
-///   most likely the pixel's position in the panel's 16-pixel DSP group (it
-///   fits the `2 × field` shift, and it explains the permuted assignment),
-///   but per-slot timing values fit equally well. The kernel never names it,
-///   so the caller supplies panel data;
-/// * `table` — the phase's table: sixteen u32 lane words, one per grey
-///   level (the level's u32 holds sixteen 2-bit lane codes);
+///   pixel at **the same nibble positions** (`0xC05A1F54`–`0xC05A1F8C`:
+///   A at 8…11, B at 4…7, C at 12…15, D at 0…3). There is **no permutation
+///   between the two arrays** — they agree pixel for pixel. What the value
+///   *means* is `INFERRED`: most likely the pixel's position in the panel's
+///   16-pixel DSP group (it fits the `2 × field` shift), but per-slot
+///   timing values fit equally well. The kernel never names it, so the
+///   caller supplies panel data;
+/// * `table` — the phase's table: sixteen u32 words, one per grey level
+///   (the level's u32 holds its 2-bit code in each of the sixteen lanes);
 /// * `out` — **one byte per source word**, holding the four 2-bit drive
-///   codes: A in bits 0…1, B in 2…3, C in 4…5, D in 6…7
-///   (`orr r6, r7, r2, lsl #6` @`0xC05A1FAC`).
+///   codes **in the source's own pixel order** — D in bits 0…1, B in 2…3,
+///   A in 4…5, C in 6…7 (`orr r6, r7, r2, lsl #6` @`0xC05A1FAC`).
+///
+/// The factory's arithmetic is `code = (table[grey] >> (2 × lane)) & 3`:
+/// the grey picks the word, the lane picks the 2-bit field inside it.
 ///
 /// Returns `false` when the buffers do not line up.
 pub fn apply_phase_lut(source: &[u16], lanes: &[u16], table: &[u8], out: &mut [u8]) -> bool {
@@ -319,16 +324,20 @@ pub fn apply_phase_lut(source: &[u16], lanes: &[u16], table: &[u8], out: &mut [u
     for i in 0..source.len() {
         let word = source[i];
         let coord = lanes[i];
+        // The four pixels, **from the low nibble up: D, B, A, C** — the
+        // order the factory reads them in, and the order it writes them back
+        // into the output byte.
         let greys = [
-            (word >> 8) & 0xF,
-            (word >> 4) & 0xF,
-            (word >> 12) & 0xF,
             word & 0xF,
+            (word >> 4) & 0xF,
+            (word >> 8) & 0xF,
+            (word >> 12) & 0xF,
         ];
+        // The lane array uses the same nibble positions, pixel for pixel.
         let lane_index = [
-            (coord >> 8) & 0xF,
-            (coord >> 4) & 0xF,
             coord & 0xF,
+            (coord >> 4) & 0xF,
+            (coord >> 8) & 0xF,
             (coord >> 12) & 0xF,
         ];
         let mut packed = 0u8;
@@ -826,8 +835,18 @@ mod tests {
     }
 
     /// The host-side pixel transformation, checked against a hand-computed
-    /// case: the lane index selects which 2-bit code of the level's word is
-    /// taken, and the four codes are packed into one byte.
+    /// case that follows the factory's instruction sequence
+    /// (`full_win_mode_data_change` @`0xC05A1EA8`).
+    ///
+    /// The factory's arithmetic, read off the disassembly:
+    ///
+    /// * the **grey** picks the word — `ldr r7, [r5, r7, lsl #2]`;
+    /// * the **lane** picks the 2-bit field — the shift is `2 × lane`, built
+    ///   as `(word >> 7) & 0x1e` for A, `(word >> 3) & 0x1e` for B,
+    ///   `(word >> 11) & 0x1e` for C and `word & 0xf` for D;
+    /// * the four codes are packed **in the source's own pixel order** —
+    ///   D, B, A, C from the low bits up:
+    ///   `orr r6, r7, r2, lsl #6` (`0xC05A1FAC`).
     #[test]
     fn the_pixel_transformation_packs_four_drive_codes() {
         // level L -> a word whose lane j carries the code (L + j) & 3
@@ -841,18 +860,55 @@ mod tests {
         }
         // greys: A=0 (bits 8..11), B=1 (4..7), C=2 (12..15), D=3 (0..3)
         let source = [0x2013u16];
-        // lanes: A=1 (bits 8..11), B=2 (4..7), C=3 (0..3), D=0 (12..15)
-        let lanes = [0x0123u16];
+        // lanes at the *same* nibble positions: A=1 (8..11), B=2 (4..7),
+        // C=3 (12..15), D=0 (0..3) -> 0x3120
+        let lanes = [0x3120u16];
         let mut out = [0u8; 1];
         assert!(apply_phase_lut(&source, &lanes, &table, &mut out));
         // level words: 0 -> 0xE4E4E4E4, 1 -> 0x39393939, 2 -> 0x4E4E4E4E,
-        // 3 -> 0x93939393. The codes come out 1, 3, 1, 3:
-        //   A: 0xE4E4E4E4 >> 2  & 3 = 1
-        //   B: 0x39393939 >> 4  & 3 = 3
-        //   C: 0x4E4E4E4E >> 6  & 3 = 1
+        // 3 -> 0x93939393. The codes come out
         //   D: 0x93939393 >> 0  & 3 = 3
-        // packed as A | B<<2 | C<<4 | D<<6
-        assert_eq!(out[0], 0xDD);
+        //   B: 0x39393939 >> 4  & 3 = 3
+        //   A: 0xE4E4E4E4 >> 2  & 3 = 1
+        //   C: 0x4E4E4E4E >> 6  & 3 = 1
+        // packed D | B<<2 | A<<4 | C<<6:
+        //   lsl r8, r8, #4          -> 1 << 4
+        //   orr sl, r8, sl, lsl #2  -> | 3 << 2
+        //   orr r7, sl, r7          -> | 3
+        //   orr r6, r7, r2, lsl #6  -> | 1 << 6
+        assert_eq!(out[0], 0x5F);
+    }
+
+    /// The two arrays of the transformation agree pixel for pixel: the
+    /// factory reads the greys with `ubfx` at `0xC05A1F40`–`0xC05A1F4C` and
+    /// the lane fields with the `and`/`asr` pairs at `0xC05A1F54`–
+    /// `0xC05A1F8C`, and **both** address A at bits 8…11, B at 4…7,
+    /// C at 12…15 and D at 0…3. There is no permutation between them — an
+    /// earlier reading of this code claimed one, and it was wrong.
+    #[test]
+    fn the_two_arrays_agree_pixel_for_pixel() {
+        // The same nibble positions in both arrays: greys A=0, B=1, C=4,
+        // D=2 and lanes A=3, B=1, C=4, D=2.
+        let source = [0x4012u16];
+        let lanes = [0x4312u16];
+        let mut table = [0u8; 64];
+        for level in 0..16usize {
+            let mut word = 0u32;
+            for lane in 0..16usize {
+                word |= (((level + lane) & 3) as u32) << (2 * lane);
+            }
+            table[level * 4..level * 4 + 4].copy_from_slice(&word.to_le_bytes());
+        }
+        let mut out = [0u8; 1];
+        assert!(apply_phase_lut(&source, &lanes, &table, &mut out));
+        // greys: A=0 (8..11), B=1 (4..7), C=4 (12..15), D=2 (0..3)
+        // lanes: A=3 (8..11), B=1 (4..7), C=4 (12..15), D=2 (0..3)
+        //   D: grey 2, lane 2 -> 0x4E4E4E4E >> 4  & 3 = 0
+        //   B: grey 1, lane 1 -> 0x39393939 >> 2  & 3 = 2
+        //   A: grey 0, lane 3 -> 0xE4E4E4E4 >> 6  & 3 = 3
+        //   C: grey 4, lane 4 -> 0xE4E4E4E4 >> 8  & 3 = 0
+        // packed D | B<<2 | A<<4 | C<<6 = 0 | 8 | 0x30 | 0 = 0x38
+        assert_eq!(out[0], 0x38);
     }
 
     /// The mode → waveform-path mapping is a property of the *driver*, not of

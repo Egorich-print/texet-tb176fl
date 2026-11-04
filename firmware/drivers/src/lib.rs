@@ -209,7 +209,17 @@ impl<H: EbcHal<Error: core::fmt::Debug>, W: WaveformSource> Rk29Panel<H, W> {
 }
 
 impl<H: EbcHal<Error: core::fmt::Debug>, W: WaveformSource> Rk29Panel<H, W> {
-    /// Repacks a frame into the EBC's word format and hands it to the sink.
+    /// Repacks a frame into the **source** window's word format and hands it
+    /// to the sink.
+    ///
+    /// This is the *framebuffer* format: 16-bit words, four 4-bit greys each
+    /// (`pack_gray4_frame`). It is **not** what the EBC reads: the EBC's own
+    /// image buffer holds one byte per source word — the four 2-bit drive
+    /// codes that `waveform::apply_phase_lut` produces from this source
+    /// window and the phase's table (`research/eink/EBC-REFRESH-SEQUENCE.md`
+    /// §3c). The factory fills that second buffer in `ebc_frame_start`, right
+    /// after writing the image address; a backend that cannot run the
+    /// transformation yet points the EBC at a buffer it has not filled.
     pub fn publish<Sink: FrameSink>(&self, frame: &Frame, sink: &mut Sink) -> bool {
         if frame.format() != PixelFormat::Gray4 {
             return false;

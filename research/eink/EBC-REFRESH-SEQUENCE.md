@@ -207,11 +207,14 @@ Per source word:
 ```
 source  : one 16-bit word, four 4-bit greys
           A at bits 8..11, B at 4..7, C at 12..15, D at 0..3
-lanes   : one 16-bit word per source word, the lane index of each pixel
-          A at bits 8..11, B at 4..7, C at 0..3, D at 12..15
-table   : the phase's table - sixteen u32 lane words, one per grey level
-output  : ONE BYTE per source word, four 2-bit drive codes
-          A in bits 0..1, B in 2..3, C in 4..5, D in 6..7
+          -> read from the low nibble up: D, B, A, C
+lanes   : one 16-bit word per source word, the lane index of each pixel,
+          at the SAME nibble positions (A at 8..11, B at 4..7, C at 12..15,
+          D at 0..3) - there is no permutation between the two arrays
+table   : the phase's table - sixteen u32 words, one per grey level
+output  : ONE BYTE per source word, four 2-bit drive codes, in the
+          source's own pixel order:
+          D in bits 0..1, B in 2..3, A in 4..5, C in 6..7
 ```
 
 The code of a pixel is the 2-bit lane of its level's word at the lane the
@@ -220,6 +223,41 @@ coordinate selects:
 ```
 code = (table[grey] >> (2 * lane)) & 3
 ```
+
+**The instruction sequence** (`full_win_mode_data_change`, `0xC05A1EA8`):
+
+```
+c05a1f38  ldrsh  r6, [r2]      ; the image's word
+c05a1f3c  ldrsh  r2, [r1]      ; the lane array's word
+c05a1f40  ubfx   r7, r6, #8, #4 ; grey A   -> picks the table word
+c05a1f44  ubfx   sl, r6, #4, #4 ; grey B
+c05a1f48  ubfx   r1, r6, #0xc, #4 ; grey C
+c05a1f4c  and    r6, r6, #0xf   ; grey D
+c05a1f50  ldr    r7, [r5, r7, lsl #2] ; the level's word
+c05a1f54  asr    r8, r2, #7     ; the lane of A: (word >> 7) & 0x1e
+c05a1f60  asr    sl, r2, #3     ; the lane of B: (word >> 3) & 0x1e
+c05a1f70  and    r7, r2, #0xf   ; the lane of D
+c05a1f80  asr    r2, r2, #0xb   ; the lane of C: (word >> 11) & 0x1e
+c05a1f98  lsl    r8, r8, #4     ; code A << 4
+c05a1fa0  orr    sl, r8, sl, lsl #2
+c05a1fa8  orr    r7, sl, r7
+c05a1fac  orr    r6, r7, r2, lsl #6 ; | code C << 6
+c05a1fb0  strb   r6, [r0, ip]  ; one byte out
+```
+
+⇒ **the grey picks the table word and the lane picks the 2-bit field inside
+it**, and the four codes are written **in the source's own pixel order**
+(D, B, A, C from the low bits up).
+
+> **CORRECTION (2026-11-04).** An earlier reading of this code claimed that
+> the second array's fields were *permuted* relative to the greys, and the
+> implementation followed that reading: it packed the output byte as
+> A | B<<2 | C<<4 | D<<6 and had the second array's C/D fields swapped. The
+> instruction sequence above shows otherwise — both arrays use the same
+> nibble positions, and the output preserves the source's order. The
+> published drive-code bytes were wrong for every pixel but one. Fixed
+> (`E-140`), with both cases now pinned by tests that follow the
+> instructions.
 
 The Rust implementation is `texet_platform_rk29::waveform::apply_phase_lut`,
 with a test that pins the packing and the lane selection.
@@ -234,16 +272,20 @@ calls the transformation with **two** arrays, not one
 
 ```
 r0 = the output buffer
-r1 = the source window   (framebuffer + 8)
-r2 = the second array   (+ 8)
+r1 = the lane array   (+ 8)
+r2 = the framebuffer / image   (+ 8)
 ```
 
 **VERIFIED** about the second array: it holds one 16-bit word per source
-word, and its four 4-bit fields are assigned to the four pixels in a
-*permuted* order — the pixel whose grey sits at bits 8…11 takes its value
-from bits 8…11, the one at 4…7 from 4…7, the one at 12…15 from **0…3**, and
-the one at 0…3 from **12…15**. So the source word's own pixel order is
-D, C, B, A from the low bits up, while the second array's order is A, B, C, D.
+word, and its four 4-bit fields address the four pixels **at the same
+nibble positions the greys do** — the pixel whose grey sits at bits 8…11
+takes its lane from bits 8…11, the one at 4…7 from 4…7, the one at 12…15
+from 12…15, and the one at 0…3 from 0…3. Both arrays are in the order
+D, B, A, C from the low bits up.
+
+(Which of the two arguments is the image follows from the arithmetic: the
+word index comes from the image's greys, and the expanded waveform table is
+indexed by grey level — `E-140`.)
 
 **INFERRED**: that the second array holds *lane indices* — the position of
 each pixel within the panel's 16-pixel DSP group. It fits the arithmetic
