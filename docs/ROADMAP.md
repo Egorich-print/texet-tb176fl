@@ -28,7 +28,7 @@ Legend: **✅** done · **▶** in progress · **○** not started · **🔒** b
 ## M1 — Hardware and firmware intelligence · ✅ done
 
 * ✅ Firmware recovered from the vendor archive (RAR5 → `unar`).
-* ✅ RKFW container parsed; **RK2918 identified**; the Allwinner premise refuted.
+* ✅ RKFW container parsed; **RK2906 identified** (teardown, top mark); the Allwinner premise refuted.
 * ✅ `PARMw` parameter block decoded; the **NAND partition map** recovered verbatim.
 * ✅ 232 ARM ELF binaries carved; the E-Ink interface recovered.
 * ✅ RK29 external peripheral blocks catalogued; **base addresses marked UNKNOWN**.
@@ -115,40 +115,61 @@ Legend: **✅** done · **▶** in progress · **○** not started · **🔒** b
   checked against the code, the image or a cited source.
 * ▶ Licence audit of anything added since the register was written.
 
-## MISSION-002 — RK2918 hardware reconstruction & EPD driver foundation · ▶ ready to run
+## MISSION-002 — RK2906 hardware reconstruction & EPD driver foundation · ✅ done (2026-11-03)
 
 Full brief: [`docs/MISSION-002-BRIEF.md`](MISSION-002-BRIEF.md). The headline
 of this phase is **not** the test count but the **quality of the hardware
 reconstruction** — specifically a proven path from the source framebuffer to
 the EPD controller.
 
-* ▶ **P0 — hardware identification.** Chip id beyond the family-level
-  `emSupportChip = 0x50`; the DRAM map and the fate of `WAV_ADDR =
-  0x6be00000`; the physical NAND; the peripheral address map from the public
-  RK2918 tree.
-* ▶ **P1 — deep EPD reconstruction.** The EPD ioctl ABI, the refresh-mode
-  enumeration, the waveform/LUT format, and the factory ROM's
-  `requestEpdMode` explained against them.
-* ▶ **P2 — typed RK2918 HAL.** A `no_std`, zero-dependency `crates/platform-rk29/`
-  containing only verified addresses, with a host simulation backend.
-* ▶ **P3 — E-Ink compositor v2.** The scheduler's vocabulary replaced by the
-  hardware's real modes; the ghosting model's *shape* derived from the real
-  waveform decomposition (calibration constants still hand-tuned)
-  instead of hand-tuned constants; golden frames over the real waveform set.
+* ✅ **P0 — hardware identification.** Done: the chip id is **RK2906** (teardown top mark,
+  cross-checked by the Vivante GPU), the physical NAND is a **Micron 4 GB x8
+  MLC TSOP-48**, the DRAM is **WINS 256 MiB DDR3**, `WAV_ADDR = 0x6be00000` is the
+  **EBC waveform window** (confirmed by the board's own resource table), and the
+  device's peripheral map is now **device-verified** for LCDC/EBC/GPU
+  (`research/hardware/BOARD-DATA-RESOURCES.md`).
+* ✅ **P1 — deep EPD reconstruction.** Done: the ioctl ABI, the 13 refresh modes
+  (now named, corroborated against Rockchip's public `ebc-dev` header), the
+  waveform/LUT container and codec, and the panel-side interface (8-bit parallel
+  bus, 8-bit/4-bit payload, 16 grey levels).
+  (`research/eink/EPD-ABI-AND-MODES.md`, `research/eink/EBC-PANEL-INTERFACE.md`,
+  ADR-0012.)
+* ✅ **P2 — typed RK2906 HAL.** `crates/platform-rk29/` ships a `no_std`,
+  zero-dependency HAL with only verified addresses and a host simulation
+  backend. The board package behind the `rk2918` feature stays compile-only and
+  OFF by default (ADR-0009); its constants are now labelled *RK2918-tree*
+  values pending an RK2906 re-derivation.
+* ▶ **P3 — E-Ink compositor v2.** The scheduler's vocabulary is now the hardware's
+  real modes (`EPD_AUTO`…`EPD_A2`). Still open: the ghosting model's *shape*
+  from the real waveform decomposition — that needs the waveform blob, which is
+  on the device (`scripts/adb-snapshot.py` phase 3 hunts the `rkf:v` container).
 * ▶ **P4 — hardware H.264** *(priority raised by the owner)*. The VPU is
-  real — the RK2918 datasheet substantiates H.264/VP8 decode and the factory
+  real — the RK2906 datasheet substantiates H.264/VP8 decode and the factory
   ROM carries a Rockchip VPU service. The kernel tree ships only a prebuilt
   blob (`vpu_service.uu`); that blob is the next reverse-engineering target
   after the EPD path.
 
-## M9 — Hardware bring-up · 🔒 blocked
+## M9 — Hardware bring-up · ▶ open, one physical step away
 
-* 🔒 Safe, RAM-only bring-up. **No flash write before a RAM boot works.**
-* 🔒 Partition dump, `/proc/iomem`, `/proc/mtd`, `/proc/cpuinfo`.
-* 🔒 Resolve the register map (`E-048`).
-* 🔒 Capture panel SPI/I²C traffic; recover the controller protocol and
-  waveform format (`E-043`, `E-044`).
-* 🔒 Real refresh-mode timings, frontlight control, touch geometry, battery.
+**Status 2026-11-04.** The device is in hand and a **data route is open**: the book
+enumerates over USB as `teXet` (Rockchip VID `0x0BB4`) with a recovery adbd
+(`0123456789ABCDEF  recovery`). Two measured traps: **a USB 2.0 hub breaks the
+handshake** (plug it directly into the Mac), and the recovery window is only
+**~10-20 s** (the gadget stays enumerated afterwards, but the transport dies with
+`read failed` — "present on USB" is not "usable"). `scripts/adb-snapshot.py` is
+armed for exactly this; it fires 40 read-only probes in one `adb shell`, escalates
+with `adb root` if needed, and then hunts the `rkf:v` waveform container in the
+device's NAND.
+
+* 🔒 **Plug the book's USB cable out and back in** — the only remaining manual step.
+* ▶ Partition dump, `/proc/iomem`, `/proc/mtd`, `/proc/cpuinfo` — the collector
+  takes all of these in its first batch.
+* ▶ Register map: LCDC/EBC/GPU are already **device-verified**; the rest is
+  still *RK2918-flavoured* (`E-048`).
+* ▶ Panel traffic: the interface is **not SPI** — it is the EBC's 8-bit parallel
+  bus on GPIO0 (ADR-0012); a bus analyser is still wanted for the timings.
+* 🔒 Real refresh-mode timings, frontlight control, touch geometry, battery —
+  all one device session away.
 * 🔒 A first real E-Ink driver, with a safe state on failure.
 
 ---
