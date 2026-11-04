@@ -176,10 +176,13 @@ core family as the RK2918's), on the PL011 UART at `0x10009000`, and emits
 this trace:
 
 ```
+vbar=0x00000000 cpacr=0x00f00000 sctlr=0x00c50078 fpexc=0x40000000
+panel: 14 writes seq=factory offs=04,20,2c,30,34,38,40,44,48,4c,08,24,28,50
+panel: geometry=800x600 words=120000 irq=0x00000010 img=ok
 [00] BOOT_ENTER qemu:realview-pb-a8
 [01] STACK_READY sp=__stack_top
 [02] BSS_READY bss+data=ok
-[03] EXCEPTIONS_READY vectors=16
+[03] EXCEPTIONS_READY vectors=16,vbar=set
 [04] MMIO_READY uart=ok
 [05] TIMER_READY pending
 [06] MEMORY_READY no-heap
@@ -257,10 +260,25 @@ Things that cost real time and will cost you time again:
   leaves the stack pointer unset, so a Rust prologue runs on garbage. The
   kernel therefore sets SP in an **assembly trampoline**
   (`global_asm!`), because a Rust function prologue uses the stack first.
+* **Three ARMv7-A boot-path requirements, each of which hangs the kernel
+  silently** (found 2026-11-04, `research/kernel/ARMV7-BOOT-PATH.md`):
+  the exception vector table holds **branch instructions**, not handler
+  addresses (the CPU executes what it finds at `VBAR+offset`); **`VBAR` must
+  be written**; and the A-profile FPU needs **`FPEXC.EN`** (bit 30 of
+  `c15, c10, 0`) as well as `CPACR` — with the access granted but the FP
+  system off, the core does not decode float instructions at all and every
+  one of them is an undefined instruction. In A/R profile `SCTLR` bit 13 is
+  `V` (high vectors), **not** `EEVO`.
 * **Do not use QEMU's `versatileab` machine** for ARMv7 code: its ARM926EJ-S
   is ARMv5TEJ and cannot execute `movw`/`movt` — the kernel dies with an
   Undefined instruction that is hard to diagnose without `-d in_asm`.
   Use `-M realview-pb-a8`.
+* **The factory adds the frame-start flag to the EBC's image address, it
+  does not OR it in** (`add r1, r1, #0xA0000000`). So the address's two
+  high bits must be clear, and the board's `win1 buf` window (`0x6BF00000`,
+  bit 29 set) **cannot** be the EBC's image address — the addition carries
+  out of bit 31. The EBC reads from the driver's own DSP buffer, in the low
+  memory.
 * **A PL011 UART comes out of reset disabled** and silently discards writes.
   It must be initialised (`ICR`, `IBRD`, `FBRD`, `LCRH`, `CR`).
 * `armv7a-none-eabihf` and `armv7a-none-eabi` targets are installed;
