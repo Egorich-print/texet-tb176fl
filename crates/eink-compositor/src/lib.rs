@@ -57,6 +57,9 @@ pub enum BackendError {
     OutOfRange,
     /// Transport-level failure.
     Transport(String),
+    /// The panel is in the safe state after repeated failures and must not be
+    /// driven again until the fault is cleared.
+    PanelFaulted,
 }
 
 impl fmt::Display for BackendError {
@@ -65,6 +68,9 @@ impl fmt::Display for BackendError {
             BackendError::UnsupportedMode(m) => write!(f, "backend does not support {m:?}"),
             BackendError::OutOfRange => write!(f, "refresh plan out of range for panel"),
             BackendError::Transport(s) => write!(f, "panel transport error: {s}"),
+            BackendError::PanelFaulted => {
+                write!(f, "panel is in the safe state after repeated failures")
+            }
         }
     }
 }
@@ -241,6 +247,11 @@ impl<B: PanelBackend> Compositor<B> {
     /// Returns the plan that was executed so callers (and tests) can assert on
     /// the mode, the region and the cost.
     pub fn refresh(&mut self, intent: RefreshIntent) -> Result<RefreshPlan, BackendError> {
+        // Safe state: the panel's residual image is unknown, so it must not be
+        // driven. Nothing is pushed and the residual image is not advanced.
+        if self.scheduler.in_safe_state(&self.panel) {
+            return Err(BackendError::PanelFaulted);
+        }
         let plan = self.plan(intent);
         self.backend.refresh(&self.frame, &plan)?;
         self.scheduler
@@ -257,6 +268,22 @@ impl<B: PanelBackend> Compositor<B> {
         self.stats.total_driven_pixels += plan.driven_pixels;
         self.stats.total_estimated_ms += plan.estimated_ms as u64;
         Ok(plan)
+    }
+
+    /// Reports a failed refresh to the scheduler. After the policy's limit the
+    /// panel enters the safe state and further refreshes are refused.
+    pub fn report_refresh_failure(&mut self) {
+        self.scheduler.report_failure(&mut self.panel);
+    }
+
+    /// Reports a successful refresh: the failure counter is cleared.
+    pub fn report_refresh_success(&mut self) {
+        self.scheduler.report_success(&mut self.panel);
+    }
+
+    /// Whether the panel is in the safe state.
+    pub fn in_safe_state(&self) -> bool {
+        self.scheduler.in_safe_state(&self.panel)
     }
 
     /// The waveform the scheduler would use for a given intent.
@@ -306,6 +333,30 @@ mod tests {
         fn name(&self) -> &str {
             "recording"
         }
+    }
+
+    /// A faulted panel must not be driven again, and the residual image must
+    /// not advance: the panel keeps showing what it was showing.
+    #[test]
+    fn a_faulted_panel_is_not_driven_again() {
+        let dims = Dimensions::new(100, 100);
+        let mut c = Compositor::new(RecordingBackend::new(dims), dims, PixelFormat::Gray4);
+        c.fill_rect(Rect::new(10, 10, 20, 20), Gray::BLACK);
+
+        // Three failed refreshes fault the panel.
+        c.report_refresh_failure();
+        c.report_refresh_failure();
+        c.report_refresh_failure();
+        assert!(c.in_safe_state());
+
+        // The next refresh is refused before the backend is touched.
+        let err = c.refresh(RefreshIntent::Fast).unwrap_err();
+        assert_eq!(err, BackendError::PanelFaulted);
+
+        // A success lifts the fault again.
+        c.report_refresh_success();
+        assert!(!c.in_safe_state());
+        assert!(c.refresh(RefreshIntent::Fast).is_ok());
     }
 
     #[test]

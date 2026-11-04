@@ -508,6 +508,11 @@ pub struct PanelState {
     partial_refreshes_since_full: u32,
     /// Refresh counter handed to the controller.
     refresh_counter: u32,
+    /// Consecutive failed refreshes. Reset by every successful refresh.
+    consecutive_failures: u32,
+    /// Whether the panel has been declared faulted and must not be driven
+    /// again until something clears it. See [`RefreshScheduler::report_failure`].
+    safe_state: bool,
 }
 
 impl fmt::Debug for PanelState {
@@ -520,6 +525,8 @@ impl fmt::Debug for PanelState {
                 &self.partial_refreshes_since_full,
             )
             .field("refresh_counter", &self.refresh_counter)
+            .field("consecutive_failures", &self.consecutive_failures)
+            .field("safe_state", &self.safe_state)
             .finish()
     }
 }
@@ -530,6 +537,8 @@ impl PanelState {
         pixels.resize(dims.area() as usize, Gray::WHITE);
         PanelState {
             dims,
+            consecutive_failures: 0,
+            safe_state: false,
             pixels,
             last_full_refresh_ms: 0,
             partial_refreshes_since_full: 0,
@@ -547,6 +556,18 @@ impl PanelState {
 
     pub fn partial_refreshes_since_full(&self) -> u32 {
         self.partial_refreshes_since_full
+    }
+
+    /// Consecutive failed refreshes since the last success.
+    pub fn consecutive_failures(&self) -> u32 {
+        self.consecutive_failures
+    }
+
+    /// Whether the panel is in the **safe state**: it must not be driven again
+    /// until the fault is cleared. The panel's residual image is then unknown,
+    /// which is exactly why no further update may be attempted.
+    pub fn in_safe_state(&self) -> bool {
+        self.safe_state
     }
 
     pub fn refresh_counter(&self) -> u32 {
@@ -611,6 +632,13 @@ pub struct SchedulerPolicy {
     pub partial_refresh_ms: u32,
     /// Rough fast-mono refresh time for the panel class.
     pub fast_refresh_ms: u32,
+    /// Consecutive failed refreshes after which the panel is put into the
+    /// **safe state** and must not be driven again.
+    ///
+    /// The mission requires a safe state on a failed update: a panel whose
+    /// state is unknown must not be driven blindly, because a partial refresh
+    /// against an unknown residual image can leave permanent artefacts.
+    pub max_consecutive_failures: u32,
 }
 
 impl Default for SchedulerPolicy {
@@ -622,6 +650,7 @@ impl Default for SchedulerPolicy {
             full_refresh_ms: 1_200,
             partial_refresh_ms: 180,
             fast_refresh_ms: 90,
+            max_consecutive_failures: 3,
         }
     }
 }
@@ -645,6 +674,39 @@ impl RefreshScheduler {
 
     pub fn policy(&self) -> &SchedulerPolicy {
         &self.policy
+    }
+
+    /// Reports that a refresh failed.
+    ///
+    /// After [`SchedulerPolicy::max_consecutive_failures`] consecutive failures
+    /// the panel is put into the **safe state**: its residual image is unknown,
+    /// so no further update may be driven until the fault is cleared. The panel
+    /// keeps showing whatever it was showing; the failure is surfaced, not
+    /// papered over.
+    pub fn report_failure(&self, panel: &mut PanelState) {
+        panel.consecutive_failures = panel.consecutive_failures.saturating_add(1);
+        if panel.consecutive_failures >= self.policy.max_consecutive_failures {
+            panel.safe_state = true;
+        }
+    }
+
+    /// Reports that a refresh succeeded: the failure counter is cleared and the
+    /// safe state is lifted.
+    pub fn report_success(&self, panel: &mut PanelState) {
+        panel.consecutive_failures = 0;
+        panel.safe_state = false;
+    }
+
+    /// Whether the panel is currently in the safe state.
+    pub fn in_safe_state(&self, panel: &PanelState) -> bool {
+        panel.safe_state
+    }
+
+    /// Clears the safe state without a successful refresh. This is an explicit,
+    /// deliberate act: it re-enables driving a panel whose state is unknown.
+    pub fn clear_safe_state(&self, panel: &mut PanelState) {
+        panel.safe_state = false;
+        panel.consecutive_failures = 0;
     }
 
     /// Compares `desired` against the panel's residual image and produces a
@@ -879,6 +941,48 @@ mod tests {
                 "the Bayer tile must repeat every 8 pixels"
             );
         }
+    }
+
+    /// The mission requires a safe state on a failed update: after repeated
+    /// failures the panel must not be driven again, because its residual image
+    /// is unknown.
+    #[test]
+    fn repeated_failures_put_the_panel_into_the_safe_state() {
+        let mut panel = PanelState::new(Dimensions::new(64, 64));
+        let scheduler = RefreshScheduler::default();
+        let desired = {
+            let mut f = Frame::new(Dimensions::new(64, 64), PixelFormat::Gray4);
+            f.fill(Gray::BLACK);
+            f
+        };
+
+        assert!(!scheduler.in_safe_state(&panel));
+
+        // One failure is not enough to fault the panel.
+        scheduler.report_failure(&mut panel);
+        assert_eq!(panel.consecutive_failures(), 1);
+        assert!(!scheduler.in_safe_state(&panel));
+
+        // A success in between clears the counter.
+        scheduler.report_success(&mut panel);
+        assert_eq!(panel.consecutive_failures(), 0);
+
+        // Three consecutive failures fault it.
+        scheduler.report_failure(&mut panel);
+        scheduler.report_failure(&mut panel);
+        scheduler.report_failure(&mut panel);
+        assert!(scheduler.in_safe_state(&panel));
+        assert!(panel.in_safe_state());
+
+        // The plan must still be computable, but the caller must be able to
+        // see that the panel is faulted and must not drive it.
+        let plan = scheduler.plan(&panel, &desired, RefreshIntent::Fast, 100);
+        assert!(plan.region.area() > 0);
+
+        // Only an explicit act lifts the safe state.
+        scheduler.clear_safe_state(&mut panel);
+        assert!(!scheduler.in_safe_state(&panel));
+        assert_eq!(panel.consecutive_failures(), 0);
     }
 
     #[test]

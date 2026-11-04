@@ -174,7 +174,8 @@ device's NAND.
   bus on GPIO0 (ADR-0012); a bus analyser is still wanted for the timings.
 * 🔒 Real refresh-mode timings, frontlight control, touch geometry, battery —
   all one device session away.
-* 🔒 A first real E-Ink driver, with a safe state on failure.
+* ✅ **Safe state on a failed refresh** — implemented: after `max_consecutive_failures` failed refreshes the panel is declared faulted and the compositor refuses to drive it (`BackendError::PanelFaulted`), because a partial refresh against an unknown residual image can bake artefacts into the glass.
+* 🔒 A first real E-Ink driver (hardware side).
 
 ---
 

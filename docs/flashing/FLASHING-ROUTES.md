@@ -237,3 +237,13 @@ update path run.
 | C — microSD card | a FAT32 card, the built image | the package is **built and verified**; auto-detection is `UNKNOWN` |
 | D — ADB | a Mac/PC with adb, the book in Android mode | `VERIFIED` (adb is on this host); `update.zip`/raw-write steps untested |
 | — USB from macOS | a `rockusb` driver for macOS | **does not exist** — this is why the bus looked empty |
+
+---
+
+## 7. Cross-ref
+
+- `IRREVERSIBLE-FAILURES.md` — what can permanently damage this device (panel,
+  flash, loader) and how the project avoids each case.
+- `RECOVERY-PLAN.md` — the recoverable paths, in order.
+- `research/factory-firmware/extracted/PARTITION-MAP.md` — the partition map
+  the factory image carries, and how it differs from the device's own.
