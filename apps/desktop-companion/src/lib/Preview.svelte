@@ -4,8 +4,11 @@
 	let { path = $bindable(''), format = $bindable('txt') }: { path?: string; format?: string } =
 		$props();
 
-	const WIDTH = 600;
-	const HEIGHT = 800;
+	// The panel's real geometry: 800x600, from the factory's own
+	// `set_epd_info` (0x320 = 800, 0x258 = 600). The mission brief's
+	// "600x800" is the *page* size, not the screen.
+	const WIDTH = 800;
+	const HEIGHT = 600;
 
 	let mode = $state<'gray' | 'threshold' | 'dither'>('gray');
 	let page = $state(0);
@@ -92,7 +95,7 @@
 
 <div class="grid">
 	<div class="panel">
-		<h2>SIMULATED PANEL <span class="dim">600×800 · 4bpp</span></h2>
+		<h2>SIMULATED PANEL <span class="dim">800×600 · 4bpp</span></h2>
 		<div class="screen">
 			<canvas bind:this={canvas} width={WIDTH} height={HEIGHT}></canvas>
 			{#if busy}<div class="busy">RENDERING…</div>{/if}

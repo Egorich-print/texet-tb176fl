@@ -102,8 +102,10 @@ Legend: **✅** done · **▶** in progress · **○** not started · **🔒** b
 
 * ✅ Tauri v2 + Svelte 5 (runes) console with four views.
 * ✅ The console calls the **same** domain crates as the firmware.
-* ▶ Wire up the remaining views' interaction (page navigation already works;
-  the refresh switcher needs live re-render).
+* ✅ The views' interaction is wired: page navigation works, and the refresh
+  switcher **re-renders live** — the preview's `$effect` re-runs on any
+  change of the document, the page, the pixel mode or the refresh intent, and
+  re-asks the backend for both the page and the refresh report.
 * ▶ Verify the native shell launches on macOS (the frontend build and the
   backend compile are verified; the Tauri runtime was not launched).
 * ▶ Design the on-device UI: the E-Ink visual language, the twelve screens

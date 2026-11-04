@@ -63,8 +63,9 @@ impl Default for Options {
             pgm: None,
             ascii: false,
             scale: 2,
-            width: 600,
-            height: 800,
+            // The panel's real geometry (E-043b): 800x600.
+            width: 800,
+            height: 600,
             intent: RefreshIntent::Fast,
             temp: 20,
         }
