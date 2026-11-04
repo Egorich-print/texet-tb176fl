@@ -97,6 +97,11 @@ impl<H, W> Rk29Panel<H, W> {
         }
     }
 
+    /// The hardware abstraction the driver programs.
+    pub fn hal(&self) -> &H {
+        &self.hal
+    }
+
     /// The panel temperature the driver plans with.
     pub fn temperature_c(&self) -> i32 {
         self.temperature_c

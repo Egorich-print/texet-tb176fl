@@ -19,6 +19,11 @@ texet-eink-core = { workspace = true }
 texet-eink-compositor = { workspace = true }
 texet-platform-rk29 = { workspace = true }
 
+[dev-dependencies]
+# Host-side integration test: the whole panel path, with the EBC mocked.
+texet-eink-compositor = { workspace = true }
+texet-eink-simulator = { workspace = true }
+
 [lints.rust]
 unsafe_code = "forbid"
 missing_debug_implementations = "warn"

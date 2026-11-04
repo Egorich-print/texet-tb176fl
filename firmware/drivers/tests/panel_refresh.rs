@@ -1,0 +1,163 @@
+//! The whole panel path, end to end, on the host.
+//!
+//! The pieces were built separately - the compositor plans a refresh, the
+//! driver repacks the frame and programs the EBC, the vendor waveform
+//! supplies the phase table. This test is where they are proved to fit
+//! together: a greyscale frame goes in, and what comes out is the factory's
+//! register sequence plus the 2-bit drive codes for the panel.
+//!
+//! The EBC itself is mocked (there is no EBC in QEMU); the *sequence* and
+//! the *pixel transformation* are what is checked.
+use texet_common::{Dimensions, Gray, Rect};
+use texet_eink_core::{Frame, PixelFormat, RefreshIntent};
+use texet_eink_simulator::SimulatedPanel;
+use texet_firmware_drivers::{FrameSink, Rk29Panel, WaveformSource};
+use texet_platform_rk29::ebc::{EbcHal, FRAME_START_FLAG, WinDsp};
+use texet_platform_rk29::regs;
+
+/// Records every register write, in order.
+#[derive(Debug, Default)]
+struct RecordingHal {
+    writes: Vec<(u16, u32)>,
+}
+
+impl EbcHal for RecordingHal {
+    type Error = core::convert::Infallible;
+
+    fn write_reg(&mut self, offset: u16, value: u32) -> Result<(), Self::Error> {
+        self.writes.push((offset, value));
+        Ok(())
+    }
+
+    fn read_reg(&mut self, _offset: u16) -> Result<u32, Self::Error> {
+        Ok(0)
+    }
+
+    fn wait_irq(&mut self) -> Result<u32, Self::Error> {
+        Ok(0x010)
+    }
+}
+
+/// The panel's framebuffer window.
+struct Window(Vec<u16>);
+
+impl FrameSink for Window {
+    fn window(&mut self) -> &mut [u16] {
+        &mut self.0
+    }
+}
+
+/// A waveform source that hands out a fixed phase table.
+struct FixedWaveform(Vec<u8>);
+
+impl WaveformSource for FixedWaveform {
+    fn phase_table(&self, _mode_id: u8, _temp_c: i32) -> Option<&[u8]> {
+        Some(&self.0)
+    }
+}
+
+/// The phase table of one phase: sixteen u32 lane words, one per grey level.
+/// Level L's word carries the code L in every lane, so the transformation is
+/// easy to predict.
+fn synthetic_phase_table() -> Vec<u8> {
+    let mut table = Vec::with_capacity(64);
+    for level in 0..16u32 {
+        let word = level.wrapping_mul(0x1111_1111);
+        table.extend_from_slice(&word.to_le_bytes());
+    }
+    table
+}
+
+#[test]
+fn a_frame_becomes_register_writes_and_drive_codes() {
+    let dims = Dimensions::new(4, 2);
+    let mut frame = Frame::new(dims, PixelFormat::Gray4);
+    frame.fill(Gray::WHITE);
+    // one pixel set to black: x=0 in the low nibble, x=1 stays white
+    frame.data_mut()[0] = 0xF1;
+
+    // --- the compositor's side -------------------------------------------------
+    let mut compositor =
+        texet_eink_compositor::Compositor::new(SimulatedPanel::new(dims), dims, PixelFormat::Gray4);
+    compositor.set_phase_counts(texet_eink_simulator::vendor_phase_counts(22));
+    compositor.invalidate(Rect::new(0, 0, dims.width, dims.height));
+    let plan = compositor
+        .refresh(RefreshIntent::Quality)
+        .expect("the compositor plans a refresh");
+    assert!(plan.mechanism.measured, "the phase count must be measured");
+    assert!(
+        plan.mechanism.phases > 1,
+        "a full refresh runs many phases, not {}",
+        plan.mechanism.phases
+    );
+
+    // --- the driver's side ----------------------------------------------------
+    let hal = RecordingHal::default();
+    let table = synthetic_phase_table();
+    let geometry = WinDsp {
+        control: 0,
+        win2_low: 0,
+        win2_high: 0,
+        win3_low: 800,
+        win3_high: 600,
+        win5_a: 20,
+        win5_b: 0,
+        win5_c: 0,
+    };
+    let mut panel = Rk29Panel::new(hal, FixedWaveform(table.clone()), geometry, 0x6BF0_0000);
+
+    let mut sink = Window(vec![0u16; (dims.width as usize * dims.height as usize) / 4]);
+    assert!(panel.publish(&frame, &mut sink));
+
+    // the framebuffer window now holds the packed 4 bpp frame: x0 = 1 (the
+    // black pixel), x1..x3 = 15 (white) -> 0xFFF1
+    assert_eq!(sink.0[0], 0xFFF1);
+
+    // --- the host-side pixel transformation ----------------------------------
+    // the source word 0x0001 holds greys A=0 (bits 8..11), B=0, C=0, D=1
+    // (bits 0..3); with lane 0 everywhere the codes are the levels themselves
+    let mut out = [0u8; 1];
+    let lanes = [0u16; 1];
+    assert!(texet_platform_rk29::waveform::apply_phase_lut(
+        &frame_word(&frame),
+        &lanes,
+        &table,
+        &mut out,
+    ));
+    // grey D = 1 → code 1 in bits 6..7
+    assert_eq!(out[0] & 0xC0, 0x40);
+
+    // --- and the register sequence -------------------------------------------
+    panel.drive(&plan).expect("the refresh drives");
+    let offsets: Vec<u16> = panel.hal().writes.iter().map(|(o, _)| *o).collect();
+    assert_eq!(offsets.first(), Some(&regs::SCAN_CTRL));
+    assert_eq!(offsets.last(), Some(&regs::LINE_COUNT));
+    assert!(
+        offsets.contains(&regs::IMAGE_ADDR) && offsets.contains(&regs::DSP_CTRL),
+        "the image address and the DSP control must both be written"
+    );
+    assert!(
+        panel
+            .hal()
+            .writes
+            .iter()
+            .any(|(o, v)| *o == regs::IMAGE_ADDR && *v & FRAME_START_FLAG != 0)
+    );
+    assert!(
+        panel
+            .hal()
+            .writes
+            .iter()
+            .any(|(o, v)| *o == regs::LINE_COUNT && *v == regs::LINE_COUNT_ALL)
+    );
+}
+
+/// The frame's first 16-bit word, as the EBC reads it.
+fn frame_word(frame: &Frame) -> [u16; 1] {
+    let data = frame.data();
+    let mut word = 0u16;
+    for (i, byte) in data.iter().take(2).enumerate() {
+        word |= u16::from(*byte) << (8 * i);
+    }
+    [word]
+}
