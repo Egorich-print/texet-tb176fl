@@ -55,7 +55,14 @@ echo "log  : $log"
 echo "stop : Ctrl-C"
 
 python3 - "$port" "$baud" "$log" <<'PY'
-import os, select, sys, termios, time
+import fcntl, os, select, struct, sys, termios, time
+
+# macOS cannot set a non-standard line speed through termios (there is no
+# B1500000), but the Apple serial driver takes one through IOSSIOSerialSpeed.
+# The Rockchip's Bluetooth chip (BCM4329) talks HCI at 1 500 000 baud, so if
+# the test pads happen to carry the Bluetooth UART, that is the speed to see.
+IOSSIOSerialSpeed = 0x80045402
+CUSTOM_BAUDS = (1500000, 921600, 460800, 250000)
 
 port, baud, logpath = sys.argv[1], int(sys.argv[2]), sys.argv[3]
 fd = os.open(port, os.O_RDWR | os.O_NOCTTY)
@@ -64,11 +71,28 @@ a[0] = 0                      # iflag: raw
 a[1] = 0                      # oflag: raw
 a[2] = termios.CS8 | termios.CREAD | termios.CLOCAL
 a[3] = 0                      # lflag: raw
-a[4] = getattr(termios, f"B{baud}")
-a[5] = a[4]
+# A speed termios does not know (1 500 000 baud and friends) is set through
+# the driver below; start from a known one.
+known = getattr(termios, f"B{baud}", None)
+if known is not None:
+    a[4] = known
+    a[5] = known
 a[6][termios.VMIN] = 0
 a[6][termios.VTIME] = 0
 termios.tcsetattr(fd, termios.TCSANOW, a)
+
+# If the requested speed is not one termios knows, set it through the driver.
+if not hasattr(termios, f"B{baud}"):
+    for candidate in CUSTOM_BAUDS:
+        if candidate == baud:
+            fcntl.ioctl(fd, IOSSIOSerialSpeed, struct.pack("i", baud))
+            print(f"custom line speed set through IOSSIOSerialSpeed: {baud}", flush=True)
+            break
+else:
+    a = termios.tcgetattr(fd)
+    a[4] = getattr(termios, f"B{baud}")
+    a[5] = a[4]
+    termios.tcsetattr(fd, termios.TCSANOW, a)
 
 log = open(logpath, "ab", buffering=0)
 log.write(f"\n===== capture start {time.strftime('%H:%M:%S')} {port} {baud} =====\n".encode())
