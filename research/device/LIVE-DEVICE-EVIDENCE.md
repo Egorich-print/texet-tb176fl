@@ -91,6 +91,62 @@ in this repository.
 * `/dev/tty.*` (dial-in) **blocks in `open()`** waiting for carrier detect,
   which a UART never asserts — always use `/dev/cu.*` (callout).
 
+### 0.1 Why the device shows up as "teXet" — and who owns the UARTs
+
+Recovered from the **initramds carved out of the factory image**
+(`research/factory-firmware/extracted/carved/ramdisk_0.cpio.gz` = the recovery
+image, `ramdisk_1.cpio.gz` = the Android boot image):
+
+* `ramdisk_1/default.prop` — the device's own identity:
+
+  ```
+  ro.product.model=TB-176FL        ro.product.brand=teXet
+  ro.product.name=TB-176FL         ro.product.device=TB-176FL
+  ro.product.manufacturer=Gajah    ro.product.board=2.011.002.002
+  ro.product.usbfactory=teXet      ro.board.platform=rk29
+  ro.product.cpu.abi=armeabi-v7a   ro.product.locale.language=ru
+  ro.product.locale.region=RU
+  ```
+
+  `ro.product.usbfactory=teXet` is exactly why the USB gadget announces itself
+  as `teXet` on the wire — the Rockchip Android VID `0x0BB4` with the OEM's
+  product string. `ro.board.platform=rk29` and `armeabi-v7a` confirm the
+  platform and ARM ISA from the device's side.
+
+* `ramdisk_0/init.rk29board.rc` — **who owns the UARTs on this platform**:
+
+  ```
+  chmod 0660 /dev/ttyS0     chown bluetooth bluetooth /dev/ttyS0
+  chmod 0660 /dev/ttyS2     chown bluetooth bluetooth /dev/ttyS2
+  service hciattach ... --baudrate 1500000 /dev/ttyS2   # BCM4329 Bluetooth
+  ```
+
+  **UART0 and UART2 belong to the Bluetooth chip** (BCM4329, HCI at
+  1 500 000 baud). `ttyS1` is the one UART that nothing claims — and `ttyS1` is
+  what the loader passes as `console=ttyS1,115200n8n`.
+
+  This makes the silence on the test pads explicable in a new way: the pads sit
+  in the RF corner of the board next to `ANT`/`EARF` and the coax pigtail,
+  i.e. where a **Bluetooth module's UART** would be routed, not necessarily
+  where the SoC console is. Two candidate readings remain, and the evidence
+  does not yet choose between them:
+
+  | hypothesis | how it would be settled |
+  |---|---|
+  | the pads carry the **Bluetooth UART** (UART0/UART2), not the console | BT traffic would appear on the line once Bluetooth is powered; the *console* would be on a UART with no pads |
+  | the pads carry the **console** (UART1) but the running build has no `console=` | a boot log would appear on a reboot; the loader's cmdline says `ttyS1`, and the recovery image does not override it |
+
+  The recovery image's own init does **not** set a console, so the console comes
+  from the loader's cmdline alone (`PARMw`: `console=ttyS1,115200n8n`).
+
+* What the recovery shell can do: `system/bin` is empty in the ramdisk — the
+  binaries come from the mounted `system` partition. The recovery `/sbin`
+  holds only `adbd`, `ueventd`, `e2fsck`, `mke2fs`, `resize2fs`; `/system/bin/sh`
+  exists but `id` does **not** (`/system/bin/sh: id: not found`), and
+  `/proc/cmdline` reads are refused for that shell. That is why the snapshot
+  script asks for `/proc/self/status` (to learn the uid) and treats every
+  probe as optional.
+
 ---
 
 ## 1. How the device was found
