@@ -178,10 +178,14 @@ pub fn drive_panel(temperature_c: i32) -> PanelProbe {
     // only then is the panel driven.
     let frame = compositor.frame().clone();
     let plan = compositor.plan(RefreshIntent::Quality);
-    // The lane array is one word per source word. Its values are panel data
-    // (`E-141`), but they cannot change the codes: the expanded waveform
-    // table is a broadcast, so every lane of a level's word holds the same
-    // code. Zeros stand in for the panel's real values.
+    // The lane array is one word per source word. The factory *builds* it
+    // (`check_auto_image_sARM` @`0xC05A5540`): each of the four nibbles is
+    // taken from a 16-bit field of the DSP buffer descriptor, which the
+    // factory itself sets to 0x0000 or 0x0001 (`E-143`). So there is no
+    // panel data to wait for — and the values cannot change the codes
+    // anyway: the expanded waveform table is a broadcast, so every 2-bit
+    // field of a level's word holds the same code (`E-141`). Zeros stand in
+    // for the factory's pattern.
     let lanes = alloc::vec![0u16; words];
     let transformed = compositor.backend_mut().transform(
         &frame,

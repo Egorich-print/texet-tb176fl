@@ -303,23 +303,52 @@ word, and its four 4-bit fields address the four pixels **at the same
 nibble positions the greys do** — the pixel whose grey sits at bits 8…11
 takes its lane from bits 8…11, the one at 4…7 from 4…7, the one at 12…15
 from 12…15, and the one at 0…3 from 0…3. Both arrays are in the order
-D, B, A, C from the low bits up.
+D, B, A, C from the low bits up. (There is **no permutation** between the
+two arrays; an earlier reading of this code claimed one and the
+implementation followed it — see the correction below.)
 
 (Which of the two arguments is the image follows from the arithmetic: the
 word index comes from the image's greys, and the expanded waveform table is
 indexed by grey level — `E-140`.)
 
-**INFERRED**: that the second array holds *lane indices* — the position of
-each pixel within the panel's 16-pixel DSP group. It fits the arithmetic
-(the shift by `2 × field` picks a 2-bit code out of the level's 32-bit word,
-whose 16 lanes are exactly one 16-pixel group), and it explains why the
-assignment is permuted: the source word carries the pixels in the order the
-*panel* wants them, and the second array says which lane each slot is. But
-the kernel never names it, and an equally consistent reading is that the
-array holds per-slot *timing* values. Either way the array is **panel data**:
-it is not derivable from the kernel, and the device's own storage (or the
-panel's datasheet) has to supply it. That makes the capture more valuable,
-not less.
+**And the second array is _built by the factory_, not read from panel
+data.** `check_auto_image_sARM` (@`0xC05A5540`) walks the source words and,
+for each one, writes a second word in which **each of the four nibbles is
+taken from a 16-bit field of the DSP buffer descriptor** and substituted into
+the source word's matching nibble position:
+
+```
+c05a5578  ldrh  fp, [sl, #0x24]   ; the descriptor's four values
+c05a55ac  andeq r8, fp, #0xf      ; ... the one for the low nibble
+c05a55b0  biceq r4, r4, #0xf       ; clear the source's low nibble
+c05a55b4  orreq r4, r4, r8        ; and put the value there
+         ... the same for the 0xf0, 0xf00 and 0xf000 masks
+```
+
+The four substituted values are the **four nibbles of one 16-bit word**, and
+the factory sets that word itself:
+
+```
+c05a5eb0  mov   fp, #0
+c05a5eb4  strh  fp, [sl, #0x24]    ; ... or
+c05a5ed4  mov   fp, #1
+c05a5ed8  strh  fp, [sl, #0x24]
+```
+
+The array's length is `width × height / 16` and the descriptor is at
+`ebc_info + 0x174` (`ebc_dsp_buf_get` @`0xC05A802C`).
+
+⇒ **no panel data is needed for the host-side transformation.** The second
+array is a derived mask, and the values in it are chosen by the factory. The
+earlier reading — "the array is panel data, it has to come from the device's
+own storage" — was wrong, and the capture is *not* more valuable because of
+it.
+
+⇒ what the field *means* (the pixel's position in the DSP group, a timing
+slot, a mask of which pixels take part in the update) is still `INFERRED` —
+but it no longer matters for the codes: the expanded waveform table is a
+**broadcast**, so every 2-bit field of a level's word holds the same code and
+the substitution cannot change the result (`E-141`).
 
 The first eight bytes of both arrays are a header the driver skips (+8).
 

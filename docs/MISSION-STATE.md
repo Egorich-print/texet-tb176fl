@@ -143,6 +143,34 @@ here **without re-running any research**.
 >
 > Details: `E-142`; `research/eink/EBC-REFRESH-SEQUENCE.md` §3c.
 
+> ### ✅ 2026-11-04 — the last "unknown panel data" in the data path dissolves
+>
+> The per-source-word array that the host-side transformation takes as its
+> second input has been called *panel data* since it was first found, and it
+> was the one thing in the data path that could not be computed without the
+> device. **It is not panel data.**
+>
+> `check_auto_image_sARM` (@`0xC05A5540`) *builds* it: for every source word
+> it writes a second word in which each of the four nibbles is taken from a
+> 16-bit field of the DSP buffer descriptor and substituted into the source
+> word's matching nibble position. The four substituted values are the four
+> nibbles of **one 16-bit word**, and the factory sets that word itself —
+> to `0x0000` or `0x0001`. The array's length is `width × height / 16` and
+> its descriptor is at `ebc_info + 0x174`.
+>
+> So the transformation needs no panel data at all — and it did not need it
+> for a second, independent reason: the expanded waveform table is a
+> *broadcast*, so the substituted value cannot change the resulting code.
+> Both arguments of the transformation are now accounted for by the factory's
+> own code, and the kernel computes the codes from the frame alone.
+>
+> What the substituted value *means* (the pixel's position in the DSP group, a
+> timing slot, a participation mask) is still `INFERRED` — the kernel never
+> names it — but it no longer blocks anything.
+>
+> Details: `E-133` (corrected), `E-140`, `E-141`, `E-143`;
+> `research/eink/EBC-REFRESH-SEQUENCE.md` §3c.
+
 > ### ✅ 2026-11-04 — the E-Ink waveform is no longer a blind spot
 >
 > The **RK2906 OEM data packet's `waveform.rkf`** was re-fetched, and it
