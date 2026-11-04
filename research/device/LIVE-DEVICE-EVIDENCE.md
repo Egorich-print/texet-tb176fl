@@ -84,6 +84,35 @@ in this repository.
   snapshot may need a root-capable path (recovery adbd normally runs as root —
   the denial above may be the shell's own uid).
 
+### 0.2 "Present on USB" is not "usable" — the transport-level diagnosis
+
+When the recovery adbd has exited, the book still shows up in the USB tree
+(`teXet@03100000`, VID `0x0BB4`, PID `0x0C02`, `bcdDevice = 0x0222` = ADB
+interface v2.2) and the TPL listener logs it as attached — but **no command
+works**. The adb server's own trace says exactly why:
+
+```
+usb_osx.cpp:294 Found vid=0bb4 pid=0c02 serial=0123456789ABCDEF
+usb_osx.cpp:322 Add usb device 0123456789ABCDEF
+usb_osx.cpp:323 reported max packet size for 0123456789ABCDEF is 512
+transport.cpp:1222 0123456789ABCDEF: connection terminated: read failed
+```
+
+The endpoint exists, the device is added, and the **bulk read fails ~100 ms
+later** — the gadget is still enumerated but nothing services it, because
+`adbd` is gone. The server then retries the device every second, and the
+`adb devices` list simply does not contain it.
+
+Two consequences worth remembering:
+
+* `ioreg` showing `teXet` (or the TPL listener logging it) proves only that the
+  USB gadget is enumerated — **not** that the device is reachable. The earlier
+  "the book never enumerated" conclusion was wrong in *both* directions: it did
+  enumerate, and its presence in the tree says nothing about usability.
+* the only way to re-open the window is a **physical replug** (or a power
+  cycle) — `adb kill-server` / `adb reconnect` / a fresh server do not help,
+  because the peer, not the host, is gone.
+
 **macOS specifics worth remembering:**
 
 * `stty` silently refuses to change the baud rate of an FTDI node (it stays at
