@@ -125,6 +125,65 @@ def snapshot(tag):
     return True
 
 
+
+def mtd_partitions():
+    """Parse /proc/mtd into [(index, name, size_bytes), ...]."""
+    path = os.path.join(OUT, "mtd.txt")
+    if not os.path.exists(path):
+        return []
+    out = []
+    for line in open(path, errors="replace"):
+        m = re.match(r"mtd(\d+):\s*([0-9a-fA-F]+)\s+(\S+)\s+\"(\S+)\"", line.strip())
+        if m:
+            out.append((int(m.group(1)), m.group(4), int(m.group(2), 16)))
+    return out
+
+
+def phase3_waveform():
+    """Look for the vendor waveform container ('rkf:v') in the device's flash.
+
+    The whole factory update image was scanned and contains no 'rkf:v' and no
+    'Einks' magic, so the waveform must live in the device's own NAND - most
+    likely in the big 'user' partition. Reading it needs access to /dev/mtd*,
+    so this runs after the root escalation.
+    """
+    parts = mtd_partitions()
+    if not parts:
+        print("no /proc/mtd - skipping the NAND scan", flush=True)
+        return []
+    print(f"NAND scan over {len(parts)} partitions", flush=True)
+    found = []
+    for idx, name, size in parts:
+        # 2 MiB from the start of each partition; the big 'user' partition gets
+        # more, because a header can sit anywhere near its start.
+        want = 8 * 1024 * 1024 if size > 64 * 1024 * 1024 else min(size, 2 * 1024 * 1024)
+        dest = os.path.join(OUT, f"mtd{idx}-{name}-head.bin")
+        try:
+            with open(dest, "wb") as fh:
+                subprocess.run(
+                    ["adb", "-s", SERIAL, "exec-out",
+                     f"dd if=/dev/mtd{idx} bs=1024 count={want // 1024} 2>/dev/null"],
+                    stdout=fh, stderr=subprocess.DEVNULL, timeout=120)
+        except Exception as exc:  # noqa: BLE001
+            print(f"  mtd{idx} {name}: {exc}", flush=True)
+            continue
+        size_read = os.path.getsize(dest)
+        blob = open(dest, "rb").read()
+        if b"rkf:v" in blob:
+            off = blob.find(b"rkf:v")
+            print(f"  *** mtd{idx} ({name}): 'rkf:v' at +{off} of {size_read} bytes",
+                  flush=True)
+            found.append((idx, name, off, dest))
+        else:
+            print(f"  mtd{idx} {name}: {size_read} bytes, no 'rkf:v'", flush=True)
+    if found:
+        with open(os.path.join(OUT, "waveform-hits.txt"), "w") as fh:
+            for idx, name, off, dest in found:
+                fh.write(f"mtd{idx} {name} +{off} {dest}\n")
+        print("waveform container found - see waveform-hits.txt", flush=True)
+    return found
+
+
 def split_done():
     return any(f.startswith("raw-session-") for f in os.listdir(OUT))
 
@@ -149,7 +208,7 @@ def main():
                 sp = os.path.join(OUT, "self_status.txt")
                 if os.path.exists(sp):
                     status = open(sp).read()
-                if "Uid:\\t0" not in status:
+                if "Uid:\t0" not in status:
                     print("shell is not root — trying 'adb root'", flush=True)
                     subprocess.run(["adb", "-s", SERIAL, "root"],
                                    capture_output=True, text=True, timeout=30)
@@ -160,6 +219,8 @@ def main():
                                 print("root session captured", flush=True)
                                 break
                         time.sleep(0.4)
+                # Phase 3: hunt the E-Ink waveform container in the device flash.
+                phase3_waveform()
                 return 0
         time.sleep(0.4)
     print(f"no session in {DEADLINE_S:.0f}s ({ATTEMPTS} attempts)", flush=True)
