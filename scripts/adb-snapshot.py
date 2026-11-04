@@ -172,7 +172,10 @@ def mtd_partitions():
         return []
     out = []
     for line in open(path, errors="replace"):
-        m = re.match(r"mtd(\d+):\s*([0-9a-fA-F]+)\s+(\S+)\s+\"(\S+)\"", line.strip())
+        # The real /proc/mtd lines start with "dev: " — matching only "mtd0:"
+        # made the parser find nothing and the NAND scan was silently skipped.
+        m = re.match(r"(?:dev:\s*)?mtd(\d+):\s*([0-9a-fA-F]+)\s+(\S+)\s+\"(\S+)\"",
+                     line.strip())
         if m:
             out.append((int(m.group(1)), m.group(4), int(m.group(2), 16)))
     return out
@@ -208,18 +211,31 @@ def phase3_waveform():
             continue
         size_read = os.path.getsize(dest)
         blob = open(dest, "rb").read()
+        # Two signatures: the container's magic ('rkf:v' at +8 of the file) and
+        # the file's own name in a FAT directory ('waveform.rkf').
+        hits = []
         if b"rkf:v" in blob:
-            off = blob.find(b"rkf:v")
-            print(f"  *** mtd{idx} ({name}): 'rkf:v' at +{off} of {size_read} bytes",
-                  flush=True)
-            found.append((idx, name, off, dest))
+            hits.append(("rkf:v", blob.find(b"rkf:v")))
+        if b"waveform.rkf" in blob:
+            hits.append(("waveform.rkf", blob.find(b"waveform.rkf")))
+        if hits:
+            for what, off in hits:
+                print(f"  *** mtd{idx} ({name}): '{what}' at +{off} of {size_read} bytes",
+                      flush=True)
+                found.append((idx, name, off, dest, what))
         else:
             print(f"  mtd{idx} {name}: {size_read} bytes, no 'rkf:v'", flush=True)
     if found:
         with open(os.path.join(OUT, "waveform-hits.txt"), "w") as fh:
-            for idx, name, off, dest in found:
-                fh.write(f"mtd{idx} {name} +{off} {dest}\n")
+            for idx, name, off, dest, what in found:
+                fh.write(f"mtd{idx} {name} +{off} {dest} {what}\n")
         print("waveform container found - see waveform-hits.txt", flush=True)
+    else:
+        print("no waveform signature in the sampled partition heads. NOTE: this "
+              "scan only reads the first 2 MiB (8 MiB for big partitions) - "
+              "the file can sit anywhere in the FAT volume. The full scan is "
+              "scripts/rkflashtool-nand-hunt.py in Rockchip LOADER mode.",
+              flush=True)
     return found
 
 

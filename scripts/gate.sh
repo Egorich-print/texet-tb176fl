@@ -113,6 +113,7 @@ else
 fi
 
 # The mission's own safety rules (section 19) as a machine check.
+step "capture path (fake device)" scripts/tests/test-adb-snapshot.sh
 step "mission rules (section 19)" scripts/check-mission-rules.sh
 
 echo
