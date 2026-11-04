@@ -254,7 +254,60 @@ factory pipeline already had a PDF engine with e-paper-aware layout.
 
 ---
 
-## 12. Open items
+## 12. The driver's full API — from the kernel symbol table
+
+The string scan above shows *what* the driver mentions; the recovered
+**kallsyms table** (`tools/kernel-recover/recover_kernel.py` → `System.map`)
+shows its actual functions. 55 symbols carry `ebc`, and they draw the
+architecture of the vendor driver in one glance:
+
+| group | functions |
+|---|---|
+| device core | `rk29_ebc_init` (initcall), `rk29_ebc_probe`, `rk29_ebc_remove`, `ebc_open`, `ebc_io_init`, `ebc_io_ctl`, `ebc_mmap`, `ebc_ops` (the `file_operations`) |
+| register programming | `ebc_panel_scan_set`, `ebc_win_dsp_set`, `ebc_border_set`, `ebc_dsp_ctl_set`, `ebc_image_addr_set`, `ebc_register_update` |
+| power | `ebc_power_on`, `ebc_power_off`, `ebc_power_set`, `ebc_vcom_power_on/off`, `rk29_ebc_set_gdpwr0`, `rk29_ebc_vdd_power_timeout`, `rk29_ebc_set_auto_power_off` |
+| **panel PMIC** | **`tps65185_probe_after_ebc`** — a Texas Instruments **TPS65185** is probed *after* the EBC, i.e. the E-Ink rail sequencing is driven by a dedicated TI PMIC (it is the usual e-reader display-bias supply) |
+| frame/timing | `ebc_frame_start`, `rk29_ebc_frame_timeout`, `ebc_bootup_work_fun`, `rk29_ebc_bootup_timer`, `ebc_auto_tast_function` (the vendor's own typo for "task"), `ebc_thread` |
+| interrupt | `rk29_ebc_irq`, `rk29_ebc_irq_function` |
+| **buffer queue** | `ebc_buf_init`, `ebc_buf_uninit`, `ebc_buf_release`, `ebc_empty_buf_get`, `ebc_dsp_buf_get`, `ebc_add_to_dsp_buf_list`, `ebc_remove_from_dsp_buf_list`, `ebc_get_dsp_list_enum_num`, `ebc_phy_buf_base_get`, `ebc_virt_buf_base_get`, `ebc_find_buf_by_phy_addr` |
+| clocks / cpufreq | `ebc_clocks_enable`, `ebc_clocks_disable`, `rk29ebc_register_notifier`, `rk29ebc_unregister_notifier`, `rk29_cpufreq_ebc_notifier_event` |
+| debug (sysfs) | `ebc_dbg_write`, `ebc_dbg_read`, `rk29ebc_dbg_lve_set`, `rk29ebc_dbg_lve_show` |
+| **battery** | **`rk29_adc_ebc_battery_check`** — the driver checks the battery through the SoC's **ADC** as part of an E-Ink operation |
+
+### What this adds to the picture
+
+* **The host→panel data path is a buffer queue, not a straight copy.** Buffers
+  exist in a *physical* and a *virtual* address space (`ebc_phy_buf_base_get`,
+  `ebc_virt_buf_base_get`), are looked up by physical address
+  (`ebc_find_buf_by_phy_addr`), and are handed to a **DSP list**
+  (`ebc_add_to_dsp_buf_list` / `ebc_dsp_buf_get`). The panel side is therefore
+  driven through a descriptor list, the way the vendor's `epd` library expects.
+* **The panel has its own PMIC.** `tps65185_probe_after_ebc` names a
+  **TI TPS65185** — a display-bias regulator pair with VCOM/rail sequencing. A
+  bare-metal driver has to reproduce *that* sequencing, not just the EBC
+  registers.
+* **The battery level is part of the refresh contract.** `rk29_adc_ebc_battery_check`
+  means the vendor refuses to run an E-Ink operation at a low battery (an E-Ink
+  refresh with a collapsing VDD can damage the panel). Our runtime needs the
+  same guard.
+* **There is a frame timeout** (`rk29_ebc_frame_timeout`) and a **boot-up timer**
+  (`rk29_ebc_bootup_timer`, `ebc_bootup_work_fun`) — the driver has watchdog-like
+  recovery paths for a panel that does not answer.
+* **A sysfs debug interface exists** (`ebc_dbg_write` / `ebc_dbg_read` /
+  `rk29ebc_dbg_lve_set|show`) — a live handle on the driver state, reachable
+  without root in many kernels.
+
+Reproduce with:
+
+```bash
+python3 tools/kernel-recover/recover_kernel.py \
+    research/factory-firmware/original/teXet_TB-176FL_firmware_v1.0.img /tmp/krec
+grep -i ebc /tmp/krec/System.map
+```
+
+---
+
+## 13. Open items
 
 | Question | How it would be settled |
 |---|---|
