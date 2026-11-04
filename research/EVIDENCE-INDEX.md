@@ -197,6 +197,24 @@ Each row was verified against the primary source before being imported.
 | `E-098` | The RK29 SDK tree **does** contain an RK2906 board: `MACH_RK29_newton` ("ROCKCHIP Board Rk29 For project newton") with `RK29_NEWTON_CLOCK` (1.2 GHz CPU option) — "newton" is the Onyx Boox i63ML Newton, the best-documented shipping RK2906 e-reader (RK2906, Android 2.3.1, **Linux 2.6.32.27** — the same kernel version as this device's factory image). No public defconfig in the mirror enables it. | `CONFIRMED` (tree + public product data) | `arch/arm/mach-rk29/Kconfig:56,70`; `rk29_LB_defconfig` (all three defconfigs leave `MACH_RK29_newton` unset) |
 | `E-099` | **No public RK2906 TRM/datasheet exists** — `rockchip.fr` hosts RK2908 and other RK29xx-era documents, but nothing for RK2906. Consequence: all peripheral addresses remain **RK29xx-family** values (RK2906 shares the merged "RK290x / RK2918" column of Rockchip's DDR support list), not TRM-verified RK2906 values. | `NOT FOUND` (negative result) | `research/device/RK2906-SOFTWARE-RECON.md` §1.8, §2.3 |
 
+### 4d. Panel-side hardware and the SoC pin map (2026-11-04)
+
+Recovered from the **factory kernel itself** — the `kernel` partition holds an
+uncompressed RKAF payload whose string table carries the SoC's pin-mux function
+names. Full write-up: `research/hardware/RK29-PIN-FUNCTIONS.md` and
+`research/eink/EBC-PANEL-INTERFACE.md`.
+
+| ID | Claim | Confidence | Source |
+|---|---|---|---|
+| `E-100` | The SoC pin-function table is recovered for **144 pins** (`gpio<bank><group><bit>_<function>_name`), including the full E-Ink block on GPIO0, all four UARTs, both SPIs, three I²Cs, both SDMMC/EMMC, flash chip-selects, MII/RMII and PWM. | `VERIFIED` | `research/hardware/RK29-PIN-FUNCTIONS.md` |
+| `E-101` | The factory **console** (`ttyS1`) is on SoC pins **GPIO2a4 (uart1sin) / GPIO2a5 (uart1sout)**; UART0 is on GPIO1b6/b7. | `VERIFIED` (pin table) | same source; the console assignment comes from `PARMw` (`console=ttyS1,115200n8n`) |
+| `E-102` | The EBC's **panel interface is an 8-bit parallel bus**, not SPI: `ebc_sddo0..7` (data out), `ebc_sdclk`, `ebc_sdle` (latch enable), `ebc_sdce0..5` (chip selects), plus `ebc_gdpwr0..2`, `ebc_vcom`, `ebc_border0/1`, `ebc_sdshr` and `ebc_gdoe/gdsp/gdr1/gdclk` — all on GPIO0. | `VERIFIED` | `research/eink/EBC-PANEL-INTERFACE.md` §2 |
+| `E-103` | The factory kernel contains a **complete JPEG2000 decoder** (tetraphilia/OpenJPEG-derived, `DK_9_2_1/t3/source/thirdparty/jp2k/`) including an E-Ink-specific **`JP2KEbcotDecodingPasses`** path on 8- and 16-bit sign planes — the panel path speaks JP2K. | `VERIFIED` | `research/eink/EBC-PANEL-INTERFACE.md` §3 |
+| `E-104` | The EBC driver is version **1.00** (`RK29_EBC_DRIVER_VERSION_1.00`) and takes its clock from **`hclk_lcdc`** (`failed to get ebc hclk_lcdc source`); it gates `ebc_clocks_enable/disable` itself. | `VERIFIED` | `research/eink/EBC-PANEL-INTERFACE.md` §1 |
+| `E-105` | The E-Ink driver **owns the charging logo** (`rk29_ebc_charging_logo`) and the panel's power/VCOM sequencing (`ebc_vcom_power_on/off`, `ebc_vdd_power_timeout`, `ebc_set_auto_power_off`). The charging screen the owner reported ("Внимание") is most likely this driver feature, not an Android dialog. | `VERIFIED` (symbol) / `INFERRED` (that it is the screen in question) | `research/eink/EBC-PANEL-INTERFACE.md` §5 |
+| `E-106` | The EBC registers a **cpufreq notifier** (`rk29_cpufreq_ebc_notifier_event`) — a panel refresh takes part in the CPU frequency/voltage policy. | `VERIFIED` | `research/eink/EBC-PANEL-INTERFACE.md` §6 |
+| `E-107` | The RK29 **PL330 DMA** driver is present (`arch/arm/mach-rk29/rk29-pl330.c`, `Loaded driver for PL330 DMAC-%d`, one channel named `rk29-dma-sdio2`). Whether the **E-Ink** path uses it is `UNKNOWN` — the EBC has its own "dsp" buffer queue (`ebc_add_to_dsp_buf_list`). | `VERIFIED` (driver present) / `UNKNOWN` (E-Ink usage) | `research/eink/EBC-PANEL-INTERFACE.md` §4 |
+
 ---
 
 ## 5. Software architecture decisions that rest on the above
