@@ -155,10 +155,14 @@ the EPD controller.
   the copy index for the mode id — corrected). The compositor's panel state
   now carries the counts (`PhaseCounts`, `PanelState::set_phase_counts`) and
   the plan's mechanism says whether its phase count is *measured* or
-  structural. Still open: the **physical** half
-  of the model — what a phase does to the glass — which needs the panel
-  controller (`Q-003`), and the device's own copy of the waveform, to confirm
-  the reference blob is this board's file.
+  structural. The **EBC refresh sequence** is recovered as well
+  (`research/eink/EBC-REFRESH-SEQUENCE.md`): the six op functions the driver
+  installs, the order it calls them in (DSP control → image address → waveform
+  table), and every register each one writes. Still open: the **physical**
+  half of the model — what a phase does to the glass — which needs the panel
+  controller (`Q-003`), the last hop from the phase table to the panel bus,
+  and the device's own copy of the waveform, to confirm the reference blob is
+  this board's file.
 * ▶ **P4 — hardware H.264** *(priority raised by the owner)*. The VPU is
   real — the RK2906 datasheet substantiates H.264/VP8 decode and the factory
   ROM carries a Rockchip VPU service. The kernel tree ships only a prebuilt
