@@ -1029,7 +1029,7 @@ mod tests {
     #[test]
     fn a_mode_without_a_waveform_degrades_or_refuses() {
         let dims = Dimensions::new(64, 64);
-        let mut panel = PanelState::new(dims);
+        let panel = PanelState::new(dims);
         let desired = {
             let mut f = Frame::new(dims, PixelFormat::Gray4);
             f.fill(Gray::BLACK);
