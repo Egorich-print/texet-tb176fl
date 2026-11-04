@@ -307,7 +307,58 @@ grep -i ebc /tmp/krec/System.map
 
 ---
 
-## 13. Open items
+## 14. The complete data path, end to end
+
+Putting the recovered pieces together gives the whole route from an app's
+pixels to the glass — which is exactly what a bare-metal driver has to
+reproduce:
+
+```
+   application draws
+        │
+        ▼
+ /dev/graphics/fb0            framebuffer, allocated by drivers/video/rk29_fb.c
+        │                      OUT OF the board's 9 MiB "win1 buf" window
+        │                      (0x6BF00000..0x6C7FFFFF, E-113)
+        ▼
+ rk29_fb.c  ──►  ebc_add_to_dsp_buf_list()      "add to display buffer mode :%d
+        │                                        dsp_buf_list num:%d."
+        ▼
+ EBC registers @ 0x10114000 (IRQ 47)           ebc_image_addr_set (+0x24/+0x28),
+        │                                        ebc_panel_scan_set, ebc_win_dsp_set,
+        │                                        ebc_border_set, ebc_dsp_ctl_set
+        ▼
+ 8-bit parallel panel bus on GPIO0              ebcsddo0..7 + ebcsdclk + ebc_sdle
+        │                                        + ebcsdce0..5 (E-102)
+        ▼
+ E-Ink panel
+```
+
+and, in parallel, the **waveform** side:
+
+```
+ loader (FlashBoot)  ── reads NAND ──►  "ebc buf" window 0x6BE00000..0x6BFFFFF (1 MiB)
+        │                                   (WAV_ADDR in the parameter block = 0x6BE00000)
+        ▼
+ epd_lut_from_nand_init → epd_lut_analying  (magic at +0x1C, size ≤ 0x40000,
+        │                                     bit-inverted 16-bit words)
+        ▼
+ the per-mode waveform tables the refresh modes index into
+```
+
+What is still missing from this picture, and where each piece would come from:
+
+| gap | source |
+|---|---|
+| the panel's pixel format and resolution | `/sys/class/graphics/fb0/{bits_per_pixel,line_length,xres,yres}` on the device |
+| the actual waveform blob (per-mode phase tables) | the device's NAND — `rkf:v` container, hunted by `scripts/adb-snapshot.py` phase 3 |
+| whether the pixel data is JP2K or raw | the EBC's image-address path and the kernel's JP2K codec usage |
+| the panel bus timing (setup/hold, latch-enable protocol) | the device, or a matching BSP |
+| the per-mode timings | the waveform blob itself |
+
+---
+
+## 15. Open items
 
 | Question | How it would be settled |
 |---|---|
