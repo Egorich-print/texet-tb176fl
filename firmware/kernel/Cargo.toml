@@ -39,6 +39,15 @@ rk2918 = []
 [dependencies]
 texet-common = { path = "../../crates/common", default-features = false }
 texet-diagnostics = { path = "../../crates/diagnostics", default-features = false }
+# The product crates the kernel drives the panel with: the compositor plans
+# the refresh, the document engine feeds it pages, and the rasteriser draws
+# them. All of them are `no_std`.
+texet-document-core = { path = "../../crates/document-core", default-features = false }
+texet-eink-core = { path = "../../crates/eink-core", default-features = false }
+texet-eink-compositor = { path = "../../crates/eink-compositor", default-features = false }
+texet-eink-raster = { path = "../../crates/eink-raster", default-features = false }
+texet-eink-simulator = { path = "../../crates/eink-simulator", default-features = false }
+texet-text-layout = { path = "../../crates/text-layout", default-features = false }
 
 [lints.rust]
 unsafe_code = "deny"

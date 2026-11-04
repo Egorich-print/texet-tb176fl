@@ -35,33 +35,24 @@ MEMORY
     RAM (rwx) : ORIGIN = 0x00000000, LENGTH = 128M
 }
 
-_stack_size = 0x4000; /* 16 KiB stack */
+_stack_size = 0x10000; /* 64 KiB stack: the compositor and the
+ * rasteriser recurse a few frames deep, and a stack overflow on
+ * bare metal lands in the vector table with no way to report it. */
 
 SECTIONS
 {
     .vector_table ORIGIN(RAM) : ALIGN(4)
     {
         __vector_table_start = .;
-        /* ARMv7-A exception vector offsets. Slot 0 is the reset vector; the
-         * initial stack pointer is established by the reset trampoline
-         * itself, so no word is spent on it here. Each slot points at its
-         * own handler so a fault names itself on the console. */
-        LONG(Reset)       /* 0x00 reset */
-        LONG(Vector01)    /* 0x04 undefined instruction */
-        LONG(Vector02)    /* 0x08 software interrupt */
-        LONG(Vector03)    /* 0x0C prefetch abort */
-        LONG(Vector04)    /* 0x10 data abort */
-        LONG(Vector05)    /* 0x14 reserved */
-        LONG(Vector06)    /* 0x18 IRQ */
-        LONG(Vector07)    /* 0x1C FIQ */
-        LONG(Vector08)    /* 0x20 reserved */
-        LONG(Vector09)    /* 0x24 reserved */
-        LONG(Vector10)    /* 0x28 reserved */
-        LONG(Vector11)    /* 0x2C reserved */
-        LONG(Vector12)    /* 0x30 reserved */
-        LONG(Vector13)    /* 0x34 reserved */
-        LONG(Vector14)    /* 0x38 reserved */
-        LONG(Vector15)    /* 0x3C reserved */
+        /* The exception vector table is written in assembly (see
+         * `vectors.rs`) because every slot holds a *branch instruction*, not
+         * an address: on ARMv7-A the CPU jumps to VBAR+offset and executes
+         * the instruction it finds there. A table of `LONG(handler)` values
+         * therefore executes the handler's address as an opcode — which is
+         * precisely how a kernel ends up restarting itself instead of
+         * reporting the fault that sent it there. */
+        KEEP(*(.vector_table))
+        . = ALIGN(4);
     } > RAM
 
     .text : ALIGN(4)

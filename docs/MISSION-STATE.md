@@ -18,6 +18,33 @@ here **without re-running any research**.
 
 ## 0. Where the project stands (2026-11-04)
 
+> ### ✅ 2026-11-04 — the bare-metal kernel boots end to end
+>
+> The kernel hung silently inside the compositor under QEMU. The cause was
+> found by measurement (QEMU's translation trace, the QEMU monitor and QEMU's
+> own source), and it was **three missing ARMv7-A boot-path requirements**, not
+> a compositor bug:
+>
+> 1. the exception vector table must hold **branch instructions**, not handler
+>    addresses — the CPU executes what it finds at `VBAR + offset`, so a table
+>    of addresses makes the core execute an address as an opcode and fault
+>    again, forever;
+> 2. **`VBAR` must be written** — it has no useful reset value;
+> 3. the A-profile FPU needs **`FPEXC.EN` (bit 30 of `c15, c10, 0`) as well as
+>    `CPACR`** — with the access granted but the FP system switched off, the
+>    core **does not decode float instructions at all**, and the compositor's
+>    `f32` ghosting model raises an undefined instruction on every opcode.
+>
+> All three are architectural, so they apply to the RK2906's Cortex-A9 exactly
+> as to the emulator. The kernel now boots through all twelve milestones and
+> prints `TB176FL_BOOT_OK`, with the display milestone running the **real**
+> compositor, rasteriser and document path (`plan=measured`).
+>
+> The exception handler now names the vector slot, the faulting address, the
+> interrupted `CPSR` and the faulting opcode — the machinery the board's own
+> UART console will use if the real device faults.
+> Details: `research/kernel/ARMV7-BOOT-PATH.md`; evidence `E-134`…`E-138`.
+
 > ### ✅ 2026-11-04 — the E-Ink waveform is no longer a blind spot
 >
 > The **RK2906 OEM data packet's `waveform.rkf`** was re-fetched, and it
@@ -330,26 +357,41 @@ Boot trace on QEMU `realview-pb-a8` (ARM Cortex-A8 — the same core family as
 the RK2918):
 
 ```
+vbar=0x00000000 cpacr=0x00f00000 sctlr=0x00c50078 fpexc=0x40000000
+--- tb176fl boot trace ---
+heap used: 13808 bytes
+display: mode=Full phases=10 region=32x32+0+0 changed=0 measured=true
 [00] BOOT_ENTER qemu:realview-pb-a8
 [01] STACK_READY sp=__stack_top
 [02] BSS_READY bss+data=ok
-[03] EXCEPTIONS_READY vectors=16
+[03] EXCEPTIONS_READY vectors=16,vbar=set
 [04] MMIO_READY uart=ok
 [05] TIMER_READY pending
-[06] MEMORY_READY no-heap
+[06] MEMORY_READY heap=1M,alloc=ok
 [07] STORAGE_PROBE skipped
-[08] DISPLAY_PROBE skipped
+[08] DISPLAY_PROBE plan=measured
 [09] INPUT_PROBE skipped
 [10] NETWORK_PROBE skipped
 [11] UI_READY boot-complete
 TB176FL_BOOT_OK
 ```
 
-Three real bugs were found and fixed by actually running it, not by reading it:
-the vector table needed the initial SP, QEMU's ELF loader does not set SP at
-all (fixed with an assembly trampoline), and the ARM926EJ-S machine cannot
-execute ARMv7 `movw` — which is why the verification target was moved to the
-Cortex-A8 machine.
+Five real bugs were found and fixed by actually running it, not by reading it:
+QEMU's ELF loader does not set SP at all (fixed with an assembly trampoline),
+the ARM926EJ-S machine cannot execute ARMv7 `movw` (which is why the
+verification target moved to the Cortex-A8 machine), and — found on
+2026-11-04 — **three ARMv7-A boot-path requirements** the kernel was missing:
+the exception vector table must hold **branch instructions** rather than
+handler addresses, **`VBAR` must be written**, and the FPU needs
+**`FPEXC.EN` as well as `CPACR`** (without the global enable the core does not
+decode float instructions at all, and every one of them is an undefined
+instruction). The full story, with the measurements, is in
+`research/kernel/ARMV7-BOOT-PATH.md` (`E-134`…`E-138`).
+
+`DISPLAY_PROBE` is no longer `skipped`: the kernel now renders a frame with the
+real compositor (planning against the panel's **measured** phase counts),
+drives it through the simulator backend and renders a text page with the real
+rasteriser.
 
 ---
 
@@ -370,6 +412,9 @@ context is required. The detailed next-mission brief is
 | Independent audit of MISSION-002 | verifier | **done** — `docs/audit/AUDIT-002.md`: PASS on all 12 criteria, 0 Critical / 5 Major / 5 Minor. All 5 Major findings fixed (ghosting claim corrected, `WAV_ADDR` contradiction retracted, 128 MiB claims corrected across 16 documents, `mode.rs` mask prose corrected, LUT checksum constant re-derived from the raw encodings). |
 | Vendor-tooling validation of the parameter block | lead | done — `research/rk29-reference/PARAMETER-BLOCK-VALIDATION.md` |
 | Device bring-up attempt (USB + LAN) | lead | **blocked**: the device does not enumerate on USB and is not on the LAN |
+| Device capture — the physical session | **owner** | **the one remaining owner action.** The device enumerates on USB as the Rockchip ADB gadget (`0bb4:0c02`, serial `0123456789ABCDEF`) but **adbd is dead**: the macOS `adb` client finds the device and the handshake never completes, and a raw bulk-OUT write to the gadget **times out** (measured 2026-11-04). Recovery adbd only lives ~10–20 s after a *real* power cycle — a replug and a fresh adb server do not reopen it. Runbook: `research/device/BRING-UP-RUNBOOK.md` (route A = HOLD "enter main menu" + plug USB → Rockchip LOADER mode, VID `0x2207`; route B = hold power 15–20 s, then plug USB). No writes to NAND, no USB hub, never accept "Erase IDB". |
+| Root LAN detectors | **owner** | `sudo scripts/arm-detectors.sh` — needs a password the agent does not have |
+| Push the local commits | **owner** | ~73 local commits are ahead of `origin/main`; push needs an explicit confirmation |
 | A07 redo — VPU / AV1 feasibility | worker | done (`research/media/`) |
 | Architecture / ADR / development docs | worker | done |
 | Hardware / research doc consolidation | worker | done |

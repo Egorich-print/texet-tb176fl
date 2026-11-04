@@ -14,9 +14,69 @@ dependencies = [
 ]
 
 [[package]]
+name = "texet-document-core"
+version = "0.1.0"
+dependencies = [
+ "texet-common",
+]
+
+[[package]]
+name = "texet-eink-compositor"
+version = "0.1.0"
+dependencies = [
+ "texet-common",
+ "texet-eink-core",
+]
+
+[[package]]
+name = "texet-eink-core"
+version = "0.1.0"
+dependencies = [
+ "texet-common",
+]
+
+[[package]]
+name = "texet-eink-raster"
+version = "0.1.0"
+dependencies = [
+ "texet-common",
+ "texet-document-core",
+ "texet-eink-core",
+ "texet-text-layout",
+]
+
+[[package]]
+name = "texet-eink-simulator"
+version = "0.1.0"
+dependencies = [
+ "texet-common",
+ "texet-eink-compositor",
+ "texet-eink-core",
+ "texet-platform-rk29",
+]
+
+[[package]]
 name = "texet-kernel"
 version = "0.1.0"
 dependencies = [
  "texet-common",
  "texet-diagnostics",
+ "texet-document-core",
+ "texet-eink-compositor",
+ "texet-eink-core",
+ "texet-eink-raster",
+ "texet-eink-simulator",
+ "texet-text-layout",
+]
+
+[[package]]
+name = "texet-platform-rk29"
+version = "0.1.0"
+
+[[package]]
+name = "texet-text-layout"
+version = "0.1.0"
+dependencies = [
+ "texet-common",
+ "texet-document-core",
 ]

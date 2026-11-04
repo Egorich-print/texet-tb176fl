@@ -29,8 +29,14 @@
 #![no_main]
 #![allow(unsafe_code)]
 
-mod uart;
+extern crate alloc;
 
+mod display;
+mod heap;
+mod uart;
+mod vectors;
+
+use alloc::vec::Vec;
 use core::fmt::Write;
 use core::panic::PanicInfo;
 use core::ptr::addr_of;
@@ -53,6 +59,7 @@ unsafe extern "C" {
     static mut __data_end: u8;
     static __data_load: u8;
     static __stack_top: u8;
+    static __vector_table_start: u8;
 }
 
 // --- Exception handling -----------------------------------------------------
@@ -67,13 +74,22 @@ static LAST_EXCEPTION: AtomicU32 = AtomicU32::new(0);
 /// exactly which exception fired. A single shared handler would have to
 /// reconstruct the vector number from the stacked state, which is exactly the
 /// kind of guesswork that makes a bring-up failure hard to read.
+///
+/// The handler is a *naked* trampoline: it hands the exception frame — the
+/// block the CPU pushed onto the stack — to [`exception_entry`] and nothing
+/// else. A trampoline that is not naked cannot do this, because the Rust
+/// prologue would push its own registers *below* the frame and the frame
+/// pointer would no longer be the one the CPU wrote.
 macro_rules! vec_handler {
     ($name:ident, $idx:literal) => {
+        #[unsafe(naked)]
         #[unsafe(no_mangle)]
         pub extern "C" fn $name() -> ! {
-            LAST_EXCEPTION.store($idx, Ordering::Relaxed);
-            write_line(concat!("EXCEPTION vec=", $idx));
-            halt()
+            core::arch::naked_asm!(
+                "mov r0, sp",
+                concat!("mov r1, #", stringify!($idx)),
+                "b exception_entry",
+            );
         }
     };
 }
@@ -93,6 +109,47 @@ vec_handler!(Vector12, 12);
 vec_handler!(Vector13, 13);
 vec_handler!(Vector14, 14);
 vec_handler!(Vector15, 15);
+
+/// The common exception entry point.
+///
+/// `frame` points at the block the CPU pushed on exception entry. In ARMv7-A
+/// the layout is `R0-R12, R14, PC, CPSR` with `R0` at the *lowest* address —
+/// the frame is pushed downwards and the stack pointer ends up on the frame's
+/// base. The faulting instruction address is therefore word 14 and the
+/// interrupted `CPSR` is word 15, the same offsets in the basic and in the
+/// extended (FPU-enabled) frame.
+///
+/// The report is deliberately allocation-free: an exception can arrive when the
+/// heap is exhausted, and a panic inside a panic handler is not a diagnosis.
+#[unsafe(no_mangle)]
+pub extern "C" fn exception_entry(frame: *const u32, slot: u32) -> ! {
+    LAST_EXCEPTION.store(slot, Ordering::Relaxed);
+    // Word 14 is the return address — for a fault, the address of the
+    // instruction that faulted.
+    let pc = unsafe { core::ptr::read_volatile(frame.add(14)) };
+    let cpsr = unsafe { core::ptr::read_volatile(frame.add(15)) };
+
+    let mut console = make_console_raw();
+    let mut w = UartWriter::new(&mut console);
+    let _ = w.write_str("EXCEPTION slot=");
+    let _ = write_dec(&mut w, slot);
+    let _ = w.write_str(" pc=0x");
+    let _ = write_hex(&mut w, pc);
+    let _ = w.write_str(" cpsr=0x");
+    let _ = write_hex(&mut w, cpsr);
+    // The opcode at the faulting address is the single most useful fact in a
+    // bring-up failure: it names the instruction the CPU refused. The read is
+    // guarded by a range check because a faulting PC is not necessarily a
+    // readable address.
+    if pc < 0x1000_0000 {
+        let insn = unsafe { core::ptr::read_volatile(pc as *const u32) };
+        let _ = w.write_str(" insn=0x");
+        let _ = write_hex(&mut w, insn);
+    }
+    let _ = w.write_str("\n");
+    let _ = w.write_str("EXCEPTION_HALT\n");
+    halt()
+}
 
 /// Halts the CPU.
 fn halt() -> ! {
@@ -123,13 +180,25 @@ core::arch::global_asm!(
 /// The Rust entry point, reached from the trampoline with a valid stack.
 #[unsafe(no_mangle)]
 pub extern "C" fn rust_boot_main() -> ! {
-    // 1. Zero .bss and copy .data from flash.
+    // 0. Zero .bss and copy .data from flash. This happens before anything
+    //    else: a static that the boot path reads must have its final value.
     unsafe {
         zero_bss();
         copy_data();
     }
 
-    // 3. Bring up the console and start the milestone protocol.
+    // 1. Install the exception vector table. VBAR is not set by the reset
+    //    state of the CPU, and until it is, every exception lands on an
+    //    address that has nothing to do with the handlers — which is exactly
+    //    what a silent hang looks like.
+    let vbar = install_vectors();
+
+    // 3. Enable the FPU (CPACR). Bare metal starts with it disabled, and the
+    //    compositor's ghosting model uses f32 — the first float instruction
+    //    would fault as "undefined instruction".
+    enable_fpu();
+
+    // 4. Bring up the console and start the milestone protocol.
     let mut console = make_console();
     let mut boot = BootLog::new(CollectingSink::default());
 
@@ -141,24 +210,71 @@ pub extern "C" fn rust_boot_main() -> ! {
     // .bss is zeroed and .data is copied before anything else runs.
     boot.mark(Milestone::BssReady, Some("bss+data=ok"));
 
-    // 4. Exception vectors are installed before anything can fault.
-    boot.mark(Milestone::ExceptionsReady, Some("vectors=16"));
+    // 5. The vector table is installed and readable back, and the CPU state
+    //    registers are reported — a bring-up that cannot be inspected is a
+    //    bring-up that cannot be fixed.
+    {
+        let mut console = make_console_raw();
+        let mut w = UartWriter::new(&mut console);
+        let _ = w.write_str("vbar=0x");
+        let _ = write_hex(&mut w, vbar);
+        let _ = w.write_str(" cpacr=0x");
+        let _ = write_hex(&mut w, read_cpacr());
+        let _ = w.write_str(" sctlr=0x");
+        let _ = write_hex(&mut w, read_sctlr());
+        let _ = w.write_str(" fpexc=0x");
+        let _ = write_hex(&mut w, unsafe { read_fpexc() });
+        let _ = w.write_str("\n");
+    }
+    boot.mark(Milestone::ExceptionsReady, Some("vectors=16,vbar=set"));
 
-    // 5. MMIO helpers: the UART is the first MMIO device we touch, so
+    // 6. The FPU probe. The compositor's ghosting model is written in `f32`,
+    //    so the very first float opcode in the image decides whether the
+    //    whole display path can run at all. Probing it here — before
+    //    anything depends on it — turns "the board hangs somewhere inside
+    //    the compositor" into "this core cannot execute float instructions",
+    //    which is a diagnosis rather than a symptom. If the probe faults, the
+    //    exception handler reports the faulting address and the opcode.
+    probe_fpu();
+
+    // 7. MMIO helpers: the UART is the first MMIO device we touch, so
     //    reaching this point proves the mapping works.
     boot.mark(Milestone::MmioReady, Some("uart=ok"));
 
-    // 6. Timer: the QEMU platform's generic timer is not wired up yet, so the
+    // 8. Timer: the QEMU platform's generic timer is not wired up yet, so the
     //    milestone records that the tick source is pending rather than
     //    claiming a working timer.
     boot.mark(Milestone::TimerReady, Some("pending"));
 
-    // 7. Memory: there is no heap yet, by design.
-    boot.mark(Milestone::MemoryReady, Some("no-heap"));
+    // 7. Memory: the heap is live. Allocate, fill and check it, so the
+    //    milestone says the allocator works rather than that one exists.
+    {
+        let mut probe: Vec<u8> = Vec::with_capacity(4096);
+        probe.extend(core::iter::repeat(0xA5u8).take(4096));
+        let sum: u32 = probe.iter().map(|b| u32::from(*b)).sum();
+        let ok = sum == 0xA5 * 4096 && probe.len() == 4096;
+        boot.mark(
+            Milestone::MemoryReady,
+            Some(if ok { "heap=1M,alloc=ok" } else { "alloc=FAILED" }),
+        );
+    }
 
     // 8-10. Probes for hardware that is not present on this target.
     boot.mark(Milestone::StorageProbe, Some("skipped"));
-    boot.mark(Milestone::DisplayProbe, Some("skipped"));
+
+    // The display path is real even where the panel is not: the compositor
+    // plans the refresh with the panel's *measured* phase counts, and a real
+    // page is rendered with the real rasteriser. On the device the same
+    // call drives the EBC.
+    let probe = display::render_and_plan(texet_common::Dimensions::new(32, 32), 20);
+    boot.mark(
+        Milestone::DisplayProbe,
+        Some(if probe.measured { "plan=measured" } else { "plan=structural" }),
+    );
+    let _page = display::render_text_page(
+        texet_common::Dimensions::new(32, 32),
+        &["teXet TB-176FL", "bare-metal E-Ink reader"],
+    );
     boot.mark(Milestone::InputProbe, Some("skipped"));
     boot.mark(Milestone::NetworkProbe, Some("skipped"));
 
@@ -168,6 +284,16 @@ pub extern "C" fn rust_boot_main() -> ! {
     {
         let mut w = UartWriter::new(&mut console);
         let _ = writeln!(w, "--- tb176fl boot trace ---");
+        let _ = writeln!(w, "heap used: {} bytes", heap::heap_used());
+        let _ = writeln!(
+            w,
+            "display: mode={:?} phases={} region={} changed={} measured={}",
+            probe.mode,
+            probe.phases,
+            probe.region,
+            probe.changed_pixels,
+            probe.measured
+        );
         for record in boot.sink().iter() {
             let _ = writeln!(w, "{record}");
         }
@@ -178,6 +304,118 @@ pub extern "C" fn rust_boot_main() -> ! {
     loop {
         core::hint::spin_loop();
     }
+}
+
+/// Enables the FPU.
+///
+/// Two registers are involved, and setting only one of them is the classic
+/// bare-metal trap:
+///
+/// * **CPACR** (c1, c0, 2) gives PL1 access to the VFP coprocessors CP10
+///   and CP11. Without it the coprocessor accesses are undefined.
+/// * **FPEXC.EN** (c15, c10, c0, bit 30) is the A-profile *global enable* for
+///   the FP system. CPACR only grants access to the coprocessor; the FP
+///   system itself stays switched off until FPEXC.EN is set, and while it is
+///   off **every** floating-point instruction is an undefined instruction —
+///   the core does not decode them at all.
+///
+/// The second register is the one that is easy to miss: with CPACR correct
+/// and FPEXC.EN clear, the first `vmov` in the image raises an undefined
+/// instruction, and a kernel whose display path is written in `f32` then
+/// dies in the compositor with no explanation.
+fn enable_fpu() {
+    // CPACR: full access to CP10 (bits 21:20) and CP11 (bits 23:22).
+    let mut cpacr: u32;
+    unsafe {
+        core::arch::asm!("mrc p15, 0, {0}, c1, c0, 2", out(reg) cpacr);
+        cpacr |= 0xF << 20;
+        core::arch::asm!("mcr p15, 0, {0}, c1, c0, 2", in(reg) cpacr);
+        core::arch::asm!("isb");
+    }
+
+    // FPEXC.EN: switch the FP system on.
+    let fpexc = unsafe { read_fpexc() } | (1 << 30);
+    unsafe { write_fpexc(fpexc) };
+    unsafe { core::arch::asm!("isb") };
+}
+
+// FPEXC (CP15 c15 c10 c0) — the floating-point exception register. Its bit 30
+// (`EN`) is the A-profile global enable for the FP system.
+//
+// The access lives in assembly because Rust's inline assembly only knows a
+// whitelist of `MRC`/`MCR` operands, and the coprocessor registers of CP15
+// (`c15`) are not on it.
+unsafe extern "C" {
+    fn read_fpexc() -> u32;
+    fn write_fpexc(value: u32);
+}
+
+core::arch::global_asm!(
+    ".text",
+    ".balign 4",
+    ".global read_fpexc",
+    ".type read_fpexc, %function",
+    "read_fpexc:",
+    "    vmrs r0, FPEXC",
+    "    bx lr",
+    ".global write_fpexc",
+    ".type write_fpexc, %function",
+    "write_fpexc:",
+    "    vmsr FPEXC, r0",
+    "    bx lr",
+);
+
+/// Reads CPACR (CP15 c1 c0 2) — the coprocessor access control register.
+fn read_cpacr() -> u32 {
+    let mut value: u32 = 0;
+    unsafe { core::arch::asm!("mrc p15, 0, {0}, c1, c0, 2", out(reg) value) };
+    value
+}
+
+/// Probes the FPU with a single float instruction.
+///
+/// If the core cannot execute it, the undefined-instruction exception lands
+/// in the handler, which prints the faulting address and the opcode — so the
+/// probe fails loudly and usefully instead of silently corrupting results
+/// later.
+fn probe_fpu() {
+    // One float instruction. If the FP system is not switched on, the core
+    // does not decode it at all and raises an undefined instruction — which
+    // the handler reports with the faulting address and the opcode.
+    unsafe {
+        core::arch::asm!("vmov.f32 s0, #1.0", out("s0") _);
+    }
+}
+
+/// Reads SCTLR (CP15 c1 c0 0) — the system control register.
+///
+/// It is printed at boot because it decides how the CPU behaves in ways that
+/// are invisible from the outside: bit 7 (`CP`) traps coprocessor accesses,
+/// and bit 13 (`V`) selects the *high* exception vectors at 0xFFFF0000
+/// instead of the ones at VBAR.
+fn read_sctlr() -> u32 {
+    let mut value: u32 = 0;
+    unsafe { core::arch::asm!("mrc p15, 0, {0}, c1, c0, 0", out(reg) value) };
+    value
+}
+
+/// Points the CPU at the exception vector table and returns the value it
+/// reads back.
+///
+/// VBAR (CP15 c12 c0 0) has no useful reset value: the core comes up with a
+/// table base that is not the one the linker placed. Until VBAR is written,
+/// every exception — including the undefined-instruction exception a stray
+/// float opcode raises — lands on an address that has nothing to do with the
+/// handlers, which reads as a hang with no output at all.
+fn install_vectors() -> u32 {
+    let table = core::ptr::addr_of!(__vector_table_start) as u32;
+    unsafe {
+        core::arch::asm!("mcr p15, 0, {0}, c12, c0, 0", in(reg) table);
+        core::arch::asm!("isb");
+    }
+    let mut vbar: u32 = 0;
+    unsafe { core::arch::asm!("mrc p15, 0, {0}, c12, c0, 0", out(reg) vbar) };
+    vbar
 }
 
 /// Zeroes the `.bss` section.
@@ -223,25 +461,57 @@ fn make_console() -> Console {
     }
 }
 
-fn write_line(s: &str) {
+/// The console for paths that must not re-initialise the UART.
+///
+/// The exception handler uses this: re-initialising the UART from inside an
+/// exception is at best pointless and at worst hides the very fault that is
+/// being reported.
+fn make_console_raw() -> Console {
+    #[cfg(feature = "rk2918")]
+    {
+        Rk2918Uart::new()
+    }
+    #[cfg(not(feature = "rk2918"))]
+    {
+        Pl011Uart::new()
+    }
+}
+
+pub(crate) fn write_line(s: &str) {
     let mut console = make_console();
     let mut w = UartWriter::new(&mut console);
     let _ = writeln!(w, "{s}");
 }
 
-#[allow(dead_code)]
-fn write_hex(v: u32) {
-    const HEX: &[u8; 16] = b"0123456789ABCDEF";
-    let mut buf = [0u8; 8];
-    for i in 0..8 {
-        buf[7 - i] = HEX[((v >> (i * 4)) & 0xF) as usize];
+/// Writes `value` as eight lowercase hex digits.
+///
+/// Allocation-free on purpose: the exception handler uses it, and an
+/// exception can arrive when the heap is exhausted.
+fn write_hex(w: &mut impl Write, value: u32) -> core::fmt::Result {
+    const HEX: &[u8; 16] = b"0123456789abcdef";
+    for shift in (0..8).rev() {
+        w.write_char(HEX[((value >> (shift * 4)) & 0xF) as usize] as char)?;
     }
-    let mut console = make_console();
-    let mut w = UartWriter::new(&mut console);
-    let _ = w.write_str("0x");
-    for b in buf {
-        let _ = w.write_char(b as char);
+    Ok(())
+}
+
+/// Writes `value` as decimal digits.
+fn write_dec(w: &mut impl Write, value: u32) -> core::fmt::Result {
+    let mut buf = [0u8; 10];
+    let mut n = 0usize;
+    let mut v = value;
+    loop {
+        buf[n] = b'0' + (v % 10) as u8;
+        v /= 10;
+        n += 1;
+        if v == 0 {
+            break;
+        }
     }
+    for i in (0..n).rev() {
+        w.write_char(buf[i] as char)?;
+    }
+    Ok(())
 }
 
 // --- Panic ------------------------------------------------------------------
@@ -256,6 +526,19 @@ fn panic(info: &PanicInfo) -> ! {
     write_line("KERNEL PANIC");
     if let Some(msg) = info.message().as_str() {
         write_line(msg);
+    }
+    if let Some(loc) = info.location() {
+        write_line(loc.file());
+        let mut buf = [0u8; 12];
+        let mut n = 0usize;
+        let mut v = loc.line();
+        while v > 0 && n + 1 < buf.len() {
+            buf[n] = b'0' + (v % 10) as u8;
+            v /= 10;
+            n += 1;
+        }
+        buf[..n].reverse();
+        write_line(core::str::from_utf8(&buf[..n]).unwrap_or("?"));
     }
     write_line("KERNEL_PANIC_HALT");
     halt()
