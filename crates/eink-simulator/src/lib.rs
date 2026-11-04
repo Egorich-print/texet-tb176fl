@@ -242,6 +242,7 @@ mod tests {
             driven_pixels: 100,
             estimated_ms: 180,
             escalated_to_full: false,
+            update_possible: true,
         };
         panel.refresh(&frame, &plan).unwrap();
         // A partial refresh moves the tone only part way towards black.
@@ -264,6 +265,7 @@ mod tests {
             driven_pixels: 100,
             estimated_ms: 1200,
             escalated_to_full: false,
+            update_possible: true,
         };
         panel.refresh(&frame, &plan).unwrap();
         let t = panel.tone(Point::new(5, 5)).unwrap();

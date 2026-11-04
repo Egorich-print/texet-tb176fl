@@ -175,6 +175,7 @@ device's NAND.
 * 🔒 Real refresh-mode timings, frontlight control, touch geometry, battery —
   all one device session away.
 * ✅ **Safe state on a failed refresh** — implemented: after `max_consecutive_failures` failed refreshes the panel is declared faulted and the compositor refuses to drive it (`BackendError::PanelFaulted`), because a partial refresh against an unknown residual image can bake artefacts into the glass.
+* ✅ **No fast mode without a waveform** — the scheduler is told which waveforms the panel has (`WaveformAvailability`) and refuses (or degrades) any mode whose waveform is missing (`BackendError::NoWaveform`).
 * 🔒 A first real E-Ink driver (hardware side).
 
 ---

@@ -491,6 +491,49 @@ pub enum WaveformProfile {
     Fast,
 }
 
+/// Which waveforms the panel actually has.
+///
+/// The mission forbids enabling a fast mode without a correct waveform: a
+/// refresh driven by the wrong waveform bakes the wrong levels into the
+/// glass and there is no way back. The scheduler therefore has to be told what
+/// the panel has, and degrades to the slowest available mode otherwise.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct WaveformAvailability {
+    /// The full-panel waveform (16 grey levels).
+    pub full: bool,
+    /// The partial / differential waveform.
+    pub partial: bool,
+    /// The fast two-level monochrome waveform.
+    pub fast: bool,
+}
+
+impl WaveformAvailability {
+    /// Everything available — the *model* panel (host simulator, companion
+    /// preview) has all three by construction.
+    pub const ALL: Self = Self {
+        full: true,
+        partial: true,
+        fast: true,
+    };
+
+    /// Nothing available: no refresh may be driven. This is the honest
+    /// default for a real panel whose waveform table has not been read yet.
+    pub const NONE: Self = Self {
+        full: false,
+        partial: false,
+        fast: false,
+    };
+
+    /// Whether the given waveform profile can be driven.
+    pub const fn has(self, profile: WaveformProfile) -> bool {
+        match profile {
+            WaveformProfile::Full => self.full,
+            WaveformProfile::Partial => self.partial,
+            WaveformProfile::Fast => self.fast,
+        }
+    }
+}
+
 /// The residual image the panel is currently showing.
 ///
 /// The scheduler needs this to decide whether a partial update is safe: a
@@ -615,6 +658,12 @@ pub struct RefreshPlan {
     /// Whether the plan escalates to a full refresh against the application's
     /// intent (because ghosting accumulated or the request asked for it).
     pub escalated_to_full: bool,
+    /// Whether the panel may be driven at all.
+    ///
+    /// `false` means the panel has no usable waveform for this plan: the
+    /// scheduler could not produce a valid update and the panel must not be
+    /// touched. See [`RefreshScheduler::plan`].
+    pub update_possible: bool,
 }
 
 /// Scheduling policy for the E-Ink refresh scheduler.
@@ -639,6 +688,14 @@ pub struct SchedulerPolicy {
     /// state is unknown must not be driven blindly, because a partial refresh
     /// against an unknown residual image can leave permanent artefacts.
     pub max_consecutive_failures: u32,
+    /// Which waveforms the panel actually has.
+    ///
+    /// `Default` is [`WaveformAvailability::ALL`], which describes a *model*
+    /// panel (the host simulator and the companion preview). On real hardware
+    /// this must be set from the device's own waveform table before anything is
+    /// driven — the fallback in [`RefreshScheduler::plan`] then guarantees that
+    /// a fast mode is never used without a waveform.
+    pub available_waveforms: WaveformAvailability,
 }
 
 impl Default for SchedulerPolicy {
@@ -651,6 +708,7 @@ impl Default for SchedulerPolicy {
             partial_refresh_ms: 180,
             fast_refresh_ms: 90,
             max_consecutive_failures: 3,
+            available_waveforms: WaveformAvailability::ALL,
         }
     }
 }
@@ -757,6 +815,26 @@ impl RefreshScheduler {
             }
         }
 
+        // Waveform availability.
+        //
+        // A mode whose waveform the panel does not have must not be driven:
+        // the mission forbids running a fast mode without a correct waveform.
+        // Degrade to the slowest mode the panel actually has; if it has none,
+        // no update may be driven at all.
+        let mut update_possible = self.policy.available_waveforms.has(waveform);
+        if !update_possible {
+            if mode != RefreshMode::Full && self.policy.available_waveforms.full {
+                mode = RefreshMode::Full;
+                waveform = WaveformProfile::Full;
+                escalated_to_full = true;
+                update_possible = true;
+            } else if mode == RefreshMode::Partial && self.policy.available_waveforms.fast {
+                mode = RefreshMode::FastMono;
+                waveform = WaveformProfile::Fast;
+                update_possible = true;
+            }
+        }
+
         let region = match mode {
             RefreshMode::Full => bounds,
             _ => diff.bounds(),
@@ -782,6 +860,7 @@ impl RefreshScheduler {
             driven_pixels,
             estimated_ms,
             escalated_to_full,
+            update_possible,
         }
     }
 
@@ -941,6 +1020,61 @@ mod tests {
                 "the Bayer tile must repeat every 8 pixels"
             );
         }
+    }
+
+    /// A mode whose waveform the panel does not have must not be driven: the
+    /// mission forbids running a fast mode without a correct waveform. The
+    /// scheduler degrades to the slowest available mode, and refuses to drive
+    /// at all when the panel has none.
+    #[test]
+    fn a_mode_without_a_waveform_degrades_or_refuses() {
+        let dims = Dimensions::new(64, 64);
+        let mut panel = PanelState::new(dims);
+        let desired = {
+            let mut f = Frame::new(dims, PixelFormat::Gray4);
+            f.fill(Gray::BLACK);
+            f
+        };
+
+        // Only the full waveform is present: an interactive (fast) request must
+        // fall back to the full refresh.
+        let policy = SchedulerPolicy {
+            available_waveforms: WaveformAvailability {
+                full: true,
+                partial: false,
+                fast: false,
+            },
+            ..SchedulerPolicy::default()
+        };
+        let scheduler = RefreshScheduler::new(policy);
+        let plan = scheduler.plan(&panel, &desired, RefreshIntent::Interactive, 100);
+        assert_eq!(plan.mode, RefreshMode::Full);
+        assert!(plan.update_possible);
+        assert!(plan.escalated_to_full);
+
+        // The full waveform is present but the partial one is not: a partial
+        // request must not be scheduled as a partial update.
+        let policy = SchedulerPolicy {
+            available_waveforms: WaveformAvailability {
+                full: true,
+                partial: false,
+                fast: true,
+            },
+            ..SchedulerPolicy::default()
+        };
+        let scheduler = RefreshScheduler::new(policy);
+        let plan = scheduler.plan(&panel, &desired, RefreshIntent::Fast, 100);
+        assert_ne!(plan.mode, RefreshMode::Partial);
+        assert!(plan.update_possible);
+
+        // No waveform at all: nothing may be driven.
+        let policy = SchedulerPolicy {
+            available_waveforms: WaveformAvailability::NONE,
+            ..SchedulerPolicy::default()
+        };
+        let scheduler = RefreshScheduler::new(policy);
+        let plan = scheduler.plan(&panel, &desired, RefreshIntent::Full, 100);
+        assert!(!plan.update_possible, "no waveform means no update");
     }
 
     /// The mission requires a safe state on a failed update: after repeated

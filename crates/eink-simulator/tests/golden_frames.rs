@@ -45,6 +45,7 @@ fn plan_for(mode: RefreshMode, dims: Dimensions) -> RefreshPlan {
         driven_pixels: dims.area(),
         estimated_ms: 100,
         escalated_to_full: false,
+        update_possible: true,
     }
 }
 

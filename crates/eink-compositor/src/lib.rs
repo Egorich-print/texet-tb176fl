@@ -60,6 +60,10 @@ pub enum BackendError {
     /// The panel is in the safe state after repeated failures and must not be
     /// driven again until the fault is cleared.
     PanelFaulted,
+    /// The panel has no waveform for this mode, so the update must not be
+    /// driven (the mission forbids running a mode without a correct
+    /// waveform).
+    NoWaveform(RefreshMode),
 }
 
 impl fmt::Display for BackendError {
@@ -70,6 +74,9 @@ impl fmt::Display for BackendError {
             BackendError::Transport(s) => write!(f, "panel transport error: {s}"),
             BackendError::PanelFaulted => {
                 write!(f, "panel is in the safe state after repeated failures")
+            }
+            BackendError::NoWaveform(m) => {
+                write!(f, "no waveform available for {m:?}")
             }
         }
     }
@@ -139,6 +146,21 @@ impl<B: PanelBackend> fmt::Debug for Compositor<B> {
 
 impl<B: PanelBackend> Compositor<B> {
     pub fn new(backend: B, dims: Dimensions, format: PixelFormat) -> Self {
+        Self::with_scheduler(backend, dims, format, RefreshScheduler::default())
+    }
+
+    /// Builds a compositor with an explicit scheduler.
+    ///
+    /// On hardware this is where the caller states which waveforms the panel
+    /// actually has: the scheduler then refuses (or degrades) any mode whose
+    /// waveform is missing, because a refresh driven by the wrong waveform
+    /// cannot be undone.
+    pub fn with_scheduler(
+        backend: B,
+        dims: Dimensions,
+        format: PixelFormat,
+        scheduler: RefreshScheduler,
+    ) -> Self {
         let mut frame = Frame::new(dims, format);
         // An E-Ink panel powers up white; the compositor's framebuffer must
         // start from the same state or the very first diff would report the
@@ -150,7 +172,7 @@ impl<B: PanelBackend> Compositor<B> {
             format,
             frame,
             panel,
-            scheduler: RefreshScheduler::default(),
+            scheduler,
             backend,
             pending: DirtyRegions::new(),
             clock_ms: 0,
@@ -253,6 +275,10 @@ impl<B: PanelBackend> Compositor<B> {
             return Err(BackendError::PanelFaulted);
         }
         let plan = self.plan(intent);
+        if !plan.update_possible {
+            // No usable waveform: the panel must not be driven at all.
+            return Err(BackendError::NoWaveform(plan.mode));
+        }
         self.backend.refresh(&self.frame, &plan)?;
         self.scheduler
             .commit(&mut self.panel, &self.frame, &plan, self.clock_ms);
@@ -357,6 +383,30 @@ mod tests {
         c.report_refresh_success();
         assert!(!c.in_safe_state());
         assert!(c.refresh(RefreshIntent::Fast).is_ok());
+    }
+
+    /// Without a waveform the panel must not be driven at all — the backend is
+    /// never reached.
+    #[test]
+    fn a_panel_without_a_waveform_is_not_driven() {
+        let dims = Dimensions::new(100, 100);
+        let scheduler = RefreshScheduler::new(texet_eink_core::SchedulerPolicy {
+            available_waveforms: texet_eink_core::WaveformAvailability::NONE,
+            ..texet_eink_core::SchedulerPolicy::default()
+        });
+        let mut c = Compositor::with_scheduler(
+            RecordingBackend::new(dims),
+            dims,
+            PixelFormat::Gray4,
+            scheduler,
+        );
+        c.fill_rect(Rect::new(10, 10, 20, 20), Gray::BLACK);
+
+        let err = c.refresh(RefreshIntent::Fast).unwrap_err();
+        assert!(
+            matches!(err, BackendError::NoWaveform(_)),
+            "expected a no-waveform refusal, got {err:?}"
+        );
     }
 
     #[test]
