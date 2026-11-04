@@ -173,12 +173,36 @@ pub fn pack_gray4_frame(src: &[u8], width: usize, height: usize, dst: &mut [u16]
     true
 }
 
-/// The bit in the image-address word that **starts a frame**.
+/// The value the factory **adds** to the frame's address to start a frame.
 ///
-/// `ebc_frame_start` (@`0xC05A2820`) ORs `0xA000_0000` into the frame's
-/// address before writing it to `REG 0x24`; that is the EBC's "go" signal.
+/// `ebc_frame_start` (@`0xC05A27BC`) does
+/// `add r1, r1, #0xA000_0000` and writes the result to `REG 0x24`: the two
+/// high bits are the EBC's "go" signal. It is an **addition**, not a bitwise
+/// OR — and the difference is not cosmetic. The factory's own instruction is
+/// `add r1, r1, #0xA000_0000` (`0xE2812A00` at `0xC05A2820`), so a frame
+/// address that already has bit 29 or bit 31 set would *carry* into the flag
+/// bits and lose its own value in the 32-bit result. The EBC's frame address
+/// therefore has to be a word with those bits clear.
 /// Evidence: factory disassembly.
 pub const FRAME_START_FLAG: u32 = 0xA000_0000;
+
+/// Whether an address can be handed to the EBC as a frame's image address.
+///
+/// The factory **adds** [`FRAME_START_FLAG`] to the address, so the two high
+/// bits of the word are the "start" signal — and the addition only leaves
+/// them set if the address itself had them clear. An address with bit 29 or
+/// bit 31 set therefore *carries* into the flag and loses its own value in
+/// the 32-bit result: the EBC would be pointed at the wrong place and the
+/// frame would never start.
+///
+/// The board's `win1 buf` framebuffer window (`0x6BF00000`) has bit 29 set,
+/// so it **cannot** be the EBC's image address. The EBC reads from the
+/// driver's own DSP buffer instead (the buffer queue of the factory driver,
+/// `research/eink/EBC-PANEL-INTERFACE.md` §12) — and that buffer has to live
+/// below `0x2000_0000`.
+pub const fn image_address_is_usable(address: u32) -> bool {
+    address & FRAME_START_FLAG == 0
+}
 
 /// The window/DSP geometry the factory driver programs into the EBC.
 ///
@@ -380,7 +404,7 @@ impl EbcDriver {
         hal: &mut H,
         address: u32,
     ) -> Result<(), H::Error> {
-        hal.write_reg(regs::IMAGE_ADDR, address | FRAME_START_FLAG)?;
+        hal.write_reg(regs::IMAGE_ADDR, address.wrapping_add(FRAME_START_FLAG))?;
         hal.write_reg(regs::IMAGE_ADDR_2, 0)
     }
 

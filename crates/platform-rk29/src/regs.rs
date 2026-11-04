@@ -38,6 +38,16 @@ pub const WAVEFORM_WINDOW_BASE: u32 = 0x6BE0_0000;
 /// Evidence: factory.
 pub const WAVEFORM_WINDOW_SIZE: u32 = 0x0010_0000;
 
+/// Panel framebuffer window base — the `win1 buf` platform resource in the
+/// factory kernel's board data (`0x6BF00000`, 9 MiB). The EBC's image
+/// address points here, and the `rk29-fb` driver refuses a frame that does
+/// not fit in it ("win1 buf is not enough"). Evidence: factory (board data).
+pub const FRAMEBUFFER_WINDOW_BASE: u32 = 0x6BF0_0000;
+
+/// Panel framebuffer window size — the `win1 buf` resource extent (9 MiB).
+/// Evidence: factory (board data).
+pub const FRAMEBUFFER_WINDOW_SIZE: u32 = 0x0090_0000;
+
 /// Register offset `0x04` — scan/timing control. The factory driver
 /// (`ebc_power_set`) writes `(((info[0x94] + 3) >> 2) + info[0x9C] + 5)
 /// << 16 | 0x6400 | 3` — on this board the 800 panel dimension and a

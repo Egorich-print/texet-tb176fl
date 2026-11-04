@@ -45,6 +45,44 @@ here **without re-running any research**.
 > UART console will use if the real device faults.
 > Details: `research/kernel/ARMV7-BOOT-PATH.md`; evidence `E-134`…`E-138`.
 
+> ### ✅ 2026-11-04 — the kernel now drives the *real* panel driver
+>
+> The display milestone no longer stops at the simulator: the kernel plans a
+> refresh with the **real** compositor at the panel's **real geometry**
+> (800×600, 4 bpp), publishes the frame into the EBC's image buffer and
+> drives the **real** `Rk29Panel` driver through a HAL that records the
+> register writes. The recorded sequence is checked against the factory's,
+> and the boot log prints it:
+>
+> ```
+> panel: 14 writes seq=factory offs=04,20,2c,30,34,38,40,44,48,4c,08,24,28,50
+> panel: geometry=800x600 words=120000 irq=0x00000010 img=ok
+> ```
+>
+> Those fourteen offsets are the factory's own order — scan control, the
+> window/DSP block, the border, the DSP control, the image address with the
+> start flag, the completion write — so the code that will run on the board
+> is the code that was verified here.
+>
+> Driving the real driver also **corrected the driver itself**. The factory
+> does `add r1, r1, #0xA0000000` to start a frame — an **addition**, carry
+> included — and the driver used a bitwise OR. The difference is not
+> cosmetic: the two high bits are the start signal only if the address had
+> them clear, so the board's `win1 buf` window (`0x6BF00000`, bit 29 set)
+> **cannot** be the EBC's image address — `0x6BF00000 + 0xA0000000 =
+> 0x0BF00000`, no flag at all. The EBC reads from the driver's own DSP
+> buffer, in the low memory; the `win1 buf` window is the *source* the
+> host-side pixel transformation reads from. The driver now reproduces the
+> addition exactly, checks the address (`image_address_is_usable`) and the
+> kernel allocates its buffer accordingly (`img=ok`).
+>
+> A gap that came with it: the compositor had no way to draw into its own
+> framebuffer (`frame()` but no `frame_mut()`), so every plan reported
+> "nothing changed" — the test pattern never reached the compositor. Fixed,
+> and the milestone now reports `changed=256`.
+>
+> Details: `E-139`; `research/eink/EBC-REFRESH-SEQUENCE.md` §3b.
+
 > ### ✅ 2026-11-04 — the E-Ink waveform is no longer a blind spot
 >
 > The **RK2906 OEM data packet's `waveform.rkf`** was re-fetched, and it
@@ -358,9 +396,11 @@ the RK2918):
 
 ```
 vbar=0x00000000 cpacr=0x00f00000 sctlr=0x00c50078 fpexc=0x40000000
+panel: 14 writes seq=factory offs=04,20,2c,30,34,38,40,44,48,4c,08,24,28,50
+panel: geometry=800x600 words=120000 irq=0x00000010 img=ok
 --- tb176fl boot trace ---
-heap used: 13808 bytes
-display: mode=Full phases=10 region=32x32+0+0 changed=0 measured=true
+heap used: 3611840 bytes
+display: mode=Full phases=10 region=32x32+0+0 changed=256 measured=true
 [00] BOOT_ENTER qemu:realview-pb-a8
 [01] STACK_READY sp=__stack_top
 [02] BSS_READY bss+data=ok

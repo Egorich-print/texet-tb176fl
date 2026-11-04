@@ -48,6 +48,11 @@ texet-eink-compositor = { path = "../../crates/eink-compositor", default-feature
 texet-eink-raster = { path = "../../crates/eink-raster", default-features = false }
 texet-eink-simulator = { path = "../../crates/eink-simulator", default-features = false }
 texet-text-layout = { path = "../../crates/text-layout", default-features = false }
+# The panel driver itself: the kernel drives the EBC through the same code
+# the host-side integration test exercises, so the register sequence that
+# reaches the hardware is the sequence that was verified.
+texet-firmware-drivers = { path = "../drivers", default-features = false }
+texet-platform-rk29 = { path = "../../crates/platform-rk29", default-features = false }
 
 [lints.rust]
 unsafe_code = "deny"

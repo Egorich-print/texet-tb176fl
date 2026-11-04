@@ -255,7 +255,7 @@ pub extern "C" fn rust_boot_main() -> ! {
         let ok = sum == 0xA5 * 4096 && probe.len() == 4096;
         boot.mark(
             Milestone::MemoryReady,
-            Some(if ok { "heap=1M,alloc=ok" } else { "alloc=FAILED" }),
+            Some(if ok { "heap=8M,alloc=ok" } else { "alloc=FAILED" }),
         );
     }
 
@@ -271,11 +271,59 @@ pub extern "C" fn rust_boot_main() -> ! {
         Milestone::DisplayProbe,
         Some(if probe.measured { "plan=measured" } else { "plan=structural" }),
     );
+
+    // The panel path: the same plan, but driven through the **real** panel
+    // driver, at the panel's real geometry, with the EBC mocked by a HAL that
+    // records the register writes. The sequence is printed so it can be
+    // compared with the factory's (`research/eink/EBC-REFRESH-SEQUENCE.md`).
+    let panel = display::drive_panel(22);
+    {
+        let mut console = make_console_raw();
+        let mut w = UartWriter::new(&mut console);
+        let _ = w.write_str("panel: ");
+        let _ = write_dec(&mut w, panel.writes.len() as u32);
+        let _ = w.write_str(" writes seq=");
+        let _ = w.write_str(if panel.sequence_ok { "factory" } else { "MISMATCH" });
+        let _ = w.write_str(" offs=");
+        for (index, (offset, _)) in panel.writes.iter().enumerate() {
+            if index > 0 {
+                let _ = w.write_str(",");
+            }
+            let mut buf = [0u8; 2];
+            let v = *offset;
+            buf[0] = b"0123456789abcdef"[(v >> 4) as usize & 0xF];
+            buf[1] = b"0123456789abcdef"[v as usize & 0xF];
+            let _ = w.write_str(core::str::from_utf8(&buf).unwrap_or("??"));
+        }
+        let _ = w.write_str("\n");
+    }
+    {
+        let mut console = make_console_raw();
+        let mut w = UartWriter::new(&mut console);
+        let _ = w.write_str("panel: geometry=");
+        let _ = write_dec(&mut w, panel.width);
+        let _ = w.write_str("x");
+        let _ = write_dec(&mut w, panel.height);
+        let _ = w.write_str(" words=");
+        let _ = write_dec(&mut w, panel.words);
+        let _ = w.write_str(" irq=0x");
+        let _ = write_hex(&mut w, panel.status);
+        let _ = w.write_str(" img=");
+        let _ = w.write_str(if panel.image_address_ok { "ok" } else { "BAD" });
+        let _ = w.write_str("\n");
+    }
+    boot.mark(
+        Milestone::InputProbe,
+        Some(if panel.sequence_ok && panel.image_address_ok {
+            "ebc-seq=factory"
+        } else {
+            "ebc-seq=MISMATCH"
+        }),
+    );
     let _page = display::render_text_page(
         texet_common::Dimensions::new(32, 32),
         &["teXet TB-176FL", "bare-metal E-Ink reader"],
     );
-    boot.mark(Milestone::InputProbe, Some("skipped"));
     boot.mark(Milestone::NetworkProbe, Some("skipped"));
 
     boot.mark(Milestone::UiReady, Some("boot-complete"));

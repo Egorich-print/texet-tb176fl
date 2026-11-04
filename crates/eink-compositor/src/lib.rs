@@ -207,6 +207,16 @@ impl<B: PanelBackend> Compositor<B> {
         &self.frame
     }
 
+    /// The compositor's framebuffer, mutably.
+    ///
+    /// The compositor owns the frame the panel is driven from, and a caller
+    /// that draws — the document path — has to write into it. Without this
+    /// the framebuffer could only ever stay blank, and every refresh plan
+    /// would report "nothing changed".
+    pub fn frame_mut(&mut self) -> &mut Frame {
+        &mut self.frame
+    }
+
     pub fn panel(&self) -> &PanelState {
         &self.panel
     }

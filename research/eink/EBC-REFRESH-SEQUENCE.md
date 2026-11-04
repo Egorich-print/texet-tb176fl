@@ -158,6 +158,39 @@ word.** Writing the plain address (what `program_image_addr` does) only
 *points* the EBC at the frame; the flag is the "go" signal. The second
 address word is zero.
 
+**The flag is _added_, not OR-ed — and that is a constraint, not a detail.**
+The instruction is literally `add r1, r1, #0xA0000000` (`0xE2812A00` at
+`0xC05A2820`), with the carry kept:
+
+```
+c05a2820  0a1281e2   add      r1, r1, #0xa0000000
+c05a282c  241082e5   str      r1, [r2, #0x24]      ; IMAGE_ADDR
+```
+
+So the two high bits of the word are the "go" signal **only if the address
+itself had them clear**. An address with bit 29 or bit 31 set *carries* into
+the flag and loses its own value in the 32-bit result:
+
+| address | `address + 0xA0000000` | flag set? |
+|---|---|---|
+| `0x1000_0000` | `0xB000_0000` | yes ✓ |
+| `0x6BF0_0000` (`win1 buf`!) | `0x0BF0_0000` | **no** ✗ |
+
+⇒ **the EBC's image address cannot be the `win1 buf` framebuffer window**
+(`0x6BF00000`, `E-113`): the factory's own addition would carry out of bit
+31 and the EBC would be pointed at the wrong place with no start flag at all.
+
+⇒ The EBC reads from **the driver's own DSP buffer** — the buffer queue of
+the factory driver (`E-112`, `research/eink/EBC-PANEL-INTERFACE.md` §12) —
+and that buffer has to live **below `0x2000_0000`**, where the addition does
+not carry. The `win1 buf` window is the *source* the host-side pixel
+transformation (§3c) reads from; the transformed drive codes go into the
+separate DSP buffer, and *that* is what the image address points at.
+
+The driver models this with `EbcDriver::program_frame_start` (which
+reproduces the addition, carry included) and
+`ebc::image_address_is_usable()` (the check on the address).
+
 The HAL therefore has two distinct operations now:
 `program_image_addr` (point at a frame) and `program_frame_start` (point
 *and* start), and the panel driver uses the second.

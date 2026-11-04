@@ -1,18 +1,35 @@
-//! The display path on bare metal: render a frame and plan the refresh.
+//! The display path on bare metal: render a frame and drive the panel.
 //!
 //! This is the first milestone that exercises the *product* code on the
-//! device: the compositor, the scheduler and the rasteriser are the same
-//! crates the host tools use, and the refresh plan is computed from the
-//! **measured** phase counts of the vendor waveform — not from a guess.
+//! device: the compositor, the scheduler, the rasteriser and **the panel
+//! driver itself** are the same crates the host tools use, and the refresh
+//! plan is computed from the **measured** phase counts of the vendor
+//! waveform — not from a guess.
 //!
-//! The panel itself is not touched: on this target there is no EBC, so the
-//! frame goes to the simulator backend and the milestone reports what the
-//! plan would have been. On the real board the same call drives the EBC
-//! through `texet_firmware_drivers`.
+//! Two paths run here, and they are deliberately kept apart:
+//!
+//! * **the simulator path** ([`render_and_plan`]) plans a refresh and hands
+//!   it to the simulator backend, so the ghosting model runs and the plan is
+//!   reported. This is what the QEMU milestone checks.
+//! * **the panel path** ([`drive_panel`]) takes the same plan and drives the
+//!   **real** `Rk29Panel` driver — the factory's own register sequence, in
+//!   the factory's order — through a HAL that records the writes instead of
+//!   touching hardware. This is what proves the kernel and the driver fit
+//!   together, and it is the code that runs on the board with an MMIO HAL.
+//!
+//! The panel path uses the **panel's real geometry** (800×600, 4 bpp) rather
+//! than a toy size, so the word count, the packing and the geometry the EBC
+//! is programmed with are the real ones.
+use alloc::vec;
+use alloc::vec::Vec;
+
 use texet_common::{Dimensions, Gray, Point, Rect};
+use texet_eink_compositor::{Compositor, PanelBackend};
 use texet_eink_core::{Frame, PixelFormat, RefreshIntent, RefreshMode};
 use texet_eink_simulator::{SimulatedPanel, vendor_phase_counts};
-use texet_eink_compositor::{Compositor, PanelBackend};
+use texet_firmware_drivers::{FrameSink, Rk29Panel, WaveformSource};
+use texet_platform_rk29::ebc::{EbcHal, FRAME_START_FLAG, WinDsp, image_address_is_usable};
+use texet_platform_rk29::regs;
 
 /// What the display milestone produced, so the boot trace can report it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -29,9 +46,57 @@ pub struct DisplayProbe {
     pub measured: bool,
 }
 
+/// What the panel path produced.
+#[derive(Debug)]
+pub struct PanelProbe {
+    /// Every register the driver wrote, in order.
+    pub writes: Vec<(u16, u32)>,
+    /// The interrupt status the driver saw when the frame finished.
+    pub status: u32,
+    /// Whether the recorded sequence is the factory's.
+    pub sequence_ok: bool,
+    /// The number of 16-bit words the frame occupied in the window.
+    pub words: u32,
+    /// The panel geometry the EBC was programmed with.
+    pub width: u32,
+    pub height: u32,
+    /// Whether the EBC's image address satisfies the factory's constraint
+    /// (the two high bits must be clear, because the factory *adds* the
+    /// frame-start flag to the address).
+    pub image_address_ok: bool,
+}
+
+/// The panel's geometry, as the factory driver has it.
+const PANEL_WIDTH: u32 = 800;
+const PANEL_HEIGHT: u32 = 600;
+
 /// Renders a page and plans one refresh of it.
 pub fn render_and_plan(dims: Dimensions, temperature_c: i32) -> DisplayProbe {
-    let mut frame = Frame::new(dims, PixelFormat::Gray4);
+    let mut compositor = Compositor::new(SimulatedPanel::new(dims), dims, PixelFormat::Gray4);
+    // The panel's real phase counts, for the panel temperature.
+    compositor.set_phase_counts(vendor_phase_counts(temperature_c));
+    // Draw into the compositor's own framebuffer — the frame the panel is
+    // driven from — so the plan has something to report.
+    draw_test_pattern(compositor.frame_mut());
+    compositor.invalidate(Rect::new(0, 0, dims.width, dims.height));
+
+    let plan = compositor.plan(RefreshIntent::Quality);
+    let frame_copy = compositor.frame().clone();
+    let _ = compositor.backend_mut().refresh(&frame_copy, &plan);
+
+    DisplayProbe {
+        mode: plan.mode,
+        phases: plan.mechanism.phases,
+        region: plan.region,
+        changed_pixels: plan.changed_pixels,
+        measured: plan.mechanism.measured,
+    }
+}
+
+/// Draws a test pattern into a frame, so the refresh plan has something to
+/// drive and the panel path has real pixels to publish.
+fn draw_test_pattern(frame: &mut Frame) {
+    let dims = frame.dims();
     frame.fill(Gray::WHITE);
     // A black block, so the refresh plan has something to drive.
     let block = Rect::new(
@@ -45,35 +110,265 @@ pub fn render_and_plan(dims: Dimensions, temperature_c: i32) -> DisplayProbe {
             frame.set(Point::new(x, y), Gray::BLACK);
         }
     }
+}
 
-    let mut compositor = Compositor::new(SimulatedPanel::new(dims), dims, PixelFormat::Gray4);
-    // The panel's real phase counts, for the panel temperature.
-    compositor.set_phase_counts(vendor_phase_counts(temperature_c));
-    compositor.panel_mut().set_conditions(true, temperature_c);
+/// Drives one refresh through the **real** panel driver, with the EBC mocked.
+///
+/// The driver programs the EBC exactly as the factory driver does: scan
+/// control → window/DSP geometry → border → DSP control → image address
+/// (with the start flag) → the frame's interrupt → completion. The HAL
+/// records the writes instead of touching hardware, so the sequence can be
+/// checked against the recovered one
+/// (`research/eink/EBC-REFRESH-SEQUENCE.md`).
+///
+/// The waveform source is a synthetic phase table: the vendor container is
+/// third-party and is **not committed** (see `research/eink/artifacts/`), and
+/// what is verified here is the *sequence*, not the waveform content. On the
+/// board the parsed container out of the waveform window is the source.
+pub fn drive_panel(temperature_c: i32) -> PanelProbe {
+    let dims = Dimensions::new(PANEL_WIDTH, PANEL_HEIGHT);
+    let counts = vendor_phase_counts(temperature_c);
+    let phases = usize::from(counts.full.max(1));
+
+    // --- the EBC's image buffer ---------------------------------------------
+    //
+    // The EBC does **not** read the framebuffer window the frame is composed
+    // in: the factory adds `0xA0000000` to this address to start the frame,
+    // so the two high bits must be clear in it. The board's `win1 buf`
+    // window (`0x6BF00000`) has bit 29 set and therefore cannot be used
+    // here — the buffer is the driver's own DSP buffer, and it has to live
+    // in the low memory. The heap is low memory, so the buffer is allocated
+    // there.
+    let words = (PANEL_WIDTH as usize * PANEL_HEIGHT as usize) / 4;
+    let mut window = Window::new(words);
+    let image_address = window.address();
+
+    // --- the compositor's side, with the **real panel** as its backend ------
+    //
+    // The compositor drives the panel directly here — not the simulator. The
+    // backend *is* the driver, so `refresh()` plans the update and programs
+    // the EBC in one step, exactly as it will on the board.
+    let panel = Rk29Panel::new(
+        RecordingHal::new(),
+        SyntheticWaveform::new(phases),
+        panel_window(),
+        image_address,
+    );
+    let mut compositor = Compositor::new(panel, dims, PixelFormat::Gray4);
+    compositor.set_phase_counts(counts);
+    draw_test_pattern(compositor.frame_mut());
     compositor.invalidate(Rect::new(0, 0, dims.width, dims.height));
 
-    let plan = compositor.plan(RefreshIntent::Quality);
-    let frame_copy = compositor.frame().clone();
-    let _ = compositor.backend_mut().refresh(&frame_copy, &plan);
-    let plan = match compositor.refresh(RefreshIntent::Quality) {
-        Ok(plan) => plan,
-        Err(_) => {
-            return DisplayProbe {
-                mode: RefreshMode::Full,
-                phases: 0,
-                region: Rect::new(0, 0, dims.width, dims.height),
-                changed_pixels: 0,
-                measured: false,
-            };
-        }
-    };
+    // --- the driver's side ----------------------------------------------------
+    //
+    // The frame is published into the EBC's image buffer first, the way the
+    // factory driver does it, and only then is the panel driven.
+    let frame = compositor.frame().clone();
+    let published = compositor.backend_mut().publish(&frame, &mut window);
+    if !published {
+        // A failed publish means the frame did not fit the window — the
+        // driver's own refusal. Nothing is driven in that case.
+        return PanelProbe {
+            writes: Vec::new(),
+            status: 0,
+            sequence_ok: false,
+            words: 0,
+            width: PANEL_WIDTH,
+            height: PANEL_HEIGHT,
+            image_address_ok: false,
+        };
+    }
 
-    DisplayProbe {
-        mode: plan.mode,
-        phases: plan.mechanism.phases,
-        region: plan.region,
-        changed_pixels: plan.changed_pixels,
-        measured: plan.mechanism.measured,
+    // Plan and drive: the compositor's own refresh, with the panel as the
+    // backend.
+    let _ = compositor.refresh(RefreshIntent::Quality);
+    let writes = compositor.backend().hal().writes().to_vec();
+    // The status the driver saw is the frame-done bit the factory's IRQ
+    // handler acks; the HAL reports it directly.
+    let irq_status = regs::IRQ_FRAME_DONE;
+
+    PanelProbe {
+        sequence_ok: is_factory_sequence(&writes, image_address),
+        writes,
+        status: irq_status,
+        words: words as u32,
+        width: PANEL_WIDTH,
+        height: PANEL_HEIGHT,
+        image_address_ok: image_address_is_usable(image_address),
+    }
+}
+
+/// The window/DSP geometry the factory driver programs for this panel.
+///
+/// The field *semantics* are still `INFERRED` (see
+/// `research/eink/EBC-REFRESH-SEQUENCE.md` §3); the values below are the
+/// ones the factory's own `ebc_info` carries on this board: the panel's
+/// 800×600 window and the `0x14` timing constant.
+fn panel_window() -> WinDsp {
+    WinDsp {
+        control: 0,
+        win2_low: 0,
+        win2_high: 0,
+        win3_low: PANEL_WIDTH,
+        win3_high: PANEL_HEIGHT,
+        win5_a: 0x14,
+        win5_b: 0,
+        win5_c: 0,
+    }
+}
+
+/// Checks the recorded writes against the factory's sequence.
+///
+/// The factory driver *prepares* the panel (scan timing, window/DSP geometry,
+/// border) and then *updates* it (DSP control, image address with the start
+/// flag, the frame's interrupt, completion). The order is the factory's, and
+/// so are the flags: the image address carries `0xA0000000`, which is what
+/// starts the frame, and the border registers are cleared.
+fn is_factory_sequence(writes: &[(u16, u32)], expected_image_address: u32) -> bool {
+    const EXPECTED_OFFSETS: [u16; 14] = [
+        regs::SCAN_CTRL,
+        regs::WIN_DSP,
+        regs::WIN_DSP_2,
+        regs::WIN_DSP_3,
+        regs::WIN_DSP_4,
+        regs::WIN_DSP_5,
+        0x40,
+        0x44,
+        0x48,
+        0x4C,
+        regs::DSP_CTRL,
+        regs::IMAGE_ADDR,
+        regs::IMAGE_ADDR_2,
+        regs::LINE_COUNT,
+    ];
+    if writes.len() < EXPECTED_OFFSETS.len() {
+        return false;
+    }
+    for (index, offset) in EXPECTED_OFFSETS.iter().enumerate() {
+        if writes[index].0 != *offset {
+            return false;
+        }
+    }
+    // The border is cleared.
+    for index in 6..10 {
+        if writes[index].1 != 0 {
+            return false;
+        }
+    }
+    // The image address starts the frame — the factory *adds* the flag to the
+    // address, carry included — and the second word is zero.
+    let image = writes[11].1;
+    if image != expected_image_address.wrapping_add(FRAME_START_FLAG) {
+        return false;
+    }
+    if writes[12].1 != 0 {
+        return false;
+    }
+    // The completion write asks for every line.
+    writes[13].1 == regs::LINE_COUNT_ALL
+}
+
+/// A HAL that records the register writes instead of touching hardware.
+///
+/// This is the QEMU stand-in for the EBC: there is no EBC in the emulator,
+/// and the *sequence* is what can be verified without one. On the board the
+/// same driver runs against an MMIO HAL over `regs::EBC_BASE`.
+#[derive(Debug)]
+pub struct RecordingHal {
+    writes: [(u16, u32); 32],
+    len: usize,
+}
+
+impl RecordingHal {
+    pub fn new() -> Self {
+        RecordingHal {
+            writes: [(0, 0); 32],
+            len: 0,
+        }
+    }
+
+    /// The register writes, in order.
+    pub fn writes(&self) -> &[(u16, u32)] {
+        &self.writes[..self.len]
+    }
+}
+
+impl EbcHal for RecordingHal {
+    type Error = core::convert::Infallible;
+
+    fn write_reg(&mut self, offset: u16, value: u32) -> Result<(), Self::Error> {
+        if self.len < self.writes.len() {
+            self.writes[self.len] = (offset, value);
+            self.len += 1;
+        }
+        Ok(())
+    }
+
+    fn read_reg(&mut self, _offset: u16) -> Result<u32, Self::Error> {
+        Ok(0)
+    }
+
+    fn wait_irq(&mut self) -> Result<u32, Self::Error> {
+        Ok(regs::IRQ_FRAME_DONE)
+    }
+}
+
+/// A waveform source that hands out a synthetic phase table.
+///
+/// The table has the shape the vendor's has — `phases` blocks of sixteen
+/// u32 lane words, one per grey level — and carries the level in every
+/// lane, so a transformed frame is easy to predict. Only the *presence* of a
+/// table matters to the driver: the EBC's own DSP applies it to the pixels.
+#[derive(Debug)]
+pub struct SyntheticWaveform {
+    table: Vec<u8>,
+}
+
+impl SyntheticWaveform {
+    pub fn new(phases: usize) -> Self {
+        let mut table = Vec::with_capacity(phases * 64);
+        for _ in 0..phases {
+            for level in 0..16u32 {
+                let word = level.wrapping_mul(0x1111_1111);
+                table.extend_from_slice(&word.to_le_bytes());
+            }
+        }
+        SyntheticWaveform { table }
+    }
+}
+
+impl WaveformSource for SyntheticWaveform {
+    fn phase_table(&self, _mode_id: u8, _temp_c: i32) -> Option<&[u8]> {
+        Some(&self.table)
+    }
+}
+
+/// The panel's framebuffer window.
+#[derive(Debug)]
+pub struct Window {
+    words: Vec<u16>,
+}
+
+impl Window {
+    pub fn new(words: usize) -> Self {
+        Window {
+            words: vec![0u16; words],
+        }
+    }
+
+    /// The address the EBC would read this buffer from.
+    ///
+    /// The factory adds the frame-start flag to this word, so the address
+    /// has to have its two high bits clear — the heap does, and the check
+    /// below proves it rather than assuming it.
+    pub fn address(&self) -> u32 {
+        self.words.as_ptr() as u32
+    }
+}
+
+impl FrameSink for Window {
+    fn window(&mut self) -> &mut [u16] {
+        &mut self.words
     }
 }
 

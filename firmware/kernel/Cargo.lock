@@ -56,6 +56,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "texet-firmware-drivers"
+version = "0.1.0"
+dependencies = [
+ "texet-common",
+ "texet-eink-compositor",
+ "texet-eink-core",
+ "texet-platform-rk29",
+]
+
+[[package]]
 name = "texet-kernel"
 version = "0.1.0"
 dependencies = [
@@ -66,6 +76,8 @@ dependencies = [
  "texet-eink-core",
  "texet-eink-raster",
  "texet-eink-simulator",
+ "texet-firmware-drivers",
+ "texet-platform-rk29",
  "texet-text-layout",
 ]
 

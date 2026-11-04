@@ -18,7 +18,13 @@ use core::alloc::{GlobalAlloc, Layout};
 use core::sync::atomic::{AtomicUsize, Ordering};
 
 /// The size of the kernel heap.
-pub const HEAP_SIZE: usize = 1024 * 1024;
+///
+/// Eight mebibytes. The panel's **real** geometry (800×600, 4 bpp) already
+/// costs about a megabyte of working memory — the compositor's frame, the
+/// panel's residual image, the framebuffer window and the driver's packing
+/// buffer — so a heap sized for a toy frame would not survive the first real
+/// refresh. The board has 256 MiB of DDR; this is a fraction of a percent.
+pub const HEAP_SIZE: usize = 8 * 1024 * 1024;
 
 static mut HEAP: [u8; HEAP_SIZE] = [0; HEAP_SIZE];
 static HEAP_USED: AtomicUsize = AtomicUsize::new(0);

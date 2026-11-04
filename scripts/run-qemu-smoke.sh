@@ -87,5 +87,33 @@ for m in "${EXPECTED[@]}"; do
     PREV="$IDX"
 done
 
+# The display milestone must have driven the real panel driver, and the
+# register sequence must be the factory's: scan control, the window/DSP
+# block, the border, the DSP control, the image address with the start flag,
+# the completion write.
+EXPECTED_SEQ="04,20,2c,30,34,38,40,44,48,4c,08,24,28,50"
+SEQ="$(grep -o 'panel: [0-9]* writes seq=[a-zA-Z]* offs=[0-9a-f,]*' "$LOG" | head -1 || true)"
+if [ -z "$SEQ" ]; then
+    echo "FAIL: the panel milestone did not report a register sequence" >&2
+    exit 1
+fi
+if ! printf '%s' "$SEQ" | grep -q "seq=factory"; then
+    echo "FAIL: the panel sequence is not the factory's: $SEQ" >&2
+    exit 1
+fi
+if ! printf '%s' "$SEQ" | grep -q "offs=$EXPECTED_SEQ"; then
+    echo "FAIL: the panel wrote the wrong registers: $SEQ" >&2
+    echo "      expected offs=$EXPECTED_SEQ" >&2
+    exit 1
+fi
+# The EBC's image address has to satisfy the factory's constraint (the two
+# high bits clear), because the factory *adds* the frame-start flag to it.
+if ! grep -q "img=ok" "$LOG"; then
+    echo "FAIL: the EBC image address does not satisfy the factory's constraint" >&2
+    exit 1
+fi
+
 echo "==> PASS: kernel booted, all 12 milestones emitted in order, sentinel present."
+echo "==> PASS: the real panel driver wrote the factory's register sequence."
+echo "    ($SEQ)"
 echo "    (qemu-verified only. Hardware behaviour is still NOT RUN — HARDWARE REQUIRED.)"

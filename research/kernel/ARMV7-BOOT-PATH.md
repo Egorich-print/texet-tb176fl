@@ -248,6 +248,7 @@ Traps hit along the way, worth recording:
 | An FPU probe before anything depends on `f32` | `firmware/kernel/src/main.rs` (`probe_fpu`) |
 | A 1 MiB bump heap so the compositor can allocate | `firmware/kernel/src/heap.rs` |
 | The display milestone on real product code | `firmware/kernel/src/display.rs` |
+| The **real** panel driver driven at the panel's geometry, with the register sequence checked against the factory's | `firmware/kernel/src/display.rs` (`drive_panel`); `scripts/run-qemu-smoke.sh` |
 
 The kernel now boots under QEMU through all twelve milestones and prints the
 sentinel:

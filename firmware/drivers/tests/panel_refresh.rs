@@ -12,7 +12,7 @@ use texet_common::{Dimensions, Gray, Rect};
 use texet_eink_core::{Frame, PixelFormat, RefreshIntent};
 use texet_eink_simulator::SimulatedPanel;
 use texet_firmware_drivers::{FrameSink, Rk29Panel, WaveformSource};
-use texet_platform_rk29::ebc::{EbcHal, FRAME_START_FLAG, WinDsp};
+use texet_platform_rk29::ebc::{EbcHal, FRAME_START_FLAG, WinDsp, image_address_is_usable};
 use texet_platform_rk29::regs;
 
 /// Records every register write, in order.
@@ -104,7 +104,11 @@ fn a_frame_becomes_register_writes_and_drive_codes() {
         win5_b: 0,
         win5_c: 0,
     };
-    let mut panel = Rk29Panel::new(hal, FixedWaveform(table.clone()), geometry, 0x6BF0_0000);
+    // The EBC's image address: the two high bits must be clear, because the
+    // factory *adds* the frame-start flag to this word.
+    const IMAGE_ADDRESS: u32 = 0x1000_0000;
+    assert!(image_address_is_usable(IMAGE_ADDRESS));
+    let mut panel = Rk29Panel::new(hal, FixedWaveform(table.clone()), geometry, IMAGE_ADDRESS);
 
     let mut sink = Window(vec![0u16; (dims.width as usize * dims.height as usize) / 4]);
     assert!(panel.publish(&frame, &mut sink));
@@ -141,7 +145,9 @@ fn a_frame_becomes_register_writes_and_drive_codes() {
             .hal()
             .writes
             .iter()
-            .any(|(o, v)| *o == regs::IMAGE_ADDR && *v & FRAME_START_FLAG != 0)
+            .any(|(o, v)| *o == regs::IMAGE_ADDR
+                && *v == IMAGE_ADDRESS.wrapping_add(FRAME_START_FLAG)),
+        "the frame address carries the start flag the way the factory adds it"
     );
     assert!(
         panel
@@ -187,7 +193,7 @@ fn the_real_container_drives_a_refresh() {
             win5_b: 0,
             win5_c: 0,
         },
-        0x6BF0_0000,
+        0x1000_0000,
     );
     let dims = Dimensions::new(4, 2);
     let mut compositor =
@@ -200,4 +206,40 @@ fn the_real_container_drives_a_refresh() {
     assert!(plan.mechanism.phases > 1);
     panel.drive(&plan).expect("the refresh drives");
     assert!(!panel.hal().writes.is_empty());
+}
+
+/// The factory **adds** the frame-start flag to the image address, and that
+/// is not the same as OR-ing it in.
+///
+/// `ebc_frame_start` (@`0xC05A27BC`) does
+/// `add r1, r1, #0xA0000000` — an addition, with the carry kept. The
+/// consequence is a constraint on the address: the two high bits of the
+/// result are the "start" signal only if the address itself had them clear.
+/// The board's `win1 buf` window (`0x6BF00000`) has bit 29 set, so the
+/// addition carries out of bit 31 and the word the EBC would receive is
+/// `0x0BF00000` — the wrong address and no start flag at all. The EBC
+/// therefore reads from the driver's own DSP buffer, in the low memory.
+#[test]
+fn the_start_flag_is_added_not_ored() {
+    // A usable address: the flag lands in the two high bits.
+    let address = 0x1000_0000u32;
+    assert!(image_address_is_usable(address));
+    let word = address.wrapping_add(FRAME_START_FLAG);
+    assert_eq!(word, 0xA000_0000 | 0x1000_0000);
+    assert_eq!(word & FRAME_START_FLAG, FRAME_START_FLAG);
+
+    // The board's framebuffer window is *not* usable, and the addition
+    // carries — which is exactly what the factory's own instruction does.
+    let window = 0x6BF0_0000u32;
+    assert!(!image_address_is_usable(window));
+    assert_eq!(window.wrapping_add(FRAME_START_FLAG), 0x0BF0_0000);
+    assert_eq!(window.wrapping_add(FRAME_START_FLAG) & FRAME_START_FLAG, 0);
+
+    // A difference that matters: OR would keep the address's own bit 29 and
+    // put the flag's bit 29 in the same place, so the two are not
+    // interchangeable.
+    assert_ne!(
+        window | FRAME_START_FLAG,
+        window.wrapping_add(FRAME_START_FLAG)
+    );
 }

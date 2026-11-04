@@ -87,7 +87,13 @@ pub struct Rk29Panel<H, W> {
     /// The window/DSP geometry the EBC is programmed with.
     window: WinDsp,
     /// The address the EBC reads the frame from.
-    frame_address: u32,
+    ///
+    /// This is the **DSP buffer** the driver hands to the EBC — not the
+    /// framebuffer window the frame is composed in. The factory's
+    /// `ebc_frame_start` *adds* `0xA0000000` to this address, so the two
+    /// high bits must be clear in it; see
+    /// [`texet_platform_rk29::ebc::image_address_is_usable`].
+    image_address: u32,
 }
 
 impl<H, W> Rk29Panel<H, W> {
@@ -96,7 +102,7 @@ impl<H, W> Rk29Panel<H, W> {
     /// `window` is the window/DSP geometry the EBC is programmed with; the
     /// driver does not guess it, because most of its fields are still
     /// `UNKNOWN` (see `research/eink/EBC-REFRESH-SEQUENCE.md` §3).
-    pub fn new(hal: H, waveform: W, window: WinDsp, frame_address: u32) -> Self {
+    pub fn new(hal: H, waveform: W, window: WinDsp, image_address: u32) -> Self {
         Rk29Panel {
             hal,
             waveform,
@@ -104,13 +110,18 @@ impl<H, W> Rk29Panel<H, W> {
             geometry: PanelGeometry::TB176FL,
             temperature_c: 20,
             window,
-            frame_address,
+            image_address,
         }
     }
 
     /// The hardware abstraction the driver programs.
     pub fn hal(&self) -> &H {
         &self.hal
+    }
+
+    /// The address the EBC reads the frame from.
+    pub fn image_address(&self) -> u32 {
+        self.image_address
     }
 
     /// The panel temperature the driver plans with.
@@ -183,7 +194,7 @@ impl<H: EbcHal<Error: core::fmt::Debug>, W: WaveformSource> Rk29Panel<H, W> {
         // The frame starts when the image address is written with the start
         // flag set - the factory's `ebc_frame_start` does exactly that.
         self.driver
-            .program_frame_start(&mut self.hal, self.frame_address)
+            .program_frame_start(&mut self.hal, self.image_address)
             .map_err(|e| BackendError::Transport(format!("{e:?}")))?;
 
         let status = self
@@ -361,11 +372,9 @@ mod tests {
         );
         // the image address is the framebuffer window, with the start flag
         // the factory driver sets in `ebc_frame_start`
-        assert!(
-            hal.writes
-                .iter()
-                .any(|(o, v)| { *o == regs::IMAGE_ADDR && *v == (0x6BF0_0000 | FRAME_START_FLAG) })
-        );
+        assert!(hal.writes.iter().any(|(o, v)| {
+            *o == regs::IMAGE_ADDR && *v == 0x6BF0_0000u32.wrapping_add(FRAME_START_FLAG)
+        }));
         // the second address word is zero, as the factory writes it
         assert!(
             hal.writes
