@@ -58,10 +58,12 @@ Units: factory values as emitted by the kernel command line. Sector unit believe
 
 | Region | Value | Confidence | Source |
 |---|---|---|---|
-| E-Ink waveform/LUT | `0x6be00000` (`WAV_ADDR`) | VERIFIED addr, contents UNKNOWN | parameter block (E-024) |
-| VPU memory region | `vpu_mem` service present; reserved size UNKNOWN | CORROBORATED | `arch/arm/mach-rk29/vpu_mem.c` strings (H264-VPU source) |
-| Galcore base address | configurable (runtime `galcore.baseAddress`) | INFERRED | `elf_?` strings (HARDWARE-INVENTORY) |
-| EPD controller regs | UNKNOWN | UNKNOWN | no `epdc` string in carved user-space ELF |
+| E-Ink waveform/LUT | `0x6be00000` (`WAV_ADDR`), 1 MiB (`0x6BE00000..0x6BEFFFFF`) | VERIFIED addr, contents UNKNOWN | parameter block (E-024) + the board's own `"ebc buf"` resource (E-113) |
+| **`win1 buf`** | **`0x6BF00000..0x6C7FFFFF` (9 MiB)** | VERIFIED (declared), meaning UNKNOWN | the board's own board-data resource table (E-113) — unexplained so far; see `research/hardware/BOARD-DATA-RESOURCES.md` |
+| VPU memory region | `gpu_mem` = `0x70000000` | VERIFIED | the board's own board-data resource table (E-113); `vpu_mem` service allocates from it |
+| Galcore base address | `0x10120000` (`gpu_base`), configurable at runtime | VERIFIED base | board-data (E-113); `galcore.baseAddress` runtime override (HARDWARE-INVENTORY) |
+| LCDC register block | `0x1010C000..0x1010FFFF` (16 KiB), IRQ 45 | VERIFIED | board-data (E-113) |
+| EBC register block | `0x10114000..0x10117FFF` (16 KiB), IRQ 47 | VERIFIED | board-data (E-113) — **device-side**, not tree-derived |
 
 ## Still unknown (require the device)
 
