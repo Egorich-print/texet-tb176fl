@@ -1,0 +1,18 @@
+[package]
+name = "texet-remote-render"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+description = "Remote rendering for E-Ink: the sender/receiver pair that actually moves tiles"
+
+[dependencies]
+texet-common = { workspace = true }
+texet-eink-core = { workspace = true }
+texet-network-core = { workspace = true }
+streaming-protocol = { workspace = true }
+
+[lints.rust]
+unsafe_code = "forbid"
+missing_debug_implementations = "warn"

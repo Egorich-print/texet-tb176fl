@@ -171,6 +171,29 @@ here **without re-running any research**.
 > Details: `E-133` (corrected), `E-140`, `E-141`, `E-143`;
 > `research/eink/EBC-REFRESH-SEQUENCE.md` §3c.
 
+> ### ✅ 2026-11-04 — M5: the remote-render pair that actually moves tiles
+>
+> The roadmap's M5 said "research done, implementation not started": the
+> network device, the wire format, the display capabilities and the tiling
+> all existed, and nothing had ever used them together. That is now
+> `crates/remote-render`:
+>
+> * the **sender** tiles a frame to the device's own budget and pushes the
+>   rectangles as rectangle updates over a `NetworkDevice`;
+> * the **receiver** parses them off the wire — in any chunking, because a
+>   partial message is "more bytes needed", not an error — and assembles
+>   them back into a frame.
+>
+> The round trip is byte-identical, an oversized tile is refused rather than
+> truncated, and a frame with a hole in it is not a frame. This is the
+> transport half of the remote-rendering plan: the browser runs elsewhere,
+> the device receives finished tiles. It moves tiles; it does not decide
+> what to draw.
+>
+> The loopback device's 2 KiB frame limit turned out to be the binding
+> constraint — a tile has to fit a *device* frame, not just the protocol's
+> payload budget.
+
 > ### ✅ 2026-11-04 — the E-Ink waveform is no longer a blind spot
 >
 > The **RK2906 OEM data packet's `waveform.rkf`** was re-fetched, and it

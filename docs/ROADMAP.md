@@ -85,7 +85,12 @@ Legend: **✅** done · **▶** in progress · **○** not started · **🔒** b
 * ○ A real TCP/IP stack (`smoltcp` is the leading candidate) — only once the
   Wi-Fi part is known.
 * ○ A Wi-Fi driver — needs the exact part number.
-* ○ A remote-render sender/receiver pair that actually moves tiles.
+* ✅ **A remote-render sender/receiver pair that actually moves tiles**
+  (`crates/remote-render`): the sender tiles a frame to the device's own
+  budget and pushes the rectangles over a `NetworkDevice`; the receiver
+  parses them off the wire and assembles them back into a frame. The
+  round trip is byte-identical, an oversized tile is refused rather than
+  truncated, and a half-covered frame is not a frame.
 * 🔒 USB networking as a diagnostic alternative.
 
 ## M6 — UI and companion · ▶ mostly done

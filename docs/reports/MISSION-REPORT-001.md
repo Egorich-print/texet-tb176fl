@@ -16,8 +16,31 @@ teXet TB-176FL E-Ink reader.
 > | `WAV_ADDR` listed as a plain fact | **RESOLVED** — the EBC waveform buffer at `0x6BE00000..0x6BEFFFFF`, a genuine device address. |
 >
 > See `research/EVIDENCE-INDEX.md` and `research/rk29-reference/`.
-**Executor:** MiniMax M3.1 Flash / MiniMax Code, with 8 parallel research
-subagents on the Heterion Router.
+
+> **CONTINUATION (2026-11-04).** The work continued after that pass, and it
+> closed the gap between "a kernel that boots in an emulator" and "a kernel
+> that drives the panel the way the factory does". Six findings changed the
+> code, three of them corrections of claims this report used to make:
+>
+> | # | Finding | Effect |
+> |---|---|---|
+> | 1 | The ARMv7-A **exception vector table holds branch instructions**, not handler addresses — the CPU executes what it finds at `VBAR+offset` (`E-134`) | the kernel's table was rewritten in assembly |
+> | 2 | **`VBAR` must be written**; in A/R profile `SCTLR` bit 13 is `V` (high vectors), *not* `EEVO` (`E-135`) | the kernel installs and reads back `VBAR` |
+> | 3 | The A-profile **FPU needs `FPEXC.EN`** as well as `CPACR` — with the access granted but the FP system off, the core does not decode float instructions at all (`E-136`) | the kernel enables both; this was the cause of a silent hang |
+> | 4 | The factory **adds** `0xA0000000` to the EBC's image address rather than OR-ing it — so the address's two high bits must be clear, and the board's `win1 buf` (`0x6BF00000`) **cannot** be it (`E-139`) | the driver was corrected; the EBC reads the driver's own DSP buffer, in the low memory |
+> | 5 | The **drive-code byte** is packed in the source's own pixel order (D, B, A, C from the low bits up); the published implementation packed A, B, C, D and had the second array's C/D fields swapped (`E-140`) | the published bytes were wrong for every pixel but one; fixed and pinned by tests that follow the instruction sequence |
+> | 6 | The **second array is derived by the factory**, not panel data (`E-143`) | the last "unknown panel data" in the data path dissolved — the capture is *not* more valuable because of it |
+>
+> The kernel now drives the **real** panel driver at the panel's real
+> geometry, and the factory's register sequence is asserted by the gate:
+>
+> ```
+> panel: 14 writes seq=factory offs=04,20,2c,30,34,38,40,44,48,4c,08,24,28,50
+> panel: geometry=800x600 words=120000 irq=0x00000010 img=ok codes=1200000/10ph
+> ```
+>
+> **Executor:** MiniMax M3.1 Flash / MiniMax Code, with 8 parallel research
+> subagents on the Heterion Router.
 
 ---
 
@@ -39,7 +62,10 @@ than a plan:
 
 * a **bare-metal ARMv7 Rust kernel** that boots under QEMU's Cortex-A8
   machine and emits all twelve boot milestones in order, ending
-  `TB176FL_BOOT_OK`;
+  `TB176FL_BOOT_OK` — and, since 2026-11-04, one that **drives the real
+  E-Ink panel driver** at the panel's real geometry (800×600, 4 bpp),
+  computing the host-side drive codes phase by phase and writing the
+  factory's own register sequence;
 * an **E-Ink engine** — framebuffer, dirty-region tracker, refresh
   scheduler with ghosting-pressure escalation, and a host panel simulator;
 * a **document engine** — DocumentIR, TXT/Markdown/JSON parsers, line
@@ -48,10 +74,16 @@ than a plan:
   pipeline and reports the refresh decision;
 * a **desktop companion** (Tauri v2 + Svelte 5 runes) wired to the same
   domain crates;
-* **74 documents / ~4000 lines** of research and engineering documentation,
-  every hardware claim anchored to an evidence ID.
+* **114 documents / ~13 700 lines** of research and engineering
+  documentation, every hardware claim anchored to an evidence ID
+  (**113 entries** in `research/EVIDENCE-INDEX.md`);
+* ~**15 500 lines** of Rust across 14 library crates, the bare-metal kernel,
+  two host applications and the analysis tooling.
 
-**60 host tests pass, 0 fail. Clippy: 0 errors, 0 warnings.**
+**151 host tests pass, 0 fail, 1 ignored. Clippy: 0 errors, 0 warnings.**
+The ten-step verification gate (`scripts/gate.sh`) is green, and it now
+asserts the panel driver's register sequence and the size of the drive
+codes — not only that the kernel boots.
 
 The central honesty constraint held: **no part of this has run on a physical
 teXet**, and nothing in the repository claims otherwise. The RK2918 register
@@ -181,7 +213,7 @@ one. It never executes anything it extracts, and it emits
 
 ## Implementation
 
-### Crates (13, zero third-party dependencies in the firmware path)
+### Crates (14, zero third-party dependencies in the firmware path)
 
 | Crate | Responsibility |
 |---|---|
@@ -221,26 +253,44 @@ one. It never executes anything it extracts, and it emits
 | Command | Exit | Result |
 |---|---|---|
 | `cargo build` | 0 | Clean, no warnings |
-| `cargo test --workspace` | 0 | **60 passed, 0 failed** |
+| `cargo test --workspace` | 0 | **151 passed, 0 failed, 1 ignored** |
 | `cargo clippy --workspace --all-targets` | 0 | **0 warnings, 0 errors** |
-| `cd firmware/kernel && cargo build --release --target armv7a-none-eabihf` | 0 | ARM ELF, **80 024 bytes** |
-| `scripts/run-qemu-smoke.sh` | 0 | **PASS** — 12/12 milestones in order, `TB176FL_BOOT_OK` |
+| `cd firmware/kernel && cargo build --release --target armv7a-none-eabihf` | 0 | ARM ELF, **185 992 bytes** |
+| `scripts/run-qemu-smoke.sh` | 0 | **PASS** — 12/12 milestones in order, `TB176FL_BOOT_OK`, **plus** the factory's panel register sequence and the drive-code size |
+| `scripts/gate.sh` | 0 | **PASS 10/10** — fmt, build, test, clippy, portability, QEMU smoke, companion build, companion check, capture path, mission rules |
 | `cargo run -p simulator-cli -- tests/fixtures/sample.md --format md --ascii --scale 2` | 0 | Renders; partial refresh, 12 700 changed px, 180 ms modelled |
 | `tools/firmware-extract/extract_firmware.py` | 0 | 2 kernels, 2 ramdisks, 2 cpio, 232 ELF, 10 partitions |
 | `pnpm build` (desktop companion) | 0 | 118 modules, `dist/` produced |
 | `scripts/check-firmware-portability.sh` | 0 | **PASS** — every firmware crate and the kernel build `no_std` for ARMv7-A |
 | `cargo check -p desktop-companion` | 0 | Backend compiles against the domain crates |
 
-### Three bugs found by actually running the kernel
+### Six bugs found by actually running the kernel
 
-1. The vector table's word 0 must hold the initial stack pointer.
-2. **QEMU's ELF loader jumps to the entry point without setting SP** — so
+1. **QEMU's ELF loader jumps to the entry point without setting SP** — so
    the kernel sets SP in an assembly trampoline, not in Rust (whose prologue
    would already have used the stack).
-3. The ARM926EJ-S QEMU machine cannot execute ARMv7 `movw` — the
+2. The ARM926EJ-S QEMU machine cannot execute ARMv7 `movw` — the
    verification target was moved to **`realview-pb-a8`**, a Cortex-A8, which
    is the same core family as the RK2918's. This made the verification
    target *more* representative, not less.
+3. **The exception vector table held addresses instead of branches**
+   (`E-134`). The CPU executes what it finds at `VBAR + offset`, so the
+   kernel was executing handler addresses as opcodes — and faulting again,
+   forever, inside its own vector table.
+4. **`VBAR` was never written** (`E-135`), and `SCTLR` bit 13 turns out to
+   be `V` (high vectors), not `EEVO`.
+5. **The FPU was only half enabled** (`E-136`): `CPACR` grants access to
+   CP10/CP11, but the FP system itself stays off until `FPEXC.EN` is set —
+   and while it is off the core does not decode float instructions at all.
+   The kernel's compositor is written in `f32`, so the first float opcode
+   raised an undefined instruction and the board hung with no output.
+6. **The compositor had no way to draw into its own framebuffer**
+   (`frame()` but no `frame_mut()`), so every refresh plan reported
+   "nothing changed".
+
+Bugs 3–5 are architectural, not emulator quirks: the same kernel would have
+failed the same way on the board. The full story, with the measurements and
+the traps hit along the way, is in `research/kernel/ARMV7-BOOT-PATH.md`.
 
 ---
 
@@ -248,9 +298,9 @@ one. It never executes anything it extracts, and it emits
 
 | Layer | Count | Result |
 |---|---|---|
-| Host unit tests | **60** | 60 passed, 0 failed, 0 ignored |
+| Host unit tests | **152** | 151 passed, 0 failed, 1 ignored |
 | Doc tests | 0 | — |
-| Kernel QEMU smoke | 1 script | PASS (asserts 12 milestones in order + sentinel) |
+| Kernel QEMU smoke | 1 script | PASS (asserts 12 milestones in order, the sentinel, the factory's panel register sequence and the drive-code size) |
 | Clippy | — | 0 warnings, 0 errors |
 | **Hardware tests** | 0 run | **NOT RUN — HARDWARE REQUIRED** |
 
@@ -264,7 +314,12 @@ breaking with a width invariant, pagination, boot milestone ordering and
 out-of-order reporting, media mock backend, frame scaling and Gray4
 packing, playback-rate policy, network loopback, frame-size limits,
 capability validation and tiling coverage, streaming protocol framing, and
-the bitmap font.
+the bitmap font — plus, since 2026-11-04, the **vendor waveform container**
+(70 records decoded, the CRC-32 re-implemented and measured against the
+factory's own code), the **phase-table expansion** (byte-for-byte against
+the emulated kernel), the **host-side drive-code transformation** (two
+cases pinned to the factory's instruction sequence) and the **EBC register
+sequence** (the factory's own order, asserted end to end).
 
 Not covered (and honestly absent): everything that needs the device.
 
@@ -274,13 +329,34 @@ Not covered (and honestly absent): everything that needs the device.
 
 The following **cannot** be completed without the physical teXet:
 
-1. Any RK2918 driver (E-Ink, touch, NAND, Wi-Fi, I2C, SPI, GPIO, PWM).
+1. Any RK29xx driver (E-Ink, touch, NAND, Wi-Fi, I2C, SPI, GPIO, PWM).
 2. The register map.
 3. The E-Ink controller protocol and waveform handling.
 4. Any refresh-rate, latency, ghosting or power claim.
 5. Frontlight control, battery and charging behaviour.
 6. The `user` partition's real size.
 7. Any end-to-end boot on the device.
+
+**What is *not* blocked, and used to be.** The host-side data path used to
+carry one unknown that only the device could supply — the per-source-word
+"lane" array of the pixel transformation, which was called panel data. It is
+**derived by the factory** (`E-143`), and the expanded waveform table is a
+broadcast, so the substituted values cannot change the resulting codes
+either (`E-141`). The transformation can therefore be computed from the frame
+alone, and the kernel computes it. The capture is worth a lot — the panel's
+own waveform copy, the real timings, `/proc/iomem` — but it is **not** worth
+more because of this array.
+
+**The one owner action that is left.** The device enumerates on USB as the
+Rockchip ADB gadget (`0bb4:0c02`, serial `0123456789ABCDEF`) but **adbd is
+dead**: the host's ADB client finds it and the handshake never completes, and
+a raw bulk-OUT write to the gadget **times out** (measured 2026-11-04).
+Recovery adbd only lives ~10–20 s after a *real* power cycle — a replug and
+a fresh adb server do not reopen it. The runbook is
+`research/device/BRING-UP-RUNBOOK.md`: route A is HOLD "enter main menu"
+and plug the micro-USB straight into the Mac (no hub) to reach Rockchip
+LOADER mode (`0x2207`); route B is a 15–20 s power hold and then an
+immediate plug. No writes to NAND, never accept "Erase IDB".
 
 The plan for each is in `docs/development/HARDWARE-BRINGUP.md`, with
 RAM-boot first and every destructive step flagged.
@@ -363,19 +439,44 @@ latter changes the order of work but does not block the current queue.
 Product naming, distribution intent, first-release format scope, companion
 placement and the Goose experiment can all be deferred.
 
+Two more items became owner actions during the continuation:
+
+* **the capture session** (see *Hardware Blockers*) — the only remaining
+  piece of hardware evidence, and it needs a power cycle no agent can make;
+* **the push**: 78 local commits are ahead of `origin/main`. The mission
+  brief says not to push without a separate permission, and none has been
+  given.
+
 ---
 
 ## Next Mission
+
+The software side of the mission is closed as far as it can be without the
+device: the kernel boots, plans against the panel's **measured** phase
+counts, computes the host-side drive codes phase by phase, and writes the
+factory's own register sequence to the EBC driver. What remains is the
+hardware half.
 
 The next mission is **M9 — hardware bring-up**, and it starts the moment the
 device is reachable. The exact sequence is in
 `docs/development/HARDWARE-BRINGUP.md`; the short version:
 
+0. **The capture session** (`research/device/BRING-UP-RUNBOOK.md`): power
+   cycle (or HOLD "enter main menu" + USB) so the recovery adbd lives its
+   10–20 s, and let the collectors take `/proc/iomem`, `/proc/mtd`,
+   `/proc/cpuinfo`, the panel's sysfs tree and **the device's own copy of
+   the waveform**. The last one is worth more than anything else the capture
+   can give: it is the file this repository can only *reference* (third-party
+   licence, so it is never committed).
 1. **Do not write flash.** Open the device, find the console (`ttyS1`,
-   115200 8N1) and capture a boot log from the running Android system.
+   115200 8N1) and capture a boot log from the running Android system. The
+   kernel's exception handler is written for exactly this: it names the
+   vector slot, the faulting address, the interrupted CPSR and the opcode.
 2. RAM-boot via MASKROM/LOADER with `rkdeveloptool` and confirm our own
    kernel starts on the real board. This is the moment "qemu-verified"
-   becomes "hardware-verified".
+   becomes "hardware-verified". The kernel's load address is known from the
+   factory's own ATAG block (`KERNEL_IMG: 0x60408000`), which also pins the
+   DRAM base at `0x60000000`.
 3. Read `/proc/iomem`, `/proc/mtd`, `/proc/cpuinfo` and the E-Ink sysfs
    tree; resolve the register map and close `E-048`.
 4. Capture the panel's SPI/I²C traffic during a full and a partial update;
@@ -401,8 +502,11 @@ the system image does.
 | `research/factory-firmware/extracted/MANIFEST.json` | Every carved artefact with offset and SHA-256. |
 | `research/hardware/` | Hardware inventory, register map, memory map, GPIO, power tree, unknowns. |
 | `research/boot/`, `docs/flashing/` | Boot chain, RKFW format, flashing procedure, recovery plan. |
-| `research/eink/` | Panel interface, registers, waveform, driver findings. |
+| `research/eink/` | Panel interface, registers, waveform, driver findings — and the refresh sequence, whose §3b/§3c carry the 2026-11-04 corrections. |
+| `research/kernel/ARMV7-BOOT-PATH.md` | The three ARMv7-A boot-path requirements, how they were measured, and the traps hit on the way. |
+| `research/device/BRING-UP-RUNBOOK.md` | The capture session on one page — the one remaining owner action. |
 | `research/media/`, `research/browser/`, `research/network/`, `research/goose/`, `research/references/` | The feasibility studies. |
+| `crates/remote-render/` | The remote-render sender/receiver pair: it tiles a frame to the device's budget, moves it over a network device and assembles it back. |
 | `docs/adr/` | The ten decisions, with rejected alternatives. |
 | `docs/MISSION-STATE.md` | The handover point for the next session. |
 | `docs/KNOWN-LIMITATIONS.md` | What does not work, stated plainly. |

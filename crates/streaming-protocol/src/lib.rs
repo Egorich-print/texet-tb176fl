@@ -138,6 +138,7 @@ impl Frame {
 }
 
 // Rect update payload helpers
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub struct Rect {
     pub x: u16,
     pub y: u16,

@@ -3366,6 +3366,16 @@ name = "texet-platform-rk29"
 version = "0.1.0"
 
 [[package]]
+name = "texet-remote-render"
+version = "0.1.0"
+dependencies = [
+ "streaming-protocol",
+ "texet-common",
+ "texet-eink-core",
+ "texet-network-core",
+]
+
+[[package]]
 name = "texet-text-layout"
 version = "0.1.0"
 dependencies = [
