@@ -143,6 +143,51 @@ impl ModeId {
             _ => "unknown",
         }
     }
+
+    /// The semantic kind of this mode, independent of the waveform family the
+    /// vendor encodes in the name.
+    ///
+    /// The vendor enum runs `EPD_AUTO`, `EPD_OVERLAY`, five `EPD_FULL_*`, five
+    /// `EPD_PART_*`, `EPD_A2` — so the thirteen modes this driver accepts map
+    /// onto exactly five kinds. The *newer* Rockchip enum continues past 12
+    /// (`EPD_A2_FAST`, `EPD_DU`, `EPD_DU4`, …): **the DU / DU4 fast-monochrome
+    /// modes do not exist on this driver**, which stops at 12.
+    ///
+    /// This is the bridge to the compositor's own vocabulary
+    /// (`texet_eink_core::RefreshMode`: `Full` / `Partial` / `FastMono`), which
+    /// stays hardware-independent; the mapping lives here, in the crate that
+    /// knows the hardware.
+    pub const fn kind(self) -> ModeKind {
+        match self.0 {
+            0 => ModeKind::Auto,
+            1 => ModeKind::Overlay,
+            2..=6 => ModeKind::Full,
+            7..=11 => ModeKind::Partial,
+            12 => ModeKind::FastMono,
+            _ => ModeKind::Unknown,
+        }
+    }
+}
+
+/// The semantic kind of a hardware refresh mode.
+///
+/// `CORROBORATED` by the vendor's `panel_refresh_mode` enum — see
+/// [`ModeId::kind`] for the provenance and the caveat.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ModeKind {
+    /// `EPD_AUTO` — the driver picks the waveform.
+    Auto,
+    /// `EPD_OVERLAY` — an overlay update, not modelled by the compositor.
+    Overlay,
+    /// One of the five `EPD_FULL_*` waveform families (GC16, GL16, GLR16,
+    /// GD16, GCC16).
+    Full,
+    /// One of the five `EPD_PART_*` waveform families.
+    Partial,
+    /// `EPD_A2` — the fast monochrome update.
+    FastMono,
+    /// A mode id outside 0..=12, which this driver does not accept.
+    Unknown,
 }
 
 impl core::fmt::Display for ModeId {
@@ -217,6 +262,29 @@ mod tests {
         let family = |id: u8| ModeId::new(id).unwrap().vendor_family();
         assert_eq!((2..=6).map(family).collect::<Vec<_>>(), vec!["full"; 5]);
         assert_eq!((7..=11).map(family).collect::<Vec<_>>(), vec!["partial"; 5]);
+    }
+
+    #[test]
+    fn kinds_follow_the_vendor_enum_order() {
+        assert_eq!(ModeId::new(0).unwrap().kind(), ModeKind::Auto);
+        assert_eq!(ModeId::new(1).unwrap().kind(), ModeKind::Overlay);
+        for id in 2..=6 {
+            assert_eq!(ModeId::new(id).unwrap().kind(), ModeKind::Full, "id {id}");
+        }
+        for id in 7..=11 {
+            assert_eq!(
+                ModeId::new(id).unwrap().kind(),
+                ModeKind::Partial,
+                "id {id}"
+            );
+        }
+        assert_eq!(ModeId::new(12).unwrap().kind(), ModeKind::FastMono);
+        // The driver accepts 0..=12 only: DU / DU4 / A2_FAST (13..) do not exist
+        // here, and the constructor refuses them.
+        assert!(ModeId::new(13).is_none());
+        assert!(ModeId::new(14).is_none());
+        assert!(ModeId::new(15).is_none());
+        assert!(ModeId::new(255).is_none());
     }
 
     #[test]

@@ -197,6 +197,37 @@ as `ModeId::vendor_name()` / `ModeId::vendor_family()`.
 default tables for the rest (see §7), which is consistent with 1–6 being the
 primary greyscale refresh modes.
 
+### 4a. What the thirteen modes mean, and the mapping onto the compositor
+
+The vendor enum continues past 12 — `EPD_A2_FAST` (13), `EPD_DU` (14),
+`EPD_DU4` (15), `EPD_A2_ENTER` (16), `EPD_RESET` (17), `EPD_SUSPEND` (18),
+`EPD_RESUME` (19), `EPD_POWER_OFF` (20), `EPD_FORCE_FULL` (21). **This driver's
+dispatcher accepts only 0..=12**, so the "fast monochrome" family on *this*
+device is **`EPD_A2` (mode 12) alone** — `DU`/`DU4` are not reachable, and the
+older `E-044` phrasing "fast mono (A2/DU)" resolves to **A2 only**.
+
+Mapping onto the five semantic kinds the compositor cares about:
+
+| kind | modes | vendor names |
+|---|---|---|
+| auto | 0 | `EPD_AUTO` |
+| overlay | 1 | `EPD_OVERLAY` |
+| full | 2..=6 | `EPD_FULL_{GC16, GL16, GLR16, GD16, GCC16}` |
+| partial | 7..=11 | `EPD_PART_{GC16, GL16, GLR16, GD16, GCC16}` |
+| fast mono | 12 | `EPD_A2` |
+
+The five suffixes (`GC16`, `GL16`, `GLR16`, `GD16`, `GCC16`) are the **waveform
+families**: the same five appear in both the full and the partial set, which is
+why the vendor exposes ten ids for five waveform families — the choice between
+full and partial is a different axis from the waveform itself.
+
+In code: `ModeId::kind()` returns `ModeKind::{Auto, Overlay, Full, Partial,
+FastMono, Unknown}` (`crates/platform-rk29/src/mode.rs`). The compositor's own
+`RefreshMode` (`Full` / `Partial` / `FastMono`) stays hardware-independent, so the
+bridge lives in the hardware crate; `EPD_OVERLAY` has no counterpart in the
+compositor's vocabulary yet — an overlay update draws on top of the previous
+image instead of rewriting it, which the compositor does not model.
+
 ---
 
 ## 5. EBC register map (write surface observed in the driver)

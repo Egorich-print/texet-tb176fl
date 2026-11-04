@@ -139,12 +139,13 @@ the EPD controller.
   backend. The board package behind the `rk2918` feature stays compile-only and
   OFF by default (ADR-0009); its constants are now labelled *RK2918-tree*
   values pending an RK2906 re-derivation.
-* ▶ **P3 — E-Ink compositor v2.** The hardware's 13 modes are now **named** in
-  `crates/platform-rk29` (`ModeId::vendor_name` → `EPD_AUTO`…`EPD_A2`,
-  `CORROBORATED` by the vendor ABI) — but the compositor still works with its own
-  three-mode vocabulary (`Full`/`Partial`/`FastMono`), and **mapping the 13 onto
-  it is still open**. So is the ghosting model's *shape*, which needs the real
-  waveform decomposition — i.e. the waveform blob, which lives on the device
+* ▶ **P3 — E-Ink compositor v2.** The hardware's 13 modes are **named** and
+  **mapped** in `crates/platform-rk29` (`ModeId::vendor_name()` → `EPD_AUTO`…
+  `EPD_A2`, `ModeId::kind()` → `ModeKind::{Auto, Overlay, Full, Partial,
+  FastMono}`), `CORROBORATED` by the vendor ABI (`E-115`). The compositor keeps
+  its own three-mode vocabulary; the bridge is the hardware crate's job. Still
+  open: the ghosting model's *shape*, which needs the real waveform
+  decomposition — i.e. the waveform blob, which lives on the device
   (`scripts/adb-snapshot.py` phase 3 hunts the `rkf:v` container).
 * ▶ **P4 — hardware H.264** *(priority raised by the owner)*. The VPU is
   real — the RK2906 datasheet substantiates H.264/VP8 decode and the factory
