@@ -3336,6 +3336,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "texet-firmware-drivers"
+version = "0.1.0"
+dependencies = [
+ "texet-common",
+ "texet-eink-compositor",
+ "texet-eink-core",
+ "texet-platform-rk29",
+]
+
+[[package]]
 name = "texet-media-core"
 version = "0.1.0"
 dependencies = [
