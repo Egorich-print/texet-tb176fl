@@ -26,6 +26,58 @@ pub const MAGIC: [u8; 5] = *b"rkf:v";
 /// by the recovered check sequence).
 pub const MAGIC_OFFSET: usize = 8;
 
+/// Where the vendor tag sits in the blob (`epd_lut_analying` @`0xC05A0EA0`).
+pub const TAG_OFFSET: usize = 0x1C;
+
+/// Where the 256 u32 weights sit in the blob (the de-XOR loop @`0xC05A0F2C`).
+pub const WEIGHTS_OFFSET: usize = 0x6D0;
+
+/// The vendor tag at blob+0x1C.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Magic {
+    /// `"Einks"` — the seed pair is `(0xAA55AA55, 0x55AA55AA)`.
+    Einks,
+    /// `"OED"` — the same 16-byte 55AA region, phase-shifted by four bytes.
+    Oed,
+}
+
+/// The two-word XOR seed pair that obfuscates the weight table.
+pub const fn seed_pair(magic: Magic) -> (u32, u32) {
+    match magic {
+        Magic::Einks => (0xAA55AA55, 0x55AA55AA),
+        Magic::Oed => (0x55AA55AA, 0xAA55AA55),
+    }
+}
+
+/// The vendor tag of a blob, if it has one.
+pub fn magic(blob: &[u8]) -> Option<Magic> {
+    if blob.get(TAG_OFFSET..TAG_OFFSET + 5) == Some(b"Einks") {
+        Some(Magic::Einks)
+    } else if blob.get(TAG_OFFSET..TAG_OFFSET + 3) == Some(b"OED") {
+        Some(Magic::Oed)
+    } else {
+        None
+    }
+}
+
+/// The 256 de-obfuscated weights at blob+0x6D0, plus the tag that decides
+/// which seed pair de-obfuscates them.
+///
+/// The kernel XORs `blob[0x6D0 + 4·i]` with `seed[i & 1]` before it builds
+/// the Huffman tree (`epd_lut_analying` @`0xC05A0F2C`–`0xC05A0F44`).
+pub fn weights(blob: &[u8]) -> Option<([u32; 256], Magic)> {
+    let tag = magic(blob)?;
+    let (seed0, seed1) = seed_pair(tag);
+    let mut out = [0u32; 256];
+    for (i, slot) in out.iter_mut().enumerate() {
+        let off = WEIGHTS_OFFSET + 4 * i;
+        let raw = blob.get(off..off + 4)?;
+        let seed = if i & 1 == 0 { seed0 } else { seed1 };
+        *slot = u32::from_le_bytes([raw[0], raw[1], raw[2], raw[3]]) ^ seed;
+    }
+    Some((out, tag))
+}
+
 /// Temperature-table bases per mode path, verbatim from the
 /// `epd_lut_data_get` disassembly. Modes 5/6 share the tables of 2/4, and
 /// modes outside 1–6 use the default path.
@@ -50,8 +102,12 @@ impl ModePath {
         }
     }
 
-    /// The u32 offset-table base for this path (always `temp_base − 0x1D`
-    /// in the recovered driver).
+    /// The u32 offset-table base for this path.
+    ///
+    /// The driver computes the record address as
+    /// `ldr r2, [blob, (band + base) << 2]` (`epd_lut_data_get` @`0xC05A0958`),
+    /// i.e. `base` is a **word index** and the byte offset is four times it.
+    /// The relation to the temperature table is `base = temp_base − 0x1D`.
     pub const fn offset_base(self) -> usize {
         self.temp_base() - 0x1D
     }
@@ -145,10 +201,28 @@ pub struct ModeView<'a> {
     path: ModePath,
 }
 
+impl RecordRef {
+    /// How many bytes the driver decodes from this record:
+    /// `(phases + 3) / 4` (`epd_lut_data_get` @`0xC05A0964`).
+    pub const fn decoded_len(&self) -> usize {
+        (self.size as usize).div_ceil(4)
+    }
+
+    /// The compressed stream of a record: everything after its four-byte
+    /// header (`epd_lut_data_get` @`0xC05A0988`).
+    ///
+    /// The record does not store the stream's length; the decoder stops on
+    /// its own once [`RecordRef::decoded_len`] bytes have been produced.
+    pub fn stream<'a>(&self, blob: &'a [u8]) -> Option<&'a [u8]> {
+        blob.get(self.offset + 4..)
+    }
+}
+
 /// One waveform record: a compressed blob whose decoded form is
 /// `size × 16 × u32` (phases × grey levels × per-level command word).
-/// The record bytes are **not** decoded here (vendor `zip` compression,
-/// open item).
+/// The record bytes are decoded by [`crate::lutcodec`]: build the tree from
+/// [`weights`] and run [`crate::lutcodec::decode`] over
+/// [`RecordRef::stream`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RecordRef {
     /// Offset of the record's `u32` size field within the blob.
@@ -195,7 +269,7 @@ impl<'a> ModeView<'a> {
                 break;
             }
         }
-        let ob = self.path.offset_base();
+        let ob = self.path.offset_base() * 4;
         let off_words = self.blob.get(ob..ob + (idx + 1) * 4)?;
         let record_off = u32::from_le_bytes([
             off_words[idx * 4],
@@ -214,6 +288,7 @@ impl<'a> ModeView<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::eprintln;
     use std::vec;
     use std::vec::Vec;
 
@@ -226,8 +301,9 @@ mod tests {
         blob[13] = 53;
         blob[15] = 12;
         blob[17] = 9;
-        // mode-1 offset table at 0x74: single entry pointing at 0x100
-        blob[0x74..0x78].copy_from_slice(&0x100u32.to_le_bytes());
+        // mode-1 offset table: the driver's word base is 0x74, so the u32
+        // entries live at byte 0x1D0 — one entry pointing at 0x100
+        blob[0x1D0..0x1D4].copy_from_slice(&0x100u32.to_le_bytes());
         // mode-1 temp table at 0x91: boundaries [20, 40], 0-terminated
         blob[0x91] = 20;
         blob[0x92] = 40;
@@ -284,5 +360,80 @@ mod tests {
         assert_eq!(ModePath::Mode1.offset_base(), 0x74);
         assert_eq!(ModePath::Mode2.offset_base(), 0xB4);
         assert_eq!(ModePath::Default.temp_base(), 0x111);
+    }
+
+    /// The real vendor waveform blob pins the container layout.
+    ///
+    /// The artefact is the RK2906 OEM packet's `waveform.rkf`
+    /// (`https://github.com/jerry2012/rk2906_tools`, SHA-256
+    /// `310a80a4c57766d812757ecb16f590e47779321b71e2ab66f8e38bdc8dafa877`).
+    /// It is **not committed** — third-party licence — so the test reads it
+    /// from `research/eink/artifacts/waveform-rk2906-oem.rkf` (or the path in
+    /// `TEXET_WAVEFORM_BLOB`) and skips when it is absent.
+    fn real_blob() -> Option<Vec<u8>> {
+        let fallback = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../research/eink/artifacts/waveform-rk2906-oem.rkf"
+        );
+        let path = std::env::var("TEXET_WAVEFORM_BLOB")
+            .unwrap_or_else(|_| std::string::ToString::to_string(fallback));
+        std::fs::read(path).ok()
+    }
+
+    #[test]
+    fn the_real_blob_matches_the_recovered_layout() {
+        let Some(blob) = real_blob() else {
+            eprintln!("skipped: the vendor waveform artefact is not present");
+            return;
+        };
+        assert_eq!(blob.len(), 0x11334);
+        assert_eq!(&blob[MAGIC_OFFSET..MAGIC_OFFSET + 5], b"rkf:v");
+        assert_eq!(magic(&blob), Some(Magic::Einks));
+        // the size field is the payload length; the CRC-32 follows the payload
+        assert_eq!(
+            u32::from_le_bytes([blob[0], blob[1], blob[2], blob[3]]),
+            0x11330
+        );
+
+        // every mode path carries the same 13 temperature boundaries
+        let expected = [3u8, 6, 9, 12, 15, 18, 21, 24, 27, 30, 33, 38, 43];
+        for id in [0u8, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12] {
+            let view = ModeView::for_mode_id(&blob, id);
+            assert_eq!(view.temp_bands(), Some(&expected[..]), "mode {id}");
+        }
+
+        // the first record of path 1 sits at 0xAD0 and declares 101 phases
+        let view = ModeView::for_mode_id(&blob, 1);
+        let rec = view.record_for_temp(0).unwrap();
+        assert_eq!(rec.offset, 0xAD0);
+        assert_eq!(rec.size, 101);
+        assert_eq!(rec.decoded_len(), 26);
+
+        // the weights de-obfuscate into sane frequencies
+        let (weights, tag) = weights(&blob).unwrap();
+        assert_eq!(tag, Magic::Einks);
+        assert!(weights.iter().all(|&w| w < (1 << 20)));
+        assert!(weights.iter().sum::<u32>() > 1000);
+    }
+
+    #[test]
+    fn the_real_blob_decodes_with_the_vendor_codec() {
+        let Some(blob) = real_blob() else {
+            eprintln!("skipped: the vendor waveform artefact is not present");
+            return;
+        };
+        let (weights, _) = weights(&blob).unwrap();
+        let tree = crate::lutcodec::build_tree(&weights);
+        let view = ModeView::for_mode_id(&blob, 1);
+        let rec = view.record_for_temp(0).unwrap();
+        let mut out = Vec::new();
+        crate::lutcodec::decode(
+            rec.stream(&blob).unwrap(),
+            &tree,
+            rec.decoded_len(),
+            &mut out,
+        )
+        .expect("the record decodes with the recovered codec");
+        assert_eq!(out.len(), 26);
     }
 }

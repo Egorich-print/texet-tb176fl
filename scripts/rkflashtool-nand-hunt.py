@@ -34,6 +34,9 @@ import sys
 import time
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(REPO, "tools/kernel-recover"))
+from validate_lut_blob import validate as validate_lut  # noqa: E402
+
 OUT = (sys.argv[1] if len(sys.argv) > 1 and sys.argv[1]
        else os.path.join(REPO, "research/device/rkflashtool"))
 DEADLINE_S = float(sys.argv[2]) if len(sys.argv) > 2 else 3600.0
@@ -42,7 +45,7 @@ MAGICS = (b"rkf:v", b"Einks", b"OED")
 CHUNK = 1 << 20
 KEEP_FULL_LIMIT = 64 << 20      # store the whole partition up to this size
 KEEP_HEAD = 8 << 20              # otherwise store only the first 8 MiB
-WAVE_WINDOW = 1 << 20            # waveform blob window to pull around a hit
+WAVE_WINDOW = 0x40008            # the vendor blob: u32 size + header + payload
 
 os.makedirs(OUT, exist_ok=True)
 LOG = os.path.join(OUT, "hunt.log")
@@ -246,7 +249,7 @@ def scan_partition(name: str, expect_bytes: int | None) -> list[tuple[int, bytes
 
 
 def pull_window(partition: str, rel_offset: int, part_offset_sectors: int,
-                sector_bytes: int) -> str | None:
+                sector_bytes: int) -> tuple[str | None, bytes]:
     """Read a window around a hit straight out of flash and store it."""
     abs_sector = part_offset_sectors + (rel_offset // sector_bytes)
     n_sectors = max(1, WAVE_WINDOW // sector_bytes)
@@ -258,11 +261,11 @@ def pull_window(partition: str, rel_offset: int, part_offset_sectors: int,
             fh.write(err)
         log(f"  window read around {rel_offset} failed: "
             f"{(err or b'').decode('utf-8', 'replace').strip()[:120]}")
-        return None
+        return None, b""
     with open(dest, "wb") as fh:
         fh.write(out)
     log(f"  window saved: {dest} ({len(out)} bytes)")
-    return dest
+    return dest, out
 
 
 # --- main --------------------------------------------------------------------
@@ -296,11 +299,23 @@ def main() -> int:
         log(f"--- partition {name} (offset {offset_sectors} sectors) ---")
         found = scan_partition(name, expect)
         for rel, magic in found:
-            entry = {"partition": name, "relative_offset": rel, "magic": magic.decode(),
-                     "absolute_sector": offset_sectors + rel // sector_bytes}
+            # The blob the kernel analyses starts with a u32 size, then 4
+            # unknown bytes, then 'rkf:v' at +8 and 'Einks'/'OED' at +0x1C.
+            # So the candidate blob begins 8 bytes before 'rkf:v' and 0x1C
+            # before 'Einks'/'OED'.
+            base = rel - 8 if magic == b"rkf:v" else rel - 0x1C
+            entry = {"partition": name, "hit_offset": rel, "magic": magic.decode(),
+                     "blob_base": base,
+                     "absolute_sector": offset_sectors + base // sector_bytes}
             log(f"  *** {name}: '{magic.decode()}' at +{rel} "
-                f"(flash sector {entry['absolute_sector']})")
-            entry["blob"] = pull_window(name, rel, offset_sectors, sector_bytes)
+                f"(blob base +{base}, flash sector {entry['absolute_sector']})")
+            path, blob = pull_window(name, base, offset_sectors, sector_bytes)
+            entry["blob"] = path
+            if blob:
+                verdict = validate_lut(blob)
+                entry["validated"] = verdict
+                log(f"      vendor rules: {'ACCEPTED' if verdict['ok'] else 'rejected'}"
+                    f" - {verdict['why']}")
             hits.append(entry)
 
     with open(os.path.join(OUT, "waveform-hits.json"), "w") as fh:

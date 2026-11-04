@@ -224,6 +224,22 @@ names. Full write-up: `research/hardware/RK29-PIN-FUNCTIONS.md` and
 | `E-110` | The **e-Ink SDK libraries** (`xpath`, `empdf` — the SDK's text-layout and PDF engines) are linked into the factory **kernel image**, not only into `/system`. | `VERIFIED` | `research/eink/EBC-PANEL-INTERFACE.md` §11 |
 | `E-107` | The RK29 **PL330 DMA** driver is present (`arch/arm/mach-rk29/rk29-pl330.c`, `Loaded driver for PL330 DMAC-%d`, one channel named `rk29-dma-sdio2`). Whether the **E-Ink** path uses it is `UNKNOWN` — the EBC has its own "dsp" buffer queue (`ebc_add_to_dsp_buf_list`). | `VERIFIED` (driver present) / `UNKNOWN` (E-Ink usage) | `research/eink/EBC-PANEL-INTERFACE.md` §4 |
 
+### 4e. The waveform blob itself (2026-11-04)
+
+The container was re-derived from the disassembly and then **checked against a real
+vendor blob** — the RK2906 OEM data packet's `waveform.rkf`
+(`github.com/jerry2012/rk2906_tools`, SHA-256
+`310a80a4c57766d812757ecb16f590e47779321b71e2ab66f8e38bdc8dafa877`, 70 452 bytes).
+The artefact itself is **not committed** (third-party licence); see
+`research/eink/artifacts/README.md`.
+
+| ID | Claim | Confidence | Source |
+|---|---|---|---|
+| `E-115` | The vendor's CRC-32 (`crc_32` @`0xC05A0648`) is **table-driven, MSB-first, polynomial `0x04C10DB7`, init `0`, no final XOR**. The polynomial literal at `0xC05A06DC` reads `b7 0d c1 04` — little-endian `0x04C10DB7`, *not* the MPEG-2 `0x04C11DB7`. The Python re-implementation was **measured bit-exactly against the kernel's own code** (emulated under Unicorn, 16 lengths from 0 to 64 KiB). | `VERIFIED` (measured) | `tools/kernel-recover/verify_crc_emulation.py`; `tools/kernel-recover/validate_lut_blob.py` |
+| `E-116` | The container layout, confirmed against the real blob: size u32 at `+0` (≤ `0x40000`), `rkf:v` at `+8`, vendor tag **`Einks` at `+0x1C`** (the earlier reading of `0x18` was off by four), trailing CRC-32 at `+size`, the 256 XOR-obfuscated weights at `+0x6D0`, five 0x40-byte temperature-band tables at `0x90…0x1D0`, and the record-offset tables whose base is a **word index** (`temp_base − 0x1D`) whose **byte offset is four times that** (`ldr r2, [blob, (band + base) << 2]`). Our Rust parser had the last point wrong; it is fixed and now pinned by a test against the real blob. | `VERIFIED` (real blob + disassembly) | `tools/kernel-recover/decode_waveform.py`; `crates/platform-rk29/src/waveform.rs` |
+| `E-117` | The RK2906 OEM packet's `waveform.rkf` **passes the kernel's own validation** (size field `0x11330`, `Einks`, trailing CRC-32 `0xC907F383`) and **all 70 records decode** with the recovered codec: 5 mode paths × 14 temperature bands (boundaries 3,6,9,…,43 °C). The **per-mode phase counts** — the ghosting model's missing input — are therefore known: path 1 runs 101…75 phases, path 2/3 119…51, path 4 49…18, the default path 22…10. The file's panel code is `V220_C105_60_WN5E21_ED060XC5_CTC`. Whether this is *this board's* file is still open: it is the RK2906 reference packet, not the device's own NAND. | `VERIFIED` (blob structure + decode) / `INFERRED` (that it matches this panel) | `tools/kernel-recover/decode_waveform.py` → `research/eink/artifacts/` |
+| `E-118` | The kernel **does not read the waveform from NAND itself**: `rk29_ebc_probe` takes the board-data resource **`ebc buf`** (`0x6BE00000`, 1 MiB) with `platform_get_resource_byname`, `__arm_ioremap`s it, and hands it to `epd_lut_from_nand_init`. The NAND-vs-SPI choice is a **board stub**: `get_lut_position()` (`0xC05A5500`) returns **1** here, and a non-zero result selects the NAND path. The loader therefore *fills* that RAM window from NAND — the factory parameter block's `WAV_ADDR = 0x6be00000` is that address, and the OEM packet loads `waveform.rkf` to exactly it (`E-096`). | `VERIFIED` (disassembly) | `research/eink/EBC-PANEL-INTERFACE.md` §13; `research/eink/VENDOR-LUT-CODEC.md` §5c |
+
 ---
 
 ## 5. Software architecture decisions that rest on the above

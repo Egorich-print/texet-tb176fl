@@ -496,14 +496,21 @@ EMU CROSS-CHECK: ALL PASSED
    `1`); likely a vendor typo baked into the driver, but the surrounding
    code was only skimmed, not fully audited. Peripheral (integrity check,
    not compression).
+   **Measured 2026-11-04 (§11):** the Python re-implementation
+   (`tools/kernel-recover/validate_lut_blob.py`) is **bit-exact against the
+   emulated kernel code** over 16 lengths from 0 to 64 KiB, and the real
+   vendor blob's trailing CRC-32 matches it. The polynomial is what it is.
 2. **`record[1..3]`** are never read by any call site; presumed padding.
 3. **The vendor encoder itself is not in the kernel** (decoder-only, as
    typical). The reconstruction in §7 is *behaviourally* proven — the real
    kernel decodes its output and the reference decodes streams the kernel
    accepts — but byte-level choices of the original tool (e.g. zero-pad vs
    one-pad of the final byte, exact count-vs-length convention for
-   `(count+3)/4` tables) cannot be recovered from the kernel alone. A real
-   waveform blob from the SPI flash waveform partition would settle them.
+   `(count+3)/4` tables) cannot be recovered from the kernel alone.
+   **Partly settled 2026-11-04 (§11):** a real vendor blob now exists and
+   decodes with the reference implementation — all 70 records — which fixes
+   the `(count+3)/4` convention and the padding behaviour *for that blob*.
+   The original encoder's own byte-level choices remain unrecoverable.
 4. **"OED" blob variant**: only 3 magic bytes are checked
    (@`0xC05A0EE4`–`0xC05A0F00`); its semantic difference from "Einks" blobs
    (besides the phase-swapped seeds) is unknown. Both paths were validated
@@ -530,3 +537,66 @@ EMU CROSS-CHECK: ALL PASSED
   `tools/kernel-recover/{recover_kernel,disasm,derive_lut_checksum,verify_lut_paths}.py`.
 * Run: `/tmp/texet-venv/bin/python zip_ref.py` and
   `/tmp/texet-venv/bin/python zip_emu_check.py`.
+
+## 11. The container, checked against a real vendor blob (2026-11-04)
+
+Everything above was recovered from the disassembly. A **real blob** — the
+RK2906 OEM data packet's `waveform.rkf` — now checks it end to end.
+
+| | |
+|---|---|
+| File | `research/eink/artifacts/waveform-rk2906-oem.rkf` (git-ignored; see its README for provenance and SHA-256) |
+| Size | 70 452 bytes (`0x11334`) |
+| Header | size `0x11330` @`+0`, `0xAD0` @`+4`, `"rkf:v1.0.108/21/12"` @`+8`, **`"Einks"` @`+0x1C`**, panel code `"V220_C105_60_WN5E21_ED060XC5_CTC"` @`+0x2C` |
+| Weights | 256 XOR-obfuscated u32 at `+0x6D0`; de-XORed with the `Einks` seed pair `(0xAA55AA55, 0x55AA55AA)` they become frequencies summing to **138 096** |
+| Temperature bands | five identical 0x40-byte tables at `0x90`, `0xD0`, `0x110`, `0x150`, `0x190`, each `03 06 09 0C 0F 12 15 18 1B 1E 21 26 2B 00` — 13 boundaries, i.e. **14 bands** over 0…49 °C |
+| Offset tables | at `0x1D0`, `0x2D0`, `0x3D0`, `0x4D0`, `0x5D0` — **byte** offsets; the driver's word index is `temp_base − 0x1D` and the byte offset is **4×** that (`ldr r2, [blob, (band + base) << 2]` @`0xC05A0958`) |
+| Records | 5 paths × 14 bands = **70**, each `{u8 count; 3 bytes; bitstream at +4}`; the count is the **phase count** (`count*64` bytes of final LUT, `lsl r6, r6, #6` @`0xC05A0998`) |
+
+The **per-mode phase counts** — the ghosting model's missing input — fall out
+of that last row:
+
+| path | band 0 (≤3 °C) | band 5 (≤18 °C) | band 9 (≤30 °C) | band 13 (>43 °C) |
+|---|---|---|---|---|
+| 1 | 101 | 145 | 85 | 75 |
+| 2 | 119 | 62 | 51 | 68 |
+| 3 | 119 | 62 | 51 | 68 |
+| 4 | 49 | 25 | 20 | 18 |
+| default | 22 | 12 | 10 | 10 |
+
+(full table: `python3 tools/kernel-recover/decode_waveform.py <blob>`)
+
+### Two corrections this blob forced
+
+1. **`"Einks"` is at `+0x1C`, not `+0x18`.** The kernel compares the tag byte
+   by byte at `blob + 0x1C` (`ldrb r2, [r6, #0x1c]` @`0xC05A0EA0`), and the
+   real blob agrees — the earlier reading of `0x18` in
+   `research/device/RK2906-SOFTWARE-RECON.md` §4.3 was four bytes low.
+2. **The record-offset table's base is a word index, not a byte offset.**
+   Our Rust parser used `temp_base − 0x1D` as a byte offset and therefore read
+   the wrong words; on the real blob it produced nonsense offsets
+   (`151388928`, …). The driver scales it: `ldr r2, [r3, r2, lsl #2]`. Fixed in
+   `crates/platform-rk29/src/waveform.rs` and pinned by a test against the
+   real blob.
+
+### Tools
+
+```bash
+# does a candidate blob satisfy the kernel's own rules?
+python3 tools/kernel-recover/validate_lut_blob.py <blob>
+
+# the CRC implementation against the emulated kernel code
+python3 tools/kernel-recover/verify_crc_emulation.py /tmp/texet-work/kernel_0.Image
+
+# full decode: bands, records, phase counts, decoded bytes
+python3 tools/kernel-recover/decode_waveform.py <blob>
+```
+
+### What this does *not* settle
+
+The blob is the **RK2906 reference packet's** waveform, not this device's own
+NAND copy. Its panel code (`V220_C105_60_WN5E21_ED060XC5_CTC`) is not yet
+tied to this board's panel (`800×600`, VERIFIED from `set_epd_info`), so
+"this is the file in *this* reader" remains `INFERRED`. Reading the device's
+own copy — read-only, in Rockchip LOADER mode — is what closes it
+(`scripts/rkflashtool-nand-hunt.py`).

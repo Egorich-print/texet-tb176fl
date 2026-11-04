@@ -9,7 +9,7 @@
 > `research/device/TEARDOWN-EVIDENCE.md`; index rows `E-002b`, `E-008b`, `E-029b`,
 > `E-090`–`E-095`.
 
-_Last updated: 2026-11-04, during the hardware-bring-up session._
+_Last updated: 2026-11-04, during the hardware-bring-up session (waveform milestone)._
 
 This file is the handover point. A new session should be able to continue from
 here **without re-running any research**.
@@ -17,6 +17,31 @@ here **without re-running any research**.
 ---
 
 ## 0. Where the project stands (2026-11-04)
+
+> ### ✅ 2026-11-04 — the E-Ink waveform is no longer a blind spot
+>
+> The **RK2906 OEM data packet's `waveform.rkf`** was re-fetched, and it
+> **passes the factory kernel's own validation**: size field `0x11330`,
+> `rkf:v` at `+8`, the `Einks` tag at `+0x1C`, and the trailing CRC-32
+> `0xC907F383` computed with the kernel's own algorithm — which was
+> **measured bit-exactly against the emulated `crc_32`**
+> (`tools/kernel-recover/verify_crc_emulation.py`, polynomial `0x04C10DB7`,
+> init 0, no final XOR).
+>
+> **All 70 records decode** (5 mode paths × 14 temperature bands), so the
+> **per-mode phase counts** — the ghosting model's missing input — are known:
+> path 1 runs 101…75 phases, path 2/3 119…51, path 4 49…18, the default path
+> 22…10.
+>
+> Two corrections fell out of it: the `Einks` tag is at **`+0x1C`**, not
+> `+0x18`; and the record-offset table's base is a **word index** whose byte
+> offset is **4×** — our Rust parser had that wrong and is fixed and pinned by
+> a test against the real blob (`crates/platform-rk29/src/waveform.rs`).
+>
+> The blob itself is **not committed** (third-party licence): provenance,
+> SHA-256 and the re-fetch command are in
+> `research/eink/artifacts/README.md`. What is still open is whether it is
+> *this board's* file — reading the device's own NAND copy does that.
 
 The device is **in hand** — it was disassembled, photographed and (partly)
 opened over USB. That changed three things:
@@ -51,7 +76,7 @@ opened over USB. That changed three things:
      checksum mismatch is not proof of corruption
      (`tools/kernel-recover/verify_lut_paths.py`).
 
-3. **A data route to the device exists and is waiting on one physical action.**
+3. **Two data routes to the device exist and are waiting on one physical action.**
    The book reaches the host over USB as `teXet` (Rockchip VID `0x0BB4`) with a
    **recovery adbd** (`adb devices` → `0123456789ABCDEF  recovery`). Two traps
    are measured and must not be rediscovered:
@@ -59,15 +84,28 @@ opened over USB. That changed three things:
      the Mac;
    * the recovery adbd lives only **~10–20 s**; afterwards the USB gadget stays
      enumerated but the transport dies with `read failed`, so "present on USB"
-     does **not** mean "usable". Only a **physical replug** re-opens the window.
+     does **not** mean "usable". Only a **power cycle of the book** re-opens
+     the window — a fresh adb server does not (measured 2026-11-04 06:12).
    `scripts/adb-snapshot.py` is armed for exactly that: it watches the USB tree,
    fires 40 read-only probes in a single `adb shell`, escalates with `adb root`
    if the shell is unprivileged, and then hunts the `rkf:v` waveform container
    in the device's NAND. `scripts/adb-summarize.py` turns the capture into
    `research/device/adb/SUMMARY.md`.
 
-**The one outstanding action for the owner:** unplug the book's USB cable from
-the Mac and plug it back in. Everything else is automated.
+4. **There is a second, better route: Rockchip LOADER mode.** The vendor's own
+   flashing manual describes it — power off, **hold "enter main menu"**, plug
+   micro-USB — and the board then enumerates as a Rockchip **LOADER** device
+   (VID `0x2207`), which `rkflashtool` speaks natively: chip version, NAND
+   geometry, the device's own parameter block and **any partition**, with no
+   10-second window and no root. `scripts/rkflashtool-nand-hunt.py` waits for
+   exactly that and then streams every partition, hunting the waveform
+   container and **validating each hit with the kernel's own rules**
+   (`tools/kernel-recover/validate_lut_blob.py`). It is read-only: the manual's
+   destructive "Erase IDB" step is neither needed nor performed.
+
+**The one outstanding action for the owner:** power-cycle the book (or hold
+"enter main menu" while plugging USB, for the LOADER route). Everything else
+is automated and armed.
 
 ---
 

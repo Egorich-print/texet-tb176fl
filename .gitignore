@@ -41,3 +41,4 @@ research/device/uart/
 # The compiled listener binary.
 tools/macos-tpl-listener/tpl-listener
 research/device/tpl-watchdog.out
+research/eink/artifacts/*.rkf

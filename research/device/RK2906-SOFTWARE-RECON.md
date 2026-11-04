@@ -292,9 +292,24 @@ and sizes (`0x11334` = 70 452 = the exact byte size of `waveform.rkf`; `0x25800`
 | 0x00 | `30 13 01 00` | 0x00011330 = 70 448 → payload length (file size − 4) |
 | 0x04 | `d0 0a 00 00` | 0x00000AD0 = 2 768 → second header field (meaning undocumented) |
 | 0x08 | `"rkf:v1.0.108/21/12"` | magic + format version string |
-| 0x18 | `"Einks"` | panel-vendor tag |
+| 0x1C | `"Einks"` | panel-vendor tag |
 | 0x2C | `"V220_C105_60_WN5E21_ED060XC5_CTC"` | panel code string |
-| 0x90, 0xD0 | `00 03 06 09 0c 0f 12 15 18 1b 1e 21 26 2b` | 13-entry LUT-ish table (14 values) |
+| 0x90, 0xD0, 0x110, 0x150, 0x190 | `03 06 09 0c 0f 12 15 18 1b 1e 21 26 2b 00` | the five temperature-band tables (13 boundaries → 14 bands) |
+
+> **Correction (2026-11-04).** The tag was first read as `0x18`; it is at
+> **`0x1C`** — the kernel compares it byte by byte at `blob + 0x1C`
+> (`ldrb r2, [r6, #0x1c]` @`0xC05A0EA0`), and the real file agrees.
+>
+> **The file was re-fetched and validated on 2026-11-04.** It **passes the
+> kernel's own checks** — size field `0x11330` (≤ `0x40000`), `rkf:v` at
+> `+8`, `Einks` at `+0x1C`, trailing CRC-32 `0xC907F383` computed with the
+> kernel's own algorithm (polynomial `0x04C10DB7`, init 0, no final XOR —
+> measured bit-exactly against the emulated `crc_32`) — and **all 70 records
+> decode** with the recovered codec. See
+> `research/eink/VENDOR-LUT-CODEC.md` §11 and `research/eink/artifacts/README.md`.
+> Whether this is *this board's* file is still open: it is the RK2906
+> reference packet's waveform, and the device's own NAND copy has not been
+> read yet.
 
 > ⚠ **Generation warning:** the RK2906-era `.rkf` carries its magic at **offset 0x08**, whereas the
 > rk356x-era parser compares it at **offset 20 (0x14)**. The two `.rkf` generations are **not** the same
