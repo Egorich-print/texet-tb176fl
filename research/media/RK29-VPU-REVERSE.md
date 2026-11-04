@@ -624,7 +624,21 @@ into the secure world (`mrc2 p15, …` / an SMC-style sequence in
 not contain the bit convention. That one bit needs the PMU core source or a
 read-back on hardware.
 
-## (i) Open questions for a bare-metal decoder backend
+## (i) The VPU's memory window, on this board (2026-11-04)
+
+Question 8 asked which board file this reader uses and where its `PMEM_VPU_BASE`
+is. The board's **own** data answers the first half:
+
+| | |
+|---|---|
+| the board-data resource | **`gpu_mem` = `0x70000000`** (start == end: the entry carries no size) |
+| the allocator | the kernel's PMEM region, driven through the `'p'`-magic ioctl set of `mach/vpu_mem.h` (`VPU_MEM_GET_PHYS`, `VPU_MEM_GET_TOTAL_SIZE`, `VPU_MEM_ALLOCATE`, `VPU_MEM_FREE`, `VPU_MEM_CACHE_FLUSH`, …) |
+| the size | `UNKNOWN` for this board — the SDK board uses a 64 MiB carveout (`board-rk29-ddr3sdk.c`), and our board's board-data entry does not carry a length |
+
+So: the base is known (`0x70000000`, from this board's own table), the
+allocator's ABI is known, the size is not.
+
+## (j) Open questions for a bare-metal decoder backend
 
 The driver is a thin register-shuffler: user space computes all decoder swregs, the kernel only
 manages power/clock/IRQ and copies arrays. A bare-metal implementation needs:
@@ -669,11 +683,12 @@ manages power/clock/IRQ and copies arrays. A bare-metal implementation needs:
    `SOFT_RST_DDR_VCODEC_PORT (79)`, `SOFT_RST_VCODEC_AXI_BUS (82)`, `SOFT_RST_VCODEC_AHB_BUS (83)`,
    delays, then releases 82, 83, 79, 27 in that order, with `aclk_ddr_vepu` gated off during the
    reset (`vpu_service.o:0x11b8-0x1240`). Whether bare-metal needs the identical order is untested.
-8. **Memory model.** vpu_mem is just a 64 MB PMEM carveout on the SDK board
-   (`board-rk29-ddr3sdk.c:179-204`); for bare-metal any physically contiguous buffer works, but the
-   driver's requirement that codec buffers be physically contiguous (swregs carry physical
-   addresses) is implicit and must be respected. Confirm which board file the TB176FL actually uses
-   and its `PMEM_VPU_BASE` (board files in the tree differ).
+8. **Memory model.** ~~Which board file?~~ **ANSWERED 2026-11-04** (§i): this board's own
+   board-data table names the window — **`gpu_mem` = `0x70000000`** — and the allocator's ABI
+   is the `'p'`-magic ioctl set of `mach/vpu_mem.h`. Only the *size* of the carveout stays
+   `UNKNOWN` (the SDK board uses 64 MiB; our board's entry carries no length). The driver's
+   requirement that codec buffers be physically contiguous (the swregs carry physical
+   addresses) still stands.
 9. **Encoder path.** VEPU (`0x10104000`, 96 swregs, gate bit 4 of swreg2, trigger via swreg14,
    IRQ 42) is fully mapped in the blob but is irrelevant to the e-ink reader use case unless we
    want H.264/MPEG4/JPEG *encoding*; treat as out of scope initially.
