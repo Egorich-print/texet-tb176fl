@@ -132,7 +132,7 @@ against the image and **both were real**:
 1. **The image contains a second configuration document** that the first pass
    missed — the Rockchip `RKAF` package descriptor at offset `0x2ae40`, with
    its own `MACHINE_INFO`, `RAM` and `PARTITIONS` sections. It is now parsed
-   by the extractor and emitted as `RKAF.json`.
+   by the extractor and emitted as `research/factory-firmware/extracted/RKAF.json`.
 2. **The SoC is identified at family level, not at part level.** The loader
    header's `emSupportChip` is `0x50` = `RK29_DEVICE` — RK29xx, with no
    sub-chip selector. "RK2918" is now `INFERRED`, not `CORROBORATED`.
@@ -193,7 +193,7 @@ oracle, they settled several open questions:
    **not set**. The extractor now distinguishes disabled fields from active
    ones; reading a disabled field as a fact was a real defect.
 5. The `RKAF` package descriptor at `0x2ae40` is parsed and emitted as
-   `RKAF.json`.
+   `research/factory-firmware/extracted/RKAF.json`.
 
 Full comparison: `research/rk29-reference/PARAMETER-BLOCK-VALIDATION.md`.
 
@@ -239,7 +239,7 @@ node the kernel driver serves.
 | SHA-256 of the image | `1804e8b441945b903fc1889c8f8076f98cf1f247647746cf773b7976b884665c` |
 | Container | Rockchip **RKFW** (`RKFW`/`BOOT` entries) |
 | Parameter block | `PARMw` at `0x57640` — machine, ATAG, kernel address, `WAV_ADDR`, `mtdparts`, console |
-| Partition map | 10 partitions, recovered verbatim (`PARTITION-MAP.md`) |
+| Partition map | 10 partitions, recovered verbatim (`research/factory-firmware/extracted/PARTITION-MAP.md`) |
 | Carved artefacts | 2 kernels, 2 gzip initramds, 2 cpio archives, **232 ARM ELF binaries** |
 | Tooling | `tools/firmware-extract/extract_firmware.py` — signature-driven, never executes what it extracts |
 

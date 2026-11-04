@@ -500,6 +500,9 @@ EMU CROSS-CHECK: ALL PASSED
 * `/tmp/texet-work/zip_ref.py` — reference codec + round-trip self-tests.
 * `/tmp/texet-work/zip_emu_check.py` — Unicorn cross-validation harness
   (needs `pip install unicorn` in `/tmp/texet-venv`; installed).
-* `/tmp/texet-work/xref.py`, `xref2.py` — BL xref scans used in §0/§5.
+* `/tmp/texet-work/xref.py`, `xref2.py` — BL xref scans used in §0/§5. These were
+  **session-local** scripts and are not in the repository; the BL cross-reference
+  they produced is quoted in §0 and §5, and the parts that are kept are
+  `tools/kernel-recover/{recover_kernel,disasm,derive_lut_checksum,verify_lut_paths}.py`.
 * Run: `/tmp/texet-venv/bin/python zip_ref.py` and
   `/tmp/texet-venv/bin/python zip_emu_check.py`.
