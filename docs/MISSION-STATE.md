@@ -687,6 +687,7 @@ See `docs/adr/` for the full set. The load-bearing ones:
 | Simulator CLI | `cargo run -p simulator-cli -- tests/fixtures/sample.md --ascii` | renders |
 | Firmware extract | `tools/firmware-extract/extract_firmware.py` | 2 kernels, 2 ramdisks, 2 cpio, 232 ELF |
 | E-Ink benchmark suite | `cargo run --release -p eink-bench -- --check` | **pass** — ten scenarios, six measurements each, over the real driver path (`apps/eink-bench`) |
+| Hardware test suite | `python3 scripts/check-hardware-tests.py` | **pass** — mission §20.5's twelve categories, all `NOT RUN — HARDWARE REQUIRED`, and the policy is machine-checked: a result needs an evidence ID, and no result may carry one (`research/device/HARDWARE-TESTS.md`) |
 | Companion frontend | `pnpm build` | pass — 121 modules |
 | Companion backend | `cargo check -p desktop-companion` | pass |
 | Companion backend behaviour | `cargo test -p desktop-companion` | **9 passed, 0 failed** — the repository root, the fixtures, a page rendered at 600×800, the scheduler's decision, the interface's twelve screens, the facts against the evidence index, the milestones, the base64 vectors |

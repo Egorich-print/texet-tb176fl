@@ -122,6 +122,10 @@ step "E-Ink benchmark suite (10 scenarios)" cargo run --release -q -p eink-bench
 step "capture path (fake device)" scripts/tests/test-adb-snapshot.sh
 step "mission rules (section 19)" scripts/check-mission-rules.sh
 
+# The hardware-test suite (section 20.5): a test that has not run on the
+# device must say so, and must not claim a result without evidence.
+step "hardware test suite (12 categories)" python3 scripts/check-hardware-tests.py
+
 echo
 if [ "$FAILED" -eq 0 ]; then
     echo "==> [gate] ALL CHECKS PASSED"

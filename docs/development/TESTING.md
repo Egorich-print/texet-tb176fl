@@ -38,6 +38,12 @@ Doc-tests are present in several crates and all pass (0 tests in some).
 - RK2918 MMIO: compile-only (feature off by default) — never executed.
 - E-Ink hardware, touch, Wi-Fi, NAND storage drivers — none exist yet.
 - Hardware-integration tests of any kind — `HARDWARE REQUIRED`.
+  The *set* of them now exists, though: `research/device/HARDWARE-TESTS.md`
+  and its machine-readable manifest `research/device/hardware-tests.json`
+  carry mission §20.5's twelve categories, and
+  `scripts/check-hardware-tests.py` enforces the policy — a test may claim a
+  result only with an evidence ID, and a test with no result may carry
+  none. All twelve are `NOT RUN — HARDWARE REQUIRED`.
 - No property/fuzz tests yet (planned in MISSION-STATE §6).
 - No E-Ink golden-file tests yet (renderer output changes can still slip).
 - QEMU smoke is on realview-pb-a8 (Cortex-A8); it does NOT exercise RK2918 peripherals.

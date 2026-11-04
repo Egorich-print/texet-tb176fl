@@ -160,6 +160,31 @@ teXet TB-176FL E-Ink reader.
 > only guards a change you already know about is a test that arrives too
 > late.
 >
+> **CONTINUATION (2026-11-04, fifth pass).** Mission §20.5 asks for a
+> **separate set of future hardware tests** — twelve categories that can only
+> be run against the physical device — and for them to remain
+> `NOT RUN — HARDWARE REQUIRED` until then. That set now exists:
+> `research/device/HARDWARE-TESTS.md`, its machine-readable manifest
+> `research/device/hardware-tests.json`, and
+> `scripts/check-hardware-tests.py`, which the gate runs.
+>
+> The interesting part is not the list — it is that the *rule* is now
+> enforced by a machine instead of by prose. The checker refuses a test
+> that claims `PASS`, `FAIL` or `PARTIAL` without an evidence ID from the
+> index, refuses a test that claims no result while carrying evidence, and
+> refuses a manifest that names an evidence ID or a question the index does
+> not have. All twelve are `NOT RUN — HARDWARE REQUIRED` today, and the
+> checker says so out loud.
+>
+> The set doubles as the **capture session's checklist**, and it is ordered
+> by cost: the console (`H-001`) settles `Q-001` and `Q-002` in one
+> session and needs nothing but a 3.3 V USB-TTL adapter on the board's own
+> `TX/RX/3.3V/GND` pads (`E-091`); the loader (`H-012`) needs a button and
+> a direct cable and can produce the whole flash image; and the panel
+> module (`H-007`) is the deepest question, because the E-Ink controller
+> lives on the module rather than on the board (`E-095`) and it decides
+> whether this reader can ever drive the panel for real.
+>
 > **Executor:** MiniMax M3.1 Flash / MiniMax Code, with 8 parallel research
 > subagents on the Heterion Router.
 
