@@ -17,6 +17,11 @@ texet-eink-core = { workspace = true }
 texet-text-layout = { workspace = true }
 texet-document-core = { workspace = true }
 
+[dev-dependencies]
+# Only for the end-to-end golden test: a real EPUB through the whole
+# document path. Dev-dependencies never enter the firmware build.
+texet-document-formats = { workspace = true }
+
 [lints.rust]
 unsafe_code = "forbid"
 missing_debug_implementations = "warn"

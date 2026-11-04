@@ -3321,6 +3321,7 @@ version = "0.1.0"
 dependencies = [
  "texet-common",
  "texet-document-core",
+ "texet-document-formats",
  "texet-eink-core",
  "texet-text-layout",
 ]

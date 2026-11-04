@@ -146,7 +146,7 @@ pub fn break_lines(
     spans: &[Span],
     max_width: u32,
     size_pt: u16,
-    measurer: &impl TextMeasurer,
+    measurer: &dyn TextMeasurer,
 ) -> Vec<Vec<Span>> {
     let mut lines: Vec<Vec<Span>> = Vec::new();
     let mut current: Vec<Span> = Vec::new();
@@ -227,7 +227,7 @@ impl Paginator {
         &self,
         model: &DocumentModel,
         page_size: Dimensions,
-        measurer: &impl TextMeasurer,
+        measurer: &dyn TextMeasurer,
     ) -> Vec<Page> {
         match model {
             DocumentModel::Reflowable(doc) => self.paginate_document(doc, page_size, measurer),
@@ -240,7 +240,7 @@ impl Paginator {
         &self,
         doc: &Document,
         page_size: Dimensions,
-        measurer: &impl TextMeasurer,
+        measurer: &dyn TextMeasurer,
     ) -> Vec<Page> {
         let column = self.config.column(page_size);
         let mut pages: Vec<Page> = Vec::new();
@@ -570,24 +570,34 @@ mod tests {
 /// * a **fixed-layout** document keeps its own pages, with an
 ///   [`DrawOp::Image`] per raster page and a [`DrawOp::Text`] per positioned
 ///   run.
-#[derive(Debug, Clone, Copy)]
-pub struct DocumentRenderer {
+#[derive(Clone, Copy)]
+pub struct DocumentRenderer<'a> {
     config: LayoutConfig,
-    measurer: MonospaceMeasurer,
+    measurer: &'a dyn TextMeasurer,
 }
 
-impl DocumentRenderer {
+impl core::fmt::Debug for DocumentRenderer<'_> {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("DocumentRenderer")
+            .field("config", &self.config)
+            .finish()
+    }
+}
+
+impl<'a> DocumentRenderer<'a> {
     /// Creates a renderer with the default layout and a fixed-advance
     /// measurer.
     pub const fn new(config: LayoutConfig) -> Self {
+        static MEASURER: MonospaceMeasurer = MonospaceMeasurer { advance: 6 };
         DocumentRenderer {
             config,
-            measurer: MonospaceMeasurer { advance: 6 },
+            measurer: &MEASURER,
         }
     }
 
-    /// Creates a renderer with a custom measurer.
-    pub const fn with_measurer(config: LayoutConfig, measurer: MonospaceMeasurer) -> Self {
+    /// Creates a renderer with a custom measurer - a real font's advances, for
+    /// instance.
+    pub const fn with_measurer(config: LayoutConfig, measurer: &'a dyn TextMeasurer) -> Self {
         DocumentRenderer { config, measurer }
     }
 
@@ -613,7 +623,7 @@ impl DocumentRenderer {
     }
 }
 
-impl texet_document_core::Renderer for DocumentRenderer {
+impl texet_document_core::Renderer for DocumentRenderer<'_> {
     type Error = core::convert::Infallible;
 
     fn render(
@@ -624,7 +634,7 @@ impl texet_document_core::Renderer for DocumentRenderer {
         match model {
             DocumentModel::Reflowable(doc) => {
                 let pages =
-                    Paginator::new(self.config).paginate_document(doc, page_size, &self.measurer);
+                    Paginator::new(self.config).paginate_document(doc, page_size, self.measurer);
                 Ok(pages.iter().map(|p| self.rendered_from_page(p)).collect())
             }
             DocumentModel::Fixed(fixed) => Ok(fixed

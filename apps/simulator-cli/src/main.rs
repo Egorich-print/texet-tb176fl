@@ -20,15 +20,15 @@
 
 use std::process::ExitCode;
 
-use texet_common::{Dimensions, Rect};
-use texet_document_core::DocumentModel;
+use texet_common::{Dimensions, Gray, Rect};
+use texet_document_core::{DocumentModel, Renderer};
 use texet_document_formats::{Format, parse};
 use texet_eink_compositor::Compositor;
-use texet_eink_core::{PixelFormat, RefreshIntent};
+use texet_eink_core::{Frame, PixelFormat, RefreshIntent};
 use texet_eink_raster::font;
-use texet_eink_raster::{frame_to_ascii, rasterize_page};
+use texet_eink_raster::{draw_page, frame_to_ascii};
 use texet_eink_simulator::SimulatedPanel;
-use texet_text_layout::{LayoutConfig, Paginator, TextMeasurer};
+use texet_text_layout::{DocumentRenderer, LayoutConfig, TextMeasurer};
 
 /// A measurer that uses the real bitmap font metrics.
 struct FontMeasurer;
@@ -183,8 +183,17 @@ fn main() -> ExitCode {
         paragraph_spacing: 4,
     };
 
-    let paginator = Paginator::new(config);
-    let pages = paginator.paginate(&DocumentModel::Reflowable(document), dims, &FontMeasurer);
+    // The same path the firmware takes: the renderer turns the document into
+    // drawable pages, the executor draws them into the frame. The host and
+    // the device must not drift apart.
+    let renderer = DocumentRenderer::with_measurer(config, &FontMeasurer);
+    let pages = match renderer.render(&DocumentModel::Reflowable(document), dims) {
+        Ok(p) => p,
+        Err(e) => {
+            eprintln!("tb176fl-sim: render failed: {e}");
+            return ExitCode::from(2);
+        }
+    };
 
     println!("file        : {}", options.path);
     println!("format      : {format:?}");
@@ -197,8 +206,9 @@ fn main() -> ExitCode {
 
     let index = options.page.min(pages.len() - 1);
     let page = &pages[index];
-    let raster = rasterize_page(page, dims, options.scale);
-    let frame = raster.frame;
+    let mut frame = Frame::new(dims, PixelFormat::Gray4);
+    frame.fill(Gray::WHITE);
+    draw_page(&mut frame, page, options.scale);
 
     // Run the real compositor + scheduler against the simulated panel so the
     // refresh decision is measured rather than asserted.
