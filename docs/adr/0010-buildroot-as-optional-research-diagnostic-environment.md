@@ -4,6 +4,12 @@
 
 Accepted.
 
+> **Correction 2026-11-04 (teardown):** the board's SoC is a **Rockchip RK2906**,
+> not an RK2918 (`E-002b`), and the E-Ink panel is **not** on SPI — it sits behind
+> the EBC's 8-bit parallel bus on GPIO0 (ADR-0012). The Buildroot role is
+> unchanged; only the die name and the "E-Ink SPI/I2C capture" phrase below are
+> out of date.
+
 ## Context
 
 Buildroot can produce a minimal Linux userspace for the RK2918 that is
