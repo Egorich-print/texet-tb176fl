@@ -87,6 +87,69 @@ impl DspCtrl {
     }
 }
 
+/// The window/DSP geometry the factory driver programs into the EBC.
+///
+/// `ebc_win_dsp_set` (@`0xC05A1D20`) writes five registers from the driver's
+/// `ebc_info` block and one control word:
+///
+/// | register | value | source |
+/// |---|---|---|
+/// | `0x20` | `control \| 0x10400 \| 0x3C0` | the call's argument |
+/// | `0x2C` | `f_b0 \| (f_b4 << 16)` | `ebc_info[0xB0]`, `[0xB4]` |
+/// | `0x30` | `f_94 \| (f_98 << 16)` | `ebc_info[0x94]`, `[0x98]` |
+/// | `0x34` | `f_94 \| (f_98 << 16)` | the same pair again |
+/// | `0x38` | `(f_9C + f_A0 + 1) \| ((f_A4 + 4) << 16)` | `ebc_info[0x9C]`, `[0xA0]`, `[0xA4]` |
+///
+/// The *meanings* of the fields are `INFERRED` (the driver treats
+/// `ebc_info[0x94]` as the panel width — it compares it against `0x640`
+/// and `0x4B0` to pick a timing set — and `ebc_info[0x9C]` as a small
+/// timing constant, `0x14` on this board). The encodings are `VERIFIED`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct WinDsp {
+    /// The control word the driver ORs the fixed flags into (`REG 0x20`).
+    pub control: u32,
+    /// The low half of the `0x2C` pair (`ebc_info[0xB0]`).
+    pub win2_low: u32,
+    /// The high half of the `0x2C` pair (`ebc_info[0xB4]`).
+    pub win2_high: u32,
+    /// The low half of the `0x30`/`0x34` pairs (`ebc_info[0x94]`).
+    pub win3_low: u32,
+    /// The high half of the `0x30`/`0x34` pairs (`ebc_info[0x98]`).
+    pub win3_high: u32,
+    /// `ebc_info[0x9C]` — the timing constant (`0x14` on this board).
+    pub win5_a: u32,
+    /// `ebc_info[0xA0]`.
+    pub win5_b: u32,
+    /// `ebc_info[0xA4]`.
+    pub win5_c: u32,
+}
+
+impl WinDsp {
+    /// The five register values, in the order the driver writes them.
+    pub const fn registers(&self) -> [(u16, u32); 5] {
+        [
+            (regs::WIN_DSP, self.control | regs::WIN_DSP_FLAGS),
+            (
+                regs::WIN_DSP_2,
+                (self.win2_low & 0xFFFF) | (self.win2_high << 16),
+            ),
+            (
+                regs::WIN_DSP_3,
+                (self.win3_low & 0xFFFF) | (self.win3_high << 16),
+            ),
+            (
+                regs::WIN_DSP_4,
+                (self.win3_low & 0xFFFF) | (self.win3_high << 16),
+            ),
+            (
+                regs::WIN_DSP_5,
+                (self.win5_a.wrapping_add(self.win5_b).wrapping_add(1))
+                    | ((self.win5_c.wrapping_add(4)) << 16),
+            ),
+        ]
+    }
+}
+
 /// The update window, in panel coordinates.
 ///
 /// The submit ioctl carries x/y/w/h plus a **third-scale flag**: when set,
@@ -223,6 +286,15 @@ impl EbcDriver {
         hal.write_reg(regs::IMAGE_ADDR_2, addr_b)
     }
 
+    /// Programs the window/DSP geometry (`REG 0x20`, `0x2C`, `0x30`, `0x34`,
+    /// `0x38`), in the order `ebc_win_dsp_set` writes them.
+    pub fn program_win_dsp<H: EbcHal>(&self, hal: &mut H, win: WinDsp) -> Result<(), H::Error> {
+        for (offset, value) in win.registers() {
+            hal.write_reg(offset, value)?;
+        }
+        Ok(())
+    }
+
     /// Clears the border registers (`REG 0x40..0x4C`), as
     /// `ebc_border_set` does.
     pub fn clear_border<H: EbcHal>(&self, hal: &mut H) -> Result<(), H::Error> {
@@ -296,6 +368,33 @@ mod tests {
             third_scale: false,
         };
         assert_eq!(plain.to_panel(), plain);
+    }
+
+    #[test]
+    fn win_dsp_registers_match_the_factory_encoding() {
+        let win = WinDsp {
+            control: 0x0000_1234,
+            win2_low: 0xBEEF,
+            win2_high: 0x1234,
+            win3_low: 0x0320, // ebc_info[0x94] — the 800 px panel width
+            win3_high: 0x0258,
+            win5_a: 0x0014, // ebc_info[0x9C] — the timing constant
+            win5_b: 0x0100,
+            win5_c: 0x0020,
+        };
+        let r = win.registers();
+        assert_eq!(r[0], (regs::WIN_DSP, 0x0000_1234 | regs::WIN_DSP_FLAGS));
+        assert_eq!(r[1], (regs::WIN_DSP_2, 0x1234_BEEF));
+        assert_eq!(r[2], (regs::WIN_DSP_3, 0x0258_0320));
+        // 0x34 is filled from the same field pair as 0x30
+        assert_eq!(r[3], (regs::WIN_DSP_4, 0x0258_0320));
+        assert_eq!(
+            r[4],
+            (
+                regs::WIN_DSP_5,
+                (0x0014 + 0x0100 + 1) | ((0x0020 + 4) << 16)
+            )
+        );
     }
 
     #[test]

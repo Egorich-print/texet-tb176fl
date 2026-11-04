@@ -1,0 +1,112 @@
+# The EBC refresh sequence, as the factory driver programs it
+
+**Status:** 2026-11-04 · recovered by disassembly of the factory kernel
+(`kernel_0.Image`, kallsyms-recovered `System.map`) · every claim cites a
+function address or an instruction offset.
+
+This is the *second end* of the waveform chain: `research/eink/VENDOR-LUT-CODEC.md`
+§11 ends with "the driver expands the record into a `phases × 64` byte table".
+This document continues from there and answers: **what happens to that table,
+and what else the EBC is programmed with, in what order.**
+
+---
+
+## 1. The op table — six functions, one per register group
+
+`rk29_ebc_probe` installs a table of six function pointers at `ebc + 0x134`
+(`str r3, [r4, #0x134]` @`0xC05A3D5C`; the pointer is loaded from the pool
+at `0xC05A4930`). The table itself lives at `0xC0903C94`:
+
+| slot | function | address |
+|---|---|---|
+| `op[0x00]` | `ebc_panel_scan_set` | `0xC05A1C24` |
+| `op[0x04]` | `ebc_win_dsp_set` | `0xC05A1D20` |
+| `op[0x08]` | `ebc_border_set` | `0xC05A1DD4` |
+| `op[0x0C]` | `ebc_power_set` | `0xC05A518C` |
+| `op[0x10]` | `ebc_dsp_ctl_set` | `0xC05A1E24` |
+| `op[0x14]` | `ebc_image_addr_set` | `0xC05A1E68` |
+
+A second, *separate* pointer table lives at `ebc + 0x130` and is filled by
+`epd_lut_op_register` (`add r0, r4, #0x130` @`0xC05A4108` →
+`epd_lut_op_register` @`0xC05A07FC`), which stores **`epd_lut_data_get`**
+(`0xC05A0840`) at its offset 0. That is the waveform entry point.
+
+## 2. `ebc_register_update` — the dispatch
+
+`ebc_register_update(ebc)` @`0xC05A2130`:
+
+```
+mode = ebc->panel_info[0x0C]                       ; the current mode id
+if mode > 12 → the default path
+
+bit = 1 << mode
+if   bit & 0x522   → op[0x10](ebc, 0,        0x1000_0000, 0x0800_0000)
+elif bit & 0x1A01  → op[0x10](ebc, 0,        0,         0x0800_0000)
+elif bit & 0xCC    → op[0x10](ebc, 0x2000_0000, 0x1000_0000, 0x0800_0000)
+else               → op[0x10](ebc, 0,        0x1000_0000, 0x0800_0000)
+
+op[0x14](ebc, ebc[0x170][4], ebc->panel_info[4], op_table)
+
+switch (mode) → 13-entry jump table at 0xC05A21E4
+  each block sets (r1, r2, r3) and calls the *waveform* op:
+      epd_lut_data_get(ebc + 0x138, r1, r2, r3)
+```
+
+The masks and the per-mode `(r1, r2, r3)` tuples are already in
+`crates/platform-rk29/src/mode.rs` (`in_mask_op10_a`, `in_mask_op14`,
+`in_mask_op10_b`, `jump_table_args`) — the *slot* `r1` is the LUT slot, and
+which waveform table it selects is `research/eink/EPD-ABI-AND-MODES.md` §7.2.
+
+**So the order is: DSP control → image address → waveform table.**
+
+## 3. What each op writes
+
+| op | registers | value | evidence |
+|---|---|---|---|
+| `ebc_dsp_ctl_set` | `0x08`, `0x50` | `arg \| 0xC000_0000 \| 0x3_0000 \| r2 \| r3`; then `0x50 = 0xFFFF` | `0xC05A1E24`–`0xC05A1E64` |
+| `ebc_image_addr_set` | `0x24`, `0x28`, `0x50` | the two address words; then `0x50 = 0xFFFF` | `0xC05A1E68`–`0xC05A1EA4` |
+| `ebc_border_set` | `0x40`, `0x44`, `0x48`, `0x4C` | all cleared to 0 | `0xC05A1DD4`–`0xC05A1E24` |
+| `ebc_win_dsp_set` | `0x20`, `0x2C`, `0x30`, `0x34`, `0x38` | `control \| 0x10400 \| 0x3C0`; `f_b0 \| (f_b4 << 16)`; `f_94 \| (f_98 << 16)`; the same pair again; `(f_9C + f_A0 + 1) \| ((f_A4 + 4) << 16)` | `0xC05A1D20`–`0xC05A1DC0` |
+| `ebc_panel_scan_set` | `0x0C` … `0x38` | the panel-scan parameter block, packed `field \| (field << 16)` | `0xC05A1C24`–`0xC05A1D20` |
+| `ebc_power_set` | `0x04` | `((A + 3) >> 2) + B` in the high half, `0x6400 \| 3` in the low half | `crates/platform-rk29/src/ebc.rs` (`ScanCtrl`) |
+
+`0x50` (`LINE_COUNT`) is written `0xFFFF` — "all lines" — by both the DSP
+control and the image-address op, and again when an update completes.
+
+The `ebc_info` fields the window op reads (`0x94`, `0x98`, `0x9C`, `0xA0`,
+`0xA4`, `0xB0`, `0xB4`) are the driver's own copy of the panel geometry:
+`ebc_panel_scan_set` compares `ebc_info[0x94]` against `0x640` and `0x4B0` to
+pick a timing set, so it is the **panel width**; on this board
+`set_epd_info` (@`0xC05A5470`) fills the panel info with `0x320` (800) and
+`0x258` (600) — the `VERIFIED` panel geometry — plus a timing constant
+`0x14` at `ebc_info[0x9C]`.
+
+## 4. What the HAL can do about it
+
+`crates/platform-rk29/src/ebc.rs` now carries:
+
+* `ScanCtrl` — `REG 0x04`;
+* `DspCtrl` — `REG 0x08`;
+* `WinDsp` — the five window/DSP registers `0x20`, `0x2C`, `0x30`, `0x34`,
+  `0x38`, with the factory's encodings, and `EbcDriver::program_win_dsp`;
+* `EbcDriver::program_image_addr` (`0x24`/`0x28`);
+* `EbcDriver::clear_border` (`0x40`..`0x4C`);
+* `EbcDriver::write_completion` (`0x50 = 0xFFFF`);
+* `EbcDriver::dispatch(mode)` — the op-path plan.
+
+The register map (`crates/platform-rk29/src/regs.rs`) carries the offsets with
+the disassembly cited per entry.
+
+## 5. What is still open
+
+* **The phase table's destination.** `epd_lut_data_get` writes the decoded
+  `phases × 64` byte table into the driver struct at `ebc + 0x138`, and the
+  *panel-side* consumer is `full_win_mode_data_change`
+  (@`0xC05A1EA8`), which extracts the 4-bit grey level of each source pixel
+  and indexes a 16-entry u32 table per phase. **How that table reaches the
+  panel** (which EBC register or DMA window carries it) is the remaining
+  link.
+* **The scan-parameter block `0x0C..0x38`** — the field meanings are
+  `INFERRED`; the driver packs them from `ebc_info` and the mode data.
+* **The bus timing** on the 8-bit parallel panel bus — `INFERRED` from the
+  pin map; measurable only on hardware.

@@ -57,6 +57,34 @@ pub const SCAN_PARAM_FIRST: u16 = 0x0C;
 /// Last offset of the scan/window parameter block (`0x38` inclusive).
 pub const SCAN_PARAM_LAST: u16 = 0x38;
 
+/// Register offset `0x20` — window/DSP control. `ebc_win_dsp_set` writes
+/// `arg | 0x10400 | 0x3C0` here (`orr r1, r1, #0x10400` /
+/// `orr r1, r1, #0x3c0` @`0xC05A1D24`/`0xC05A1D28`). Evidence: factory
+/// disassembly.
+pub const WIN_DSP: u16 = 0x20;
+
+/// Register offset `0x2C` — window/DSP geometry, first of the four
+/// packed field pairs `ebc_win_dsp_set` writes (`field | field << 16`).
+/// Evidence: factory disassembly (`str r1, [r2, #0x2c]` @`0xC05A1D58`).
+pub const WIN_DSP_2: u16 = 0x2C;
+
+/// Register offset `0x30` — window/DSP geometry, second packed pair.
+/// Evidence: factory disassembly (`str r1, [r2, #0x30]` @`0xC05A1D74`).
+pub const WIN_DSP_3: u16 = 0x30;
+
+/// Register offset `0x34` — window/DSP geometry, third packed pair; the
+/// driver fills it from the *same* field pair as `0x30`.
+/// Evidence: factory disassembly (`str r1, [r2, #0x34]` @`0xC05A1D90`).
+pub const WIN_DSP_4: u16 = 0x34;
+
+/// Register offset `0x38` — the last register of the scan/window block:
+/// `(f9C + fA0 + 1) | ((fA4 + 4) << 16)`. Evidence: factory disassembly
+/// (`str r1, [r2, #0x38]` @`0xC05A1DB8`).
+pub const WIN_DSP_5: u16 = 0x38;
+
+/// The fixed flags `ebc_win_dsp_set` ORs into [`WIN_DSP`].
+pub const WIN_DSP_FLAGS: u32 = 0x1_0400 | 0x03C0;
+
 /// Register offset `0x24` — image source address, first word of the pair
 /// written by `ebc_image_addr_set`. Evidence: factory disassembly.
 pub const IMAGE_ADDR: u16 = 0x24;
