@@ -532,7 +532,53 @@ to the RK3288's in every CTRL bit), the **silicon identity** (which
 `dec_hw_ids` value this board reports), and the **clock-gate register
 addresses** (still in the closed `clock.o`).
 
-## (g) Open questions for a bare-metal decoder backend
+## (g) The clock gates, computed (2026-11-04)
+
+Question 5 ("the exact CLKGATE_CON register/offset for each index is in the
+closed `clock.o`") is answered — from the **factory kernel's own** copy of
+that driver, not from the blob: `gate_mode` @`0xC043C930` does the whole
+mapping in four instructions.
+
+```
+id  = clk->id                  ; [r0+0x44], the clock id
+off = (id >> 5) * 4 + 0x5C     ; the gate register's offset inside the CRU
+bit = id & 0x1F                ; the bit inside that register
+```
+
+The CRU base is `RK29_CRU_BASE` = `RK29_ADDR_BASE1` = **`0xFED00000`** — the
+value the kernel's own clock functions use (`arm_pll_clk_set_rate`,
+`general_pll_clk_set_rate`, `codec_pll_clk_mode`, `pd_vcodec_mode`). (The
+disassembly prints the immediate as `#0x1300000` because `sub r0, r0,
+#0x1300000` and `add r0, r0, #0xFED00000` are the same 32-bit operation.)
+
+The clock *ids* come from the tree's public `cru.h`. Every clock the VPU
+touches lands in **one** gate register:
+
+```bash
+tools/media/derive-clock-gates.py /tmp/vpu
+```
+
+| clock | id | gate register | bit |
+|---|---|---|---|
+| `ACLK_LCDC` | 96 | `0xFED00068` | 0 |
+| `HCLK_LCDC` | 98 | `0xFED00068` | 2 |
+| `HCLK_EBOOK` | 102 | `0xFED00068` | 6 |
+| `ACLK_VEPU` | 106 | `0xFED00068` | 10 |
+| `ACLK_DDR_VEPU` | 107 | `0xFED00068` | 11 |
+| `ACLK_VDPU` | 108 | `0xFED00068` | 12 |
+| `ACLK_DDR_VDPU` | 109 | `0xFED00068` | 13 |
+| `HCLK_VEPU` | 114 | `0xFED00068` | 18 |
+| `HCLK_VDPU` | 115 | `0xFED00068` | 19 |
+| `HCLK_CPU_VCODEC` | 116 | `0xFED00068` | 20 |
+
+(`HCLK_EBOOK` is the **E-Ink** clock — the same gate block covers the panel.)
+
+One more detail the kernel shows: ids whose offset is `0x68` (96…127, so
+*every* clock above) are additionally mirrored into a RAM shadow
+(`cru_clkgate3_con_mirror`) before the register write — the driver keeps the
+mirror so it can do a read-modify-write without racing the power domain.
+
+## (h) Open questions for a bare-metal decoder backend
 
 The driver is a thin register-shuffler: user space computes all decoder swregs, the kernel only
 manages power/clock/IRQ and copies arrays. A bare-metal implementation needs:
@@ -560,12 +606,11 @@ manages power/clock/IRQ and copies arrays. A bare-metal implementation needs:
    output buffer (384 / 240 / 164 bytes per codec type). The *bit meanings* of those registers are
    still opaque (see question 2), but the mechanism no longer is.
 
-5. **Clock gate register addresses.** We know the gate *names/indices*
-   (`cru.h:125-135`: ACLK_VEPU, ACLK_DDR_VEPU, ACLK_VDPU, ACLK_DDR_VDPU, HCLK_VEPU, HCLK_VDPU,
-   HCLK_CPU_VCODEC) and that `cru_writel` targets `RK29_CRU_BASE` (`cru.h:301`), but the exact
-   CLKGATE_CON register/offset for each index is in the closed `clock.o`, not in headers. Same for
-   the parents of the 5 clocks the blob uses (`"aclk_vepu"`, `"hclk_vepu"`, `"aclk_ddr_vepu"`,
-   `"hclk_cpu_vcodec"`, `"vpu"`) — the factory revision apparently doesn't use `"vpu"`.
+5. **Clock gate register addresses.** ~~In the closed `clock.o`.~~ **ANSWERED 2026-11-04** (§g):
+   every clock id 96…127 shares **one** gate register, `RK29_CRU_BASE + 0x68`
+   = `0xFED00068`, with the bit `id & 0x1F` — so `ACLK_VEPU` is bit 10,
+   `ACLK_VDPU` bit 12, `HCLK_VEPU` bit 18, `HCLK_CPU_VCODEC` bit 20, and so on.
+   The formula came from the *factory kernel's* own `gate_mode`.
 6. **Power domain register details.** `pmu_set_power_domain(PD_VCODEC=4, on)` maps to bit 4 of the
    PMU power-domain registers (`pmu.h:32-49`: `PMU_PD_ST` etc. at `RK29_PMU_BASE`); the write
    sequence and delays (`__const_udelay(0x10624c)` ≈ hundreds of µs) are in the blob
