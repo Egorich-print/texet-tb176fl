@@ -182,9 +182,14 @@ run_probes() {
     reader_serial="$(detect_adb || true)"
     if [ -n "$reader_serial" ]; then
         log "=== ADB device present ($reader_serial); collecting its facts ==="
-        if [ -x "$ROOT/scripts/adb-snapshot.py" ] || [ -f "$ROOT/scripts/adb-snapshot.py" ]; then
+        # Only one client may own the short recovery window, so never start a
+        # second collector while one is already running.
+        if pgrep -f "adb-snapshot.py" >/dev/null 2>&1; then
+            log "a snapshot collector is already running - leaving the window to it"
+        elif [ -f "$ROOT/scripts/adb-snapshot.py" ]; then
             log "single-batch snapshot (40 read-only probes in one shell call)"
-            python3 "$ROOT/scripts/adb-snapshot.py" "$OUT_DIR/adb" 60 >>"$LOG" 2>&1                 || log "snapshot returned non-zero"
+            python3 "$ROOT/scripts/adb-snapshot.py" "$OUT_DIR/adb" 90 >>"$LOG" 2>&1 || log "snapshot returned non-zero"
+            [ -f "$OUT_DIR/adb/SUMMARY.md" ] || python3 "$ROOT/scripts/adb-summarize.py" "$OUT_DIR/adb" >>"$LOG" 2>&1 || true
         fi
         collect_adb_facts "$reader_serial"
     fi
