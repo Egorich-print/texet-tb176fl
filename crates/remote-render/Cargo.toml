@@ -16,3 +16,7 @@ streaming-protocol = { workspace = true }
 [lints.rust]
 unsafe_code = "forbid"
 missing_debug_implementations = "warn"
+
+[dev-dependencies]
+# The adversarial tests build real protocol messages to feed the receiver.
+streaming-protocol = { workspace = true }

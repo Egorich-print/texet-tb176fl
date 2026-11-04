@@ -275,6 +275,7 @@ one. It never executes anything it extracts, and it emits
 | `tools/firmware-extract/extract_firmware.py` | 0 | 2 kernels, 2 ramdisks, 2 cpio, 232 ELF, 10 partitions |
 | `pnpm build` (desktop companion) | 0 | 118 modules, `dist/` produced |
 | `scripts/check-firmware-portability.sh` | 0 | **PASS** — every firmware crate and the kernel build `no_std` for ARMv7-A |
+| adversarial (untrusted input) tests | 0 | 0 failures — the document parsers, the DEFLATE decoder, the ZIP reader, the waveform container, the wire format and the remote-render receiver all survive arbitrary bytes |
 | `cargo check -p desktop-companion` | 0 | Backend compiles against the domain crates |
 
 ### Six bugs found by actually running the kernel

@@ -69,6 +69,12 @@ pub struct PanelProbe {
     pub code_bytes: u32,
     /// How many phases the buffer holds.
     pub phases: u32,
+    /// The window register the EBC was programmed with.
+    ///
+    /// The factory's own word for this board is `0x0258_0320`: the low half
+    /// is the number of scan lines (800) and the high half the pixels per
+    /// line (600).
+    pub window_word: u32,
 }
 
 /// The panel's geometry, as the factory driver has it: **600 wide, 800
@@ -208,6 +214,7 @@ pub fn drive_panel(temperature_c: i32) -> PanelProbe {
             image_address_ok: false,
             code_bytes: 0,
             phases: 0,
+            window_word: 0,
         };
     }
 
@@ -228,6 +235,7 @@ pub fn drive_panel(temperature_c: i32) -> PanelProbe {
         image_address_ok: image_address_is_usable(image_address),
         code_bytes: code_buffer.len() as u32,
         phases: phases as u32,
+        window_word: panel_window().registers()[2].1,
     }
 }
 

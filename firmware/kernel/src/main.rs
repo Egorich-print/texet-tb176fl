@@ -314,7 +314,9 @@ pub extern "C" fn rust_boot_main() -> ! {
         let _ = write_dec(&mut w, panel.code_bytes);
         let _ = w.write_str("/");
         let _ = write_dec(&mut w, panel.phases);
-        let _ = w.write_str("ph\n");
+        let _ = w.write_str("ph win=0x");
+        let _ = write_hex(&mut w, panel.window_word);
+        let _ = w.write_str("\n");
     }
     boot.mark(
         Milestone::InputProbe,

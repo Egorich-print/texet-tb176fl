@@ -78,7 +78,14 @@ Legend: **✅** done · **▶** in progress · **○** not started · **🔒** b
 * ○ DOCX / ODT via a zip + XML path; the old binary DOC/XLS formats only if
   there is a reason.
 * ○ PDF — a **separate** renderer (ADR 0003), not another parser.
-* ○ Property and fuzz tests over untrusted documents.
+* ✅ **Property/fuzz tests over untrusted input** — a deterministic xorshift
+  generator (no dependency, reproducible seeds) drives every parser that
+  touches bytes the device did not produce: the document parsers, the
+  hand-written DEFLATE decoder, the ZIP reader's central-directory walk, the
+  vendor waveform container, the **wire format** (a network peer chooses every
+  byte of it) and the remote-render receiver. All of them must report an
+  error, never a panic, a runaway allocation or a frame built from tiles that
+  do not cover it.
 
 ## M5 — Media and networking · ▶ research done, the remote-render transport implemented
 

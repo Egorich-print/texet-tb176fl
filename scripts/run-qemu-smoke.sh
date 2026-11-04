@@ -112,8 +112,17 @@ if ! grep -q "img=ok" "$LOG"; then
     echo "FAIL: the EBC image address does not satisfy the factory's constraint" >&2
     exit 1
 fi
+# The window register must carry the factory's own word for this board: the
+# low half is the number of scan lines (800) and the high half the pixels per
+# line (600) -> 0x0258_0320.
+if ! grep -q "win=0x02580320" "$LOG"; then
+    echo "FAIL: the window register does not carry the factory's word" >&2
+    grep -o "panel: .*" "$LOG" >&2 || true
+    exit 1
+fi
+
 # The host-side transformation must have produced the drive codes: one byte
-# per source word, per phase — 800x600/4 = 120000 bytes per phase.
+# per source word, per phase — 600x800/4 = 120000 bytes per phase.
 if ! grep -q "codes=1200000/" "$LOG"; then
     echo "FAIL: the drive codes are missing or the wrong size" >&2
     grep -o "panel: .*" "$LOG" >&2 || true

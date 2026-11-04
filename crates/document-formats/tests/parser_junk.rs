@@ -78,3 +78,64 @@ fn epub_rejects_junk_without_panicking() {
         let _ = parse(&buf, Format::Epub);
     }
 }
+
+/// The DEFLATE decoder is hand-written and runs on compressed bytes out of an
+/// archive the device did not produce. The junk tests above only reach it
+/// when the ZIP happens to be well-formed enough to get that far, so it is
+/// driven directly here.
+#[test]
+fn the_inflate_survives_arbitrary_bytes() {
+    let mut rng = Rng(0x1EAF_0E11);
+    for _ in 0..4000 {
+        let n = (rng.next() % 1024) as usize;
+        let mut buf = vec![0u8; n];
+        for b in buf.iter_mut() {
+            *b = (rng.next() % 256) as u8;
+        }
+        let mut out = Vec::new();
+        // An error is the expected outcome; a panic, an overflow or a
+        // runaway allocation is not.
+        let _ = texet_document_formats::epub::inflate::inflate(&buf, &mut out, 1 << 16);
+        assert!(out.len() <= 1 << 16, "the ceiling must hold");
+    }
+}
+
+/// The ZIP reader walks a central directory whose every offset is
+/// attacker-controlled. It must report an error rather than read out of
+/// bounds.
+#[test]
+fn the_zip_reader_survives_arbitrary_bytes() {
+    let mut rng = Rng(0x21B_0A5E);
+    for _ in 0..4000 {
+        let n = (rng.next() % 1024) as usize;
+        let mut buf = vec![0u8; n];
+        for b in buf.iter_mut() {
+            *b = (rng.next() % 256) as u8;
+        }
+        if buf.len() >= 4 {
+            buf[0..4].copy_from_slice(b"PK\x03\x04");
+        }
+        let _ = texet_document_formats::epub::zipfile::ZipArchive::parse(&buf);
+    }
+}
+
+/// A long input with a *valid* header reaches much further into a parser
+/// than a short one, and it is the size that makes the difference.
+#[test]
+fn a_valid_header_with_random_bodies_reaches_deep_code() {
+    let mut rng = Rng(0x0DEF_1CE0);
+    for _ in 0..500 {
+        let n = 4096 + (rng.next() % 4096) as usize;
+        let mut buf = vec![0u8; n];
+        for b in buf.iter_mut() {
+            *b = (rng.next() % 256) as u8;
+        }
+        // A ZIP local file header, and an XML declaration: both pass the
+        // magic check, so the parsers actually run.
+        buf[0..4].copy_from_slice(b"PK\x03\x04");
+        let _ = parse(&buf, Format::Epub);
+        buf[0..5].copy_from_slice(b"<?xml");
+        let _ = parse(&buf, Format::Fb2);
+        let _ = parse(&buf, Format::Json);
+    }
+}
