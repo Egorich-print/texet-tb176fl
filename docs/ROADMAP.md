@@ -143,10 +143,19 @@ the EPD controller.
   **mapped** in `crates/platform-rk29` (`ModeId::vendor_name()` → `EPD_AUTO`…
   `EPD_A2`, `ModeId::kind()` → `ModeKind::{Auto, Overlay, Full, Partial,
   FastMono}`), `CORROBORATED` by the vendor ABI (`E-115`). The compositor keeps
-  its own three-mode vocabulary; the bridge is the hardware crate's job. Still
-  open: the ghosting model's *shape*, which needs the real waveform
-  decomposition — i.e. the waveform blob, which lives on the device
-  (`scripts/adb-snapshot.py` phase 3 hunts the `rkf:v` container).
+  its own three-mode vocabulary; the bridge is the hardware crate's job.
+  **The ghosting model's input is no longer a guess (2026-11-04):** the vendor
+  waveform is in hand (the RK2906 OEM packet's `waveform.rkf`, validated by
+  the kernel's own CRC and decoded record by record), so the **phase counts
+  are measured** — a full refresh runs **49…145** phases, a partial one
+  **10…22**, and the count **changes with the panel temperature**
+  (`texet_platform_rk29::waveform::VENDOR_PHASE_COUNTS`, `E-120`). The
+  compositor's panel state now carries them (`PhaseCounts`,
+  `PanelState::set_phase_counts`) and the plan's mechanism says whether its
+  phase count is *measured* or structural. Still open: the **physical** half
+  of the model — what a phase does to the glass — which needs the panel
+  controller (`Q-003`), and the device's own copy of the waveform, to confirm
+  the reference blob is this board's file.
 * ▶ **P4 — hardware H.264** *(priority raised by the owner)*. The VPU is
   real — the RK2906 datasheet substantiates H.264/VP8 decode and the factory
   ROM carries a Rockchip VPU service. The kernel tree ships only a prebuilt

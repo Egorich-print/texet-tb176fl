@@ -447,7 +447,11 @@ pub enum UpdateKind {
 pub struct MechanismProfile {
     pub class: WaveformClass,
     pub kind: UpdateKind,
+    /// How many phases the refresh drives the panel through.
     pub phases: u8,
+    /// Whether `phases` is the panel's **measured** count (the real waveform
+    /// says so) or the structural estimate of [`PhaseCounts::STRUCTURAL`].
+    pub measured: bool,
 }
 
 impl MechanismProfile {
@@ -465,17 +469,84 @@ impl MechanismProfile {
                 class: WaveformClass::Lut,
                 kind: UpdateKind::Full,
                 phases: Self::LEVELS,
+                measured: false,
             },
             RefreshMode::Partial => MechanismProfile {
                 class: WaveformClass::Lut,
                 kind: UpdateKind::Differential,
                 phases: 2,
+                measured: false,
             },
             RefreshMode::FastMono => MechanismProfile {
                 class: WaveformClass::Direct,
                 kind: UpdateKind::Differential,
                 phases: 1,
+                measured: false,
             },
+        }
+    }
+
+    /// The mechanism of a mode whose **real** phase count the panel
+    /// reported — the count the vendor waveform carries in its records.
+    pub const fn with_measured_phases(mode: RefreshMode, phases: u8) -> Self {
+        match mode {
+            RefreshMode::Full => MechanismProfile {
+                class: WaveformClass::Lut,
+                kind: UpdateKind::Full,
+                phases,
+                measured: true,
+            },
+            RefreshMode::Partial => MechanismProfile {
+                class: WaveformClass::Lut,
+                kind: UpdateKind::Differential,
+                phases,
+                measured: true,
+            },
+            RefreshMode::FastMono => MechanismProfile {
+                class: WaveformClass::Direct,
+                kind: UpdateKind::Differential,
+                phases,
+                measured: true,
+            },
+        }
+    }
+}
+
+/// How many phases the panel is driven through, per refresh mode.
+///
+/// These are **facts about the panel**, not guesses: the vendor waveform
+/// carries the count in every record (`ldrb r6, [r3, r2]` @`0xC05A0960`) and
+/// the driver scales it by 64 into the final LUT buffer. The counts depend
+/// on the panel temperature, so they are supplied per refresh the same way
+/// the battery and temperature are (see [`PanelState::set_conditions`] and
+/// [`PanelState::set_phase_counts`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PhaseCounts {
+    /// Phases a full refresh runs.
+    pub full: u8,
+    /// Phases a partial (differential) refresh runs.
+    pub partial: u8,
+    /// Phases the fast monochrome pass runs.
+    pub fast_mono: u8,
+}
+
+impl PhaseCounts {
+    /// The structural estimate, used when the panel's real counts are
+    /// unknown: a full refresh traverses all 16 grey levels, a partial one
+    /// is the shortest multi-phase differential waveform, and the fast mono
+    /// path is a single-phase direct drive.
+    pub const STRUCTURAL: Self = Self {
+        full: MechanismProfile::LEVELS,
+        partial: 2,
+        fast_mono: 1,
+    };
+
+    /// The count for one refresh mode.
+    pub const fn for_mode(self, mode: RefreshMode) -> u8 {
+        match mode {
+            RefreshMode::Full => self.full,
+            RefreshMode::Partial => self.partial,
+            RefreshMode::FastMono => self.fast_mono,
         }
     }
 }
@@ -563,6 +634,10 @@ pub struct PanelState {
     /// are indexed over 0..=49 °C (`epd_lut_data_get` clamps the range), so
     /// outside it the correct waveform does not exist.
     temperature_c: i32,
+    /// How many phases each refresh mode drives the panel through. Filled in
+    /// by the caller from the panel's real waveform; the structural estimate
+    /// until then.
+    phase_counts: PhaseCounts,
     /// Whether the panel has been declared faulted and must not be driven
     /// again until something clears it. See [`RefreshScheduler::report_failure`].
     safe_state: bool,
@@ -582,6 +657,7 @@ impl fmt::Debug for PanelState {
             .field("safe_state", &self.safe_state)
             .field("battery_ok", &self.battery_ok)
             .field("temperature_c", &self.temperature_c)
+            .field("phase_counts", &self.phase_counts)
             .finish()
     }
 }
@@ -596,6 +672,7 @@ impl PanelState {
             safe_state: false,
             battery_ok: true,
             temperature_c: 20,
+            phase_counts: PhaseCounts::STRUCTURAL,
             pixels,
             last_full_refresh_ms: 0,
             partial_refreshes_since_full: 0,
@@ -644,6 +721,22 @@ impl PanelState {
     pub fn temperature_in_range(&self) -> bool {
         let (lo, hi) = Self::TEMPERATURE_RANGE_C;
         (lo..=hi).contains(&self.temperature_c)
+    }
+
+    /// Sets the panel's **measured** phase counts — how many phases each
+    /// refresh mode drives the panel through.
+    ///
+    /// The vendor waveform carries the count in every record, and the count
+    /// depends on the panel temperature, so the caller refreshes it together
+    /// with [`PanelState::set_conditions`]. Until it does, the structural
+    /// estimate ([`PhaseCounts::STRUCTURAL`]) is used.
+    pub fn set_phase_counts(&mut self, counts: PhaseCounts) {
+        self.phase_counts = counts;
+    }
+
+    /// The phase counts the panel reported.
+    pub fn phase_counts(&self) -> PhaseCounts {
+        self.phase_counts
     }
 
     /// Whether the panel is in the **safe state**: it must not be driven again
@@ -901,7 +994,11 @@ impl RefreshScheduler {
         RefreshPlan {
             mode,
             waveform,
-            mechanism: MechanismProfile::for_refresh_mode(mode),
+            mechanism: if panel.phase_counts() == PhaseCounts::STRUCTURAL {
+                MechanismProfile::for_refresh_mode(mode)
+            } else {
+                MechanismProfile::with_measured_phases(mode, panel.phase_counts().for_mode(mode))
+            },
             region,
             changed_pixels,
             driven_pixels,

@@ -71,6 +71,28 @@ impl Default for GhostingModel {
     }
 }
 
+/// The panel's **real** phase counts at a given panel temperature.
+///
+/// The vendor waveform carries the phase count in every record, so the count
+/// is a fact about the panel - and it depends on the temperature (a full
+/// refresh runs 119 phases at 3 °C and 68 at 43 °C on the GC16 family).
+/// Feeding these into the panel state replaces the structural estimate
+/// (16/2/1) that the ghosting model used to guess with.
+///
+/// ```ignore
+/// let mut panel = PanelState::new(dims);
+/// panel.set_conditions(true, 22);
+/// panel.set_phase_counts(texet_eink_simulator::vendor_phase_counts(22));
+/// ```
+pub fn vendor_phase_counts(temp_c: i32) -> texet_eink_core::PhaseCounts {
+    let counts = texet_platform_rk29::waveform::compositor_phase_counts(temp_c);
+    texet_eink_core::PhaseCounts {
+        full: counts.full,
+        partial: counts.partial,
+        fast_mono: counts.fast_mono,
+    }
+}
+
 /// One recorded refresh event.
 #[derive(Debug, Clone, PartialEq)]
 pub struct RefreshRecord {
@@ -248,6 +270,48 @@ mod tests {
         // A partial refresh moves the tone only part way towards black.
         let t = panel.tone(Point::new(5, 5)).unwrap();
         assert!(t.0 > 0 && t.0 < 15, "expected residue, got {:?}", t);
+    }
+
+    /// The ghosting model now runs on the panel's **real** phase counts: a
+    /// full refresh drives the glass through ~119 phases (not the 16 the
+    /// structural estimate assumed), so the residue it leaves is far smaller
+    /// than the guess predicted — and it changes with the panel temperature.
+    #[test]
+    fn the_real_phase_counts_change_the_residue() {
+        let dims = Dimensions::new(10, 10);
+        let mut frame = blank_frame(dims, PixelFormat::Gray4);
+        frame.fill(Gray::BLACK);
+
+        let residue_with = |phases: u8| {
+            let mut panel = SimulatedPanel::new(dims);
+            let plan = RefreshPlan {
+                mode: RefreshMode::Full,
+                waveform: texet_eink_core::WaveformProfile::Full,
+                mechanism: MechanismProfile::with_measured_phases(RefreshMode::Full, phases),
+                region: dims.bounds(),
+                changed_pixels: 100,
+                driven_pixels: 100,
+                estimated_ms: 1200,
+                escalated_to_full: false,
+                update_possible: true,
+            };
+            panel.refresh(&frame, &plan).unwrap();
+            panel.tone(Point::new(5, 5)).unwrap().0
+        };
+
+        // The structural estimate (16 phases) leaves a visible residue; the
+        // measured 119-phase waveform leaves almost none.
+        let estimated = residue_with(16);
+        let measured = residue_with(119);
+        assert!(
+            measured < estimated,
+            "119 phases ({measured}) must leave less residue than 16 ({estimated})"
+        );
+
+        // and the counts really do come from the vendor table, per temperature
+        let cold = vendor_phase_counts(0);
+        let warm = vendor_phase_counts(45);
+        assert!(cold.full > warm.full, "cold {cold:?} vs warm {warm:?}");
     }
 
     #[test]

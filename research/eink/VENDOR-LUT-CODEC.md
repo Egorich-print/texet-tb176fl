@@ -566,6 +566,16 @@ of that last row:
 
 (full table: `python3 tools/kernel-recover/decode_waveform.py <blob>`)
 
+**These numbers now ship as hardware facts.** `texet_platform_rk29::waveform`
+carries them in `VENDOR_PHASE_COUNTS` (one row per waveform path, one column
+per temperature band) with `vendor_phase_count(mode_id, temp_c)` as the
+lookup, and the compositor's panel state takes them through
+`PhaseCounts` / `PanelState::set_phase_counts` — so the ghosting model stops
+guessing "16 phases for a full refresh" and starts using what the panel
+actually does. Every cell is pinned by
+`the_vendor_phase_table_matches_the_real_blob`, which compares the table with
+the blob for all 13 mode ids at all 50 temperatures.
+
 ### Two corrections this blob forced
 
 1. **`"Einks"` is at `+0x1C`, not `+0x18`.** The kernel compares the tag byte

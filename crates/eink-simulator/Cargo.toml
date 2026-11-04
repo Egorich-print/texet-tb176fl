@@ -18,6 +18,9 @@ std = ["texet-common/std", "texet-eink-core/std", "texet-eink-compositor/std"]
 texet-common = { workspace = true }
 texet-eink-core = { workspace = true }
 texet-eink-compositor = { workspace = true }
+# The panel model is this device's panel: the phase counts of its real
+# waveform live in the hardware crate.
+texet-platform-rk29 = { workspace = true }
 
 [lints.rust]
 unsafe_code = "forbid"

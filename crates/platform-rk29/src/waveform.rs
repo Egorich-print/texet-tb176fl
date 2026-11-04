@@ -34,6 +34,65 @@ pub const TAG_OFFSET: usize = 0x1C;
 /// Where the 256 u32 weights sit in the blob (the de-XOR loop @`0xC05A0F2C`).
 pub const WEIGHTS_OFFSET: usize = 0x6D0;
 
+/// The temperature boundaries the vendor waveform uses, in °C.
+///
+/// The driver clamps the panel temperature to `0..=49` (`epd_lut_data_get`
+/// @`0xC05A0908`) and picks the record whose band covers it. The boundaries
+/// are 3 °C apart up to 43 °C; above that the last band covers 44…49 °C.
+pub const TEMPERATURE_BANDS: [i32; 13] = [3, 6, 9, 12, 15, 18, 21, 24, 27, 30, 33, 38, 43];
+
+/// The **real phase counts** of the vendor waveform, one row per waveform
+/// path and one column per temperature band (14 bands, see
+/// [`TEMPERATURE_BANDS`]).
+///
+/// Measured from the RK2906 OEM data packet's `waveform.rkf` — the phase
+/// count is the `u8` every record carries at its own offset
+/// (`ldrb r6, [r3, r2]` @`0xC05A0960`), and the driver scales it by 64 into
+/// the final LUT buffer (`lsl r6, r6, #6` @`0xC05A0998`). The rows follow the
+/// driver's mode paths: `Mode1` (`EPD_OVERLAY`), `Mode2`, `Mode3`, `Mode4`
+/// and the default path shared by `EPD_AUTO`, the five `EPD_PART_*` modes
+/// and `EPD_A2`.
+///
+/// These are hardware *facts* (how many phases the panel is driven through),
+/// not vendor code — the same class of data as the register map. The
+/// provenance is `research/eink/VENDOR-LUT-CODEC.md` §11; the test
+/// `the_vendor_phase_table_matches_the_real_blob` pins every cell against
+/// the blob itself.
+///
+/// What they buy: the ghosting model can no longer guess. A full refresh runs
+/// **49…145** phases (depending on the waveform family and the temperature),
+/// a partial update **10…22** — and the phase count *changes with the panel
+/// temperature*, which no structural model could express.
+pub const VENDOR_PHASE_COUNTS: [[u8; 14]; 5] = [
+    // Mode1 — EPD_OVERLAY
+    [101, 91, 79, 79, 79, 145, 125, 125, 101, 85, 81, 75, 75, 75],
+    // Mode2 — EPD_FULL_GC16 / EPD_FULL_GLD16
+    [119, 85, 76, 76, 67, 62, 56, 54, 51, 51, 59, 68, 68, 68],
+    // Mode3 — EPD_FULL_GL16
+    [119, 85, 76, 76, 67, 62, 56, 54, 51, 51, 59, 68, 68, 68],
+    // Mode4 — EPD_FULL_GLR16 / EPD_FULL_GCC16
+    [49, 42, 38, 38, 29, 25, 22, 22, 22, 20, 19, 18, 18, 18],
+    // Default — EPD_AUTO, the five EPD_PART_* modes and EPD_A2
+    [22, 20, 18, 18, 15, 12, 10, 10, 10, 10, 10, 10, 10, 10],
+];
+
+/// The band index for a panel temperature, exactly as the driver computes it
+/// (`epd_lut_data_get` @`0xC05A091C`): the number of boundaries that are
+/// `<= temp`, clamped into the table.
+pub const fn band_index(temp_c: i32) -> usize {
+    let mut index = 0usize;
+    let mut i = 0usize;
+    while i < TEMPERATURE_BANDS.len() {
+        if TEMPERATURE_BANDS[i] <= temp_c {
+            index = i + 1;
+        } else {
+            break;
+        }
+        i += 1;
+    }
+    index
+}
+
 /// The vendor tag at blob+0x1C.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Magic {
@@ -51,6 +110,37 @@ pub const fn seed_pair(magic: Magic) -> (u32, u32) {
     }
 }
 
+/// The measured phase counts of the three refresh kinds the compositor
+/// drives, at one panel temperature.
+///
+/// The vendor has five `EPD_FULL_*` and five `EPD_PART_*` waveform families.
+/// The compositor's three-mode vocabulary maps onto the **GC16** family
+/// (`EPD_FULL_GC16`, mode 2) for a full refresh and `EPD_PART_GC16` (mode 7)
+/// for a partial one, with `EPD_A2` (mode 12) for the fast monochrome pass.
+/// The other families are *not* equivalent in cost — the GLR16/GCC16 full
+/// waveforms run 49 phases where GC16 runs 119 — so the exact family remains
+/// the HAL's choice at run time; this is the representative the compositor
+/// plans with.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct VendorPhaseCounts {
+    /// Phases a full refresh runs.
+    pub full: u8,
+    /// Phases a partial (differential) refresh runs.
+    pub partial: u8,
+    /// Phases the fast monochrome pass runs.
+    pub fast_mono: u8,
+}
+
+/// The phase counts of the compositor's three refresh modes at a panel
+/// temperature, from the measured [`VENDOR_PHASE_COUNTS`] table.
+pub fn compositor_phase_counts(temp_c: i32) -> VendorPhaseCounts {
+    VendorPhaseCounts {
+        full: vendor_phase_count(2, temp_c).unwrap_or(0),
+        partial: vendor_phase_count(7, temp_c).unwrap_or(0),
+        fast_mono: vendor_phase_count(12, temp_c).unwrap_or(0),
+    }
+}
+
 /// The vendor tag of a blob, if it has one.
 pub fn magic(blob: &[u8]) -> Option<Magic> {
     if blob.get(TAG_OFFSET..TAG_OFFSET + 5) == Some(b"Einks") {
@@ -60,6 +150,20 @@ pub fn magic(blob: &[u8]) -> Option<Magic> {
     } else {
         None
     }
+}
+
+/// How many phases a vendor refresh mode runs at a panel temperature.
+///
+/// `mode_id` is the factory dispatcher's mode (0…12, see
+/// [`crate::mode::ModeId`]); `temp_c` is the panel temperature in °C. The
+/// answer comes from the measured [`VENDOR_PHASE_COUNTS`] table — the same
+/// count the driver reads out of the waveform record.
+///
+/// Returns `None` for a mode id outside the verified range.
+pub fn vendor_phase_count(mode_id: u8, temp_c: i32) -> Option<u8> {
+    crate::mode::ModeId::new(mode_id)?;
+    let path = ModePath::for_mode_id(mode_id);
+    Some(VENDOR_PHASE_COUNTS[path.phase_row()][band_index(temp_c)])
 }
 
 /// Expand a decoded record into the driver's final LUT buffer — the port of
@@ -148,6 +252,17 @@ pub enum ModePath {
 }
 
 impl ModePath {
+    /// The row of [`VENDOR_PHASE_COUNTS`] that belongs to this path.
+    pub const fn phase_row(self) -> usize {
+        match self {
+            ModePath::Mode1 => 0,
+            ModePath::Mode2 => 1,
+            ModePath::Mode3 => 2,
+            ModePath::Mode4 => 3,
+            ModePath::Default => 4,
+        }
+    }
+
     /// The temperature-boundary table base for this path.
     pub const fn temp_base(self) -> usize {
         match self {
@@ -499,6 +614,43 @@ mod tests {
         )
         .expect("the record decodes with the recovered codec");
         assert_eq!(out.len(), 26);
+    }
+
+    #[test]
+    fn the_vendor_phase_table_matches_the_real_blob() {
+        let Some(blob) = real_blob() else {
+            eprintln!("skipped: the vendor waveform artefact is not present");
+            return;
+        };
+        // Every mode id, every temperature: the hardcoded table must equal
+        // the phase count the blob itself carries in its records.
+        for mode_id in 0..=12u8 {
+            for temp in 0..=49i32 {
+                let view = ModeView::for_mode_id(&blob, mode_id);
+                let rec = view.record_for_temp(temp).expect("a record for every band");
+                let expected = vendor_phase_count(mode_id, temp).expect("a phase count");
+                assert_eq!(
+                    rec.size, expected,
+                    "mode {mode_id} at {temp} °C: table says {expected}, blob says {}",
+                    rec.size
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn the_band_index_follows_the_driver() {
+        // boundaries are 3 °C apart: 0..=2 → band 0, 3..=5 → band 1, …
+        assert_eq!(band_index(-5), 0);
+        assert_eq!(band_index(0), 0);
+        assert_eq!(band_index(2), 0);
+        assert_eq!(band_index(3), 1);
+        assert_eq!(band_index(43), 13);
+        assert_eq!(band_index(49), 13);
+        // the full refreshes run many more phases than the partial ones
+        let full = vendor_phase_count(2, 20).unwrap();
+        let partial = vendor_phase_count(8, 20).unwrap();
+        assert!(full > partial * 2, "full {full} vs partial {partial}");
     }
 
     #[test]
