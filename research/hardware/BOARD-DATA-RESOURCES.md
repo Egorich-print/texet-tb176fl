@@ -98,10 +98,12 @@ That makes the 9 MiB window the **pre-allocated framebuffer for the E-Ink
 panel**, right above the 1 MiB waveform window — two device-owned memory
 regions for one panel: pixels below, waveform above.
 
-**Still open:** the exact pixel format and resolution the panel runs at (the
+**Still open:** the exact pixel format and resolution the panel runs at. The
 driver compares `line_length` and `yres_virtual` against the window, but the
 values themselves come from the running kernel's `fb0_set_par`, i.e. from the
-device).
+device. Settled by one read on the book:
+`/sys/class/graphics/fb0/{bits_per_pixel,line_length,xres,yres}` (Android) or
+`fb_var` on `/dev/graphics/fb0`.
 
 ## Reproducing / caveats
 
