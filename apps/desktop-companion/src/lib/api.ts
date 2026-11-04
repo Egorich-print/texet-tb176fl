@@ -73,6 +73,18 @@ export interface ReaderBookmark {
 	label: string;
 }
 
+/** The reader's typographic settings. */
+export interface ReaderSettingsSummary {
+	/** The size's name: SMALL, NORMAL, LARGE or HUGE. */
+	size: string;
+	/** The pixel scale of the body text. */
+	body_scale: number;
+	/** The pixel scale of the headings. */
+	heading_scale: number;
+	margin: number;
+	leading: number;
+}
+
 /** What the reader remembers about a document. */
 export interface ReaderStateSummary {
 	/** The page the reader left it on. */
@@ -80,6 +92,8 @@ export interface ReaderStateSummary {
 	bookmarks: ReaderBookmark[];
 	/** The documents opened recently, newest first. */
 	history: string[];
+	/** The reader's typographic settings. */
+	settings: ReaderSettingsSummary;
 }
 
 export interface LineSummary {
@@ -179,6 +193,13 @@ const MOCK_READER_STATE: ReaderStateSummary = {
 	page: 0,
 	bookmarks: [{ page: 0, label: 'the opening' }],
 	history: ['golden-doc.md'],
+	settings: {
+		size: 'NORMAL',
+		body_scale: 2,
+		heading_scale: 4,
+		margin: 24,
+		leading: 4,
+	},
 };
 
 const MOCK_CONTENTS: TocEntrySummary[] = [
@@ -297,12 +318,8 @@ export const api = {
 			() => ({ ...MOCK_DOCUMENT, title: path }),
 		),
 
-	paginate: (path: string, format: string, width: number, height: number, scale: number) =>
-		invoke<PageSummary[]>(
-			'paginate',
-			{ path, format, width, height, scale },
-			() => MOCK_PAGES,
-		),
+	paginate: (path: string, format: string, width: number, height: number) =>
+		invoke<PageSummary[]>('paginate', { path, format, width, height }, () => MOCK_PAGES),
 
 	/**
 	 * What the reader remembers about a document: the page it was left on,
@@ -322,27 +339,29 @@ export const api = {
 		),
 
 	/**
+	 * Records the reader's typographic settings.
+	 *
+	 * The text is a bitmap face, so its size is a whole number of times the
+	 * face — SMALL, NORMAL, LARGE or HUGE — and not a smooth scale.
+	 */
+	setReaderSettings: (size: string, margin: number, leading: number) =>
+		invoke<ReaderStateSummary>(
+			'set_reader_settings',
+			{ size, margin, leading },
+			() => MOCK_READER_STATE,
+		),
+
+	/**
 	 * The document's table of contents, with the page each chapter starts
 	 * on — the same pagination the preview uses.
 	 */
-	contents: (path: string, format: string, width: number, height: number, scale: number) =>
-		invoke<TocEntrySummary[]>(
-			'contents',
-			{ path, format, width, height, scale },
-			() => MOCK_CONTENTS,
-		),
+	contents: (path: string, format: string, width: number, height: number) =>
+		invoke<TocEntrySummary[]>('contents', { path, format, width, height }, () => MOCK_CONTENTS),
 
-	renderPagePgm: (
-		path: string,
-		format: string,
-		page: number,
-		width: number,
-		height: number,
-		scale: number,
-	) =>
+	renderPagePgm: (path: string, format: string, page: number, width: number, height: number) =>
 		invoke<string>(
 			'render_page_pgm',
-			{ path, format, page, width, height, scale },
+			{ path, format, page, width, height },
 			() => mockPgmBase64(),
 		),
 
@@ -352,12 +371,11 @@ export const api = {
 		page: number,
 		width: number,
 		height: number,
-		scale: number,
 		intent: string,
 	) =>
 		invoke<RefreshReport>(
 			'simulate_refresh',
-			{ path, format, page, width, height, scale, intent },
+			{ path, format, page, width, height, intent },
 			() => MOCK_REFRESH,
 		),
 

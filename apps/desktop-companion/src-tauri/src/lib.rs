@@ -80,6 +80,8 @@ pub struct ReaderStateSummary {
     pub bookmarks: Vec<ReaderBookmark>,
     /// The documents opened recently, newest first.
     pub history: Vec<String>,
+    /// The reader's typographic settings.
+    pub settings: ReaderSettingsSummary,
 }
 
 /// One bookmark.
@@ -133,6 +135,7 @@ fn summary(state: &texet_reader_state::ReaderState, path: &str) -> ReaderStateSu
             })
             .collect(),
         history: state.history().to_vec(),
+        settings: settings_summary(&state.settings),
     }
 }
 
@@ -251,18 +254,54 @@ impl TextMeasurer for PreviewMeasurer {
     }
 }
 
-fn layout_config(scale: u32) -> LayoutConfig {
-    let gh = texet_eink_raster::font::GLYPH_HEIGHT;
-    LayoutConfig {
-        body_size_pt: scale as u16,
-        heading_size_pt: (scale * 2) as u16,
-        line_height: gh * scale + 4,
-        heading_line_height: gh * scale * 2 + 6,
-        margin_left: 8,
-        margin_right: 8,
-        margin_top: 8,
-        margin_bottom: 12,
-        paragraph_spacing: 4,
+fn layout_config(settings: texet_text_layout::settings::ReaderSettings) -> LayoutConfig {
+    // The font's own height is what the line heights must fit.
+    settings.to_layout_config(texet_eink_raster::font::GLYPH_HEIGHT)
+}
+
+/// The reader's typographic settings, as they are stored.
+fn reader_settings() -> texet_text_layout::settings::ReaderSettings {
+    texet_reader_state::host::load_file(&reader_state_path()).settings
+}
+
+/// Records the reader's typographic settings.
+///
+/// The size is the name of one of the four steps — SMALL, NORMAL, LARGE,
+/// HUGE — because the text is a bitmap face and its size is a whole
+/// number of times the face, not a smooth scale.
+#[command]
+fn set_reader_settings(size: String, margin: u32, leading: u32) -> ReaderStateSummary {
+    let mut state = texet_reader_state::host::load_file(&reader_state_path());
+    if let Some(size) = texet_text_layout::settings::TextSize::from_name(&size) {
+        state.settings = texet_text_layout::settings::ReaderSettings {
+            size,
+            margin: margin.min(512),
+            leading: leading.min(512),
+        };
+        let _ = texet_reader_state::host::save_file(&reader_state_path(), &state);
+    }
+    summary(&state, "")
+}
+
+/// The reader's settings, as the console shows them.
+#[derive(Debug, Serialize)]
+pub struct ReaderSettingsSummary {
+    pub size: String,
+    pub body_scale: u16,
+    pub heading_scale: u16,
+    pub margin: u32,
+    pub leading: u32,
+}
+
+fn settings_summary(
+    settings: &texet_text_layout::settings::ReaderSettings,
+) -> ReaderSettingsSummary {
+    ReaderSettingsSummary {
+        size: settings.size.title().to_string(),
+        body_scale: settings.body_scale(),
+        heading_scale: settings.heading_scale(),
+        margin: settings.margin,
+        leading: settings.leading,
     }
 }
 
@@ -361,11 +400,10 @@ fn paginate(
     format: String,
     width: u32,
     height: u32,
-    scale: u32,
 ) -> Result<Vec<PageSummary>, String> {
     let doc = load_document_file(&path, &format)?;
     let dims = Dimensions::new(width, height);
-    let paginator = Paginator::new(layout_config(scale));
+    let paginator = Paginator::new(layout_config(reader_settings()));
     let pages = paginator.paginate(
         &texet_document_core::DocumentModel::Reflowable(doc),
         dims,
@@ -416,11 +454,10 @@ fn contents(
     format: String,
     width: u32,
     height: u32,
-    scale: u32,
 ) -> Result<Vec<TocEntrySummary>, String> {
     let doc = load_document_file(&path, &format)?;
     let dims = Dimensions::new(width, height);
-    let paginator = Paginator::new(layout_config(scale));
+    let paginator = Paginator::new(layout_config(reader_settings()));
     let (_, toc) = paginator.paginate_with_toc(&doc, dims, &PreviewMeasurer);
     Ok(toc
         .entries
@@ -441,11 +478,10 @@ fn render_page_pgm(
     page: u32,
     width: u32,
     height: u32,
-    scale: u32,
 ) -> Result<String, String> {
     let doc = load_document_file(&path, &format)?;
     let dims = Dimensions::new(width, height);
-    let paginator = Paginator::new(layout_config(scale));
+    let paginator = Paginator::new(layout_config(reader_settings()));
     let pages = paginator.paginate(
         &texet_document_core::DocumentModel::Reflowable(doc),
         dims,
@@ -467,12 +503,11 @@ fn simulate_refresh(
     page: u32,
     width: u32,
     height: u32,
-    scale: u32,
     intent: String,
 ) -> Result<RefreshReport, String> {
     let doc = load_document_file(&path, &format)?;
     let dims = Dimensions::new(width, height);
-    let paginator = Paginator::new(layout_config(scale));
+    let paginator = Paginator::new(layout_config(reader_settings()));
     let pages = paginator.paginate(
         &texet_document_core::DocumentModel::Reflowable(doc),
         dims,
@@ -695,6 +730,7 @@ pub fn run() {
             contents,
             reader_state,
             set_reader_position,
+            set_reader_settings,
             render_page_pgm,
             simulate_refresh,
             read_hardware_facts,
@@ -710,6 +746,8 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use texet_common::{Gray, Point};
+    use texet_eink_core::Frame;
 
     /// The repository root must be the directory that holds the fixtures and
     /// the research documents.
@@ -808,7 +846,7 @@ mod tests {
     /// A page really is rendered, at the panel's geometry.
     #[test]
     fn a_page_is_rendered_at_the_panel_geometry() {
-        let pgm = render_page_pgm("golden-doc.md".into(), "md".into(), 0, 600, 800, 2)
+        let pgm = render_page_pgm("golden-doc.md".into(), "md".into(), 0, 600, 800)
             .expect("the golden fixture must render");
         let bytes = decode_base64(&pgm);
         let decoded = String::from_utf8_lossy(&bytes);
@@ -828,7 +866,6 @@ mod tests {
             0,
             600,
             800,
-            2,
             "fast".into(),
         )
         .expect("the refresh must be planned");
@@ -850,7 +887,7 @@ mod tests {
     /// the page each chapter starts on.
     #[test]
     fn the_contents_command_returns_the_table_of_contents() {
-        let entries = contents("golden-doc.md".into(), "md".into(), 600, 800, 2)
+        let entries = contents("golden-doc.md".into(), "md".into(), 600, 800)
             .expect("the golden fixture must have contents");
         assert_eq!(entries.len(), 1, "{entries:?}");
         assert_eq!(entries[0].text, "Golden Fixture");
@@ -882,6 +919,90 @@ mod tests {
         assert_eq!(third.history[0], "/books/two.txt");
 
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The text size really changes the layout: the settings are stored,
+    /// and the layout follows them.
+    #[test]
+    fn the_text_size_changes_the_layout() {
+        let dir = std::env::temp_dir().join("texet-reader-settings-test");
+        let _ = std::fs::remove_dir_all(&dir);
+        let store = dir.join("state");
+
+        let mut state = texet_reader_state::ReaderState::new();
+        state.settings.size = texet_text_layout::settings::TextSize::Huge;
+        texet_reader_state::host::save_file(&store, &state).unwrap();
+
+        let loaded = texet_reader_state::host::load_file(&store);
+        assert_eq!(
+            loaded.settings.size,
+            texet_text_layout::settings::TextSize::Huge
+        );
+        let config = loaded
+            .settings
+            .to_layout_config(texet_eink_raster::font::GLYPH_HEIGHT);
+        assert_eq!(config.body_size_pt, 4);
+        assert_eq!(config.heading_size_pt, 8);
+        // A line must be taller than the glyphs it holds.
+        assert!(config.line_height >= texet_eink_raster::font::GLYPH_HEIGHT * 4);
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A bigger text size really changes the rendered page.
+    ///
+    /// Not the configuration — the *pixels*: at a larger size fewer
+    /// characters fit on a line, so the page holds less text. This is the
+    /// whole point of the setting on a six-hundred-pixel-wide panel.
+    #[test]
+    fn a_bigger_text_size_fits_fewer_characters_on_a_line() {
+        let mut state = texet_reader_state::ReaderState::new();
+
+        let mut render_at = |size: texet_text_layout::settings::TextSize| -> Frame {
+            state.settings.size = size;
+            let settings = state.settings;
+            let doc = load_document_file("golden-doc.md", "md").expect("the fixture must load");
+            let dims = Dimensions::new(600, 800);
+            let paginator = Paginator::new(layout_config(settings));
+            let pages = paginator.paginate(
+                &texet_document_core::DocumentModel::Reflowable(doc),
+                dims,
+                &PreviewMeasurer,
+            );
+            rasterize_page(&pages[0], dims).frame
+        };
+
+        let small = render_at(texet_text_layout::settings::TextSize::Small);
+        let huge = render_at(texet_text_layout::settings::TextSize::Huge);
+        assert_ne!(
+            small.data(),
+            huge.data(),
+            "the two sizes must render differently"
+        );
+
+        // The glyphs are bigger: the same words occupy more of the panel's
+        // width.
+        //
+        // Note that the *page* holds **less** text at the bigger size —
+        // fewer characters fit on a line — so the total ink can be smaller.
+        // The width of the inked area is the honest measure of the size.
+        let inked_width = |frame: &Frame| {
+            let mut widest = 0u32;
+            for x in 0..frame.dims().width {
+                let column_has_ink = (0..frame.dims().height)
+                    .any(|y| frame.get(Point::new(x, y)) == Some(Gray::BLACK));
+                if column_has_ink {
+                    widest = x;
+                }
+            }
+            widest
+        };
+        assert!(
+            inked_width(&huge) > inked_width(&small),
+            "the bigger text must be wider: {} against {}",
+            inked_width(&huge),
+            inked_width(&small)
+        );
     }
 
     /// The base64 encoder produces the standard alphabet's output.

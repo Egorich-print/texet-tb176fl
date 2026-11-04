@@ -33,6 +33,8 @@ fn cell_text(cell: &Cell) -> String {
     text
 }
 
+pub mod settings;
+
 /// Supplies advance widths for text.
 pub trait TextMeasurer {
     /// Width of `text` in pixels at `size_pt`.

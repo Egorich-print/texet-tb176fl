@@ -24,8 +24,8 @@
 		error = '';
 		Promise.all([
 			api.loadDocument(p, f),
-			api.paginate(p, f, 600, 800, 2),
-			api.contents(p, f, 600, 800, 2),
+			api.paginate(p, f, 600, 800),
+			api.contents(p, f, 600, 800),
 			api.readerState(p),
 		])
 			.then(([d, ps, toc, rs]) => {

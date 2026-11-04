@@ -266,6 +266,33 @@ teXet TB-176FL E-Ink reader.
 > The end-to-end proof is a real PNG file in the repository, decoded and
 > drawn on the panel and pinned by a golden frame.
 >
+> **CONTINUATION (2026-11-04, tenth pass).** The reader's
+> **typography** is now the reader's to choose.
+>
+> Mission §11.2 lists the font settings, the text size and the margins
+> among the reader's features, and the interface model has had a SETTINGS
+> screen since the beginning — but nothing let you change any of them. The
+> settings now exist as a model (`crates/text-layout/src/settings.rs`):
+> the text size, the margin and the leading, and the layout they produce.
+>
+> The size is a **whole number of times the bitmap face** — SMALL, NORMAL,
+> LARGE, HUGE — and not a smooth scale, because there is no glyph between
+> one size and the next. That is a property of the display, not a
+> simplification: a reader on a six-hundred-pixel-wide panel is read at
+> arm's length, and the size is the difference between reading and
+> squinting.
+>
+> The settings are **stored**, not just applied, and **every** command lays
+> the page out with them — the preview, the pagination, the contents — so
+> the console shows the book at the size the reader chose, and the choice
+> survives between runs.
+>
+> The test that proved it measures the *pixels*, not the configuration: at
+> a bigger size the same words occupy more of the panel's width. Its first
+> two versions measured the wrong thing — the total ink, which gets
+> *smaller* at a bigger size because less text fits on the page — and one
+> of them read the frame's packed bytes as if a byte were a pixel.
+>
 > **Executor:** MiniMax M3.1 Flash / MiniMax Code, with 8 parallel research
 > subagents on the Heterion Router.
 

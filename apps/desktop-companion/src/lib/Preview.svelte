@@ -20,23 +20,61 @@
 
 	let canvas = $state<HTMLCanvasElement | null>(null);
 
+	/** The reader's text size, as the store holds it. */
+	let textSize = $state('NORMAL');
+	/** The margin around the text, in pixels. */
+	let margin = $state(24);
+	/** The leading between the lines, in pixels. */
+	let leading = $state(4);
+	const TEXT_SIZES = ['SMALL', 'NORMAL', 'LARGE', 'HUGE'];
+
+	/**
+	 * Changes the text size.
+	 *
+	 * The size is stored, not just applied: the reader keeps it between
+	 * runs, and every command — the preview, the pagination, the contents —
+	 * lays the page out with it, so the whole console shows the same book
+	 * at the same size.
+	 */
+	async function setSize(size: string) {
+		textSize = size;
+		const state = await api.setReaderSettings(size, margin, leading);
+		textSize = state.settings.size;
+		margin = state.settings.margin;
+		leading = state.settings.leading;
+	}
+
 	// Re-render whenever the document, page, mode or intent changes.
 	$effect(() => {
 		const p = path;
 		const f = format;
 		const pg = page;
 		const it = intent;
+		// The settings are part of the layout, so a change to them must
+		// re-render the page.
+		const size = textSize;
 		if (!p) return;
 		busy = true;
 		Promise.all([
-			api.renderPagePgm(p, f, pg, WIDTH, HEIGHT, 2),
-			api.simulateRefresh(p, f, pg, WIDTH, HEIGHT, 2, it),
+			api.renderPagePgm(p, f, pg, WIDTH, HEIGHT),
+			api.simulateRefresh(p, f, pg, WIDTH, HEIGHT, it),
 		])
 			.then(([g, r]) => {
 				pgm = g;
 				report = r;
 			})
 			.finally(() => (busy = false));
+	});
+
+	// The stored settings, so the console shows the size the reader chose.
+	$effect(() => {
+		const p = path;
+		if (!p) return;
+		api.readerState(p).then((state) => {
+			textSize = state.settings.size;
+			margin = state.settings.margin;
+			leading = state.settings.leading;
+		});
 	});
 
 	// Draw the current page onto the canvas.
@@ -116,6 +154,15 @@
 			<input type="checkbox" bind:checked={showOverlay} />
 			DIRTY-REGION OVERLAY
 		</label>
+
+		<h2>TEXT SIZE</h2>
+		<div class="segmented">
+			{#each TEXT_SIZES as size (size)}
+				<button class:active={textSize === size} onclick={() => setSize(size)}>
+					{size}
+				</button>
+			{/each}
+		</div>
 
 		<h2>PAGE</h2>
 		<div class="segmented">

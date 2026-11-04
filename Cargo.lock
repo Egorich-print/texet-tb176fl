@@ -3392,6 +3392,9 @@ version = "0.1.0"
 [[package]]
 name = "texet-reader-state"
 version = "0.1.0"
+dependencies = [
+ "texet-text-layout",
+]
 
 [[package]]
 name = "texet-remote-render"

@@ -41,6 +41,8 @@ extern crate alloc;
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 
+use texet_text_layout::settings::{ReaderSettings, TextSize};
+
 /// The most documents the store remembers.
 pub const MAX_DOCUMENTS: usize = 512;
 /// The most bookmarks one document may carry.
@@ -79,6 +81,8 @@ pub struct ReaderState {
     pub documents: Vec<DocumentState>,
     /// The documents that were opened recently, **newest first**.
     pub history: Vec<String>,
+    /// The typographic settings the reader chose.
+    pub settings: ReaderSettings,
 }
 
 impl ReaderState {
@@ -240,6 +244,13 @@ impl ReaderState {
             out.push_str(&escape(path));
             out.push('\n');
         }
+        out.push_str("s ");
+        out.push_str(self.settings.size.title());
+        out.push(' ');
+        out.push_str(&self.settings.margin.to_string());
+        out.push(' ');
+        out.push_str(&self.settings.leading.to_string());
+        out.push('\n');
         out
     }
 
@@ -307,6 +318,28 @@ impl ReaderState {
                         continue;
                     }
                     document.bookmarks.push(Bookmark { page, label });
+                }
+                "s" => {
+                    let (Some(name), Some(margin), Some(leading)) =
+                        (parts.next(), parts.next(), parts.next())
+                    else {
+                        continue;
+                    };
+                    let (Ok(margin), Ok(leading)) = (margin.parse::<u32>(), leading.parse::<u32>())
+                    else {
+                        continue;
+                    };
+                    let Some(size) = TextSize::from_name(name) else {
+                        continue;
+                    };
+                    if margin > 4096 || leading > 4096 {
+                        continue;
+                    }
+                    state.settings = ReaderSettings {
+                        size,
+                        margin,
+                        leading,
+                    };
                 }
                 "h" => {
                     let Some(path) = parts.next() else { continue };
@@ -571,6 +604,35 @@ mod tests {
         }
         let state = ReaderState::from_text(&text);
         assert_eq!(state.documents.len(), MAX_DOCUMENTS);
+    }
+
+    #[test]
+    fn the_settings_survive_a_round_trip() {
+        let mut state = ReaderState::new();
+        state.settings = ReaderSettings {
+            size: TextSize::Large,
+            margin: 40,
+            leading: 8,
+        };
+        let back = ReaderState::from_text(&state.to_text());
+        assert_eq!(back.settings, state.settings);
+    }
+
+    #[test]
+    fn a_settings_line_that_is_not_understood_is_skipped() {
+        let text = "#tb-reader-state 1\ns NONSENSE 10 10\ns HUGE 40 8\n";
+        let state = ReaderState::from_text(text);
+        // The first line was not understood; the second was.
+        assert_eq!(state.settings.size, TextSize::Huge);
+        assert_eq!(state.settings.margin, 40);
+    }
+
+    #[test]
+    fn the_settings_can_be_changed() {
+        let mut state = ReaderState::new();
+        assert_eq!(state.settings.size, TextSize::Normal);
+        state.settings.size = TextSize::Small;
+        assert_eq!(state.settings.size, TextSize::Small);
     }
 
     #[test]

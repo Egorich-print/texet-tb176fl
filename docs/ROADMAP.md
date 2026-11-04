@@ -108,6 +108,14 @@ Legend: **✅** done · **▶** in progress · **○** not started · **🔒** b
 * ✅ **FB2** — the dominant Russian format, and this device's audience is
   likely Russian-speaking: an XML parser with `windows-1251` decoding, nested
   sections and the paragraph/emphasis model → DocumentIR.
+* ✅ **The reader's typography** — `crates/text-layout/src/settings.rs`:
+  the **text size**, the **margin** and the **leading**, and the layout
+  they produce. The text is a bitmap face, so its size is a whole number
+  of times the face — SMALL, NORMAL, LARGE, HUGE — and not a smooth
+  scale; there is no glyph between. The settings live in the reader's
+  store, so they survive between runs, and **every** command lays the page
+  out with them, so the preview, the pagination and the contents all show
+  the book at the same size.
 * ✅ **The reader's memory** — `crates/reader-state`: the **position**,
   the **bookmarks** and the **history**, which is what turns a document
   viewer into a reader. It is its own crate because it is the
