@@ -71,6 +71,15 @@ pub struct BlockSummary {
     pub text: String,
 }
 
+/// One entry of a document's table of contents.
+#[derive(Debug, Serialize)]
+pub struct TocEntrySummary {
+    pub level: u8,
+    pub text: String,
+    /// The page the heading starts on.
+    pub page: Option<u32>,
+}
+
 #[derive(Serialize)]
 pub struct PageSummary {
     pub index: u32,
@@ -312,6 +321,33 @@ fn paginate(
                     text: l.spans.iter().map(|s| s.text.as_str()).collect(),
                 })
                 .collect(),
+        })
+        .collect())
+}
+
+/// The document's table of contents, with the page each chapter starts on.
+///
+/// The pages and the contents come from the same pagination, so they
+/// cannot disagree about where a chapter begins.
+#[command]
+fn contents(
+    path: String,
+    format: String,
+    width: u32,
+    height: u32,
+    scale: u32,
+) -> Result<Vec<TocEntrySummary>, String> {
+    let doc = load_document_file(&path, &format)?;
+    let dims = Dimensions::new(width, height);
+    let paginator = Paginator::new(layout_config(scale));
+    let (_, toc) = paginator.paginate_with_toc(&doc, dims, &PreviewMeasurer);
+    Ok(toc
+        .entries
+        .iter()
+        .map(|entry| TocEntrySummary {
+            level: entry.level,
+            text: entry.text.clone(),
+            page: entry.page,
         })
         .collect())
 }
@@ -575,6 +611,7 @@ pub fn run() {
             list_fixtures,
             load_document,
             paginate,
+            contents,
             render_page_pgm,
             simulate_refresh,
             read_hardware_facts,
@@ -724,6 +761,18 @@ mod tests {
         assert_eq!(milestones.len(), Milestone::ALL.len());
         assert_eq!(milestones[0].name, "BOOT_ENTER");
         assert_eq!(milestones[milestones.len() - 1].name, "UI_READY");
+    }
+
+    /// The contents command returns the document's table of contents, with
+    /// the page each chapter starts on.
+    #[test]
+    fn the_contents_command_returns_the_table_of_contents() {
+        let entries = contents("golden-doc.md".into(), "md".into(), 600, 800, 2)
+            .expect("the golden fixture must have contents");
+        assert_eq!(entries.len(), 1, "{entries:?}");
+        assert_eq!(entries[0].text, "Golden Fixture");
+        assert_eq!(entries[0].level, 1);
+        assert_eq!(entries[0].page, Some(0), "the heading is on the first page");
     }
 
     /// The base64 encoder produces the standard alphabet's output.

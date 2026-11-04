@@ -19,8 +19,9 @@ use alloc::vec;
 use alloc::vec::Vec;
 
 use texet_common::{Dimensions, Rect};
+use texet_document_core::reader::TableOfContents;
 use texet_document_core::{
-    Block, Cell, Document, DocumentModel, DrawOp, FixedContent, RenderedPage, Span,
+    Block, Cell, Document, DocumentModel, DrawOp, FixedContent, RenderedPage, Renderer, Span,
 };
 
 /// The text of a table cell, for measuring how wide its column must be.
@@ -259,12 +260,43 @@ impl Paginator {
         }
     }
 
+    /// Paginates a reflowable document **and returns its table of
+    /// contents**, with the page numbers filled in.
+    ///
+    /// The paginator is the only thing that knows where a heading landed,
+    /// so this is where the table of contents gets its pages. A reader
+    /// shows "chapter 3 — page 41", and the 41 comes from here.
+    pub fn paginate_with_toc(
+        &self,
+        doc: &Document,
+        page_size: Dimensions,
+        measurer: &dyn TextMeasurer,
+    ) -> (Vec<Page>, TableOfContents) {
+        let mut toc = TableOfContents::from_document(doc);
+        let pages = self.paginate_inner(doc, page_size, measurer, Some(&mut toc));
+        (pages, toc)
+    }
+
     /// Paginates a reflowable document.
     pub fn paginate_document(
         &self,
         doc: &Document,
         page_size: Dimensions,
         measurer: &dyn TextMeasurer,
+    ) -> Vec<Page> {
+        self.paginate_inner(doc, page_size, measurer, None)
+    }
+
+    /// The pagination itself.
+    ///
+    /// `toc` is filled in with the page each heading landed on, when the
+    /// caller wants it.
+    fn paginate_inner(
+        &self,
+        doc: &Document,
+        page_size: Dimensions,
+        measurer: &dyn TextMeasurer,
+        mut toc: Option<&mut TableOfContents>,
     ) -> Vec<Page> {
         let column = self.config.column(page_size);
         let mut pages: Vec<Page> = Vec::new();
@@ -281,6 +313,9 @@ impl Paginator {
             });
         }
 
+        // The heading that the next table-of-contents entry belongs to.
+        let mut heading_entry = 0usize;
+
         for block in &doc.blocks {
             match block {
                 Block::Heading {
@@ -293,6 +328,13 @@ impl Paginator {
                         push_page(&mut pages, &mut current_lines, page_index, page_size);
                         y = column.y;
                         page_index += 1;
+                    }
+                    // This heading starts here, so this is its page.
+                    if let Some(toc) = toc.as_deref_mut() {
+                        if let Some(entry) = toc.entries.get_mut(heading_entry) {
+                            entry.page = Some(page_index);
+                        }
+                        heading_entry += 1;
                     }
                     let broken = break_lines(spans, column.width, size, measurer);
                     for line in broken {
@@ -583,6 +625,74 @@ mod tests {
         assert!(pages.last().unwrap().last);
     }
 
+    /// The table of contents carries the page each heading landed on.
+    ///
+    /// The paginator is the only thing that knows where a heading landed,
+    /// so this is where the numbers come from — and they are what a reader
+    /// shows next to a chapter.
+    #[test]
+    fn the_table_of_contents_carries_the_page_numbers() {
+        let mut doc = Document::new();
+        doc.blocks.push(texet_document_core::Block::Heading {
+            level: 1,
+            spans: vec![Span::plain("The first chapter")],
+        });
+        // Enough paragraphs to push the second chapter onto a later page.
+        for index in 0..200 {
+            doc.blocks.push(texet_document_core::Block::Paragraph {
+                spans: vec![Span::plain(format!(
+                    "Filler line {index} of the first chapter."
+                ))],
+            });
+        }
+        doc.blocks.push(texet_document_core::Block::Heading {
+            level: 1,
+            spans: vec![Span::plain("The second chapter")],
+        });
+
+        let p = Paginator::new(LayoutConfig::default());
+        let m = MonospaceMeasurer { advance: 6 };
+        let dims = Dimensions::new(600, 800);
+        let (pages, toc) = p.paginate_with_toc(&doc, dims, &m);
+
+        assert_eq!(toc.entries.len(), 2);
+        assert_eq!(toc.entries[0].text, "The first chapter");
+        assert_eq!(
+            toc.entries[0].page,
+            Some(0),
+            "the first chapter is on page 0"
+        );
+        assert_eq!(
+            toc.entries[1].page,
+            Some(pages.len() as u32 - 1),
+            "the second chapter is on the last page"
+        );
+        assert!(
+            toc.entries[1].page.unwrap() > 0,
+            "the filler pushed the second chapter off the first page"
+        );
+    }
+
+    /// Paginating with a table of contents must not change the pages.
+    #[test]
+    fn the_table_of_contents_does_not_change_the_pages() {
+        let mut doc = Document::new();
+        doc.blocks.push(texet_document_core::Block::Heading {
+            level: 1,
+            spans: vec![Span::plain("A chapter")],
+        });
+        doc.blocks.push(texet_document_core::Block::Paragraph {
+            spans: vec![Span::plain("Some text under the chapter.")],
+        });
+        let p = Paginator::new(LayoutConfig::default());
+        let m = MonospaceMeasurer { advance: 6 };
+        let dims = Dimensions::new(600, 800);
+        let plain = p.paginate_document(&doc, dims, &m);
+        let (with_toc, toc) = p.paginate_with_toc(&doc, dims, &m);
+        assert_eq!(plain, with_toc, "the pages must be the same either way");
+        assert_eq!(toc.entries.len(), 1);
+    }
+
     #[test]
     fn explicit_newline_is_hard_break() {
         let m = MonospaceMeasurer { advance: 6 };
@@ -651,6 +761,37 @@ impl core::fmt::Debug for DocumentRenderer<'_> {
 }
 
 impl<'a> DocumentRenderer<'a> {
+    /// Renders the document **and returns its table of contents**, with the
+    /// page numbers filled in.
+    ///
+    /// This is the renderer's own entry point, and it is the one the device
+    /// would use: a reader wants the pages *and* the contents, and it
+    /// wants them from the same pagination — two paginations could
+    /// disagree.
+    ///
+    /// A fixed-layout document has no headings of its own, so its table of
+    /// contents is empty.
+    pub fn render_with_toc(
+        &self,
+        model: &DocumentModel,
+        page_size: Dimensions,
+    ) -> Result<(Vec<RenderedPage>, TableOfContents), core::convert::Infallible> {
+        match model {
+            DocumentModel::Reflowable(doc) => {
+                let (pages, toc) =
+                    Paginator::new(self.config).paginate_with_toc(doc, page_size, self.measurer);
+                Ok((
+                    pages.iter().map(|p| self.rendered_from_page(p)).collect(),
+                    toc,
+                ))
+            }
+            DocumentModel::Fixed(_) => {
+                let pages = self.render(model, page_size)?;
+                Ok((pages, TableOfContents::default()))
+            }
+        }
+    }
+
     /// Creates a renderer with the default layout and a fixed-advance
     /// measurer.
     pub const fn new(config: LayoutConfig) -> Self {

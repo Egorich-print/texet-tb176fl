@@ -59,6 +59,14 @@ export interface DocumentSummary {
 	blocks: BlockSummary[];
 }
 
+/** One entry of a document's table of contents. */
+export interface TocEntrySummary {
+	level: number;
+	text: string;
+	/** The page the heading starts on. */
+	page: number | null;
+}
+
 export interface LineSummary {
 	y: number;
 	height: number;
@@ -144,6 +152,18 @@ const MOCK_DOCUMENT: DocumentSummary = {
 		{ kind: 'rule', text: '---' },
 	],
 };
+
+/**
+ * The mock's table of contents.
+ *
+ * The native path computes the real one from the real pagination; the
+ * mock only has to show the shape, so that the reader view can be worked
+ * on in a browser.
+ */
+const MOCK_CONTENTS: TocEntrySummary[] = [
+	{ level: 1, text: 'Golden Fixture', page: 0 },
+	{ level: 2, text: 'A paragraph', page: 0 },
+];
 
 const MOCK_PAGES: PageSummary[] = [
 	{
@@ -261,6 +281,17 @@ export const api = {
 			'paginate',
 			{ path, format, width, height, scale },
 			() => MOCK_PAGES,
+		),
+
+	/**
+	 * The document's table of contents, with the page each chapter starts
+	 * on — the same pagination the preview uses.
+	 */
+	contents: (path: string, format: string, width: number, height: number, scale: number) =>
+		invoke<TocEntrySummary[]>(
+			'contents',
+			{ path, format, width, height, scale },
+			() => MOCK_CONTENTS,
 		),
 
 	renderPagePgm: (

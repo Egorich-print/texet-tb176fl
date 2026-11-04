@@ -108,6 +108,14 @@ Legend: **✅** done · **▶** in progress · **○** not started · **🔒** b
 * ✅ **FB2** — the dominant Russian format, and this device's audience is
   likely Russian-speaking: an XML parser with `windows-1251` decoding, nested
   sections and the paragraph/emphasis model → DocumentIR.
+* ✅ **The reader's own structures** — `crates/document-core/src/reader.rs`:
+  a **table of contents** built from the document's headings, with the page
+  each chapter starts on filled in by the paginator (the only thing that
+  knows where a heading landed), and a **case-insensitive search** that
+  works on characters rather than bytes, so it finds a Cyrillic word the
+  way it finds an ASCII one and reports exact byte offsets. Both are
+  exposed: the CLI prints the contents, and the companion's READER view
+  shows them next to the document.
 * ○ CSV, images (PNG/JPEG), HTML, RTF.
 * ○ DOCX / ODT via a zip + XML path; the old binary DOC/XLS formats only if
   there is a reason.

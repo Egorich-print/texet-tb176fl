@@ -28,6 +28,8 @@
 
 extern crate alloc;
 
+pub mod reader;
+
 use alloc::string::String;
 #[cfg(test)]
 use alloc::vec;

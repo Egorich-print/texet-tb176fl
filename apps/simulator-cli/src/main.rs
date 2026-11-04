@@ -21,7 +21,7 @@
 use std::process::ExitCode;
 
 use texet_common::{Dimensions, Gray, Rect};
-use texet_document_core::{DocumentModel, Renderer};
+use texet_document_core::DocumentModel;
 use texet_document_formats::{Format, parse};
 use texet_eink_compositor::Compositor;
 use texet_eink_core::{Frame, PixelFormat, RefreshIntent};
@@ -194,7 +194,9 @@ fn main() -> ExitCode {
     // drawable pages, the executor draws them into the frame. The host and
     // the device must not drift apart.
     let renderer = DocumentRenderer::with_measurer(config, &FontMeasurer);
-    let pages = match renderer.render(&DocumentModel::Reflowable(document), dims) {
+    // The pages and the contents come from the same pagination, so they
+    // cannot disagree about where a chapter starts.
+    let (pages, toc) = match renderer.render_with_toc(&DocumentModel::Reflowable(document), dims) {
         Ok(p) => p,
         Err(e) => {
             eprintln!("tb176fl-sim: render failed: {e}");
@@ -206,6 +208,21 @@ fn main() -> ExitCode {
     println!("format      : {format:?}");
     println!("page size   : {}x{}", dims.width, dims.height);
     println!("pages       : {}", pages.len());
+    if !toc.is_empty() {
+        println!("contents    :");
+        for entry in &toc.entries {
+            let page = match entry.page {
+                Some(page) => format!("page {}", page + 1),
+                None => "page ?".to_string(),
+            };
+            println!(
+                "  {:<4} {} — {}",
+                format!("L{}", entry.level),
+                entry.text,
+                page
+            );
+        }
+    }
 
     if pages.is_empty() {
         return ExitCode::SUCCESS;

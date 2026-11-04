@@ -1,11 +1,12 @@
 <script lang="ts">
-	import { api, type DocumentSummary, type PageSummary } from './api';
+	import { api, type DocumentSummary, type PageSummary, type TocEntrySummary } from './api';
 
 	let { path = $bindable(''), format = $bindable('txt') }: { path?: string; format?: string } =
 		$props();
 
 	let doc = $state<DocumentSummary | null>(null);
 	let pages = $state<PageSummary[]>([]);
+	let contents = $state<TocEntrySummary[]>([]);
 	let page = $state(0);
 	let error = $state<string>('');
 
@@ -14,10 +15,15 @@
 		const f = format;
 		if (!p) return;
 		error = '';
-		Promise.all([api.loadDocument(p, f), api.paginate(p, f, 600, 800, 2)])
-			.then(([d, ps]) => {
+		Promise.all([
+			api.loadDocument(p, f),
+			api.paginate(p, f, 600, 800, 2),
+			api.contents(p, f, 600, 800, 2),
+		])
+			.then(([d, ps, toc]) => {
 				doc = d;
 				pages = ps;
+				contents = toc;
 				if (page >= ps.length) page = 0;
 			})
 			.catch((e) => (error = String(e)));
@@ -38,6 +44,18 @@
 				<span class="k">chars</span><span>{doc.char_count.toLocaleString()}</span>
 				<span class="k">lang</span><span>{doc.language ?? '—'}</span>
 			</div>
+			{#if contents.length}
+				<h3 class="toc-title">CONTENTS</h3>
+				<ul class="toc">
+					{#each contents as entry, i (i)}
+						<li style="padding-left: {(entry.level - 1) * 14}px">
+							<span class="lvl">L{entry.level}</span>
+							<span class="text">{entry.text}</span>
+							<span class="pg">{entry.page === null ? '?' : entry.page + 1}</span>
+						</li>
+					{/each}
+				</ul>
+			{/if}
 			<ul class="blocks">
 				{#each doc.blocks as b, i (i)}
 					<li>
@@ -103,6 +121,45 @@
 	}
 	.k {
 		color: #5d6b7a;
+	}
+	.toc-title {
+		margin: 18px 0 6px;
+		font-size: 11px;
+		letter-spacing: 0.14em;
+		color: #7fa8c0;
+	}
+	.toc {
+		list-style: none;
+		margin: 0;
+		padding: 0;
+		border: 1px solid #24303c;
+	}
+	.toc li {
+		display: flex;
+		gap: 8px;
+		align-items: baseline;
+		padding: 3px 8px;
+		font-size: 12px;
+		border-bottom: 1px solid #1a232c;
+	}
+	.toc li:last-child {
+		border-bottom: 0;
+	}
+	.toc .lvl {
+		color: #3d5a6b;
+		font-size: 10px;
+		min-width: 22px;
+	}
+	.toc .text {
+		flex: 1;
+		color: #c8d4de;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+	.toc .pg {
+		color: #c58b3a;
+		font-size: 11px;
 	}
 	.blocks {
 		list-style: none;

@@ -185,6 +185,23 @@ teXet TB-176FL E-Ink reader.
 > lives on the module rather than on the board (`E-095`) and it decides
 > whether this reader can ever drive the panel for real.
 >
+> **CONTINUATION (2026-11-04, sixth pass).** The reader's own structures
+> exist now: a **table of contents** and a **search**.
+>
+> The table of contents is built from the document's headings, and its
+> **page numbers come from the paginator** — the only thing that knows
+> where a heading actually landed. The pages and the contents therefore
+> come from the *same* pagination and cannot disagree about where a
+> chapter begins, which is why `DocumentRenderer::render_with_toc` exists
+> rather than a second pass over the document. The CLI prints the
+> contents; the companion's READER view shows them beside the document.
+>
+> The search is case-insensitive and works on **characters**, not bytes:
+> it finds "Электронная" as readily as "panel", and the offsets it reports
+> are exact. That is not free — lowercasing the whole string first would
+> shift the byte offsets wherever the case mapping changes the length, so
+> the comparison is per character and the offsets stay true.
+>
 > **Executor:** MiniMax M3.1 Flash / MiniMax Code, with 8 parallel research
 > subagents on the Heterion Router.
 
