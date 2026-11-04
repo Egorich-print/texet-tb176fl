@@ -9,10 +9,65 @@
 > `research/device/TEARDOWN-EVIDENCE.md`; index rows `E-002b`, `E-008b`, `E-029b`,
 > `E-090`–`E-095`.
 
-_Last updated: 2026-10-31, during the MISSION-002 pass._
+_Last updated: 2026-11-04, during the hardware-bring-up session._
 
 This file is the handover point. A new session should be able to continue from
 here **without re-running any research**.
+
+---
+
+## 0. Where the project stands (2026-11-04)
+
+The device is **in hand** — it was disassembled, photographed and (partly)
+opened over USB. That changed three things:
+
+1. **The hardware identity is now settled by evidence, not inference.**
+   SoC **Rockchip RK2906** (`VERIFIED`, top mark) · NAND **Micron 32 Gbit
+   (4 GB) x8 MLC TSOP-48** (`VERIFIED`) · DRAM **WINS 256 MiB DDR3
+   (128M×16, 96-ball)** (`VERIFIED` part, `CORROBORATED` list entry) · Wi-Fi
+   **Realtek RTL8188EUS** on USB (`VERIFIED`) · PCB **IDIG P020 V1.1**
+   (2013-09-16) · console pads `TX/RX/3.3V/GND`.
+   The public **RK2918** tree is the *wrong die*; everything mined from it is
+   now labelled *RK2918-flavoured* and must be re-derived for RK2906.
+
+2. **The factory kernel turned out to be a goldmine**, because its `kernel`
+   partition holds an **uncompressed** payload with the full symbol table and
+   the board-data blob. Recovered since 2026-11-03:
+   * the **SoC pin-function map** (144 pins) — the E-Ink panel sits on 22 GPIO0
+     pins behind an **8-bit parallel bus** (`ebc_sddo0..7` + clock + latch
+     enable + 6 chip-selects), **not SPI** (`research/hardware/RK29-PIN-FUNCTIONS.md`);
+   * the **EBC panel interface** — driver version 1.00, clock from `hclk_lcdc`,
+     a cpufreq notifier, a frame timeout, an ADC **battery guard**, a
+     **TI TPS65185** as the panel PMIC, and a *DSP buffer list* as the
+     host→panel data path (`research/eink/EBC-PANEL-INTERFACE.md`);
+   * a **JPEG2000 codec in the kernel** (encoder *and* decoder) with an
+     E-Ink-specific EBCOT path — the panel path speaks JP2K;
+   * the **board's own resource table** (9 entries) — so the EBC block, the
+     LCDC block, the GPU block and the waveform window are device-verified, and
+     one **9 MiB `win1 buf` window** is still unexplained
+     (`research/hardware/BOARD-DATA-RESOURCES.md`);
+   * the **LUT checksum rule confirmed by disassembly** — and the caveat that
+     only the SPI path checks it, while this board uses the NAND path, so a
+     checksum mismatch is not proof of corruption
+     (`tools/kernel-recover/verify_lut_paths.py`).
+
+3. **A data route to the device exists and is waiting on one physical action.**
+   The book reaches the host over USB as `teXet` (Rockchip VID `0x0BB4`) with a
+   **recovery adbd** (`adb devices` → `0123456789ABCDEF  recovery`). Two traps
+   are measured and must not be rediscovered:
+   * a **USB 2.0 hub breaks the handshake** — plug the book **directly** into
+     the Mac;
+   * the recovery adbd lives only **~10–20 s**; afterwards the USB gadget stays
+     enumerated but the transport dies with `read failed`, so "present on USB"
+     does **not** mean "usable". Only a **physical replug** re-opens the window.
+   `scripts/adb-snapshot.py` is armed for exactly that: it watches the USB tree,
+   fires 40 read-only probes in a single `adb shell`, escalates with `adb root`
+   if the shell is unprivileged, and then hunts the `rkf:v` waveform container
+   in the device's NAND. `scripts/adb-summarize.py` turns the capture into
+   `research/device/adb/SUMMARY.md`.
+
+**The one outstanding action for the owner:** unplug the book's USB cable from
+the Mac and plug it back in. Everything else is automated.
 
 ---
 
