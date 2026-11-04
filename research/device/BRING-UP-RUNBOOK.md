@@ -10,7 +10,30 @@ running system reports it, and the live `/proc` maps of this board.
 
 ---
 
-## 0. TL;DR
+## 0. Current state (measured 2026-11-04)
+
+The USB side is **already correct** — nothing needs replugging for the
+topology:
+
+* the book enumerates on the Mac's **own root hub**, with **no hub in the
+  path**: `AppleT8142USBXHCI@03000000` → `teXet@03100000`, as the Rockchip
+  ADB gadget (`0bb4:0c02`);
+* the Samsung tablet and the FT232R adapter are behind a separate hub
+  (`USB2.0 HUB@00100000`) and are not in the book's path;
+* the host's adb server finds the tablet but **not** the book: `adb devices`
+  lists only the tablet, `adb -s 0123456789ABCDEF get-state` answers
+  *"device not found"*, and the same holds after `adb reconnect` and after
+  killing and restarting the adb server.
+
+So the gadget enumerates and its adbd does not answer — the failure is on
+the **device's** side, and no host-side action reaches it. What is left is
+the one thing only a hand can do: **a real power cycle**, so the factory
+kernel's adbd comes up with its 10–20 second window.
+
+Both collectors are armed and waiting, and both are keyed to the book's own
+serial (`0123456789ABCDEF`), so they will not touch the tablet.
+
+## 0.1 TL;DR
 
 1. **Turn the book fully off** (hold the power button until the screen dies).
 2. **Hold the "enter main menu" button.**

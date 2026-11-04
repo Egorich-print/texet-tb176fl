@@ -4,7 +4,7 @@
 	/**
 	 * The device's own interface, drawn from the same model the firmware
 	 * uses (`crates/ui-model`): the twelve screens, the panels each is made
-	 * of, where they sit on the real 800×600 panel, and which of them may be
+	 * of, where they sit on the real 600×800 panel, and which of them may be
 	 * refreshed on their own.
 	 *
 	 * The touch emulation is the model's hit test, not a re-implementation:
@@ -14,6 +14,8 @@
 	let screen = $state('HOME');
 	let hit = $state<string>('');
 	let showZones = $state(true);
+	/** The touch cursor, in panel coordinates. */
+	let cursor = $state<{ x: number; y: number } | undefined>(undefined);
 
 	const current = $derived(layouts.find((l) => l.screen === screen));
 
@@ -31,12 +33,60 @@
 	}
 
 	function onPanelClick(e: MouseEvent) {
+		// A keyboard activation of the button reports a click with no
+		// pointer position (`detail === 0`); the key handler has already
+		// reported the panel under the cursor, so this one is ignored.
+		if (e.detail === 0) return;
 		const el = e.currentTarget as HTMLElement;
 		const rect = el.getBoundingClientRect();
 		const l = current;
 		if (!l) return;
 		const x = ((e.clientX - rect.left) / rect.width) * l.width;
 		const y = ((e.clientY - rect.top) / rect.height) * l.height;
+		cursor = { x, y };
+		report(x, y);
+	}
+
+	/**
+	 * The keyboard equivalent of the click: the arrow keys move a cursor
+	 * over the panel and Enter reports the panel under it.
+	 *
+	 * The touch emulation must not be mouse-only — the same question ("which
+	 * panel is under this point?") has to be answerable without a pointer,
+	 * and the model's hit test answers it either way.
+	 */
+	function onPanelKey(e: KeyboardEvent) {
+		const l = current;
+		if (!l) return;
+		const step = e.shiftKey ? 1 : 10;
+		let { x, y } = cursor;
+		switch (e.key) {
+			case 'ArrowLeft':
+				x = Math.max(0, x - step);
+				break;
+			case 'ArrowRight':
+				x = Math.min(l.width - 1, x + step);
+				break;
+			case 'ArrowUp':
+				y = Math.max(0, y - step);
+				break;
+			case 'ArrowDown':
+				y = Math.min(l.height - 1, y + step);
+				break;
+			case 'Enter':
+			case ' ':
+				report(x, y);
+				e.preventDefault();
+				return;
+			default:
+				return;
+		}
+		e.preventDefault();
+		cursor = { x, y };
+		report(x, y);
+	}
+
+	function report(x: number, y: number) {
 		const p = panelAt(x, y);
 		hit = p
 			? `${p.panel} @ ${p.x},${p.y} ${p.w}×${p.h} · ${p.zone} · ${p.touchable ? 'TOUCHABLE' : 'STATUS'}`
@@ -48,37 +98,49 @@
 	<div class="panel">
 		<h2>DEVICE INTERFACE <span class="dim">{current ? `${current.width}×${current.height} · 4bpp` : '…'}</span></h2>
 		<div class="screen">
-			<svg
-				viewBox="0 0 {current?.width ?? 800} {current?.height ?? 600}"
-				preserveAspectRatio="xMidYMid meet"
+			<button
+				class="touch"
+				type="button"
 				onclick={onPanelClick}
+				onkeydown={onPanelKey}
+				aria-label="Device interface layout. Arrow keys move the touch cursor, Enter reports the panel under it."
 			>
-				<rect x="0" y="0" width={current?.width ?? 800} height={current?.height ?? 600} fill="#000" />
-				{#each current?.panels ?? [] as p (p.panel + p.x + '-' + p.y)}
-					<rect
-						x={p.x}
-						y={p.y}
-						width={p.w}
-						height={p.h}
-						fill={p.zone === 'Partial' ? '#111a22' : '#151219'}
-						stroke={p.zone === 'Partial' ? '#2f6f8f' : '#5a4260'}
-						stroke-width="2"
-						stroke-dasharray={p.zone === 'Partial' ? '0' : '8 6'}
-					/>
-					<text x={p.x + 12} y={p.y + 26} fill="#7fa8c0" font-size="18" font-family="monospace">
-						{p.panel}
-					</text>
-					{#if showZones}
-						<text x={p.x + 12} y={p.y + 48} fill="#3d5a6b" font-size="14" font-family="monospace">
-							{p.zone.toUpperCase()}{p.touchable ? '' : ' · STATUS'}
+				<svg
+					viewBox="0 0 {current?.width ?? 600} {current?.height ?? 800}"
+					preserveAspectRatio="xMidYMid meet"
+					aria-hidden="true"
+				>
+					<rect x="0" y="0" width={current?.width ?? 600} height={current?.height ?? 800} fill="#000" />
+					{#each current?.panels ?? [] as p (p.panel + p.x + '-' + p.y)}
+						<rect
+							x={p.x}
+							y={p.y}
+							width={p.w}
+							height={p.h}
+							fill={p.zone === 'Partial' ? '#111a22' : '#151219'}
+							stroke={p.zone === 'Partial' ? '#2f6f8f' : '#5a4260'}
+							stroke-width="2"
+							stroke-dasharray={p.zone === 'Partial' ? '0' : '8 6'}
+						/>
+						<text x={p.x + 12} y={p.y + 26} fill="#7fa8c0" font-size="18" font-family="monospace">
+							{p.panel}
 						</text>
+						{#if showZones}
+							<text x={p.x + 12} y={p.y + 48} fill="#3d5a6b" font-size="14" font-family="monospace">
+								{p.zone.toUpperCase()}{p.touchable ? '' : ' · STATUS'}
+							</text>
+						{/if}
+					{/each}
+					{#if cursor}
+						<line x1={cursor.x} y1="0" x2={cursor.x} y2={current?.height ?? 800} stroke="#c58b3a" stroke-width="1" />
+						<line x1="0" y1={cursor.y} x2={current?.width ?? 600} y2={cursor.y} stroke="#c58b3a" stroke-width="1" />
 					{/if}
-				{/each}
-			</svg>
+				</svg>
+			</button>
 		</div>
 		<p class="hint">
-			Click the panel to emulate a touch. The hit test is the model's, not a second implementation of
-			it.
+			Click the panel to emulate a touch — or use the arrow keys and Enter. The hit test is the model's, not
+			a second implementation of it.
 		</p>
 	</div>
 
@@ -149,11 +211,22 @@
 		background: #000;
 		line-height: 0;
 	}
+	.touch {
+		display: block;
+		width: 100%;
+		padding: 0;
+		border: 0;
+		background: #000;
+		cursor: crosshair;
+	}
+	.touch:focus-visible {
+		outline: 2px solid #c58b3a;
+		outline-offset: -2px;
+	}
 	svg {
 		width: 100%;
 		height: auto;
 		display: block;
-		cursor: crosshair;
 	}
 	.segmented {
 		display: flex;

@@ -109,9 +109,16 @@ pub struct MilestoneInfo {
 // --- Helpers ----------------------------------------------------------------
 
 /// Repository root, derived from the crate location at compile time.
+///
+/// The crate lives in `apps/desktop-companion/src-tauri`, so the root is
+/// **three** levels up. Two levels lands in `apps/`, where there are no
+/// fixtures and no research documents — which is exactly what the native
+/// shell found before this was fixed: an empty document list and a blank
+/// preview.
 fn repo_root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
         .parent()
+        .and_then(|p| p.parent())
         .and_then(|p| p.parent())
         .map(|p| p.to_path_buf())
         .unwrap_or_else(|| PathBuf::from("."))
@@ -457,27 +464,58 @@ fn read_hardware_facts() -> Vec<Fact> {
     }
 
     // Facts the research established, with the confidence it assigned.
+    //
+    // These are the *canonical* rows of `research/hardware/HARDWARE-INVENTORY.md`,
+    // and they carry the inventory's own confidence labels. Several of them
+    // were wrong here and have been corrected: the SoC is an **RK2906**
+    // (the teardown read the chip's top mark — `E-002b`), the DRAM is
+    // **256 MiB** (`E-029b`, `E-092`; the RKAF's `size=128` is the SDK
+    // template's value, not this board's), and the E-Ink controller and the
+    // waveform container were recovered from the factory kernel.
     for (k, v, c) in [
         (
             "soc",
-            "Rockchip RK2918 (rk29sdk / machine 2929)",
-            "CORROBORATED",
+            "Rockchip RK2906 (APSB284; rk29sdk / machine 2929)",
+            "VERIFIED",
         ),
         ("cpu", "Single ARM Cortex-A8, ARMv7-A", "CORROBORATED"),
-        ("ram", "128 MB @ 0x60000000", "CORROBORATED"),
+        ("dram.base", "0x60000000", "VERIFIED"),
+        (
+            "dram.size",
+            "256 MiB (WINS VP5TQ2G1635FFP-F9, DDR3)",
+            "VERIFIED",
+        ),
         ("storage", "NAND flash, 10 mtdparts partitions", "VERIFIED"),
         ("console", "ttyS1, 115200 8N1", "VERIFIED"),
-        ("wifi", "RTL8188EU (USB)", "CORROBORATED"),
-        ("touch", "CYTTSP", "CORROBORATED"),
-        ("pmic", "TPS65185", "CORROBORATED"),
+        (
+            "wifi",
+            "Realtek RTL8188EUS (802.11n 1x1, USB 2.0)",
+            "VERIFIED",
+        ),
+        ("touch", "Cypress TrueTouch CYTTSP", "VERIFIED"),
+        ("pmic", "TI TPS65185 (E-Ink power)", "VERIFIED"),
+        ("gpu", "Vivante Galcore GC800", "VERIFIED"),
         (
             "eink.iface",
             "/dev/graphics/fb0 + requestEpdMode ioctl",
             "VERIFIED",
         ),
-        ("eink.controller", "not recovered", "UNKNOWN"),
-        ("mmio.bases", "not recovered from the image", "UNKNOWN"),
-        ("panel.waveform", "format not recovered", "UNKNOWN"),
+        (
+            "eink.controller",
+            "RK29 EBC (EPD): base 0x10114000, IRQ 47",
+            "VERIFIED",
+        ),
+        (
+            "eink.waveform",
+            "rkf:v container at 0x6BE00000 (1 MiB window)",
+            "VERIFIED",
+        ),
+        ("panel.geometry", "600 x 800, portrait, 4 bpp", "VERIFIED"),
+        (
+            "mmio.bases",
+            "EBC verified on the device; the rest are RK29xx-tree values, not confirmed on this board",
+            "PROVISIONAL",
+        ),
     ] {
         out.push(Fact {
             key: k.into(),
@@ -543,4 +581,182 @@ pub fn run() {
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
+}
+
+// --- Tests ------------------------------------------------------------------
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The repository root must be the directory that holds the fixtures and
+    /// the research documents.
+    ///
+    /// It used to be one level too shallow — it landed in `apps/`, where
+    /// there is no `tests/fixtures` — and the native shell showed an empty
+    /// document list and a blank preview while the browser (which serves the
+    /// mock) looked fine. The bug was invisible to the gate, because the
+    /// gate only checks that the crate compiles.
+    #[test]
+    fn the_repository_root_is_the_repository_root() {
+        let root = repo_root();
+        assert!(
+            root.join("tests/fixtures").is_dir(),
+            "{} has no tests/fixtures",
+            root.display()
+        );
+        assert!(
+            root.join("research").is_dir(),
+            "{} has no research directory",
+            root.display()
+        );
+        assert!(
+            root.join("Cargo.toml").is_file(),
+            "{} is not the workspace root",
+            root.display()
+        );
+    }
+
+    /// The fixtures the picker offers must actually be there.
+    #[test]
+    fn the_fixtures_are_found() {
+        let fixtures = list_fixtures();
+        assert!(
+            fixtures.iter().any(|f| f == "golden-doc.md"),
+            "the golden fixture is missing from {fixtures:?}"
+        );
+        for f in &fixtures {
+            assert!(
+                repo_root().join("tests/fixtures").join(f).is_file(),
+                "{f} is listed but does not exist"
+            );
+        }
+    }
+
+    /// A relative path resolves against the fixtures directory.
+    #[test]
+    fn a_relative_document_path_resolves() {
+        let resolved = resolve_document("sample.md");
+        assert!(resolved.is_file(), "{:?} does not exist", resolved);
+    }
+
+    /// The interface's layout is the model's, at the panel's real geometry.
+    #[test]
+    fn the_interface_layout_is_the_models() {
+        let layouts = read_ui_layout();
+        assert_eq!(layouts.len(), 12, "the device has twelve screens");
+        for layout in &layouts {
+            assert_eq!(layout.width, 600, "{} is not 600 wide", layout.screen);
+            assert_eq!(layout.height, 800, "{} is not 800 tall", layout.screen);
+            assert!(!layout.panels.is_empty(), "{} has no panels", layout.screen);
+        }
+    }
+
+    /// The facts the companion shows must agree with the evidence index.
+    ///
+    /// They used to say the SoC was an RK2918 and the DRAM 128 MB — both
+    /// contradicted by the teardown (`E-002b`) and by the DRAM part number
+    /// (`E-092`) — while the browser's mock said otherwise. The two paths
+    /// must not drift.
+    #[test]
+    fn the_facts_agree_with_the_evidence() {
+        let facts = read_hardware_facts();
+        let find = |key: &str| {
+            facts
+                .iter()
+                .find(|f| f.key == key)
+                .unwrap_or_else(|| panic!("{key} is missing from the facts"))
+        };
+        assert!(
+            find("soc").value.contains("RK2906"),
+            "the SoC is an RK2906: {:?}",
+            find("soc").value
+        );
+        assert!(
+            find("dram.size").value.contains("256"),
+            "the DRAM is 256 MiB: {:?}",
+            find("dram.size").value
+        );
+        assert!(
+            !find("soc").value.contains("RK2918"),
+            "RK2918 was rejected — it must not appear as the SoC"
+        );
+    }
+
+    /// A page really is rendered, at the panel's geometry.
+    #[test]
+    fn a_page_is_rendered_at_the_panel_geometry() {
+        let pgm = render_page_pgm("golden-doc.md".into(), "md".into(), 0, 600, 800, 2)
+            .expect("the golden fixture must render");
+        let bytes = decode_base64(&pgm);
+        let decoded = String::from_utf8_lossy(&bytes);
+        assert!(decoded.starts_with("P5"), "not a binary PGM: {decoded:?}");
+        assert!(
+            decoded.contains("600 800"),
+            "the PGM is not 600x800: {decoded:?}"
+        );
+    }
+
+    /// The scheduler really runs, against the simulated panel.
+    #[test]
+    fn the_scheduler_reports_a_decision() {
+        let report = simulate_refresh(
+            "golden-doc.md".into(),
+            "md".into(),
+            0,
+            600,
+            800,
+            2,
+            "fast".into(),
+        )
+        .expect("the refresh must be planned");
+        assert!(report.changed_pixels > 0, "nothing changed");
+        assert!(report.driven_pixels > 0, "nothing was driven");
+        assert!(!report.region.is_empty(), "the plan has no region");
+    }
+
+    /// The boot milestones are the diagnostics crate's own.
+    #[test]
+    fn the_milestones_are_the_crates_own() {
+        let milestones = read_boot_milestones();
+        assert_eq!(milestones.len(), Milestone::ALL.len());
+        assert_eq!(milestones[0].name, "BOOT_ENTER");
+        assert_eq!(milestones[milestones.len() - 1].name, "UI_READY");
+    }
+
+    /// The base64 encoder produces the standard alphabet's output.
+    #[test]
+    fn base64_matches_the_standard_vectors() {
+        // The vectors from RFC 4648 §10.
+        assert_eq!(base64_encode(b""), "");
+        assert_eq!(base64_encode(b"f"), "Zg==");
+        assert_eq!(base64_encode(b"fo"), "Zm8=");
+        assert_eq!(base64_encode(b"foo"), "Zm9v");
+        assert_eq!(base64_encode(b"foob"), "Zm9vYg==");
+        assert_eq!(base64_encode(b"fooba"), "Zm9vYmE=");
+        assert_eq!(base64_encode(b"foobar"), "Zm9vYmFy");
+    }
+
+    /// A base64 decoder, for the tests only.
+    fn decode_base64(text: &str) -> Vec<u8> {
+        let mut out = Vec::new();
+        let mut buffer = 0u32;
+        let mut bits = 0u32;
+        for ch in text.chars() {
+            if ch == '=' || ch.is_whitespace() {
+                continue;
+            }
+            let value = B64
+                .iter()
+                .position(|c| *c as char == ch)
+                .expect("the standard alphabet only") as u32;
+            buffer = (buffer << 6) | value;
+            bits += 6;
+            if bits >= 8 {
+                bits -= 8;
+                out.push((buffer >> bits) as u8);
+            }
+        }
+        out
+    }
 }

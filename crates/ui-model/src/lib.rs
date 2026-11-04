@@ -2,7 +2,7 @@
 //! the layout obeys.
 //!
 //! This crate is the **model**, not the drawing. It knows which panels a
-//! screen is made of, where they sit on an 800×600 panel, and which of them
+//! screen is made of, where they sit on the 600×800 panel, and which of them
 //! may be updated on their own — and it knows nothing about fonts, canvases
 //! or the compositor. That split is the point: the same model can be drawn by
 //! the firmware's renderer, by the host simulator and by the desktop
@@ -42,7 +42,7 @@ pub const PANEL_HEIGHT: u32 = 800;
 
 /// The smallest side a touch target may have.
 ///
-/// A finger on a 800×600 panel, read at arm's length: anything under about
+/// A finger on the 600×800 panel, read at arm's length: anything under about
 /// 8 mm is a miss. The panel is 6.5 inches wide, so 48 pixels is about
 /// 3.9 mm — too small. 64 pixels is about 5.2 mm, which is the lower end of
 /// what a thumb can hit reliably.
@@ -226,7 +226,7 @@ const HEADER_HEIGHT: u32 = 48;
 
 /// Computes a screen's layout for the given panel size.
 ///
-/// The panel is normally the device's own 800×600, but the layout is computed
+/// The panel is normally the device's own 600×800, but the layout is computed
 /// from whatever size it is given, so the host preview and the firmware agree
 /// by construction.
 pub fn layout(screen: Screen, dims: Dimensions) -> Layout {

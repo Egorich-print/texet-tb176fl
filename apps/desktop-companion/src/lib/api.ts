@@ -12,7 +12,13 @@
  * native shell.
  */
 
-export type Confidence = 'VERIFIED' | 'CORROBORATED' | 'INFERRED' | 'HYPOTHESIS' | 'UNKNOWN';
+export type Confidence =
+	| 'VERIFIED'
+	| 'CORROBORATED'
+	| 'INFERRED'
+	| 'HYPOTHESIS'
+	| 'PROVISIONAL'
+	| 'UNKNOWN';
 
 export interface PanelPlacement {
 	panel: string;
@@ -167,15 +173,36 @@ const MOCK_REFRESH: RefreshReport = {
 	stats_partial_refreshes: 1,
 };
 
+/**
+ * The mock facts.
+ *
+ * They are the *canonical* rows of `research/hardware/HARDWARE-INVENTORY.md`,
+ * with the confidence that inventory assigns — the native backend serves the
+ * same rows, so the browser and the native shell cannot drift apart. The
+ * DRAM is 256 MiB (the RKAF's `size=128` is the SDK template's value, not
+ * this board's), and the E-Ink controller and the waveform container were
+ * recovered from the factory kernel.
+ */
 const MOCK_FACTS: Fact[] = [
 	{ key: 'soc', value: 'Rockchip RK2906 (APSB284; rk29sdk / machine 2929)', confidence: 'VERIFIED' },
 	{ key: 'cpu', value: 'Single ARM Cortex-A8, ARMv7-A', confidence: 'CORROBORATED' },
-	{ key: 'ram', value: '128 MB @ 0x60000000', confidence: 'CORROBORATED' },
+	{ key: 'dram.base', value: '0x60000000', confidence: 'VERIFIED' },
+	{ key: 'dram.size', value: '256 MiB (WINS VP5TQ2G1635FFP-F9, DDR3)', confidence: 'VERIFIED' },
 	{ key: 'storage', value: 'NAND flash, 10 mtdparts partitions', confidence: 'VERIFIED' },
 	{ key: 'console', value: 'ttyS1, 115200 8N1', confidence: 'VERIFIED' },
+	{ key: 'wifi', value: 'Realtek RTL8188EUS (802.11n 1x1, USB 2.0)', confidence: 'VERIFIED' },
+	{ key: 'touch', value: 'Cypress TrueTouch CYTTSP', confidence: 'VERIFIED' },
+	{ key: 'pmic', value: 'TI TPS65185 (E-Ink power)', confidence: 'VERIFIED' },
+	{ key: 'gpu', value: 'Vivante Galcore GC800', confidence: 'VERIFIED' },
 	{ key: 'eink.iface', value: '/dev/graphics/fb0 + requestEpdMode ioctl', confidence: 'VERIFIED' },
-	{ key: 'eink.controller', value: 'not recovered', confidence: 'UNKNOWN' },
-	{ key: 'mmio.bases', value: 'not recovered from the image', confidence: 'UNKNOWN' },
+	{ key: 'eink.controller', value: 'RK29 EBC (EPD): base 0x10114000, IRQ 47', confidence: 'VERIFIED' },
+	{ key: 'eink.waveform', value: 'rkf:v container at 0x6BE00000 (1 MiB window)', confidence: 'VERIFIED' },
+	{ key: 'panel.geometry', value: '600 x 800, portrait, 4 bpp', confidence: 'VERIFIED' },
+	{
+		key: 'mmio.bases',
+		value: 'EBC verified on the device; the rest are RK29xx-tree values, not confirmed on this board',
+		confidence: 'PROVISIONAL',
+	},
 ];
 
 const MOCK_MILESTONES: MilestoneInfo[] = [

@@ -10,7 +10,7 @@ version = "0.1.0"
 edition = "2024"
 rust-version = "1.99"
 license = "Apache-2.0 OR MIT"
-description = "Bare-metal ARMv7 kernel for the teXet TB-176FL (Rockchip RK2918)"
+description = "Bare-metal ARMv7 kernel for the teXet TB-176FL (Rockchip RK2906)"
 
 [[bin]]
 name = "tb176fl-kernel"
@@ -34,6 +34,11 @@ qemu = []
 # the UART0 base below is not even the console port.
 # See docs/hardware/HARDWARE-UNKNOWNS.md. Nothing in this feature may be used
 # to drive real hardware until the addresses are confirmed on the device.
+# A legacy name: the board carries a Rockchip **RK2906** (E-002b), not an
+# RK2918. The flag selects the provisional RK29xx board path, whose
+# peripheral addresses come from the public RK2918 tree and are therefore
+# *RK2918-flavoured* — unverified on this board. It stays compile-only and
+# off by default (ADR 0009).
 rk2918 = []
 
 [dependencies]
@@ -53,6 +58,8 @@ texet-text-layout = { path = "../../crates/text-layout", default-features = fals
 # reaches the hardware is the sequence that was verified.
 texet-firmware-drivers = { path = "../drivers", default-features = false }
 texet-platform-rk29 = { path = "../../crates/platform-rk29", default-features = false }
+texet-ui-model = { path = "../../crates/ui-model", default-features = false }
+texet-ui-render = { path = "../../crates/ui-render", default-features = false }
 
 [lints.rust]
 unsafe_code = "deny"

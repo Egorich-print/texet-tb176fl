@@ -1,4 +1,4 @@
-//! Bare-metal kernel for the teXet TB-176FL (Rockchip RK2918).
+//! Bare-metal kernel for the teXet TB-176FL (Rockchip **RK2906**).
 //!
 //! # What this is
 //!
@@ -6,22 +6,24 @@
 //! `.bss`/`.data` initialisation, exception vectors, a panic handler that
 //! produces a diagnosable message, and the boot milestone protocol.
 //!
-//! It deliberately contains **no** hardware driver yet. The reason is
-//! specific to this device: the RK2918 peripheral base addresses could not be
-//! recovered from the factory firmware image (see
-//! `docs/hardware/HARDWARE-UNKNOWNS.md`), and writing drivers against
-//! unverified addresses is exactly the kind of thing that produces a brick
-//! with no explanation. What *can* be verified without the device — the CPU
-//! startup path, the exception model, the memory layout, the milestone
-//! protocol — is verified here under QEMU.
+//! The board's own peripheral base addresses are **not** in this file: the
+//! EBC's are verified against the factory firmware, but the rest come from
+//! the public RK29xx tree, which is *RK2918-flavoured* — the teardown
+//! proved this board carries an **RK2906**, a different die (E-002b). Writing
+//! drivers against unverified addresses is exactly the kind of thing that
+//! produces a brick with no explanation, so those paths stay behind a
+//! compile-only feature (ADR 0009). What *can* be verified without the
+//! device — the CPU startup path, the exception model, the memory layout, the
+//! milestone protocol — is verified here under QEMU.
 //!
 //! # Verification status
 //!
 //! * `qemu-verified` — the whole boot path up to `UI_READY` runs under
 //!   `qemu-system-arm -M versatileab` and is checked by
 //!   `scripts/run-qemu-smoke.sh`.
-//! * `compile-only` — the `rk2918` feature compiles the provisional board
-//!   code but is **not** executed and **not** verified.
+//! * `compile-only` — the `rk2918` feature (a legacy name: the board is an
+//!   RK2906) compiles the provisional board code but is **not** executed and
+//!   **not** verified.
 //! * `hardware-required` — everything that touches the real E-Ink panel, the
 //!   touch controller, Wi-Fi or the NAND flash.
 
@@ -266,7 +268,7 @@ pub extern "C" fn rust_boot_main() -> ! {
     // plans the refresh with the panel's *measured* phase counts, and a real
     // page is rendered with the real rasteriser. On the device the same
     // call drives the EBC.
-    let probe = display::render_and_plan(texet_common::Dimensions::new(32, 32), 20);
+    let probe = display::render_and_plan(display::panel_geometry(), 20);
     boot.mark(
         Milestone::DisplayProbe,
         Some(if probe.measured { "plan=measured" } else { "plan=structural" }),
@@ -327,7 +329,7 @@ pub extern "C" fn rust_boot_main() -> ! {
         }),
     );
     let _page = display::render_text_page(
-        texet_common::Dimensions::new(32, 32),
+        display::panel_geometry(),
         &["teXet TB-176FL", "bare-metal E-Ink reader"],
     );
     boot.mark(Milestone::NetworkProbe, Some("skipped"));

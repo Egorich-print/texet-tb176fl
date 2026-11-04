@@ -17,16 +17,20 @@
 //!   touching hardware. This is what proves the kernel and the driver fit
 //!   together, and it is the code that runs on the board with an MMIO HAL.
 //!
-//! The panel path uses the **panel's real geometry** (800×600, 4 bpp) rather
+//! The panel path uses the **panel's real geometry** (600×800, 4 bpp) rather
 //! than a toy size, so the word count, the packing and the geometry the EBC
-//! is programmed with are the real ones.
+//! is programmed with are the real ones. The simulator path runs at the same
+//! geometry: a smaller frame would clip the interface and the refresh plan
+//! would be about a panel that does not exist.
 use alloc::vec;
 use alloc::vec::Vec;
 
-use texet_common::{Dimensions, Gray, Point, Rect};
+use texet_common::{Dimensions, Gray, Rect};
 use texet_eink_compositor::{Compositor, PanelBackend};
 use texet_eink_core::{Frame, PixelFormat, RefreshIntent, RefreshMode};
 use texet_eink_simulator::{SimulatedPanel, vendor_phase_counts};
+use texet_ui_model::{panel_layout, Screen};
+use texet_ui_render::render;
 use texet_firmware_drivers::{CodeSink, FrameSink, Rk29Panel, WaveformSource};
 use texet_platform_rk29::ebc::{EbcHal, FRAME_START_FLAG, WinDsp, image_address_is_usable};
 use texet_platform_rk29::regs;
@@ -82,14 +86,29 @@ pub struct PanelProbe {
 const PANEL_WIDTH: u32 = 600;
 const PANEL_HEIGHT: u32 = 800;
 
-/// Renders a page and plans one refresh of it.
+/// The panel's geometry, as a [`Dimensions`].
+///
+/// The kernel's display milestones run at the panel's **real** size: a
+/// frame that is smaller than the panel would clip the interface, and the
+/// word count, the drive codes and the refresh plan would all be the ones
+/// of a toy frame rather than the ones the EBC will be driven with.
+pub fn panel_geometry() -> Dimensions {
+    Dimensions::new(PANEL_WIDTH, PANEL_HEIGHT)
+}
+
+/// Renders the interface and plans one refresh of it.
+///
+/// The geometry is the panel's own: the simulator is told about a 600×800
+/// panel, so the ghosting model, the residual image and the refresh plan
+/// are the ones the real panel would see. A smaller frame would exercise
+/// the same code with numbers that mean nothing on this device.
 pub fn render_and_plan(dims: Dimensions, temperature_c: i32) -> DisplayProbe {
     let mut compositor = Compositor::new(SimulatedPanel::new(dims), dims, PixelFormat::Gray4);
     // The panel's real phase counts, for the panel temperature.
     compositor.set_phase_counts(vendor_phase_counts(temperature_c));
     // Draw into the compositor's own framebuffer — the frame the panel is
     // driven from — so the plan has something to report.
-    draw_test_pattern(compositor.frame_mut());
+    draw_interface(compositor.frame_mut());
     compositor.invalidate(Rect::new(0, 0, dims.width, dims.height));
 
     let plan = compositor.plan(RefreshIntent::Quality);
@@ -105,23 +124,17 @@ pub fn render_and_plan(dims: Dimensions, temperature_c: i32) -> DisplayProbe {
     }
 }
 
-/// Draws a test pattern into a frame, so the refresh plan has something to
-/// drive and the panel path has real pixels to publish.
-fn draw_test_pattern(frame: &mut Frame) {
-    let dims = frame.dims();
-    frame.fill(Gray::WHITE);
-    // A black block, so the refresh plan has something to drive.
-    let block = Rect::new(
-        dims.width / 4,
-        dims.height / 4,
-        dims.width / 2,
-        dims.height / 2,
-    );
-    for y in block.y..block.y + block.height {
-        for x in block.x..block.x + block.width {
-            frame.set(Point::new(x, y), Gray::BLACK);
-        }
-    }
+/// Draws the device's own interface into a frame.
+///
+/// This is the vertical slice the mission asks for: the **model** of the
+/// interface (`texet-ui-model`) says which panels the home screen is made of
+/// and where they sit, the **renderer** (`texet-ui-render`) draws them with
+/// the real rasteriser, the compositor plans the update against the panel's
+/// residual image, and the panel driver programs the EBC. Every step of the
+/// chain is the code that will run on the device.
+fn draw_interface(frame: &mut Frame) {
+    let layout = panel_layout(Screen::Home);
+    render(&layout, frame);
 }
 
 /// Drives one refresh through the **real** panel driver, with the EBC mocked.
@@ -175,7 +188,7 @@ pub fn drive_panel(temperature_c: i32) -> PanelProbe {
     );
     let mut compositor = Compositor::new(panel, dims, PixelFormat::Gray4);
     compositor.set_phase_counts(counts);
-    draw_test_pattern(compositor.frame_mut());
+    draw_interface(compositor.frame_mut());
     compositor.invalidate(Rect::new(0, 0, dims.width, dims.height));
 
     // --- the driver's side ----------------------------------------------------
@@ -244,7 +257,7 @@ pub fn drive_panel(temperature_c: i32) -> PanelProbe {
 /// The field *semantics* are still `INFERRED` (see
 /// `research/eink/EBC-REFRESH-SEQUENCE.md` §3); the values below are the
 /// ones the factory's own `ebc_info` carries on this board: the panel's
-/// 800×600 window and the `0x14` timing constant.
+/// 600×800 window and the `0x14` timing constant.
 fn panel_window() -> WinDsp {
     WinDsp {
         control: 0,
@@ -311,6 +324,7 @@ fn is_factory_sequence(writes: &[(u16, u32)], expected_image_address: u32) -> bo
     // The completion write asks for every line.
     writes[13].1 == regs::LINE_COUNT_ALL
 }
+
 
 /// A HAL that records the register writes instead of touching hardware.
 ///

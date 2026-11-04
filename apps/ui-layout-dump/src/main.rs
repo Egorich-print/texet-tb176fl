@@ -5,7 +5,7 @@
 //! uses. Regenerate it after changing the model:
 //!
 //! ```text
-//! cargo run -p texet-ui-model --bin dump-layout \
+//! cargo run -p ui-layout-dump \
 //!     > apps/desktop-companion/src/lib/ui-layout.mock.json
 //! ```
 

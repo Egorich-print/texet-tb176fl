@@ -1,0 +1,15 @@
+[package]
+name = "ui-layout-dump"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+description = "Dumps the teXet TB-176FL interface model as JSON, for the desktop companion's mock"
+
+# This is a **host** tool: it prints JSON for the companion's mock dataset.
+# It lives in its own package rather than inside `texet-ui-model` because
+# that crate is `no_std` — it is firmware code, and the firmware's
+# portability gate checks every target of every crate it lists.
+[dependencies]
+texet-ui-model = { workspace = true }

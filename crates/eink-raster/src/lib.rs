@@ -55,21 +55,30 @@ pub fn rasterize_page(page: &Page, dims: Dimensions, scale: u32) -> RasterPage {
         // The horizontal origin comes from the layout (the column's left
         // edge), not from a constant: the rendered frame must agree with the
         // paginator's geometry.
-        draw_spans(
+        glyphs.extend(draw_spans(
             &mut frame,
             dims,
             &line.spans,
             line.x,
             line.y,
             scale,
-            &mut glyphs,
-        );
+            Gray::BLACK,
+        ));
     }
 
     RasterPage { frame, glyphs }
 }
 
-/// Draws a run of spans at `(x, y)`, collecting the glyph boxes.
+/// The opposite tone — white on black, black on white.
+fn invert(tone: Gray) -> Gray {
+    if tone == Gray::WHITE {
+        Gray::BLACK
+    } else {
+        Gray::WHITE
+    }
+}
+
+/// Draws a run of spans at `(x, y)`, returning the glyph boxes it drew.
 fn draw_spans(
     frame: &mut Frame,
     dims: Dimensions,
@@ -77,8 +86,9 @@ fn draw_spans(
     x: u32,
     y: u32,
     scale: u32,
-    glyphs: &mut Vec<GlyphBox>,
-) {
+    tone: Gray,
+) -> Vec<GlyphBox> {
+    let mut glyphs = Vec::new();
     let mut x = x;
     for span in spans {
         for ch in span.text.chars() {
@@ -94,8 +104,9 @@ fn draw_spans(
                             for sx in 0..scale {
                                 let p = Point::new(px + sx, py + sy);
                                 if p.x < dims.width && p.y < dims.height {
-                                    // Inverted text is white-on-black.
-                                    frame.set(p, if inverted { Gray::WHITE } else { Gray::BLACK });
+                                    // The "bold" glyphs are the inverted
+                                    // ones, so they take the opposite tone.
+                                    frame.set(p, if inverted { invert(tone) } else { tone });
                                 }
                             }
                         }
@@ -110,6 +121,7 @@ fn draw_spans(
             x += adv;
         }
     }
+    glyphs
 }
 
 /// Draws a rendered page's commands into a frame.
@@ -140,7 +152,15 @@ pub fn draw_page(
                 }
             }
             texet_document_core::DrawOp::Text { rect, spans, .. } => {
-                draw_spans(frame, dims, spans, rect.x, rect.y, scale, &mut glyphs);
+                glyphs.extend(draw_spans(
+                    frame,
+                    dims,
+                    spans,
+                    rect.x,
+                    rect.y,
+                    scale,
+                    Gray::BLACK,
+                ));
             }
             texet_document_core::DrawOp::Image {
                 rect,
@@ -167,6 +187,41 @@ pub fn draw_page(
         }
     }
     glyphs
+}
+
+/// Draws a line of text into a frame.
+///
+/// The interface's panels are labelled, and the interface is not a document —
+/// so the text drawing the document renderer uses is exposed on its own.
+/// The glyphs come from the same built-in bitmap font, so a panel label and a
+/// line of a book are drawn identically.
+pub fn draw_text(
+    frame: &mut Frame,
+    dims: Dimensions,
+    text: &str,
+    x: u32,
+    y: u32,
+    scale: u32,
+) -> Vec<GlyphBox> {
+    draw_text_in(frame, dims, text, x, y, scale, Gray::BLACK)
+}
+
+/// Draws a line of text in a given tone.
+///
+/// The interface needs white text on the inverted status bar, and a document
+/// never does — so the tone is a parameter rather than a second drawing
+/// routine.
+pub fn draw_text_in(
+    frame: &mut Frame,
+    dims: Dimensions,
+    text: &str,
+    x: u32,
+    y: u32,
+    scale: u32,
+    tone: Gray,
+) -> Vec<GlyphBox> {
+    let spans = [texet_document_core::Span::plain(text)];
+    draw_spans(frame, dims, &spans, x, y, scale, tone)
 }
 
 /// Renders a frame as a binary PGM (P5) image.

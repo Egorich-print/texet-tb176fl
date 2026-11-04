@@ -15,10 +15,11 @@ members = [
     "crates/streaming-protocol",
     "crates/remote-render",
     "crates/ui-model",
-    "crates/ui-model",
+    "crates/ui-render",
     "crates/platform-rk29",
     "firmware/drivers",
     "apps/simulator-cli",
+    "apps/ui-layout-dump",
     "apps/desktop-companion/src-tauri",
 ]
 # The bare-metal kernel is NOT part of the default host build: `cargo build`
@@ -39,6 +40,8 @@ default-members = [
     "crates/network-core",
     "crates/streaming-protocol",
     "crates/remote-render",
+    "crates/ui-model",
+    "crates/ui-render",
     "crates/platform-rk29",
     "firmware/drivers",
     "apps/simulator-cli",
@@ -71,6 +74,7 @@ texet-network-core = { path = "crates/network-core", default-features = false }
 streaming-protocol = { path = "crates/streaming-protocol", default-features = false }
 texet-platform-rk29 = { path = "crates/platform-rk29", default-features = false }
 texet-ui-model = { path = "crates/ui-model", default-features = false }
+texet-ui-render = { path = "crates/ui-render", default-features = false }
 texet-firmware-drivers = { path = "firmware/drivers", default-features = false }
 
 [profile.release]

@@ -48,8 +48,36 @@ teXet TB-176FL E-Ink reader.
 >
 > ```
 > panel: 14 writes seq=factory offs=04,20,2c,30,34,38,40,44,48,4c,08,24,28,50
-> panel: geometry=800x600 words=120000 irq=0x00000010 img=ok codes=1200000/10ph
+> panel: geometry=600x800 words=120000 irq=0x00000010 img=ok codes=1200000/10ph
 > ```
+
+> **CONTINUATION (2026-11-04, second pass).** The work continued again, and
+> this time it was the *product code* that was wrong rather than the
+> research: the kernel had been crashing in the allocator, the companion's
+> native shell had never been launched at all, and three facts the console
+> showed contradicted the evidence index. Four findings:
+>
+> | # | Finding | How it was found | Effect |
+> |---|---|---|---|
+> | 7 | **`DirtyRegions::add` allocated a fresh vector for every insert.** Inserting *n* rectangles allocated *n* vectors of growing size, so the last insert alone wanted *n* rectangles' worth of memory and the whole sequence wanted the sum of them — quadratic in *memory* as well as in time. On the kernel's bump allocator, where nothing is ever freed, that is fatal | the kernel panicked at `alloc.rs:665`; the heap's high-water mark was instrumented and the crash localised to `Compositor::plan` | the merge is now done **in place**: the same result, no copy, no allocation |
+> | 8 | **`diff_regions` was quadratic as well.** It found the runs of changed pixels per scanline and added each one to the region set, rescanning the set every time. A 600×800 screen with the interface on it has **2 830 runs** | the same instrumentation; the run count was measured on the real home screen | the runs are now **banded**: a run that continues onto the next scanline with the same span becomes one taller rectangle. The home screen's 2 830 runs are now **202 bands**, and the changed-pixel count is **unchanged** (39 708) because the banding is exact — the union of the bands is the same set of pixels |
+> | 9 | The **simulator milestone rendered the 600×800 interface into a 32×32 frame** — clipped to nothing — and the kernel's heap comment still carried the old 800×600 reading and a 54-phase estimate | reading the kernel's display path | both milestones now run at the panel's **real** geometry; the whole boot uses **5 086 984 bytes** of the 16 MiB heap |
+> | 10 | The **Tauri native shell had never been launched**: `src-tauri/src/` had **no binary target** at all (only a library), the bundle identifier carried a space (`com.texet.desktop companion`), and the configuration had no `devUrl`. With those fixed, the shell opened — and then a second bug surfaced that the gate could not see: `repo_root()` climbed two levels out of `src-tauri` and landed in `apps/`, where there is no `tests/fixtures` and no `research/`, so the native shell offered **no documents** and drew a blank panel while the browser (which serves the mock) looked fine | launching the shell, and reading its own output | the path resolution is pinned by a test; the native shell now renders a real page through the real paginator, rasteriser and scheduler (`Partial` waveform, region `354x186+8+8`, 3 772 changed pixels, 65 844 driven) |
+>
+> The same pass found three **stale facts** in the native backend that
+> contradicted the evidence index — the SoC was named **RK2918** (rejected:
+> the teardown read RK2906, `E-002b`), the DRAM was given as **128 MB** (it
+> is **256 MiB**, `E-092`), and the E-Ink controller and the waveform
+> container were still listed as "not recovered" (both were recovered from
+> the factory kernel). The browser's mock already carried the corrected SoC;
+> both paths now carry the same rows, and a test keeps them there.
+>
+> **The lesson worth keeping:** every one of these four was invisible to the
+> gate, because the gate checks that the code *compiles* and that the
+> *tests* pass — and the crash was in a path the emulator never took, the
+> shell was never launched, and the facts were plain strings. A green gate
+> is not the same as a working system; the things that were wrong here were
+> wrong **between** the checks.
 >
 > **Executor:** MiniMax M3.1 Flash / MiniMax Code, with 8 parallel research
 > subagents on the Heterion Router.

@@ -15,6 +15,7 @@ depend on this app.
 |---|---|---|
 | **E-Ink preview** | The simulated 600×800 panel, rendered by the real rasteriser; grayscale / threshold / dithered views; a dirty-region overlay of the area the scheduler would drive; the scheduler's mode, waveform, region, changed-pixel count and estimated cost for each refresh intent. | `texet-eink-raster`, `texet-eink-compositor`, `texet-eink-simulator` |
 | **Reader** | The parsed DocumentIR (block kinds and text) and the paginated page list, with page navigation. | `texet-document-formats`, `texet-text-layout` |
+| **Interface** | The device's own twelve screens, their panels, where they sit on the 600×800 panel and which may take a partial update — plus a touch emulation that asks the *model* which panel is under the point. | `texet-ui-model` |
 | **System** | The hardware facts with their confidence labels, read from the research documents and the factory parameter block — real data, not hard-coded strings. | `research/hardware/`, `research/factory-firmware/extracted/parameter.txt` |
 | **Boot** | The boot milestone sequence, rendered from the same `texet-diagnostics` crate the kernel uses, so the list cannot drift. | `texet-diagnostics` |
 
@@ -30,10 +31,17 @@ pnpm install
 pnpm build
 pnpm dev
 
-# Native shell (Tauri v2)
-cd src-tauri
-cargo run
+# Native shell (Tauri v2) — the real backend, not the mock.
+# Needs the Tauri CLI: `cargo install tauri-cli --version '^2'`
+pnpm tauri:dev          # == cargo tauri dev
+pnpm tauri:build        # == cargo tauri build  (produces the .app bundle)
 ```
+
+`cargo tauri dev` starts the Vite dev server on **port 1420** (fixed, because
+the shell's `devUrl` points at it) and then launches the native window. The
+window's status bar reads `BACKEND: LIVE` when the native backend answered
+and `BACKEND: MOCK` when it did not — so which path is running is visible
+without reading the logs.
 
 Backend checks from the repository root:
 
@@ -59,10 +67,32 @@ backend: values shown under `BACKEND: MOCK` are samples, not measurements.
 
 | Check | Command | Result |
 |---|---|---|
-| Frontend build | `pnpm build` | **pass** — 118 modules, `dist/` produced |
+| Frontend build | `pnpm build` | **pass** — 121 modules, `dist/` produced |
 | Backend compiles | `cargo check -p desktop-companion` | **pass** |
-| Backend commands exercised | — | **not verified** — the Tauri runtime was not launched in this environment |
-| Native shell on macOS | `cargo run` (in `src-tauri`) | **not verified** — no display session was available |
+| Backend commands exercised | `cargo test -p desktop-companion` | **pass** — 9 tests: the repository root, the fixtures, a rendered page at 600×800, the scheduler's decision, the interface's twelve screens, the facts against the evidence index, the milestones, the base64 vectors |
+| Native shell on macOS | `cargo tauri dev` | **pass** — launched and screenshotted: the window opens, the header reads `BACKEND: LIVE` / `TARGET: ROCKCHIP RK2906` / `HARDWARE: NOT RUN`, and the preview draws a real page (the golden fixture) through the real paginator, rasteriser and scheduler — `Partial` waveform, region `354x186+8+8`, 3 772 changed pixels, 65 844 driven |
+
+### What the native launch found
+
+The native shell had **never been launched** before this: `src-tauri/src/`
+had no binary target at all (only a library), the bundle identifier carried
+a space (`com.texet.desktop companion`), and the configuration had no
+`devUrl`. All three are fixed, and `src-tauri/src/main.rs` now exists.
+
+With the shell running, a second bug surfaced that the gate could not see:
+`repo_root()` climbed two levels out of `src-tauri` and landed in `apps/`,
+where there is no `tests/fixtures` and no `research/`. The native shell
+therefore offered **no documents** and drew a blank panel, while the browser
+— which serves the mock — looked fine. The path resolution is now pinned by
+a test (`the_repository_root_is_the_repository_root`).
+
+The same pass found three **stale facts** in the native backend that
+contradicted the evidence index: the SoC was named RK2918 (rejected — the
+teardown read RK2906, `E-002b`), the DRAM was given as 128 MB (it is
+256 MiB, `E-092`), and the E-Ink controller and the waveform container were
+still listed as "not recovered" (both were recovered from the factory
+kernel). The browser's mock already carried the corrected SoC; both paths
+now carry the same rows, and a test keeps them there.
 
 The commands are real and they call the real domain crates:
 `list_fixtures`, `load_document`, `paginate`, `render_page_pgm`,
@@ -85,7 +115,9 @@ apps/desktop-companion/
 │       ├── SystemInfo.svelte hardware facts with confidence
 │       └── BootDiag.svelte   milestone timeline
 ├── src-tauri/
-│   └── src/lib.rs            the commands (thin adapters over the crates)
+│   └── src/
+│       ├── lib.rs            the commands (thin adapters over the crates)
+│       └── main.rs           the native shell's entry point
 └── package.json
 ```
 

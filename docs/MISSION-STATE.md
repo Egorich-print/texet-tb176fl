@@ -205,7 +205,7 @@ model (`crates/ui-model`) now backs a fifth view, **INTERFACE**:
 * a **touch emulation** whose hit test is the model's own, so the companion
   cannot disagree with the firmware about what is under the finger;
 * the companion's fallback mock is **generated from the model**
-  (`cargo run -p texet-ui-model --bin dump-layout`), so the two cannot drift.
+  (`cargo run -p ui-layout-dump`), so the two cannot drift.
 
 ### ✅ 2026-11-04 — M5: the remote-render pair that actually moves tiles
 >
@@ -352,7 +352,10 @@ from the teardown are listed with closing methods in
 ## 2. The single most important correction
 
 The mission was briefed around an **Allwinner A13 (sun5i)**. The factory
-firmware says **Rockchip RK2918** (`rk29sdk` / machine `2929`, `mtdparts=rk29xxnand`).
+firmware says **Rockchip RK2918** (`rk29sdk` / machine `2929`, `mtdparts=rk29xxnand`) —
+but that is the *firmware's* name for the family, and the teardown later read
+the chip's own top mark: the part is a **Rockchip RK2906** (`E-002b`). The two
+are different dies.
 
 Everything downstream was re-based on that: the flash protocol is Rockchip
 MASKROM/LOADER, not Allwinner FEL; the kernel is Linux 2.6.32.27 on ARMv7-A;
@@ -667,7 +670,7 @@ See `docs/adr/` for the full set. The load-bearing ones:
 * Two document models (reflowable IR, fixed layout) instead of one universal IR.
 * Boot diagnostics never allocate.
 * Tauri/Svelte is a development console, never the product UI.
-* No RK2918 MMIO address is written until it is confirmed on the device.
+* No MMIO address that came from the public RK2918 tree is written until it is confirmed on the device (ADR 0009; the board is an **RK2906**, a different die).
 * Goose stays an isolated experiment.
 
 ---
@@ -677,13 +680,17 @@ See `docs/adr/` for the full set. The load-bearing ones:
 | Gate | Command | Result |
 |---|---|---|
 | Host build | `cargo build` | pass, no warnings |
-| Host tests | `cargo test --workspace` | **79 passed, 0 failed** (2026-10-31, MISSION-002) |
+| Host tests | `cargo test --workspace` | **188 passed, 0 failed, 1 ignored** (2026-11-04) |
 | Kernel build | `cd firmware/kernel && cargo build --release --target armv7a-none-eabihf` | pass, 80 024-byte ARM ELF |
 | Firmware portability | `scripts/check-firmware-portability.sh` | **PASS** — all firmware crates (incl. `texet-platform-rk29`) + kernel build `no_std` for ARMv7-A |
 | QEMU smoke | `scripts/run-qemu-smoke.sh` | **PASS**, 12/12 milestones in order |
 | Simulator CLI | `cargo run -p simulator-cli -- tests/fixtures/sample.md --ascii` | renders |
 | Firmware extract | `tools/firmware-extract/extract_firmware.py` | 2 kernels, 2 ramdisks, 2 cpio, 232 ELF |
-| Companion | `pnpm build` + `cargo check -p desktop-companion` | both pass |
+| Companion frontend | `pnpm build` | pass — 121 modules |
+| Companion backend | `cargo check -p desktop-companion` | pass |
+| Companion backend behaviour | `cargo test -p desktop-companion` | **9 passed, 0 failed** — the repository root, the fixtures, a page rendered at 600×800, the scheduler's decision, the interface's twelve screens, the facts against the evidence index, the milestones, the base64 vectors |
+| Companion **native shell** | `cargo tauri dev` | **launched and screenshotted** — `BACKEND: LIVE`, `TARGET: ROCKCHIP RK2906`, `HARDWARE: NOT RUN`; the preview draws a real page through the real paginator, rasteriser and scheduler (`Partial`, region `354x186+8+8`, 3 772 changed px, 65 844 driven) |
+| Kernel heap | the boot trace's own line | **5 086 984 bytes** of the 16 MiB bump heap for the whole boot |
 
 ---
 

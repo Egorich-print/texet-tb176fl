@@ -165,8 +165,20 @@ in the preview are approximate.
 
 Tauri v2 + Svelte 5 (runes) + TypeScript. It is a development console: it
 calls the same domain crates as the firmware and must never be imported by
-firmware code. Whether it can actually start on this machine depends on
-Tauri's system dependencies (WebKit); see
+firmware code.
+
+The **native shell runs** — it was launched and screenshotted on 2026-11-04
+(`BACKEND: LIVE`, the 600×800 preview drawing a real page through the real
+paginator, rasteriser and scheduler). Getting there took fixing three
+things that had never been exercised: there was no binary target at all, the
+bundle identifier carried a space, and the backend resolved the repository
+root one directory too high, so the native shell offered no documents and
+drew a blank panel while the browser (which serves the mock) looked fine.
+That last one is now pinned by a test.
+
+What is *still* unverified is the console's own behaviour on hardware: it
+simulates the panel, so every timing it reports is the scheduler's
+placeholder policy, not the panel's. See
 `apps/desktop-companion/README.md` for the exact state.
 
 ---

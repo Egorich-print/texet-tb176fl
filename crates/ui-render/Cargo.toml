@@ -1,0 +1,18 @@
+[package]
+name = "texet-ui-render"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+description = "Drawing the teXet TB-176FL on-device interface onto an E-Ink frame"
+
+[dependencies]
+texet-common = { workspace = true }
+texet-eink-core = { workspace = true }
+texet-eink-raster = { workspace = true }
+texet-ui-model = { workspace = true }
+
+[lints.rust]
+unsafe_code = "forbid"
+missing_debug_implementations = "warn"

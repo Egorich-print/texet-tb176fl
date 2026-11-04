@@ -35,6 +35,8 @@ FIRMWARE_CRATES=(
     streaming-protocol
     texet-platform-rk29
     texet-firmware-drivers
+    texet-ui-model
+    texet-ui-render
 )
 
 echo "==> Building ${#FIRMWARE_CRATES[@]} firmware crates for ${TARGET} (no_std)"

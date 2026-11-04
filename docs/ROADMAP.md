@@ -113,8 +113,15 @@ Legend: **✅** done · **▶** in progress · **○** not started · **🔒** b
   switcher **re-renders live** — the preview's `$effect` re-runs on any
   change of the document, the page, the pixel mode or the refresh intent, and
   re-asks the backend for both the page and the refresh report.
-* ▶ Verify the native shell launches on macOS (the frontend build and the
-  backend compile are verified; the Tauri runtime was not launched).
+* ✅ **The native shell launches on macOS** — launched and screenshotted on
+  2026-11-04: `BACKEND: LIVE`, `TARGET: ROCKCHIP RK2906`, `HARDWARE: NOT
+  RUN`, and the 600×800 preview drawing a real page through the real
+  paginator, rasteriser and scheduler (`Partial`, region `354x186+8+8`,
+  3 772 changed px, 65 844 driven). Getting there meant adding the missing
+  binary target, fixing the bundle identifier, adding the dev URL — and
+  fixing the backend's repository-root resolution, which had left the native
+  shell with no documents and a blank panel while the browser looked fine.
+  The backend's behaviour is now covered by tests (9 of them).
 * ✅ **The on-device UI's architecture** — `crates/ui-model`: the twelve
   screens the mission lists, the panels each is made of, where they sit on
   the real 600×800 portrait panel, and which of them may be refreshed on
@@ -129,7 +136,7 @@ Legend: **✅** done · **▶** in progress · **○** not started · **🔒** b
   update is possible, dashed = the panel belongs to the whole screen), and a
   **touch emulation** whose hit test is the model's own. The companion's
   fallback mock is *generated* from the model
-  (`cargo run -p texet-ui-model --bin dump-layout`), so it cannot drift.
+  (`cargo run -p ui-layout-dump`), so it cannot drift.
 * 🔒 On-device UI validation.
 
 ## M7 — Goose experiment · ✅ done

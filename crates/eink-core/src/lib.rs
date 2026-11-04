@@ -293,21 +293,36 @@ impl DirtyRegions {
     /// Merging is deliberate: the panel receives one waveform application over
     /// a region, and overlapping rectangles would cause the controller to apply
     /// the waveform twice in the overlap.
+    ///
+    /// The merge happens **in place**. It used to build a fresh vector for
+    /// every insert, which made the set quadratic in *memory* as well as in
+    /// time: inserting `n` rectangles allocated `n` vectors of growing size,
+    /// so the last insert alone wanted `n` rectangles' worth of memory and
+    /// the whole sequence wanted the sum of them. On the host that is
+    /// merely wasteful; on the kernel's bump allocator — where nothing is
+    /// ever freed — it is fatal, and a 600×800 screen with a user interface
+    /// on it is enough to exhaust a sixteen-megabyte heap.
     pub fn add(&mut self, r: Rect) {
         if r.is_empty() {
             return;
         }
         let mut merged = r;
-        let mut out: Vec<Rect> = Vec::with_capacity(self.rects.len());
-        for existing in self.rects.drain(..) {
+        // The rectangles that do not intersect `merged` keep their place and
+        // their order; the ones that do are folded into `merged`, which is
+        // then appended. This is the same result the copy-and-rebuild
+        // produced, without the copy.
+        let mut kept = 0usize;
+        for index in 0..self.rects.len() {
+            let existing = self.rects[index];
             if existing.intersects(&merged) {
                 merged = merged.union(&existing);
             } else {
-                out.push(existing);
+                self.rects[kept] = existing;
+                kept += 1;
             }
         }
-        out.push(merged);
-        self.rects = out;
+        self.rects.truncate(kept);
+        self.rects.push(merged);
     }
 
     pub fn union_with(&mut self, other: &DirtyRegions) {
@@ -1033,34 +1048,109 @@ impl RefreshScheduler {
 }
 
 /// Computes the regions in which `desired` differs from `panel`.
+///
+/// The result covers **exactly** the pixels that differ: the union of the
+/// rectangles is the set of changed pixels, pixel for pixel, so
+/// [`DirtyRegions::area`] is the number of changed pixels.
+///
+/// # How the rectangles are built
+///
+/// The obvious implementation finds the runs of changed pixels on each
+/// scanline and adds each run to the region set as it goes. That is
+/// quadratic twice over: the set is rescanned for every run, and the merge
+/// had to rebuild the set to insert into it. A 600×800 screen with a user
+/// interface on it has a few thousand runs — enough that the insert path
+/// alone wanted tens of megabytes, which is fatal on the kernel's bump
+/// allocator, where nothing is ever freed.
+///
+/// So the runs are banded instead. A run that continues onto the next
+/// scanline **with the same span** becomes one taller rectangle; anything
+/// else starts a new band. The banding is exact — a band covers the same
+/// pixels the runs did, and nothing else — so the changed-pixel count is
+/// the same, while the number of rectangles falls by orders of magnitude.
 pub fn diff_regions(panel: &PanelState, desired: &Frame) -> DirtyRegions {
-    let mut out = DirtyRegions::new();
-    // Coalesce per scanline to keep the region count small: a text change
-    // typically affects a handful of contiguous runs per line.
-    let mut run_start: Option<u32> = None;
-    for y in 0..desired.dims().height {
-        let mut run = None;
-        for x in 0..desired.dims().width {
+    let dims = desired.dims();
+    // The bands that are still open: the runs of the previous scanline, each
+    // with the rectangle it has grown into.
+    let mut open: Vec<Band> = Vec::new();
+    let mut next: Vec<Band> = Vec::new();
+    let mut closed: Vec<Rect> = Vec::new();
+    // The runs of the scanline being looked at. The buffer is reused, so a
+    // screen of any size costs one allocation, not one per scanline.
+    let mut runs: Vec<(u32, u32)> = Vec::new();
+
+    for y in 0..dims.height {
+        runs.clear();
+        let mut run_start: Option<u32> = None;
+        for x in 0..dims.width {
             let p = Point::new(x, y);
             let a = panel.pixel(p).unwrap_or(Gray::WHITE);
             let b = desired.get(p).unwrap_or(Gray::WHITE);
-            let differs = a != b;
-            match (run, differs) {
-                (None, true) => run = Some(x),
+            match (run_start, a != b) {
+                (None, true) => run_start = Some(x),
                 (Some(s), false) => {
-                    out.add(Rect::from_edges(s, y, x, y + 1));
-                    run = None;
+                    runs.push((s, x));
+                    run_start = None;
                 }
                 _ => {}
             }
         }
-        if let Some(s) = run {
-            out.add(Rect::from_edges(s, y, desired.dims().width, y + 1));
+        if let Some(s) = run_start {
+            runs.push((s, dims.width));
         }
-        let _ = &mut run_start;
-        run_start = None;
+
+        // Continue the bands the runs belong to, and open new ones for the
+        // runs that start here.
+        next.clear();
+        for &(run_start, run_end) in runs.iter() {
+            let mut continued = false;
+            for band in open.iter_mut() {
+                if band.start == run_start && band.end == run_end {
+                    band.rect.height += 1;
+                    next.push(*band);
+                    continued = true;
+                    break;
+                }
+            }
+            if !continued {
+                next.push(Band {
+                    start: run_start,
+                    end: run_end,
+                    rect: Rect::from_edges(run_start, y, run_end, y + 1),
+                });
+            }
+        }
+        // A band that did not continue is finished.
+        for band in open.iter() {
+            if !next
+                .iter()
+                .any(|b| b.start == band.start && b.end == band.end)
+            {
+                closed.push(band.rect);
+            }
+        }
+        core::mem::swap(&mut open, &mut next);
     }
-    out
+    for band in open.iter() {
+        closed.push(band.rect);
+    }
+
+    // The bands are disjoint by construction: two runs on one scanline are
+    // separated by at least one pixel, and runs on different scanlines are
+    // on different rows. So the set needs no merging.
+    DirtyRegions { rects: closed }
+}
+
+/// A run of changed pixels on one scanline, and the rectangle it has grown
+/// into as it continues onto the scanlines below.
+#[derive(Debug, Clone, Copy)]
+struct Band {
+    /// The run's first column.
+    start: u32,
+    /// The run's first column *after* it — one past the last.
+    end: u32,
+    /// The rectangle the band covers so far.
+    rect: Rect,
 }
 
 #[cfg(test)]
@@ -1322,6 +1412,74 @@ mod tests {
         f.fill_rect(Rect::new(10, 10, 5, 5), Gray::BLACK);
         let d = diff_regions(&p, &f);
         assert_eq!(d.area(), 25);
+    }
+
+    #[test]
+    fn diff_bands_a_run_that_continues_downwards() {
+        // The same span on two scanlines is one band, not two rectangles.
+        let p = panel();
+        let mut f = Frame::new(Dimensions::new(600, 800), PixelFormat::Gray4);
+        f.fill(Gray::WHITE);
+        f.fill_rect(Rect::new(10, 10, 5, 2), Gray::BLACK);
+        let d = diff_regions(&p, &f);
+        assert_eq!(d.len(), 1, "the two scanlines are one band");
+        assert_eq!(d.area(), 10, "the band's area is the changed pixels");
+        assert_eq!(d.bounds(), Rect::new(10, 10, 5, 2));
+    }
+
+    #[test]
+    fn diff_area_is_exactly_the_number_of_changed_pixels() {
+        // A scattered pattern: every kind of run, single pixels, horizontal
+        // runs, vertical runs and blocks. The area must be the exact count
+        // of the pixels that differ — the banding must not invent any.
+        let p = panel();
+        let mut f = Frame::new(Dimensions::new(64, 48), PixelFormat::Gray4);
+        f.fill(Gray::WHITE);
+        let mut seed = 0x1234_5678u32;
+        for _ in 0..200 {
+            seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12_345);
+            let x = seed % 60;
+            seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12_345);
+            let y = seed % 44;
+            seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12_345);
+            let w = (seed % 5) + 1;
+            seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12_345);
+            let h = (seed % 4) + 1;
+            f.fill_rect(Rect::new(x, y, w, h), Gray::BLACK);
+        }
+        // The expected count is the number of *distinct* changed pixels —
+        // the rectangles above overlap each other, so the sum of their
+        // areas would count some pixels twice.
+        let mut expected = 0u64;
+        for y in 0..48u32 {
+            for x in 0..64u32 {
+                if f.get(Point::new(x, y)) != Some(Gray::WHITE) {
+                    expected += 1;
+                }
+            }
+        }
+        let d = diff_regions(&p, &f);
+        assert_eq!(d.area(), expected, "the area is the changed pixels");
+        // The regions must not overlap: an overlapping pair would make the
+        // area count a pixel twice.
+        for (index, a) in d.rects().iter().enumerate() {
+            for b in d.rects()[index + 1..].iter() {
+                assert!(!a.intersects(b), "{a:?} overlaps {b:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn dirty_regions_add_keeps_the_non_overlapping_order() {
+        let mut d = DirtyRegions::new();
+        d.add(Rect::new(0, 0, 10, 10));
+        d.add(Rect::new(100, 100, 5, 5));
+        d.add(Rect::new(5, 5, 10, 10));
+        // The two that do not overlap keep their order; the merged one is
+        // appended.
+        assert_eq!(d.len(), 2);
+        assert_eq!(d.rects()[0], Rect::new(100, 100, 5, 5));
+        assert_eq!(d.rects()[1], Rect::new(0, 0, 15, 15));
     }
 
     #[test]
