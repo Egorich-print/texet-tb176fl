@@ -23,12 +23,32 @@ topology:
 * the host's adb server finds the tablet but **not** the book: `adb devices`
   lists only the tablet, `adb -s 0123456789ABCDEF get-state` answers
   *"device not found"*, and the same holds after `adb reconnect` and after
-  killing and restarting the adb server.
+  killing and restarting the adb server;
+* and, measured **below** the adb client and the adb server, with
+  `research/device/probes/adb-handshake/`:
+
+  ```text
+  found 0bb4:0c02    bus 3 device 1
+  bulk in=0x83 out=0x04
+  sent CNXN: -5 bytes written
+  the write did not complete — the device is not reading its endpoint
+  ```
+
+  The book **does** expose the ADB bulk endpoints, so it is in ADB mode —
+  and the very first write to it times out after five seconds. The failure
+  is inside the device: its adbd is not servicing its endpoint.
 
 So the gadget enumerates and its adbd does not answer — the failure is on
 the **device's** side, and no host-side action reaches it. What is left is
 the one thing only a hand can do: **a real power cycle**, so the factory
 kernel's adbd comes up with its 10–20 second window.
+
+The raw measurement matters because it rules out the alternatives. "The
+device is not in the list" is ambiguous — it could be the cable, the port,
+the hub, or the adb server's state. "The device exposes the bulk
+endpoints and the first write times out" is not: the cable, the port and
+the host's stack are all demonstrably fine, and the dead thing is on the
+other end of the wire.
 
 Both collectors are armed and waiting, and both are keyed to the book's own
 serial (`0123456789ABCDEF`), so they will not touch the tablet.
