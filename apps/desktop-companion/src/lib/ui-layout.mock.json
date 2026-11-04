@@ -1,0 +1,338 @@
+[
+	{
+		"screen": "HOME",
+		"width": 800,
+		"height": 600,
+		"panels": [
+			{
+				"panel": "SystemHeader",
+				"x": 0,
+				"y": 0,
+				"w": 800,
+				"h": 48,
+				"zone": "Whole",
+				"touchable": false
+			},
+			{
+				"panel": "Clock",
+				"x": 8,
+				"y": 56,
+				"w": 384,
+				"h": 178,
+				"zone": "Partial",
+				"touchable": true
+			},
+			{
+				"panel": "DeviceState",
+				"x": 8,
+				"y": 234,
+				"w": 384,
+				"h": 178,
+				"zone": "Partial",
+				"touchable": true
+			},
+			{
+				"panel": "SystemFunctions",
+				"x": 400,
+				"y": 56,
+				"w": 384,
+				"h": 356,
+				"zone": "Partial",
+				"touchable": true
+			},
+			{
+				"panel": "RecentDocuments",
+				"x": 8,
+				"y": 412,
+				"w": 784,
+				"h": 180,
+				"zone": "Partial",
+				"touchable": true
+			}
+		]
+	},
+	{
+		"screen": "LIBRARY",
+		"width": 800,
+		"height": 600,
+		"panels": [
+			{
+				"panel": "SystemHeader",
+				"x": 0,
+				"y": 0,
+				"w": 800,
+				"h": 48,
+				"zone": "Whole",
+				"touchable": false
+			},
+			{
+				"panel": "DocumentList",
+				"x": 8,
+				"y": 56,
+				"w": 784,
+				"h": 536,
+				"zone": "Partial",
+				"touchable": true
+			}
+		]
+	},
+	{
+		"screen": "READER",
+		"width": 800,
+		"height": 600,
+		"panels": [
+			{
+				"panel": "SystemHeader",
+				"x": 0,
+				"y": 0,
+				"w": 800,
+				"h": 48,
+				"zone": "Whole",
+				"touchable": false
+			},
+			{
+				"panel": "Page",
+				"x": 8,
+				"y": 56,
+				"w": 784,
+				"h": 536,
+				"zone": "Partial",
+				"touchable": true
+			}
+		]
+	},
+	{
+		"screen": "FILES",
+		"width": 800,
+		"height": 600,
+		"panels": [
+			{
+				"panel": "SystemHeader",
+				"x": 0,
+				"y": 0,
+				"w": 800,
+				"h": 48,
+				"zone": "Whole",
+				"touchable": false
+			},
+			{
+				"panel": "FileList",
+				"x": 8,
+				"y": 56,
+				"w": 784,
+				"h": 536,
+				"zone": "Partial",
+				"touchable": true
+			}
+		]
+	},
+	{
+		"screen": "BROWSER",
+		"width": 800,
+		"height": 600,
+		"panels": [
+			{
+				"panel": "SystemHeader",
+				"x": 0,
+				"y": 0,
+				"w": 800,
+				"h": 48,
+				"zone": "Whole",
+				"touchable": false
+			},
+			{
+				"panel": "AddressBar",
+				"x": 8,
+				"y": 56,
+				"w": 784,
+				"h": 64,
+				"zone": "Whole",
+				"touchable": true
+			},
+			{
+				"panel": "Page",
+				"x": 8,
+				"y": 128,
+				"w": 784,
+				"h": 464,
+				"zone": "Partial",
+				"touchable": true
+			}
+		]
+	},
+	{
+		"screen": "NETWORK",
+		"width": 800,
+		"height": 600,
+		"panels": [
+			{
+				"panel": "SystemHeader",
+				"x": 0,
+				"y": 0,
+				"w": 800,
+				"h": 48,
+				"zone": "Whole",
+				"touchable": false
+			},
+			{
+				"panel": "NetworkStatus",
+				"x": 8,
+				"y": 56,
+				"w": 784,
+				"h": 536,
+				"zone": "Partial",
+				"touchable": true
+			}
+		]
+	},
+	{
+		"screen": "REMOTE",
+		"width": 800,
+		"height": 600,
+		"panels": [
+			{
+				"panel": "SystemHeader",
+				"x": 0,
+				"y": 0,
+				"w": 800,
+				"h": 48,
+				"zone": "Whole",
+				"touchable": false
+			},
+			{
+				"panel": "RemoteState",
+				"x": 8,
+				"y": 56,
+				"w": 784,
+				"h": 536,
+				"zone": "Partial",
+				"touchable": true
+			}
+		]
+	},
+	{
+		"screen": "SETTINGS",
+		"width": 800,
+		"height": 600,
+		"panels": [
+			{
+				"panel": "SystemHeader",
+				"x": 0,
+				"y": 0,
+				"w": 800,
+				"h": 48,
+				"zone": "Whole",
+				"touchable": false
+			},
+			{
+				"panel": "SettingRow",
+				"x": 8,
+				"y": 56,
+				"w": 784,
+				"h": 536,
+				"zone": "Partial",
+				"touchable": true
+			}
+		]
+	},
+	{
+		"screen": "SYSTEM",
+		"width": 800,
+		"height": 600,
+		"panels": [
+			{
+				"panel": "SystemHeader",
+				"x": 0,
+				"y": 0,
+				"w": 800,
+				"h": 48,
+				"zone": "Whole",
+				"touchable": false
+			},
+			{
+				"panel": "FactRow",
+				"x": 8,
+				"y": 56,
+				"w": 784,
+				"h": 536,
+				"zone": "Partial",
+				"touchable": true
+			}
+		]
+	},
+	{
+		"screen": "DIAGNOSTICS",
+		"width": 800,
+		"height": 600,
+		"panels": [
+			{
+				"panel": "SystemHeader",
+				"x": 0,
+				"y": 0,
+				"w": 800,
+				"h": 48,
+				"zone": "Whole",
+				"touchable": false
+			},
+			{
+				"panel": "DiagnosticLine",
+				"x": 8,
+				"y": 56,
+				"w": 784,
+				"h": 536,
+				"zone": "Partial",
+				"touchable": true
+			}
+		]
+	},
+	{
+		"screen": "DEVELOPER",
+		"width": 800,
+		"height": 600,
+		"panels": [
+			{
+				"panel": "SystemHeader",
+				"x": 0,
+				"y": 0,
+				"w": 800,
+				"h": 48,
+				"zone": "Whole",
+				"touchable": false
+			},
+			{
+				"panel": "DeveloperRow",
+				"x": 8,
+				"y": 56,
+				"w": 784,
+				"h": 536,
+				"zone": "Partial",
+				"touchable": true
+			}
+		]
+	},
+	{
+		"screen": "FIRMWARE",
+		"width": 800,
+		"height": 600,
+		"panels": [
+			{
+				"panel": "SystemHeader",
+				"x": 0,
+				"y": 0,
+				"w": 800,
+				"h": 48,
+				"zone": "Whole",
+				"touchable": false
+			},
+			{
+				"panel": "FirmwareFact",
+				"x": 8,
+				"y": 56,
+				"w": 784,
+				"h": 536,
+				"zone": "Partial",
+				"touchable": true
+			}
+		]
+	}
+]

@@ -4,8 +4,9 @@
 	import Reader from './lib/Reader.svelte';
 	import SystemInfo from './lib/SystemInfo.svelte';
 	import BootDiag from './lib/BootDiag.svelte';
+	import Interface from './lib/Interface.svelte';
 
-	type View = 'preview' | 'reader' | 'system' | 'boot';
+	type View = 'preview' | 'reader' | 'interface' | 'system' | 'boot';
 
 	let view = $state<View>('preview');
 	let fixtures = $state<string[]>([]);
@@ -15,6 +16,11 @@
 	const views: { id: View; label: string; hint: string }[] = [
 		{ id: 'preview', label: 'E-INK PREVIEW', hint: 'simulated panel, dirty regions, ghosting' },
 		{ id: 'reader', label: 'READER', hint: 'document -> IR -> pagination' },
+		{
+			id: 'interface',
+			label: 'INTERFACE',
+			hint: "the device's own twelve screens, its panels and its update zones",
+		},
 		{ id: 'system', label: 'SYSTEM', hint: 'hardware facts with confidence' },
 		{ id: 'boot', label: 'BOOT', hint: 'milestone protocol' },
 	];
@@ -70,6 +76,8 @@
 			<Preview path={fixture} format={formatOf(fixture)} />
 		{:else if view === 'reader'}
 			<Reader path={fixture} format={formatOf(fixture)} />
+		{:else if view === 'interface'}
+			<Interface />
 		{:else if view === 'system'}
 			<SystemInfo />
 		{:else}

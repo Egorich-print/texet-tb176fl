@@ -211,45 +211,13 @@ export function mockPgmBase64(): string {
 	return btoa(bin);
 }
 
-/** The mock the preview falls back to when the native shell is not there. */
-const MOCK_LAYOUT: ScreenLayout[] = [
-	{
-		screen: 'HOME',
-		width: 800,
-		height: 600,
-		panels: [
-			{ panel: 'SystemHeader', x: 0, y: 0, w: 800, h: 48, zone: 'Whole', touchable: false },
-			{ panel: 'Clock', x: 8, y: 56, w: 384, h: 178, zone: 'Partial', touchable: true },
-			{
-				panel: 'DeviceState',
-				x: 8,
-				y: 234,
-				w: 384,
-				h: 178,
-				zone: 'Partial',
-				touchable: true,
-			},
-			{
-				panel: 'SystemFunctions',
-				x: 400,
-				y: 56,
-				w: 392,
-				h: 356,
-				zone: 'Partial',
-				touchable: true,
-			},
-			{
-				panel: 'RecentDocuments',
-				x: 8,
-				y: 412,
-				w: 784,
-				h: 180,
-				zone: 'Partial',
-				touchable: true,
-			},
-		],
-	},
-];
+/** The mock the companion falls back to when the native shell is not there.
+ *
+ * It is GENERATED from the model the firmware uses, so it cannot drift:
+ *   cargo run -p texet-ui-model --bin dump-layout \
+ *       > apps/desktop-companion/src/lib/ui-layout.mock.json
+ */
+import MOCK_LAYOUT from './ui-layout.mock.json';
 
 export const api = {
 	listFixtures: () => invoke<string[]>('list_fixtures', {}, () => MOCK_FIXTURES),
