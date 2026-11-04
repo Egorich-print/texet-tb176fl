@@ -27,7 +27,7 @@ OUT = (sys.argv[1] if len(sys.argv) > 1 and sys.argv[1] else
 DEADLINE_S = float(sys.argv[2]) if len(sys.argv) > 2 else 3600.0
 os.makedirs(OUT, exist_ok=True)
 
-READS = [
+READS_A = [
     ("cmdline", "cat /proc/cmdline"),
     ("cpuinfo", "cat /proc/cpuinfo"),
     ("meminfo", "cat /proc/meminfo"),
@@ -37,35 +37,46 @@ READS = [
     ("interrupts", "cat /proc/interrupts"),
     ("version", "cat /proc/version"),
     ("uptime", "cat /proc/uptime"),
-    ("mounts", "cat /proc/mounts"),
     ("devices", "cat /proc/devices"),
     ("dt_model", "cat /proc/device-tree/model"),
-    ("dmesg", "dmesg"),
-    ("getprop", "getprop"),
-    ("ls_root", "ls /"),
-    ("ls_dev", "ls -l /dev"),
-    ("ls_dev_graphics", "ls -l /dev/graphics"),
-    ("ls_dev_ebc", "ls -l /dev/ebc"),
-    ("ls_system_bin", "ls /system/bin"),
-    ("ls_sbin", "ls /sbin"),
-    ("ls_etc", "ls /etc"),
-    ("ls_leds", "ls /sys/class/leds"),
-    ("ls_backlight", "ls /sys/class/backlight"),
-    ("ls_input", "ls /sys/class/input"),
-    ("ls_storage", "ls /mnt /media /storage"),
-    ("df", "df"),
+    ("self_status", "cat /proc/self/status"),
     ("id", "id"),
     ("whoami", "whoami"),
     ("uname", "uname -a"),
-    ("self_status", "cat /proc/self/status"),
+    ("ls_dev", "ls -l /dev"),
+    ("ls_dev_graphics", "ls -l /dev/graphics"),
+    ("ls_dev_ebc", "ls -l /dev/ebc"),
     ("ls_mtd", "ls -l /dev/mtd*"),
-    ("ls_block", "ls -l /dev/block*"),
-    ("ps", "ps"),
-    ("ls_root_full", "ls -la /"),
+    ("ls_leds", "ls /sys/class/leds"),
+    ("ls_backlight", "ls /sys/class/backlight"),
+    ("ls_input", "ls /sys/class/input"),
+    ("ls_root", "ls /"),
 ]
 
-SCRIPT = "; ".join(f'echo "===FILE:{name}==="; {cmd} 2>&1' for name, cmd in READS)
-SCRIPT += '; echo "===FILE:END==="'
+# The heavy batch: dmesg is filtered ON DEVICE, because a full dmesg is
+# hundreds of kilobytes and the recovery window is only ~10-20 s.
+READS_B = [
+    ("dmesg_filtered",
+     "dmesg 2>&1 | grep -iE 'ebc|epd|eink|panel|framebuffer|fb0|lcdc|waveform|"
+     "backlight|nand|mtd|memory|reserved|bootloader|ram|conso' | head -300"),
+    ("getprop", "getprop"),
+    ("ls_system_bin", "ls /system/bin"),
+    ("ls_sbin", "ls /sbin"),
+    ("ls_etc", "ls /etc"),
+    ("ls_storage", "ls /mnt /media /storage"),
+    ("df", "df"),
+    ("fb_sysfs", "ls /sys/class/graphics 2>&1; cat /sys/class/graphics/fb0/bits_per_pixel "
+                 "/sys/class/graphics/fb0/line_length /sys/class/graphics/fb0/xres "
+                 "/sys/class/graphics/fb0/yres 2>&1"),
+]
+
+def make_script(reads):
+    s = "; ".join(f'echo "===FILE:{name}==="; {cmd} 2>&1' for name, cmd in reads)
+    return s + '; echo "===FILE:END==="'
+
+
+SCRIPT_A = make_script(READS_A)
+SCRIPT_B = make_script(READS_B)
 
 ATTEMPTS = 0
 
@@ -92,12 +103,12 @@ def usb_present():
     return "teXet" in out
 
 
-def snapshot(tag):
+def snapshot(tag, script=None):
     """One attempt at the batch. Returns True when the data landed."""
     global ATTEMPTS
     ATTEMPTS += 1
     try:
-        r = subprocess.run(["adb", "-s", SERIAL, "shell", SCRIPT],
+        r = subprocess.run(["adb", "-s", SERIAL, "shell", script or SCRIPT_A],
                            capture_output=True, text=True, timeout=90)
     except subprocess.TimeoutExpired:
         return False
@@ -199,8 +210,10 @@ def main():
                   f"adb_state='{state or '-'}'", flush=True)
             last_usb = usb
         if state in ("device", "recovery"):
-            if snapshot("plain"):
-                print("split into per-command files", flush=True)
+            if snapshot("A", SCRIPT_A):
+                print("batch A captured (critical reads)", flush=True)
+                snapshot("B", SCRIPT_B)
+                print("batch B captured (dmesg/properties)", flush=True)
                 # Phase 2: if the shell is not root, ask adbd to restart as root
                 # (that only restarts adbd — nothing is written to flash) and
                 # take a second batch in the next window.
@@ -215,8 +228,9 @@ def main():
                     time.sleep(2)
                     while time.time() < deadline and not split_done():
                         if adb_state() in ("device", "recovery"):
-                            if snapshot("root"):
+                            if snapshot("root", SCRIPT_A):
                                 print("root session captured", flush=True)
+                                snapshot("rootB", SCRIPT_B)
                                 break
                         time.sleep(0.4)
                 # Phase 3: hunt the E-Ink waveform container in the device flash.
