@@ -33,8 +33,13 @@ log() { printf '%s %s\n' "$(date +%H:%M:%S)" "$*" | tee -a "$LOG"; }
 
 # --- detection --------------------------------------------------------------
 detect_usb() {
-    # A Rockchip device shows up with VID 0x2207 in any of its modes.
-    ioreg -l -w0 2>/dev/null | grep -qiE '"idVendor" = 8727|2207|0x2207' && return 0
+    # Two different Rockchip VID families have to be watched:
+    #   0x2207 (8727)  — MASKROM / LOADER interfaces (rkflashtool speaks these)
+    #   0x0BB4 (2996)  — the Android/recovery gadget, which is what THIS book
+    #                    presents ("teXet", USB Vendor Name "RockChip")
+    # Missing the second one is why the reader was never detected.
+    ioreg -l -w0 2>/dev/null \
+        | grep -qiE '"idVendor" = (8727|2996)|"USB Product Name" = "teXet"' && return 0
     return 1
 }
 
@@ -54,12 +59,19 @@ detect_rkflashtool() {
 detect_adb() {
     command -v adb >/dev/null 2>&1 || return 1
     local serial model manu
-    for serial in $(adb devices 2>/dev/null | awk '$2=="device"{print $1}'); do
+    # "recovery" counts: the book answers in that state, and its adbd only
+    # lives ~10-20 s, so it has to be recognised the instant it appears.
+    for serial in $(adb devices 2>/dev/null | awk '$2=="device" || $2=="recovery"{print $1}'); do
         model=$(adb -s "$serial" shell getprop ro.product.model 2>/dev/null | tr -d '\r\n')
         manu=$(adb -s "$serial" shell getprop ro.product.manufacturer 2>/dev/null | tr -d '\r\n')
-        case "$manu $model" in
-            *Nothing*|*A065*|*Pong*|*Pixel*|*Samsung*|*Xiaomi*|*Redmi*|*OnePlus*)
-                continue ;;
+        # Strictly identify the reader instead of excluding a list of
+        # handsets: the owner's phone (Samsung SM_T295) is also an ADB device,
+        # and a case-sensitive "Samsung" filter used to let it through.
+        local ident
+        ident="$(printf '%s %s %s' "$serial" "$manu" "$model" | tr 'A-Z' 'a-z')"
+        case "$ident" in
+            *tb-176fl*|*texet*|*0123456789abcdef*) ;;
+            *) continue ;;
         esac
         echo "$serial"
         return 0
@@ -162,10 +174,18 @@ run_probes() {
     fi
 
     # Collect the device's own facts over ADB, if a reader is attached.
+    #
+    # The recovery adbd only answers for ~10-20 s, so the single-batch
+    # collector is tried FIRST (it asks for 40 read-only probes in one
+    # `adb shell`); the slower per-command dump is the fallback.
     local reader_serial
     reader_serial="$(detect_adb || true)"
     if [ -n "$reader_serial" ]; then
         log "=== ADB device present ($reader_serial); collecting its facts ==="
+        if [ -x "$ROOT/scripts/adb-snapshot.py" ] || [ -f "$ROOT/scripts/adb-snapshot.py" ]; then
+            log "single-batch snapshot (40 read-only probes in one shell call)"
+            python3 "$ROOT/scripts/adb-snapshot.py" "$OUT_DIR/adb" 60 >>"$LOG" 2>&1                 || log "snapshot returned non-zero"
+        fi
         collect_adb_facts "$reader_serial"
     fi
 
