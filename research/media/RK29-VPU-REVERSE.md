@@ -454,7 +454,85 @@ return 1                  ; handled
 ⇒ For a bare-metal backend the shape is: **queue a job → push its software
 registers → wait for bit 8 of `+0x04` → read the output → start the next.**
 
-## (f) Open questions for a bare-metal decoder backend
+## (f) The swreg file, named — from the RK3288's open driver (2026-11-04)
+
+The RK29xx VPU is **the same silicon as the RK3288's**: the same base
+addresses (`VEPU 0x10104000`, `VDPU 0x10104200`), the same 60-word decoder
+register file (the RK3288 driver writes `.dec_reg_num = 60 + 41`), and the
+same `'l'`-magic ioctl ABI. Rockchip published the RK3288 driver as source,
+so its **register names and bit definitions apply to our VPU**.
+
+```bash
+tools/media/fetch-vpu-regs.py /tmp/vpu
+# friendlyarm/kernel-rockchip @ release-4.4
+# drivers/media/platform/rockchip-vpu/rk3288_vpu_regs.h
+```
+
+### The software register file *is* the hardware register file
+
+`reg_copy_to_hw` (blob `.text + 0x1C8`, 524 bytes) is the function that
+copies the user's register array into the hardware. For the main path
+(codec type 0) it is, in effect, a straight copy:
+
+| what | detail |
+|---|---|
+| hardware words 0…13 | ← swregs 0…13 (offsets `0x000`…`0x034`) |
+| hardware words 15…95 | ← swregs 15…95 |
+| hardware word 2 (`0x008`, CONFIG) | `swreg 2 \| 0x10` — the gate bit added on top |
+| hardware word 14 (`0x038`) | `swreg 7 & 6` — the reference-picture address bank's control bits |
+
+The other three codec paths copy different subsets (3…59; 1…38 into the
+`0x0FC…` region; 2…100) and set their own gate bits (`0x400` = bit 10 of
+CONFIG).
+
+**So a swreg index *is* the hardware register word index** — and the names
+follow:
+
+| swreg | offset | register (RK3288 name) |
+|---|---|---|
+| 0 | `0x000` | — |
+| 1 | `0x004` | `VDPU_REG_INTERRUPT` |
+| 2 | `0x008` | `VDPU_REG_CONFIG` |
+| 3 | `0x00C` | `VDPU_REG_DEC_CTRL0` |
+| 4 | `0x010` | `VDPU_REG_DEC_CTRL1` |
+| 5 | `0x014` | `VDPU_REG_DEC_CTRL2` |
+| 6 | `0x018` | `VDPU_REG_DEC_CTRL3` |
+| 7 | `0x01C` | `VDPU_REG_DEC_CTRL4` |
+| 8 | `0x020` | `VDPU_REG_DEC_CTRL5` |
+| 9 | `0x024` | `VDPU_REG_DEC_CTRL6` |
+| 10 | `0x028` | — |
+| 11 | `0x02C` | `VDPU_REG_DEC_CTRL7` |
+| 12 | `0x030` | `VDPU_REG_ADDR_STR` (stream base) |
+| 13 | `0x034` | `VDPU_REG_ADDR_DST` (output base) |
+| 14 | `0x038` | `VDPU_REG_ADDR_REF(i)` — the reference-picture address bank |
+
+and the bit definitions of every `DEC_CTRL*` register are in the same header.
+
+### Two independent confirmations of §e
+
+The RK3288 header names the very bits the blob's own code manipulates:
+
+* `VDPU_REG_INTERRUPT_DEC_IRQ = BIT(8)` — **the "job done" bit** this
+  document decoded from `vdpu_isr` (`0x100` = bit 8) ✓
+* `VDPU_REG_INTERRUPT_DEC_IRQ_DIS = BIT(4)` ✓
+* `VDPU_REG_CONFIG_DEC_CLK_GATE_E = BIT(10)` — the clock-gate bit the blob
+  ORs into the CONFIG word (`| 0x400`) ✓
+
+Two independent routes to the same three bits: the vendor's own binary, and
+Rockchip's published driver for the same silicon.
+
+### What this closes, and what it does not
+
+Closed: **the swreg file's structure and the names of the registers** — a
+bare-metal backend can now write the registers by name instead of by index,
+and the interrupt/gate protocol is confirmed.
+
+Still open: the *revision* differences (the RK29xx VPU is not bit-identical
+to the RK3288's in every CTRL bit), the **silicon identity** (which
+`dec_hw_ids` value this board reports), and the **clock-gate register
+addresses** (still in the closed `clock.o`).
+
+## (g) Open questions for a bare-metal decoder backend
 
 The driver is a thin register-shuffler: user space computes all decoder swregs, the kernel only
 manages power/clock/IRQ and copies arrays. A bare-metal implementation needs:
@@ -464,10 +542,11 @@ manages power/clock/IRQ and copies arrays. A bare-metal implementation needs:
    (`vpu_service.o:0x144-0x1a4`). Unknown until probed on hardware; the factory kernel's init also
    reads swreg 50/51/57 for capability bits — worth dumping on target to confirm codec support
    (h264/mpeg4/vc1/rv/vp6-8...).
-2. **VDPU swreg semantics.** The kernel treats regs 1..59 as opaque; the actual bit meanings
-   (Hantro G1-style decoder control set: stream/raster bases, DEC_CTRL enable/irq-mask in reg 1,
-   gate bit 10 in reg 2, config regs 50/51, fuse 57) must come from Hantro documentation or from
-   the later open-source rk vpu_service.c lineage. Not derivable from the tree alone.
+2. **VDPU swreg semantics.** ~~Not derivable from the tree alone.~~ **ANSWERED 2026-11-04** (§f):
+   the RK3288's open-source VPU driver covers the **same silicon** and names
+   every register and bit — and the swreg index *is* the hardware register
+   word index. What remains is only the revision deltas and the *fusion* bits
+   (50/51/57) the vendor's own blob reads.
 3. **IRQ protocol.** ~~Still open.~~ **ANSWERED 2026-11-04** (§e): the VPU's register block has
    **two status registers, at `+0x04` and `+0xF0`; bit 8 (`0x100`) is the "job done" bit and bits
    0 and 18 (mask `0x00040001`) are the busy bits** the handler waits for. The done bit is cleared
