@@ -87,6 +87,54 @@ impl DspCtrl {
     }
 }
 
+/// The framebuffer format the EBC consumes: **four 4-bit greys per 16-bit
+/// word**.
+///
+/// `full_win_mode_data_change` (@`0xC05A1EA8`) reads one 16-bit source word
+/// and splits it into four greys with `ubfx` at bits 0…3, 4…7, 8…11 and
+/// 12…15 (`0xC05A1F40`–`0xC05A1F4C`), then looks each grey up in the
+/// phase table. So the driver does **not** consume 8-bit greys — it consumes
+/// 4-bit greys packed four to a word, in the order
+/// `word & 0xF`, `(word >> 4) & 0xF`, `(word >> 8) & 0xF`,
+/// `(word >> 12) & 0xF`.
+///
+/// The compositor's own frames are 4/8-bit greyscale; this is the packing
+/// the panel side needs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PixelWord(u16);
+
+impl PixelWord {
+    /// The number of pixels one word carries.
+    pub const PIXELS: usize = 4;
+    /// The bits one pixel occupies.
+    pub const BITS_PER_PIXEL: u32 = 4;
+
+    /// Packs four greys (0…15) into one word, lowest nibble first.
+    pub const fn pack(pixels: [u8; 4]) -> Self {
+        PixelWord(
+            (pixels[0] as u16 & 0xF)
+                | ((pixels[1] as u16 & 0xF) << 4)
+                | ((pixels[2] as u16 & 0xF) << 8)
+                | ((pixels[3] as u16 & 0xF) << 12),
+        )
+    }
+
+    /// The four greys of a word, in the driver's order.
+    pub const fn unpack(self) -> [u8; 4] {
+        [
+            (self.0 & 0xF) as u8,
+            ((self.0 >> 4) & 0xF) as u8,
+            ((self.0 >> 8) & 0xF) as u8,
+            ((self.0 >> 12) & 0xF) as u8,
+        ]
+    }
+
+    /// The raw word.
+    pub const fn bits(self) -> u16 {
+        self.0
+    }
+}
+
 /// The window/DSP geometry the factory driver programs into the EBC.
 ///
 /// `ebc_win_dsp_set` (@`0xC05A1D20`) writes five registers from the driver's
@@ -368,6 +416,18 @@ mod tests {
             third_scale: false,
         };
         assert_eq!(plain.to_panel(), plain);
+    }
+
+    #[test]
+    fn the_pixel_word_packs_four_greys() {
+        let word = PixelWord::pack([0, 1, 2, 15]);
+        assert_eq!(word.bits(), 0xF210);
+        assert_eq!(word.unpack(), [0, 1, 2, 15]);
+        // the driver's extraction order: bits 0..3, 4..7, 8..11, 12..15
+        assert_eq!(word.bits() & 0xF, 0);
+        assert_eq!((word.bits() >> 4) & 0xF, 1);
+        assert_eq!((word.bits() >> 8) & 0xF, 2);
+        assert_eq!((word.bits() >> 12) & 0xF, 15);
     }
 
     #[test]

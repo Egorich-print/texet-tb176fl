@@ -81,6 +81,65 @@ pick a timing set, so it is the **panel width**; on this board
 `0x258` (600) — the `VERIFIED` panel geometry — plus a timing constant
 `0x14` at `ebc_info[0x9C]`.
 
+## 3a. The pixel path — how a phase is applied to the pixels
+
+`full_win_mode_data_change` (@`0xC05A1EA8`) is the consumer of the phase
+table. It reads a **16-bit source word** and splits it into **four 4-bit
+greys**:
+
+```
+ldrsh  r6, [r2]              ; one 16-bit source word
+ubfx   r7, r6, #8,  #4       ; grey A  — bits  8..11
+ubfx   sl, r6, #4,  #4       ; grey B  — bits  4..7
+ubfx   r1, r6, #0xc, #4      ; grey C  — bits 12..15
+and    r6, r6, #0xf          ; grey D  — bits  0..3
+```
+
+⇒ **the framebuffer the EBC consumes is 4 bpp grey packed four pixels to a
+16-bit word** (`0x0F`, `0xF0` per byte), *not* the 8-bit packing our
+compositor produces. That is a hardware fact the compositor must satisfy
+when it hands over a frame.
+
+Each of the four greys then indexes the **phase table**:
+
+```
+ldr r7, [r5, r7, lsl #2]     ; the u32 of grey A, out of the phase's table
+ldr sb, [r5, sl, lsl #2]     ; grey B
+ldr r6, [r5, r6, lsl #2]     ; grey C
+ldr r1, [r5, r1, lsl #2]     ; grey D
+```
+
+with `r5 = ebc[0x13C] + phase * 64` — the **phase table** that
+`epd_lut_data_get` produced (`phases × 16 levels × 4 bytes`). This confirms
+the container's structure from the consumer's side: one u32 per
+(phase, grey level).
+
+Finally the *lane* is selected out of that u32 and the result is packed:
+
+```
+asr   r8, r2, #7
+and   r8, r8, #0x1e          ; lane index = (coord >> 8) & 0xF, in 2-bit units
+asr   r7, r7, r8             ; shift the level's u32 right by 2·lane
+and   r7, r7, #3             ; take the 2-bit drive code
+```
+
+⇒ the u32 of a (phase, level) holds **sixteen 2-bit lane codes**, and the
+panel is driven in **16-pixel groups**: the x position selects the lane,
+the grey level selects the word, and the extracted 2-bit code is the drive
+value for that pixel.
+
+**The chain is therefore closed on the software side:**
+
+```
+waveform blob → record → zip_decode → rst_format_change
+              → phase table (phases × 16 levels × u32 of 16 two-bit lanes)
+              → per pixel: grey → level's u32 → lane by x → 2-bit drive code
+              → EBC → 8-bit parallel panel bus → glass
+```
+
+What is left is the bus-level detail: the clock/latch protocol of the
+8-bit parallel bus and the EBC's own timing registers — hardware-only.
+
 ## 4. What the HAL can do about it
 
 `crates/platform-rk29/src/ebc.rs` now carries:
@@ -99,13 +158,10 @@ the disassembly cited per entry.
 
 ## 5. What is still open
 
-* **The phase table's destination.** `epd_lut_data_get` writes the decoded
-  `phases × 64` byte table into the driver struct at `ebc + 0x138`, and the
-  *panel-side* consumer is `full_win_mode_data_change`
-  (@`0xC05A1EA8`), which extracts the 4-bit grey level of each source pixel
-  and indexes a 16-entry u32 table per phase. **How that table reaches the
-  panel** (which EBC register or DMA window carries it) is the remaining
-  link.
+* **The phase table's destination** — **CLOSED 2026-11-04**: `epd_lut_data_get`
+  writes the decoded `phases × 64` byte table into the driver struct at
+  `ebc + 0x138`, and `full_win_mode_data_change` (@`0xC05A1EA8`) consumes it
+  per pixel (§3a). The remaining link is the *bus* level, not the software.
 * **The scan-parameter block `0x0C..0x38`** — the field meanings are
   `INFERRED`; the driver packs them from `ebc_info` and the mode data.
 * **The bus timing** on the 8-bit parallel panel bus — `INFERRED` from the
