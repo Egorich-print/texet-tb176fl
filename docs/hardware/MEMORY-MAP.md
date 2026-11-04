@@ -68,7 +68,7 @@ Units: factory values as emitted by the kernel command line. Sector unit believe
 - Total NAND size and hence `user` partition size (E-051, `Q-001`).
 - Bad-block / OOB handling and exact physical units (CORROBORATED only).
 - Whether `backup` holds a duplicate kernel (needs live `/proc/mtd` + UART) (research/boot/FLASH-PARTITION-MAP.md).
-- E-Ink panel LUT medium (NAND vs SPI) (research/hardware/MEMORY-MAP.md, "actual medium for LUT: UNKNOWN").
+- ~~E-Ink panel LUT medium (NAND vs SPI)~~ **resolved for this device**: the waveform/LUT is loaded from **NAND** into the 1 MiB window at `0x6BE00000` (the loader's `wav_addr = %x`, E-024). The driver's SPI-flash path (`epd_spi_flash_register`) is a generic capability that this board does not use — the panel itself is on the EBC's 8-bit parallel bus (E-102).
 
 Cross-ref: `docs/hardware/HARDWARE-UNKNOWNS.md`, `docs/research/FIRMWARE-ANALYSIS.md`.
 

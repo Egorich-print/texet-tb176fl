@@ -51,7 +51,7 @@ the factory image alone did not settle it.
 ### E-Ink
 - Controller register map / opcodes (E-043; no `epdc` string in carved ELF).
 - Panel part number and size (only "600x800 grayscale panel" from user spec; image has no panel size).
-- Waveform/LUT format and location (NAND vs SPI) (WAVEFORMAT source comparison only).
+- ~~Waveform/LUT location (NAND vs SPI)~~ **resolved**: NAND → the 1 MiB window at `0x6BE00000` (E-024); the SPI-flash path in the driver is unused on this board. The *format* is recovered (E-043, E-044); the *container* details are in `research/eink/EBC-PANEL-INTERFACE.md`.
 - Fast mono (A2/DU), ghost-removal sequences, temperature compensation — NOT evidenced (E-044).
 - Exact `requestEpdMode(int)` ioctl number/struct (host interface only, UNKNOWN nr).
 - e-ink boot console `KDSETMODE` path exists in `elf_10`; whether usable for bring-up UNKNOWN.
