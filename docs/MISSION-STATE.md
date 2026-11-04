@@ -192,7 +192,22 @@ here **without re-running any research**.
 > The audit is at `docs/audit/AUDIT-004.md`.
 
 
-> ### ✅ 2026-11-04 — M5: the remote-render pair that actually moves tiles
+> ### ✅ 2026-11-04 — §15.4: the desktop preview shows the device's own interface
+
+The mission's §15.4 asks the desktop preview to let the user open the
+interface, emulate touch, see the updating regions and switch screens. The
+model (`crates/ui-model`) now backs a fifth view, **INTERFACE**:
+
+* the **twelve screens** of the mission, drawn from the model — not from a
+  picture of them;
+* the **update zones**: a solid outline is a panel that can take a partial
+  update, a dashed one belongs to the whole screen;
+* a **touch emulation** whose hit test is the model's own, so the companion
+  cannot disagree with the firmware about what is under the finger;
+* the companion's fallback mock is **generated from the model**
+  (`cargo run -p texet-ui-model --bin dump-layout`), so the two cannot drift.
+
+### ✅ 2026-11-04 — M5: the remote-render pair that actually moves tiles
 >
 > The roadmap's M5 said "research done, implementation not started": the
 > network device, the wire format, the display capabilities and the tiling

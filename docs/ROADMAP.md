@@ -100,7 +100,7 @@ Legend: **✅** done · **▶** in progress · **○** not started · **🔒** b
 
 ## M6 — UI and companion · ▶ mostly done
 
-* ✅ Tauri v2 + Svelte 5 (runes) console with four views.
+* ✅ Tauri v2 + Svelte 5 (runes) console with five views.
 * ✅ The console calls the **same** domain crates as the firmware.
 * ✅ The views' interaction is wired: page navigation works, and the refresh
   switcher **re-renders live** — the preview's `$effect` re-runs on any
@@ -116,6 +116,12 @@ Legend: **✅** done · **▶** in progress · **○** not started · **🔒** b
   rather than a hard-coded one, and the system header is a status line
   rather than a control. The desktop companion reads the same model through a
   Tauri command, so what it shows is the device's own interface.
+* ✅ **The interface view in the companion** (`INTERFACE`, a fifth view): the
+  twelve screens drawn from that model, the update zones (solid = a partial
+  update is possible, dashed = the panel belongs to the whole screen), and a
+  **touch emulation** whose hit test is the model's own. The companion's
+  fallback mock is *generated* from the model
+  (`cargo run -p texet-ui-model --bin dump-layout`), so it cannot drift.
 * 🔒 On-device UI validation.
 
 ## M7 — Goose experiment · ✅ done
