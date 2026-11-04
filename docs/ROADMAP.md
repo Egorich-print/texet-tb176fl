@@ -162,7 +162,18 @@ the EPD controller.
   half of the model — what a phase does to the glass — which needs the panel
   controller (`Q-003`), the last hop from the phase table to the panel bus,
   and the device's own copy of the waveform, to confirm the reference blob is
-  this board's file.
+  this board's file. The **driver** that ties it together now exists
+  (`firmware/drivers`): it repacks the frame into the EBC's 4 bpp ×
+  4-per-word format, programs the recovered register sequence, and refuses a
+  mode whose waveform it does not have.
+* ▶ **Document path — closed (2026-11-04).** `document-core` defined the
+  `Renderer` trait and the `DrawOp` vocabulary but **nothing implemented it**:
+  a parsed book could not become a page, and a page could not become pixels.
+  `text_layout::DocumentRenderer` now renders reflowable *and* fixed-layout
+  models into drawable pages, and `eink_raster::draw_page` executes those
+  commands into a frame. The two paths are byte-identical by test
+  (`the_executor_and_the_paginator_agree`), so the new seam cannot drift from
+  the old one.
 * ▶ **P4 — hardware H.264** *(priority raised by the owner)*. The VPU is
   real — the RK2906 datasheet substantiates H.264/VP8 decode and the factory
   ROM carries a Rockchip VPU service. The kernel tree ships only a prebuilt
