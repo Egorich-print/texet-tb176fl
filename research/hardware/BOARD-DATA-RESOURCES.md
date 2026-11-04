@@ -105,6 +105,12 @@ device. Settled by one read on the book:
 `/sys/class/graphics/fb0/{bits_per_pixel,line_length,xres,yres}` (Android) or
 `fb_var` on `/dev/graphics/fb0`.
 
+**One bound is already available:** the framebuffer has to fit in the 9 MiB
+window, so for a 600×800 panel the pixel format can be at most **16 bpp**
+(600·800·4 = 1.9 MiB, ·8 = 3.8 MiB, ·16 = 7.7 MiB, ·32 = 15.4 MiB — which does
+*not* fit). The E-Ink pipeline therefore cannot be 32 bpp per pixel, which is
+consistent with a greyscale panel that the EBC pushes over an 8-bit bus.
+
 ## Reproducing / caveats
 
 * The parser is heuristic in one respect: it scans the whole payload for
