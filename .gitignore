@@ -19,6 +19,7 @@ research/factory-firmware/extracted/carved/
 # ---- Local scratch ----------------------------------------------------------
 .DS_Store
 *.swp
+__pycache__/
 /tmp/
 scratch/
 
@@ -29,6 +30,9 @@ scratch/
 # Raw partition dumps: large binary blobs of the device's flash.
 research/device/part-*.bin
 research/device/probes/part-*.bin
+research/device/rkflashtool/part-*.bin
+research/device/rkflashtool/waveform-*.bin
+research/device/rkflashtool/parameter-block.bin
 # Process noise.
 research/device/watcher.out
 research/device/watch.log
@@ -36,3 +40,4 @@ research/device/watch.log
 research/device/uart/
 # The compiled listener binary.
 tools/macos-tpl-listener/tpl-listener
+research/device/tpl-watchdog.out

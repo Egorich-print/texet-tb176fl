@@ -120,6 +120,69 @@ Two consequences worth remembering:
 * `/dev/tty.*` (dial-in) **blocks in `open()`** waiting for carrier detect,
   which a UART never asserts — always use `/dev/cu.*` (callout).
 
+### 0.3 The second USB mode — Rockchip **LOADER** — and what it buys us
+
+The book has **two** distinct USB personalities, and only one of them is
+currently on the bus:
+
+| mode | USB identity | who speaks to it | state on 2026-11-04 |
+|---|---|---|---|
+| Android/recovery gadget | VID `0x0BB4`, PID `0x0C02`, `bcdDevice 0x0222` | `adb` | enumerated, **adbd dead** |
+| Rockchip LOADER (a.k.a. "MASKROM/LOADER") | VID `0x2207`, PID `0x330x` | `rkflashtool`, the vendor's `rockusb` driver | **not present** — the book is not in that mode |
+
+The vendor's own flashing manual describes how to reach the second mode
+(`research/boot/FLASHING-PROCEDURE.md`, p.2–3): *power off → hold the "enter
+main menu" button → plug micro-USB → release*. The Windows tool then reports
+**"Device in LOADER mode"**. The factory archive's `Driver/` folder is the
+Rockchip `rockusb` driver, and `config.ini` leaves `RKUSB_VID/PID` empty so
+the Rockchip defaults (0x2207 / 0x330x) apply.
+
+**`rkflashtool v6.1` speaks exactly that protocol**, so in LOADER mode it can
+read the chip version, the NAND geometry, the device's own parameter block and
+any partition — with **no short adbd window, no root and no writes**. The
+manual's next step ("Erase IDB") belongs to the *destructive* reflow and is
+**not** needed and **not** performed here: `scripts/rkflashtool-nand-hunt.py`
+only ever invokes the version, NAND-info, parameter-fetch and partition-read
+verbs.
+
+**Measurement (2026-11-04, 06:12 MSK) — the adb peer is genuinely gone:**
+
+```
+adb kill-server ; adb start-server ; adb devices
+List of devices attached
+R9WN91MEFDJ            device usb:1310720X product:gtoser model:SM_T295 device:gto
+```
+
+The book stays enumerated in the USB tree (`teXet@03100000 id 0x100017123`)
+but a **fresh adb server** does not list it. That closes the question left open
+in §0.2: the missing half is on the *device* side (adbd exited), not in the
+host's adb state, so no amount of host-side restarting helps — only a power
+cycle of the book reopens the window.
+
+**Tooling built for this route:**
+
+* `scripts/rkflashtool-nand-hunt.py` — waits for a LOADER device, then reads
+  the chip version, the NAND info and the parameter block, decodes the device's
+  own `mtdparts`, streams **every** partition looking for the waveform
+  container magic (`rkf:v`, plus the `Einks`/`OED` tags at +0x1C), keeps an
+  8 MiB head of each partition as evidence, and pulls a 1 MiB window around any
+  hit straight out of flash.
+* `scripts/adb-snapshot.py` — the adb route, hardened: it now asks for a
+  **targeted USB rescan** (`adb -s <serial> reconnect`) whenever the book's USB
+  node id changes, and every 5 s while the gadget is enumerated but adbd is
+  silent. Two bugs were fixed in the process: the collector crashed with
+  `NameError: attempt` (an older revision used a different counter name), and
+  the root-escalation step was gated on "any session file exists" — which was
+  always true after batch A, so the root capture could never run.
+
+**Sector units.** The factory `mtdparts` are in **512-byte sectors** — the
+offset/size chain is exact (`0x2000` misc, `0x4000` kernel, `0x8000` boot,
+`0x8000` recovery, `0x78000` backup, `0x3a000` cache, `0x100000` userdata,
+`0x2000` kpanic, `0x80000` system, `-` user from `0x24c000`), leaving ≈1.15 GiB
+used and the FAT volume `TB-176FL` (`DISKVOLUME=TB-176FL` in `config.ini`) as
+the remainder of the 4 GB NAND. The hunter measures the size it actually reads
+against that table and reports a mismatch rather than assuming the unit.
+
 ### 0.1 Why the device shows up as "teXet" — and who owns the UARTs
 
 Recovered from the **initramds carved out of the factory image**

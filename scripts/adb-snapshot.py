@@ -114,6 +114,23 @@ def usb_state():
     return False, ""
 
 
+def reconnect_book():
+    """Drop the stale transport for the book only, then let adb re-establish it.
+
+    The transport dies with `read failed` while the USB gadget stays
+    enumerated, so the adb server can hold a dead handle that hides the next
+    window. `adb -s <serial> reconnect` is targeted at the book and leaves
+    other adb clients (e.g. the phone) alone.
+    """
+    for cmd in (["adb", "-s", SERIAL, "reconnect"],
+                ["adb", "-s", SERIAL, "reconnect", "offline"]):
+        try:
+            subprocess.run(cmd, capture_output=True, text=True, timeout=20)
+        except Exception:
+            pass
+    time.sleep(1.0)
+
+
 def snapshot(tag, script=None):
     """One attempt at the batch. Returns True when the data landed."""
     global ATTEMPTS
@@ -206,13 +223,15 @@ def phase3_waveform():
     return found
 
 
-def split_done():
-    return any(f.startswith("raw-session-") for f in os.listdir(OUT))
+def split_done(tag: str) -> bool:
+    """True when the given tag's raw session file already landed."""
+    return os.path.exists(os.path.join(OUT, f"raw-session-{tag}.txt"))
 
 
 def main():
     deadline = time.time() + DEADLINE_S
     last_usb = None
+    last_reconnect = 0.0
     while time.time() < deadline:
         usb, node = usb_state()
         state = adb_state()
@@ -220,6 +239,18 @@ def main():
             print(f"[{time.strftime('%H:%M:%S')}] usb={'yes' if usb else 'no'} "
                   f"adb_state='{state or '-'}' {node[:70]}", flush=True)
             last_usb = node
+            if usb:
+                # The book just re-enumerated: the adb server may still be
+                # holding a dead handle for it. Ask for a targeted rescan.
+                reconnect_book()
+                state = adb_state()
+                last_reconnect = time.time()
+        elif usb and not state and time.time() - last_reconnect > 5.0:
+            # The gadget is enumerated but adbd is not answering: a rescan of
+            # the USB bus is the cheapest way to pick up a freshly started adbd.
+            reconnect_book()
+            state = adb_state()
+            last_reconnect = time.time()
         if state in ("device", "recovery"):
             if snapshot("A", SCRIPT_A):
                 print("batch A captured (critical reads)", flush=True)
@@ -237,7 +268,7 @@ def main():
                     subprocess.run(["adb", "-s", SERIAL, "root"],
                                    capture_output=True, text=True, timeout=30)
                     time.sleep(2)
-                    while time.time() < deadline and not split_done():
+                    while time.time() < deadline and not split_done("root"):
                         if adb_state() in ("device", "recovery"):
                             if snapshot("root", SCRIPT_A):
                                 print("root session captured", flush=True)
