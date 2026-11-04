@@ -162,6 +162,39 @@ The HAL therefore has two distinct operations now:
 `program_image_addr` (point at a frame) and `program_frame_start` (point
 *and* start), and the panel driver uses the second.
 
+## 3c. The host-side pixel transformation — the last piece of the data path
+
+`full_win_mode_data_change` (@`0xC05A1EA8`) is the function that turns the
+framebuffer into what the EBC's DSP drives the panel with, and **the factory
+driver runs it on the host**. A bare-metal backend therefore has to run it
+too — it is not something the EBC does for us.
+
+Per source word:
+
+```
+source  : one 16-bit word, four 4-bit greys
+          A at bits 8..11, B at 4..7, C at 12..15, D at 0..3
+lanes   : one 16-bit word per source word, the lane index of each pixel
+          A at bits 8..11, B at 4..7, C at 0..3, D at 12..15
+table   : the phase's table - sixteen u32 lane words, one per grey level
+output  : ONE BYTE per source word, four 2-bit drive codes
+          A in bits 0..1, B in 2..3, C in 4..5, D in 6..7
+```
+
+The code of a pixel is the 2-bit lane of its level's word at the lane the
+coordinate selects:
+
+```
+code = (table[grey] >> (2 * lane)) & 3
+```
+
+The Rust implementation is `texet_platform_rk29::waveform::apply_phase_lut`,
+with a test that pins the packing and the lane selection.
+
+**So the complete host-side chain is:** a greyscale frame → 4 bpp, four pixels
+per 16-bit word → the phase's LUT applied per pixel → one byte of four 2-bit
+drive codes per source word → the EBC's DSP buffer → the panel bus.
+
 ## 4. What the HAL can do about it
 
 `crates/platform-rk29/src/ebc.rs` now carries:
@@ -175,6 +208,7 @@ The HAL therefore has two distinct operations now:
   start flag in the address word, §3b);
 * `EbcDriver::clear_border` (`0x40`..`0x4C`);
 * `EbcDriver::write_completion` (`0x50 = 0xFFFF`);
+* `waveform::apply_phase_lut` — the host-side pixel transformation (§3c);
 * `EbcDriver::dispatch(mode)` — the op-path plan.
 
 The register map (`crates/platform-rk29/src/regs.rs`) carries the offsets with
