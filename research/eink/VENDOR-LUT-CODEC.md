@@ -266,6 +266,30 @@ initialisers and the shared analyser for the `sub r3, r3, #imm` pair:
    (`blob+0x6D0` holds the frequency table, and the OEM packet loads
    `waveform.rkf` as `0x25800` = 150 KiB).
 
+### 5b. What to look for in the blob when it arrives
+
+The waveform blob is **not** in the factory update image (the whole 162 MB was
+scanned: no `rkf:v`, no `Einks`), so it has to come from the device's own NAND
+(`scripts/adb-snapshot.py`, phase 3). When it lands, these are the things worth
+reading off it:
+
+* **the panel size.** The E Ink industry's own waveform container (WBF, see
+  `research/references/WAVETABLE-FORMAT.md`) encodes it at offset `0x14`
+  (`fpl_size`: `0x3C` = 6" 800×600, `0x3D` = 6.1" 1024×768) and the maker at
+  `0x15` (`0x33`..`0x3C` PVI/EIH, `0xA0`..`0xA8` LGD). Rockchip's `rkf` header
+  is its own thing (magic at `0x08`, digits at `0x0D`/`0x0F`, checksum at `0x11`),
+  but it is worth checking the same offsets in the blob — the panel identity may
+  well be encoded the same way.
+* **the per-mode temperature tables** at `0x91 + 0x40·k` and the offset tables
+  at base − `0x1D` — they are already specified (§7.2), so the blob can be
+  parsed and compared against the spec byte for byte.
+* **the XOR-obfuscated weight table** at `+0x6D0` — the `zip_init` emulation in
+  `tools/kernel-recover/zip_emu_check.py` can validate it against the real
+  kernel code.
+* the **per-mode phase counts** — the numbers the ghosting model still lacks.
+
+---
+
 ## 6. `epd_lut_data_get` call sites and the record format
 
 Every record is `[u8 count][3 bytes unused][bitstream at record+4]`; the
