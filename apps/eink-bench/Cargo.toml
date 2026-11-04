@@ -1,0 +1,26 @@
+[package]
+name = "eink-bench"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+description = "The teXet TB-176FL E-Ink benchmark suite: ten scenarios, six separate measurements each"
+
+[dependencies]
+texet-common = { workspace = true }
+texet-document-core = { workspace = true }
+texet-document-formats = { workspace = true }
+texet-eink-compositor = { workspace = true }
+texet-eink-core = { workspace = true }
+texet-eink-raster = { workspace = true }
+texet-eink-simulator = { workspace = true }
+texet-firmware-drivers = { workspace = true }
+texet-platform-rk29 = { workspace = true }
+texet-text-layout = { workspace = true }
+texet-ui-model = { workspace = true }
+texet-ui-render = { workspace = true }
+
+[lints.rust]
+unsafe_code = "forbid"
+missing_debug_implementations = "warn"

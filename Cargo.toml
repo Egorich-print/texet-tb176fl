@@ -19,6 +19,7 @@ members = [
     "crates/platform-rk29",
     "firmware/drivers",
     "apps/simulator-cli",
+    "apps/eink-bench",
     "apps/ui-layout-dump",
     "apps/desktop-companion/src-tauri",
 ]
@@ -45,6 +46,7 @@ default-members = [
     "crates/platform-rk29",
     "firmware/drivers",
     "apps/simulator-cli",
+    "apps/eink-bench",
     # apps/desktop-companion is deliberately NOT in the default set: it is a
     # desktop app needing the WebKit/GTK system libraries (and pnpm), which
     # bare Linux CI containers do not carry. The full gate (scripts/gate.sh,

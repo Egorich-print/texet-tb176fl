@@ -269,6 +269,29 @@ pub struct WinDsp {
 }
 
 impl WinDsp {
+    /// The window/DSP geometry of the **TB-176FL's** panel.
+    ///
+    /// These are the values the factory's own `ebc_info` carries on this
+    /// board — the window register's low half is the number of scan lines
+    /// (the height) and its high half the pixels per line (the width), the
+    /// order the factory writes them in — and the `0x14` timing constant.
+    ///
+    /// They live here rather than in the kernel because the *product* has to
+    /// agree on them: the kernel programs the EBC with them, and the host
+    /// benchmark measures the driver's work with them.
+    pub const fn tb176fl() -> Self {
+        WinDsp {
+            control: 0,
+            win2_low: 0,
+            win2_high: 0,
+            win3_height: PanelGeometry::TB176FL.height as u32,
+            win3_width: PanelGeometry::TB176FL.width as u32,
+            win5_a: 0x14,
+            win5_b: 0,
+            win5_c: 0,
+        }
+    }
+
     /// The five register values, in the order the driver writes them.
     pub const fn registers(&self) -> [(u16, u32); 5] {
         [

@@ -37,7 +37,10 @@ use texet_platform_rk29::ebc::{EbcDriver, EbcHal, PanelGeometry, PixelWord, WinD
 use texet_platform_rk29::mode::ModeId;
 use texet_platform_rk29::waveform;
 
+mod hal;
 mod mode_map;
+
+pub use hal::{CodeBuffer, RecordingHal, SyntheticWaveform, Window};
 pub use mode_map::vendor_mode_for;
 
 /// The phase table of one refresh mode at one panel temperature.
@@ -222,6 +225,20 @@ impl<H: EbcHal<Error: core::fmt::Debug>, W: WaveformSource> Rk29Panel<H, W> {
 }
 
 impl<H: EbcHal<Error: core::fmt::Debug>, W: WaveformSource> Rk29Panel<H, W> {
+    /// The phase table the driver would use for a refresh mode at its own
+    /// temperature.
+    ///
+    /// `None` means the mode has no waveform at this temperature, and the
+    /// driver must then refuse the update. This is the same lookup
+    /// [`Self::transform`] performs; it is exposed so that the *parts* of
+    /// the driver's work can be measured separately (the host benchmark in
+    /// `apps/eink-bench` measures the packing and the drive-code generation
+    /// apart) without re-implementing the lookup.
+    pub fn phase_table(&self, mode: RefreshMode) -> Option<&[u8]> {
+        let mode_id = vendor_mode_for(mode)?;
+        self.waveform.phase_table(mode_id.get(), self.temperature_c)
+    }
+
     /// Repacks a frame into the **source** window's word format and hands it
     /// to the sink.
     ///

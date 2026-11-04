@@ -699,6 +699,22 @@ impl PanelState {
         self.dims
     }
 
+    /// The panel shows exactly this frame.
+    ///
+    /// The residual image is the panel's own memory of what it is showing;
+    /// setting it wholesale is what a completed full refresh does, and what
+    /// a caller needs when it is setting up a state to measure against.
+    pub fn set_image(&mut self, desired: &Frame) {
+        for y in 0..desired.dims().height {
+            for x in 0..desired.dims().width {
+                let p = Point::new(x, y);
+                if let Some(g) = desired.get(p) {
+                    self.set_pixel(p, g);
+                }
+            }
+        }
+    }
+
     pub fn last_full_refresh_ms(&self) -> u64 {
         self.last_full_refresh_ms
     }
@@ -1036,14 +1052,7 @@ impl RefreshScheduler {
             }
         }
         panel.refresh_counter = panel.refresh_counter.wrapping_add(1);
-        for y in 0..desired.dims().height {
-            for x in 0..desired.dims().width {
-                let p = Point::new(x, y);
-                if let Some(g) = desired.get(p) {
-                    panel.set_pixel(p, g);
-                }
-            }
-        }
+        panel.set_image(desired);
     }
 }
 

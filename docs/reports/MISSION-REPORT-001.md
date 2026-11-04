@@ -79,6 +79,44 @@ teXet TB-176FL E-Ink reader.
 > is not the same as a working system; the things that were wrong here were
 > wrong **between** the checks.
 >
+> **CONTINUATION (2026-11-04, third pass).** The mission's §10.5
+> benchmark suite is now implemented — `apps/eink-bench`: ten scenarios, six
+> quantities measured **separately**, over the **real** driver path (the same
+> `Rk29Panel::transform` the kernel drives, the same packing, the same phase
+> table, the same drive codes; only the EBC is stood in for, exactly as
+> under QEMU).
+>
+> Its first finding is a **design** one, and it is worth the whole suite:
+> the drive-code generation costs 6–11 ms in **every** scenario — including
+> `cursor-move`, where **52 pixels** differ. The driver applies the phase
+> table to the *whole panel*: 120 000 source words × 10 phases = 1 200 000
+> drive codes, every time. A cursor move and a full-screen redraw cost the
+> same to generate.
+>
+> That is not a bug in the implementation — it is what the factory's EBC
+> does: it reads the whole image buffer per phase, so a partial refresh
+> still needs the whole buffer filled. Whether the driver could fill only
+> the region it drives is a question about the **controller**, and the
+> controller is `BLOCKED_HARDWARE` until the book is powered on. **Until
+> then, the code follows the factory.**
+>
+> The suite's other finding is that the CPU path is **not** the bottleneck:
+> 8–16 ms of host CPU against a modelled 90 ms (fast partial) to 1 200 ms
+> (full) of physical refresh. The panel is the slow part, and it always will
+> be — which is the whole reason the design is built around disturbing as
+> little of it as possible.
+>
+> The host numbers are the host's, and the suite says so on every run: they
+> are *work*, not a prediction of the device's speed, and the device's own
+> remain `NOT RUN — HARDWARE REQUIRED`. To make the benchmark measure the
+> firmware rather than a copy of it, `SyntheticWaveform`, `RecordingHal`,
+> `Window` and `CodeBuffer` moved out of the kernel and into
+> `firmware/drivers`, where the host benchmark and the kernel now share one
+> implementation; the board's window/DSP geometry moved into
+> `texet-platform-rk29` for the same reason. A test pins that the
+> benchmark's separate steps produce byte-for-byte the codes the driver's
+> own combined call produces.
+>
 > **Executor:** MiniMax M3.1 Flash / MiniMax Code, with 8 parallel research
 > subagents on the Heterion Router.
 

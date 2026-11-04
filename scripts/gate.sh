@@ -112,6 +112,12 @@ else
     skip "desktop companion" "pnpm or WebKit/Tauri system libraries not found"
 fi
 
+# The E-Ink benchmark suite (mission §10.5) must run and must still measure
+# work. The *timings* are the machine's and are never asserted — only that
+# the suite runs, that all ten scenarios are present, and that each one
+# still changes something and still produces drive codes.
+step "E-Ink benchmark suite (10 scenarios)" cargo run --release -q -p eink-bench -- --check
+
 # The mission's own safety rules (section 19) as a machine check.
 step "capture path (fake device)" scripts/tests/test-adb-snapshot.sh
 step "mission rules (section 19)" scripts/check-mission-rules.sh

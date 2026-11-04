@@ -54,8 +54,18 @@ Legend: **✅** done · **▶** in progress · **○** not started · **🔒** b
 * ✅ Compositor with the `PanelBackend` seam.
 * ✅ Host simulator with an explicitly artificial ghosting model.
 * ✅ Shared rasteriser used by both the CLI and the desktop app.
-* ▶ **Golden-frame tests** — fix the renderer output so refactors cannot
+* ✅ **Golden-frame tests** — fix the renderer output so refactors cannot
   change it silently.
+* ✅ **The benchmark suite** (mission §10.5) — `apps/eink-bench`: ten
+  scenarios, six quantities measured separately, over the **real** driver
+  path. The host numbers are the host's, and the suite says so; what they
+  are for is showing how much *work* there is.
+  Its first finding is a design one: the drive-code generation is 6–11 ms in
+  **every** scenario, including a cursor move that changed 52 pixels —
+  because the factory's EBC reads the whole image buffer per phase, so a
+  partial refresh still needs the whole buffer filled. Whether the driver
+  could fill only the region it drives is a question about the controller,
+  and the controller is `BLOCKED_HARDWARE` until the book is powered on.
 * ▶ Real font: embed a small typeface subset, measure the size and shaping cost.
 * 🔒 The actual panel driver — controller protocol, waveform handling, safe
   state on failure.

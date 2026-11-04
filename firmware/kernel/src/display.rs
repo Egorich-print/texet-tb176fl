@@ -22,7 +22,6 @@
 //! is programmed with are the real ones. The simulator path runs at the same
 //! geometry: a smaller frame would clip the interface and the refresh plan
 //! would be about a panel that does not exist.
-use alloc::vec;
 use alloc::vec::Vec;
 
 use texet_common::{Dimensions, Gray, Rect};
@@ -31,8 +30,8 @@ use texet_eink_core::{Frame, PixelFormat, RefreshIntent, RefreshMode};
 use texet_eink_simulator::{SimulatedPanel, vendor_phase_counts};
 use texet_ui_model::{panel_layout, Screen};
 use texet_ui_render::render;
-use texet_firmware_drivers::{CodeSink, FrameSink, Rk29Panel, WaveformSource};
-use texet_platform_rk29::ebc::{EbcHal, FRAME_START_FLAG, WinDsp, image_address_is_usable};
+use texet_firmware_drivers::{CodeBuffer, RecordingHal, Rk29Panel, SyntheticWaveform, Window};
+use texet_platform_rk29::ebc::{FRAME_START_FLAG, WinDsp, image_address_is_usable};
 use texet_platform_rk29::regs;
 
 /// What the display milestone produced, so the boot trace can report it.
@@ -183,7 +182,7 @@ pub fn drive_panel(temperature_c: i32) -> PanelProbe {
     let panel = Rk29Panel::new(
         RecordingHal::new(),
         SyntheticWaveform::new(phases),
-        panel_window(),
+        WinDsp::tb176fl(),
         image_address,
     );
     let mut compositor = Compositor::new(panel, dims, PixelFormat::Gray4);
@@ -248,31 +247,10 @@ pub fn drive_panel(temperature_c: i32) -> PanelProbe {
         image_address_ok: image_address_is_usable(image_address),
         code_bytes: code_buffer.len() as u32,
         phases: phases as u32,
-        window_word: panel_window().registers()[2].1,
+        window_word: WinDsp::tb176fl().registers()[2].1,
     }
 }
 
-/// The window/DSP geometry the factory driver programs for this panel.
-///
-/// The field *semantics* are still `INFERRED` (see
-/// `research/eink/EBC-REFRESH-SEQUENCE.md` §3); the values below are the
-/// ones the factory's own `ebc_info` carries on this board: the panel's
-/// 600×800 window and the `0x14` timing constant.
-fn panel_window() -> WinDsp {
-    WinDsp {
-        control: 0,
-        win2_low: 0,
-        win2_high: 0,
-        // The window register's low half is the number of scan lines (the
-        // height) and its high half the pixels per line (the width) — the
-        // order the factory writes them in.
-        win3_height: PANEL_HEIGHT,
-        win3_width: PANEL_WIDTH,
-        win5_a: 0x14,
-        win5_b: 0,
-        win5_c: 0,
-    }
-}
 
 /// Checks the recorded writes against the factory's sequence.
 ///
@@ -328,132 +306,8 @@ fn is_factory_sequence(writes: &[(u16, u32)], expected_image_address: u32) -> bo
 
 /// A HAL that records the register writes instead of touching hardware.
 ///
-/// This is the QEMU stand-in for the EBC: there is no EBC in the emulator,
-/// and the *sequence* is what can be verified without one. On the board the
-/// same driver runs against an MMIO HAL over `regs::EBC_BASE`.
-#[derive(Debug)]
-pub struct RecordingHal {
-    writes: [(u16, u32); 32],
-    len: usize,
-}
 
-impl RecordingHal {
-    pub fn new() -> Self {
-        RecordingHal {
-            writes: [(0, 0); 32],
-            len: 0,
-        }
-    }
 
-    /// The register writes, in order.
-    pub fn writes(&self) -> &[(u16, u32)] {
-        &self.writes[..self.len]
-    }
-}
-
-impl EbcHal for RecordingHal {
-    type Error = core::convert::Infallible;
-
-    fn write_reg(&mut self, offset: u16, value: u32) -> Result<(), Self::Error> {
-        if self.len < self.writes.len() {
-            self.writes[self.len] = (offset, value);
-            self.len += 1;
-        }
-        Ok(())
-    }
-
-    fn read_reg(&mut self, _offset: u16) -> Result<u32, Self::Error> {
-        Ok(0)
-    }
-
-    fn wait_irq(&mut self) -> Result<u32, Self::Error> {
-        Ok(regs::IRQ_FRAME_DONE)
-    }
-}
-
-/// A waveform source that hands out a synthetic phase table.
-///
-/// The table has the shape the vendor's has — `phases` blocks of sixteen
-/// u32 lane words, one per grey level — and carries the level in every
-/// lane, so a transformed frame is easy to predict. Only the *presence* of a
-/// table matters to the driver: the EBC's own DSP applies it to the pixels.
-#[derive(Debug)]
-pub struct SyntheticWaveform {
-    table: Vec<u8>,
-}
-
-impl SyntheticWaveform {
-    pub fn new(phases: usize) -> Self {
-        let mut table = Vec::with_capacity(phases * 64);
-        for _ in 0..phases {
-            for level in 0..16u32 {
-                let word = level.wrapping_mul(0x1111_1111);
-                table.extend_from_slice(&word.to_le_bytes());
-            }
-        }
-        SyntheticWaveform { table }
-    }
-}
-
-impl WaveformSource for SyntheticWaveform {
-    fn phase_table(&self, _mode_id: u8, _temp_c: i32) -> Option<&[u8]> {
-        Some(&self.table)
-    }
-}
-
-/// The panel's framebuffer window.
-#[derive(Debug)]
-pub struct Window {
-    words: Vec<u16>,
-}
-
-impl Window {
-    pub fn new(words: usize) -> Self {
-        Window {
-            words: vec![0u16; words],
-        }
-    }
-
-}
-
-/// The EBC's image buffer: one byte of drive codes per source word, per
-/// phase.
-#[derive(Debug)]
-pub struct CodeBuffer {
-    codes: Vec<u8>,
-}
-
-impl CodeBuffer {
-    pub fn new(bytes: usize) -> Self {
-        CodeBuffer {
-            codes: vec![0u8; bytes],
-        }
-    }
-
-    /// The address the EBC would read this buffer from.
-    pub fn address(&self) -> u32 {
-        self.codes.as_ptr() as u32
-    }
-}
-
-impl CodeSink for CodeBuffer {
-    fn codes(&mut self) -> &mut [u8] {
-        &mut self.codes
-    }
-}
-
-impl CodeBuffer {
-    /// How many bytes of drive codes the buffer holds.
-    pub fn len(&self) -> usize {
-        self.codes.len()
-    }
-}
-
-impl FrameSink for Window {
-    fn window(&mut self) -> &mut [u16] {
-        &mut self.words
-    }
-}
 
 /// A short page of text, rendered with the real rasteriser — proof that the
 /// document path works on bare metal too.
