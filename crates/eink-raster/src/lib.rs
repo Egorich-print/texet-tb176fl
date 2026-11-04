@@ -55,43 +55,118 @@ pub fn rasterize_page(page: &Page, dims: Dimensions, scale: u32) -> RasterPage {
         // The horizontal origin comes from the layout (the column's left
         // edge), not from a constant: the rendered frame must agree with the
         // paginator's geometry.
-        let mut x = line.x;
-        for span in &line.spans {
-            for ch in span.text.chars() {
-                let g = font::glyph(ch);
-                let inverted = span.style.bold;
-                for col in 0..g.width {
-                    let bits = g.cols[col as usize];
-                    for row in 0..font::GLYPH_HEIGHT {
-                        if bits & (1 << row) != 0 {
-                            let px = x + col * scale;
-                            let py = line.y + row * scale;
-                            for sy in 0..scale {
-                                for sx in 0..scale {
-                                    let p = Point::new(px + sx, py + sy);
-                                    if p.x < dims.width && p.y < dims.height {
-                                        // Inverted text is white-on-black.
-                                        frame.set(
-                                            p,
-                                            if inverted { Gray::WHITE } else { Gray::BLACK },
-                                        );
-                                    }
+        draw_spans(
+            &mut frame,
+            dims,
+            &line.spans,
+            line.x,
+            line.y,
+            scale,
+            &mut glyphs,
+        );
+    }
+
+    RasterPage { frame, glyphs }
+}
+
+/// Draws a run of spans at `(x, y)`, collecting the glyph boxes.
+fn draw_spans(
+    frame: &mut Frame,
+    dims: Dimensions,
+    spans: &[texet_document_core::Span],
+    x: u32,
+    y: u32,
+    scale: u32,
+    glyphs: &mut Vec<GlyphBox>,
+) {
+    let mut x = x;
+    for span in spans {
+        for ch in span.text.chars() {
+            let g = font::glyph(ch);
+            let inverted = span.style.bold;
+            for col in 0..g.width {
+                let bits = g.cols[col as usize];
+                for row in 0..font::GLYPH_HEIGHT {
+                    if bits & (1 << row) != 0 {
+                        let px = x + col * scale;
+                        let py = y + row * scale;
+                        for sy in 0..scale {
+                            for sx in 0..scale {
+                                let p = Point::new(px + sx, py + sy);
+                                if p.x < dims.width && p.y < dims.height {
+                                    // Inverted text is white-on-black.
+                                    frame.set(p, if inverted { Gray::WHITE } else { Gray::BLACK });
                                 }
                             }
                         }
                     }
                 }
-                let adv = font::advance(ch) * scale;
-                glyphs.push(GlyphBox {
-                    rect: Rect::new(x, line.y, adv, font::GLYPH_HEIGHT * scale),
-                    ch,
-                });
-                x += adv;
+            }
+            let adv = font::advance(ch) * scale;
+            glyphs.push(GlyphBox {
+                rect: Rect::new(x, y, adv, font::GLYPH_HEIGHT * scale),
+                ch,
+            });
+            x += adv;
+        }
+    }
+}
+
+/// Draws a rendered page's commands into a frame.
+///
+/// This is the other half of the document path: the renderer decides *what*
+/// to draw and *where*, this executes it. It is the same drawing code the
+/// paginator path uses, so a book rendered through `DocumentRenderer` and one
+/// rasterised straight from a `Page` come out identical.
+///
+/// `scale` is the pixel scale of the preview font.
+pub fn draw_page(
+    frame: &mut Frame,
+    page: &texet_document_core::RenderedPage,
+    scale: u32,
+) -> Vec<GlyphBox> {
+    let dims = frame.dims();
+    let mut glyphs = Vec::new();
+    for op in &page.ops {
+        match op {
+            texet_document_core::DrawOp::FillRect { rect, tone } => {
+                for y in rect.y..rect.y.saturating_add(rect.height) {
+                    for x in rect.x..rect.x.saturating_add(rect.width) {
+                        let p = Point::new(x, y);
+                        if p.x < dims.width && p.y < dims.height {
+                            frame.set(p, Gray(*tone & 0x0F));
+                        }
+                    }
+                }
+            }
+            texet_document_core::DrawOp::Text { rect, spans, .. } => {
+                draw_spans(frame, dims, spans, rect.x, rect.y, scale, &mut glyphs);
+            }
+            texet_document_core::DrawOp::Image {
+                rect,
+                pixels,
+                width,
+                height,
+            } => {
+                // The image is 4 bpp grey, two pixels per byte, low nibble
+                // first - the same packing the compositor uses.
+                for y in 0..*height {
+                    for x in 0..*width {
+                        let idx = (y as usize * *width as usize + x as usize) / 2;
+                        let byte = pixels.get(idx).copied().unwrap_or(0);
+                        let tone = if x % 2 == 0 { byte & 0x0F } else { byte >> 4 };
+                        let tx = rect.x + x;
+                        let ty = rect.y + y;
+                        let p = Point::new(tx, ty);
+                        if p.x < dims.width && p.y < dims.height {
+                            frame.set(p, Gray(tone));
+                        }
+                    }
+                }
             }
         }
     }
-
-    RasterPage { frame, glyphs }
+    glyphs
 }
 
 /// Renders a frame as a binary PGM (P5) image.
@@ -136,8 +211,8 @@ mod tests {
     use super::*;
 
     use alloc::vec;
-    use texet_document_core::Span;
-    use texet_text_layout::Line;
+    use texet_document_core::{Block, Document, DocumentModel, Renderer, Span};
+    use texet_text_layout::{DocumentRenderer, LayoutConfig, Line};
 
     fn page_with(text: &str) -> Page {
         Page {
@@ -186,5 +261,60 @@ mod tests {
             .flat_map(|y| (0..40).map(move |x| (x, y)))
             .any(|(x, y)| r.frame.get(Point::new(x, y)) == Some(Gray::BLACK));
         assert!(!has_black, "inverted glyph should not paint black");
+    }
+
+    /// The whole document path: a parsed document -> drawable pages -> pixels.
+    #[test]
+    fn a_document_reaches_the_frame() {
+        let mut doc = Document::new();
+        doc.title = "Test".into();
+        doc.blocks.push(Block::Paragraph {
+            spans: vec![Span::plain("Hello e-ink")],
+        });
+
+        let model = DocumentModel::Reflowable(doc);
+        let dims = Dimensions::new(320, 240);
+        let renderer = DocumentRenderer::new(LayoutConfig::default());
+        let pages = renderer.render(&model, dims).unwrap();
+        assert_eq!(pages.len(), 1);
+        assert!(!pages[0].ops.is_empty());
+
+        let mut frame = Frame::new(dims, PixelFormat::Gray4);
+        frame.fill(Gray::WHITE);
+        let glyphs = draw_page(&mut frame, &pages[0], 2);
+        assert!(!glyphs.is_empty(), "the text produced no glyphs");
+        assert!(
+            glyphs
+                .iter()
+                .any(|g| g.rect.x < dims.width && g.rect.y < dims.height && g.rect.width > 0),
+            "no glyph landed on the page"
+        );
+    }
+
+    /// A rendered page and a directly rasterised page must agree - the
+    /// executor is the same drawing code.
+    #[test]
+    fn the_executor_and_the_paginator_agree() {
+        let mut doc = Document::new();
+        doc.blocks.push(Block::Paragraph {
+            spans: vec![Span::plain("same page")],
+        });
+        let dims = Dimensions::new(320, 240);
+        let config = LayoutConfig::default();
+
+        let model = DocumentModel::Reflowable(doc.clone());
+        let pages = DocumentRenderer::new(config).render(&model, dims).unwrap();
+        let mut via_ops = Frame::new(dims, PixelFormat::Gray4);
+        via_ops.fill(Gray::WHITE);
+        draw_page(&mut via_ops, &pages[0], 2);
+
+        let laid_out = texet_text_layout::Paginator::new(config).paginate_document(
+            &doc,
+            dims,
+            &texet_text_layout::MonospaceMeasurer { advance: 6 },
+        );
+        let via_page = rasterize_page(&laid_out[0], dims, 2);
+
+        assert_eq!(via_ops.data(), via_page.frame.data());
     }
 }

@@ -19,7 +19,9 @@ use alloc::vec;
 use alloc::vec::Vec;
 
 use texet_common::{Dimensions, Rect};
-use texet_document_core::{Block, Document, DocumentModel, Span};
+use texet_document_core::{
+    Block, Document, DocumentModel, DrawOp, FixedContent, RenderedPage, Span,
+};
 
 /// Supplies advance widths for text.
 pub trait TextMeasurer {
@@ -553,5 +555,111 @@ mod tests {
             &m,
         );
         assert_eq!(pages.len(), 1);
+    }
+}
+
+/// A [`Renderer`](texet_document_core::Renderer) that turns a document model
+/// into drawable pages.
+///
+/// This is the seam between "a book was parsed" and "something can be put on
+/// the screen": the paginator decides *where* the text lands, this renderer
+/// turns that into the drawing commands a rasteriser can execute.
+///
+/// * a **reflowable** document becomes one [`RenderedPage`] per paginated
+///   page, with a [`DrawOp::Text`] per laid-out line;
+/// * a **fixed-layout** document keeps its own pages, with an
+///   [`DrawOp::Image`] per raster page and a [`DrawOp::Text`] per positioned
+///   run.
+#[derive(Debug, Clone, Copy)]
+pub struct DocumentRenderer {
+    config: LayoutConfig,
+    measurer: MonospaceMeasurer,
+}
+
+impl DocumentRenderer {
+    /// Creates a renderer with the default layout and a fixed-advance
+    /// measurer.
+    pub const fn new(config: LayoutConfig) -> Self {
+        DocumentRenderer {
+            config,
+            measurer: MonospaceMeasurer { advance: 6 },
+        }
+    }
+
+    /// Creates a renderer with a custom measurer.
+    pub const fn with_measurer(config: LayoutConfig, measurer: MonospaceMeasurer) -> Self {
+        DocumentRenderer { config, measurer }
+    }
+
+    fn rendered_from_page(&self, page: &Page) -> RenderedPage {
+        let mut ops = Vec::new();
+        for line in &page.lines {
+            let mut text = String::new();
+            for span in &line.spans {
+                text.push_str(&span.text);
+            }
+            let width = self.measurer.measure(&text, line.size_pt);
+            ops.push(DrawOp::Text {
+                rect: Rect::new(line.x, line.y, width, line.height),
+                spans: line.spans.clone(),
+                size_pt: line.size_pt,
+            });
+        }
+        RenderedPage {
+            index: page.index,
+            dims: page.dims,
+            ops,
+        }
+    }
+}
+
+impl texet_document_core::Renderer for DocumentRenderer {
+    type Error = core::convert::Infallible;
+
+    fn render(
+        &self,
+        model: &DocumentModel,
+        page_size: Dimensions,
+    ) -> Result<Vec<RenderedPage>, Self::Error> {
+        match model {
+            DocumentModel::Reflowable(doc) => {
+                let pages =
+                    Paginator::new(self.config).paginate_document(doc, page_size, &self.measurer);
+                Ok(pages.iter().map(|p| self.rendered_from_page(p)).collect())
+            }
+            DocumentModel::Fixed(fixed) => Ok(fixed
+                .pages
+                .iter()
+                .enumerate()
+                .map(|(i, page)| {
+                    let dims = if page.dims.area() == 0 {
+                        page_size
+                    } else {
+                        page.dims
+                    };
+                    let ops = match &page.content {
+                        FixedContent::Image(pixels) => vec![DrawOp::Image {
+                            rect: Rect::new(0, 0, dims.width, dims.height),
+                            pixels: pixels.clone(),
+                            width: dims.width,
+                            height: dims.height,
+                        }],
+                        FixedContent::Text(runs) => runs
+                            .iter()
+                            .map(|run| DrawOp::Text {
+                                rect: run.rect,
+                                spans: run.spans.clone(),
+                                size_pt: run.size_pt,
+                            })
+                            .collect(),
+                    };
+                    RenderedPage {
+                        index: i as u32,
+                        dims,
+                        ops,
+                    }
+                })
+                .collect()),
+        }
     }
 }
