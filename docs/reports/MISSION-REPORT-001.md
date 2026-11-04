@@ -68,8 +68,9 @@ than a plan:
   factory's own register sequence;
 * an **E-Ink engine** — framebuffer, dirty-region tracker, refresh
   scheduler with ghosting-pressure escalation, and a host panel simulator;
-* a **document engine** — DocumentIR, TXT/Markdown/JSON parsers, line
-  breaking and pagination;
+* a **document engine** — DocumentIR, TXT/Markdown/JSON/EPUB/FB2 parsers
+  (the EPUB path is a bounded ZIP + DEFLATE + XML pipeline, the FB2 path
+  decodes `windows-1251`), line breaking and pagination;
 * a **host simulator CLI** that renders a real page through the real
   pipeline and reports the refresh decision;
 * a **desktop companion** (Tauri v2 + Svelte 5 runes) wired to the same
@@ -485,7 +486,7 @@ device is reachable. The exact sequence is in
 5. Only then write the E-Ink driver — with a safe state on failure and no
    arbitrary waveforms.
 
-Work that can proceed in parallel, without the device: EPUB support, a real
+Work that can proceed in parallel, without the device: a real
 embedded font, golden-frame tests, fuzzing the parsers and the streaming
 protocol, and analysing the `AlReaderTexet` APK — which is a teXet-specific
 reader and may document the E-Ink ioctl interface in far more detail than

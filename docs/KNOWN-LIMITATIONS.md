@@ -111,7 +111,8 @@ measurements. Do not quote them as panel characteristics.
 | Markdown | Working — a deliberate CommonMark subset (headings, paragraphs, lists, fenced code, quotes, rules, inline emphasis/strong/code/link) |
 | JSON | Working — a minimal parser with an explicit nesting limit; the block mapping is simple and documented |
 | EPUB | **Working (2026-10-31)** — a bounded pipeline in `crates/document-formats/src/epub/`: ZIP reader (stored + raw-DEFLATE, pinned against zlib reference vectors), minimal XML pull-parser, OPF (title/creator/language/manifest/spine) and an XHTML subset (headings, paragraphs, lists, quotes, em/strong/code, img/hr) → DocumentIR. Not supported: DRM, CSS, images rendering, NCX/nav page lists, exotic XHTML. Verified against a real deflate-compressed fixture. |
-| PDF, FB2, HTML, RTF, DOC, DOCX, ODT, CSV, XLS, XLSX | Not implemented. The IR and renderer interfaces exist for them; the parsers do not. |
+| FB2 | **Working** — an XML parser with `windows-1251` decoding, nested sections and the paragraph/emphasis model → DocumentIR. Not supported: binary attachments, exotic entities. |
+| PDF, HTML, RTF, DOC, DOCX, ODT, CSV, XLS, XLSX | Not implemented. The IR and renderer interfaces exist for them; the parsers do not. |
 
 Fixed-layout formats (PDF) are deliberately *not* routed through the reflowable
 DocumentIR — see ADR 0003. Their renderer does not exist yet.

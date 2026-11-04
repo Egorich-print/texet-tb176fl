@@ -603,7 +603,8 @@ appears:
 
 **Without the device:**
 
-1. Finish EPUB support (ZIP + OPF + XHTML → DocumentIR) with bounded memory.
+1. ~~Finish EPUB support~~ — **done 2026-10-31**: ZIP + inflate + OPF +
+   XHTML → DocumentIR, bounded, pinned against zlib reference vectors.
 2. Real font: embed a small BDF/TTF subset, measure the size cost.
 3. E-Ink golden tests: fix renderer output so refactors cannot change it.
 4. Property/fuzz tests for the document parsers and the streaming protocol.

@@ -65,17 +65,22 @@ Legend: **✅** done · **▶** in progress · **○** not started · **🔒** b
 * ✅ DocumentIR (reflowable) and `FixedDocument` (fixed layout).
 * ✅ TXT, Markdown, JSON parsers with explicit limits.
 * ✅ Line breaking, pagination, `TextMeasurer` seam.
-* ○ **EPUB** — ZIP reader (including DEFLATE), `container.xml`, OPF, XHTML.
-  Currently `ParseError::Unsupported`.
-* ○ **FB2** — the dominant Russian format, and this device's audience is
-  likely Russian-speaking.
+* ✅ **EPUB** — a bounded pipeline in `crates/document-formats/src/epub/`:
+  a ZIP reader (stored + real DEFLATE, pinned against zlib reference
+  vectors), a minimal XML pull-parser, OPF (title/creator/language/manifest/
+  spine) and an XHTML subset (headings, paragraphs, lists, quotes,
+  em/strong/code, img/hr) → DocumentIR. Not supported: DRM, CSS, image
+  rendering, NCX/nav page lists, exotic XHTML.
+* ✅ **FB2** — the dominant Russian format, and this device's audience is
+  likely Russian-speaking: an XML parser with `windows-1251` decoding, nested
+  sections and the paragraph/emphasis model → DocumentIR.
 * ○ CSV, images (PNG/JPEG), HTML, RTF.
 * ○ DOCX / ODT via a zip + XML path; the old binary DOC/XLS formats only if
   there is a reason.
 * ○ PDF — a **separate** renderer (ADR 0003), not another parser.
 * ○ Property and fuzz tests over untrusted documents.
 
-## M5 — Media and networking · ▶ research done, implementation not started
+## M5 — Media and networking · ▶ research done, the remote-render transport implemented
 
 * ✅ VPU question answered for the factory ROM; honest software-decode verdict.
 * ✅ Media pipeline API with hardware / software / mock backends.
