@@ -14,6 +14,7 @@ members = [
     "crates/network-core",
     "crates/streaming-protocol",
     "crates/platform-rk29",
+    "firmware/drivers",
     "apps/simulator-cli",
     "apps/desktop-companion/src-tauri",
 ]
@@ -35,6 +36,7 @@ default-members = [
     "crates/network-core",
     "crates/streaming-protocol",
     "crates/platform-rk29",
+    "firmware/drivers",
     "apps/simulator-cli",
     # apps/desktop-companion is deliberately NOT in the default set: it is a
     # desktop app needing the WebKit/GTK system libraries (and pnpm), which
@@ -63,6 +65,7 @@ texet-diagnostics = { path = "crates/diagnostics", default-features = false }
 texet-media-core = { path = "crates/media-core", default-features = false }
 texet-network-core = { path = "crates/network-core", default-features = false }
 texet-platform-rk29 = { path = "crates/platform-rk29", default-features = false }
+texet-firmware-drivers = { path = "firmware/drivers", default-features = false }
 
 [profile.release]
 opt-level = "z"

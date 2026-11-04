@@ -1,0 +1,24 @@
+[package]
+name = "texet-firmware-drivers"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+description = "Bare-metal drivers for the teXet TB-176FL: the RK29xx E-Ink panel"
+
+[features]
+default = []
+# `std` is only used by host-side tests; the firmware target builds no_std,
+# exactly like every other crate in the firmware path.
+std = []
+
+[dependencies]
+texet-common = { workspace = true }
+texet-eink-core = { workspace = true }
+texet-eink-compositor = { workspace = true }
+texet-platform-rk29 = { workspace = true }
+
+[lints.rust]
+unsafe_code = "forbid"
+missing_debug_implementations = "warn"

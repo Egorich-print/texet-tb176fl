@@ -1,0 +1,391 @@
+//! The teXet TB-176FL E-Ink panel driver.
+//!
+//! This crate is the seam between the hardware-independent compositor
+//! (`texet-eink-compositor`) and the RK29xx hardware abstraction
+//! (`texet-platform-rk29`). Everything it does is derived from the factory
+//! kernel — the register sequence in
+//! `research/eink/EBC-REFRESH-SEQUENCE.md`, the waveform container in
+//! `research/eink/VENDOR-LUT-CODEC.md`.
+//!
+//! The driver drives the panel the way the factory driver does:
+//!
+//! 1. the compositor hands over a frame and a [`RefreshPlan`];
+//! 2. the frame is **repacked** into what the EBC reads — 4 bpp grey, four
+//!    pixels per 16-bit word (`full_win_mode_data_change`);
+//! 3. the EBC is programmed: scan control, window/DSP geometry, the border,
+//!    the image address, the DSP control;
+//! 4. the refresh runs and is acknowledged.
+//!
+//! What it deliberately does **not** do: it does not invent a waveform. The
+//! phase table for a mode and temperature comes from a [`WaveformSource`],
+//! and a plan without a waveform is refused (`BackendError::NoWaveform`) —
+//! the mission forbids driving the panel with a mode whose waveform is not
+//! known.
+#![cfg_attr(not(feature = "std"), no_std)]
+#![forbid(unsafe_code)]
+
+extern crate alloc;
+
+use alloc::format;
+use alloc::vec;
+use core::fmt::Debug;
+
+use texet_common::Dimensions;
+use texet_eink_compositor::{BackendError, PanelBackend};
+use texet_eink_core::{Frame, PixelFormat, RefreshMode, RefreshPlan};
+use texet_platform_rk29::ebc::{EbcDriver, EbcHal, PanelGeometry, PixelWord, WinDsp};
+use texet_platform_rk29::mode::ModeId;
+use texet_platform_rk29::waveform;
+
+mod mode_map;
+pub use mode_map::vendor_mode_for;
+
+/// The phase table of one refresh mode at one panel temperature.
+///
+/// The vendor waveform is a container of per-mode, per-temperature records;
+/// each record decodes into a table of `phases × 16 levels × u32`, where each
+/// u32 holds sixteen 2-bit lane codes. That table is what the panel is
+/// driven with.
+pub trait WaveformSource {
+    /// The phase table for a refresh mode at a panel temperature.
+    ///
+    /// `None` means "this mode has no waveform at this temperature" — the
+    /// driver must then refuse the update.
+    fn phase_table(&self, mode_id: u8, temp_c: i32) -> Option<&[u8]>;
+}
+
+/// Where the packed frame goes.
+///
+/// On the real device this is the EBC's framebuffer window — the board data
+/// puts `win1 buf` at `0x6BF00000` with 9 MiB (`E-043b`), which is also
+/// where the factory driver points the EBC's image address.
+pub trait FrameSink {
+    /// The framebuffer window, as 16-bit words the EBC reads.
+    fn window(&mut self) -> &mut [u16];
+}
+
+/// The panel driver.
+#[derive(Debug)]
+pub struct Rk29Panel<H, W> {
+    hal: H,
+    waveform: W,
+    driver: EbcDriver,
+    geometry: PanelGeometry,
+    /// The panel temperature in °C — the waveform tables are indexed by it.
+    temperature_c: i32,
+    /// The window/DSP geometry the EBC is programmed with.
+    window: WinDsp,
+    /// The address the EBC reads the frame from.
+    frame_address: u32,
+}
+
+impl<H, W> Rk29Panel<H, W> {
+    /// Creates a driver for the TB-176FL's panel.
+    ///
+    /// `window` is the window/DSP geometry the EBC is programmed with; the
+    /// driver does not guess it, because most of its fields are still
+    /// `UNKNOWN` (see `research/eink/EBC-REFRESH-SEQUENCE.md` §3).
+    pub fn new(hal: H, waveform: W, window: WinDsp, frame_address: u32) -> Self {
+        Rk29Panel {
+            hal,
+            waveform,
+            driver: EbcDriver::tb176fl(),
+            geometry: PanelGeometry::TB176FL,
+            temperature_c: 20,
+            window,
+            frame_address,
+        }
+    }
+
+    /// The panel temperature the driver plans with.
+    pub fn temperature_c(&self) -> i32 {
+        self.temperature_c
+    }
+
+    /// Sets the panel temperature (°C) and returns the phase counts that go
+    /// with it — the vendor's measured counts, per waveform table.
+    pub fn set_temperature(&mut self, temp_c: i32) -> texet_eink_core::PhaseCounts {
+        self.temperature_c = temp_c;
+        let counts = waveform::compositor_phase_counts(temp_c);
+        texet_eink_core::PhaseCounts {
+            full: counts.full,
+            partial: counts.partial,
+            fast_mono: counts.fast_mono,
+        }
+    }
+}
+
+impl<H: EbcHal<Error: core::fmt::Debug>, W: WaveformSource> Rk29Panel<H, W> {
+    /// The DSP-control flag words for a mode, from the dispatcher's masks
+    /// (`ebc_register_update` @`0xC05A2130`).
+    fn dsp_fields(&self, mode: ModeId) -> (u32, u32) {
+        let plan = self.driver.dispatch(mode);
+        let base = 0x0800_0000u32;
+        if plan.op10_b {
+            (0x2000_0000 | 0x1000_0000, base)
+        } else if plan.op14 {
+            (0, base)
+        } else {
+            (0x1000_0000, base)
+        }
+    }
+
+    /// Programs the EBC for a refresh and runs it.
+    ///
+    /// The order is the factory driver's: the plan is checked against the
+    /// waveform first (a mode without a waveform is refused), then the
+    /// registers are written and the refresh is acknowledged.
+    pub fn drive(&mut self, plan: &RefreshPlan) -> Result<u32, BackendError> {
+        let mode_id = vendor_mode_for(plan.mode).ok_or(BackendError::UnsupportedMode(plan.mode))?;
+        // The mission's rule: never drive a mode whose waveform we do not have.
+        if self
+            .waveform
+            .phase_table(mode_id.get(), self.temperature_c)
+            .is_none()
+        {
+            return Err(BackendError::NoWaveform(plan.mode));
+        }
+
+        // The factory driver has two phases: it *prepares* the panel (scan
+        // timing, window/DSP geometry, border) and then *updates* it (DSP
+        // control, image address, and the waveform table the EBC's DSP
+        // applies to the pixels). This driver does the same, minus the
+        // waveform application itself - the EBC's DSP does that.
+        self.driver
+            .program_scan_ctrl(&mut self.hal)
+            .map_err(|e| BackendError::Transport(format!("{e:?}")))?;
+        self.driver
+            .program_win_dsp(&mut self.hal, self.window)
+            .map_err(|e| BackendError::Transport(format!("{e:?}")))?;
+        self.driver
+            .clear_border(&mut self.hal)
+            .map_err(|e| BackendError::Transport(format!("{e:?}")))?;
+        let (field_a, field_b) = self.dsp_fields(mode_id);
+        self.driver
+            .program_dsp_ctrl(&mut self.hal, field_a, field_b)
+            .map_err(|e| BackendError::Transport(format!("{e:?}")))?;
+        self.driver
+            .program_image_addr(&mut self.hal, self.frame_address, self.frame_address)
+            .map_err(|e| BackendError::Transport(format!("{e:?}")))?;
+
+        let status = self
+            .hal
+            .wait_irq()
+            .map_err(|e| BackendError::Transport(format!("{e:?}")))?;
+        self.driver
+            .write_completion(&mut self.hal)
+            .map_err(|e| BackendError::Transport(format!("{e:?}")))?;
+        Ok(status)
+    }
+}
+
+impl<H: EbcHal<Error: core::fmt::Debug>, W: WaveformSource> Rk29Panel<H, W> {
+    /// Repacks a frame into the EBC's word format and hands it to the sink.
+    pub fn publish<Sink: FrameSink>(&self, frame: &Frame, sink: &mut Sink) -> bool {
+        if frame.format() != PixelFormat::Gray4 {
+            return false;
+        }
+        let dims = frame.dims();
+        let words = (dims.width as usize * dims.height as usize) / PixelWord::PIXELS;
+        let window = sink.window();
+        if window.len() < words {
+            return false;
+        }
+        let mut packed = vec![0u16; words];
+        if !texet_platform_rk29::ebc::pack_gray4_frame(
+            frame.data(),
+            dims.width as usize,
+            dims.height as usize,
+            &mut packed,
+        ) {
+            return false;
+        }
+        window[..words].copy_from_slice(&packed);
+        true
+    }
+}
+
+impl<H: EbcHal<Error: Debug>, W: WaveformSource> PanelBackend for Rk29Panel<H, W> {
+    fn refresh(&mut self, frame: &Frame, plan: &RefreshPlan) -> Result<(), BackendError> {
+        if !plan.update_possible {
+            return Err(BackendError::NoWaveform(plan.mode));
+        }
+        // The frame itself is published by the caller, which owns the
+        // framebuffer window; this call only drives the panel.
+        let _ = frame;
+        self.drive(plan)?;
+        Ok(())
+    }
+
+    fn dims(&self) -> Dimensions {
+        Dimensions {
+            width: self.geometry.width as u32,
+            height: self.geometry.height as u32,
+        }
+    }
+
+    fn name(&self) -> &str {
+        "rk29xx-ebc"
+    }
+}
+
+/// The vendor mode id the factory dispatcher uses for a compositor refresh
+/// mode.
+pub fn mode_id_for(mode: RefreshMode) -> Option<u8> {
+    vendor_mode_for(mode).map(|id| id.get())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use alloc::vec;
+    use alloc::vec::Vec;
+    use texet_common::Rect;
+    use texet_eink_core::{MechanismProfile, WaveformProfile};
+    use texet_platform_rk29::regs;
+
+    /// A HAL that records every register write, so the driver's sequence can
+    /// be compared with the factory one.
+    #[derive(Debug, Default)]
+    struct FakeHal {
+        writes: Vec<(u16, u32)>,
+    }
+
+    impl EbcHal for FakeHal {
+        type Error = core::convert::Infallible;
+
+        fn write_reg(&mut self, offset: u16, value: u32) -> Result<(), Self::Error> {
+            self.writes.push((offset, value));
+            Ok(())
+        }
+
+        fn read_reg(&mut self, _offset: u16) -> Result<u32, Self::Error> {
+            Ok(0)
+        }
+
+        fn wait_irq(&mut self) -> Result<u32, Self::Error> {
+            Ok(regs::IRQ_FRAME_DONE)
+        }
+    }
+
+    /// A waveform source that only knows one mode.
+    struct OneMode(u8);
+
+    impl WaveformSource for OneMode {
+        fn phase_table(&self, mode_id: u8, _temp_c: i32) -> Option<&[u8]> {
+            if mode_id == self.0 {
+                Some(&[0u8; 64])
+            } else {
+                None
+            }
+        }
+    }
+
+    fn plan(mode: RefreshMode) -> RefreshPlan {
+        RefreshPlan {
+            mode,
+            waveform: WaveformProfile::Full,
+            mechanism: MechanismProfile::for_refresh_mode(mode),
+            region: Rect {
+                x: 0,
+                y: 0,
+                width: 800,
+                height: 600,
+            },
+            changed_pixels: 100,
+            driven_pixels: 480_000,
+            estimated_ms: 1200,
+            escalated_to_full: false,
+            update_possible: true,
+        }
+    }
+
+    fn window() -> WinDsp {
+        WinDsp {
+            control: 0,
+            win2_low: 0,
+            win2_high: 0,
+            win3_low: 800,
+            win3_high: 600,
+            win5_a: 20,
+            win5_b: 0,
+            win5_c: 0,
+        }
+    }
+
+    #[test]
+    fn the_driver_writes_the_factory_sequence() {
+        let mut panel = Rk29Panel::new(FakeHal::default(), OneMode(2), window(), 0x6BF0_0000);
+        panel
+            .drive(&plan(RefreshMode::Full))
+            .expect("the refresh runs");
+        let hal = panel.hal;
+        let offsets: Vec<u16> = hal.writes.iter().map(|(o, _)| *o).collect();
+        assert_eq!(
+            offsets,
+            vec![
+                regs::SCAN_CTRL, // 0x04 scan/timing
+                regs::WIN_DSP,   // 0x20 window/DSP
+                regs::WIN_DSP_2, // 0x2C
+                regs::WIN_DSP_3, // 0x30
+                regs::WIN_DSP_4, // 0x34
+                regs::WIN_DSP_5, // 0x38
+                0x40,            // border
+                0x44,
+                0x48,
+                0x4C,
+                regs::DSP_CTRL,     // 0x08 the DSP control
+                regs::IMAGE_ADDR,   // 0x24 the frame
+                regs::IMAGE_ADDR_2, // 0x28
+                regs::LINE_COUNT,   // 0x50 completion
+            ]
+        );
+        // the image address is the framebuffer window
+        assert!(
+            hal.writes
+                .iter()
+                .any(|(o, v)| *o == regs::IMAGE_ADDR && *v == 0x6BF0_0000)
+        );
+        // the completion write is "all lines"
+        assert!(
+            hal.writes
+                .iter()
+                .any(|(o, v)| *o == regs::LINE_COUNT && *v == regs::LINE_COUNT_ALL)
+        );
+    }
+
+    #[test]
+    fn a_mode_without_a_waveform_is_refused() {
+        let mut panel = Rk29Panel::new(FakeHal::default(), OneMode(2), window(), 0x6BF0_0000);
+        // the partial mode is id 7, and the source only knows id 2
+        let err = panel.drive(&plan(RefreshMode::Partial)).unwrap_err();
+        assert_eq!(err, BackendError::NoWaveform(RefreshMode::Partial));
+        // nothing was written to the panel
+        assert!(panel.hal.writes.is_empty());
+    }
+
+    #[test]
+    fn a_frame_is_repacked_into_the_panel_format() {
+        let dims = Dimensions {
+            width: 4,
+            height: 2,
+        };
+        let mut frame = Frame::new(dims, PixelFormat::Gray4);
+        frame.data_mut()[0] = 0x21; // x0 = 1, x1 = 2
+        frame.data_mut()[1] = 0x43; // x2 = 3, x3 = 4
+        frame.data_mut()[2] = 0x65; // row 1: x0 = 5, x1 = 6
+        frame.data_mut()[3] = 0x87; // x1 = 8, x2 = 7
+
+        struct Window(Vec<u16>);
+        impl FrameSink for Window {
+            fn window(&mut self) -> &mut [u16] {
+                &mut self.0
+            }
+        }
+        let mut sink = Window(vec![0; 2]);
+        let panel = Rk29Panel::new(FakeHal::default(), OneMode(2), window(), 0x6BF0_0000);
+        assert!(panel.publish(&frame, &mut sink));
+        assert_eq!(sink.0[0], 0x4321);
+        assert_eq!(sink.0[1], 0x8765);
+    }
+}

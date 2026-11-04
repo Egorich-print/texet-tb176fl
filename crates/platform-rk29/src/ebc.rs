@@ -135,6 +135,44 @@ impl PixelWord {
     }
 }
 
+/// Converts a 4 bpp greyscale frame into the EBC's word format.
+///
+/// **Source layout** — the compositor's `PixelFormat::Gray4`: two pixels per
+/// byte, the **even** x in the **low** nibble. **Destination layout** — the
+/// EBC's: four pixels per 16-bit word, the first pixel in the low nibble
+/// (`full_win_mode_data_change` reads the word with `ubfx` at bits 0…3,
+/// 4…7, 8…11, 12…15).
+///
+/// The destination length must be `width * height / 4` words.
+pub fn pack_gray4_frame(src: &[u8], width: usize, height: usize, dst: &mut [u16]) -> bool {
+    if !width.is_multiple_of(PixelWord::PIXELS) || height == 0 {
+        return false;
+    }
+    let words_per_row = width / PixelWord::PIXELS;
+    if dst.len() < words_per_row * height {
+        return false;
+    }
+    let bytes_per_row = width.div_ceil(2);
+    for y in 0..height {
+        let row = y * bytes_per_row;
+        for w in 0..words_per_row {
+            let x = w * PixelWord::PIXELS;
+            let mut quad = [0u8; 4];
+            for (i, pixel) in quad.iter_mut().enumerate() {
+                let px = x + i;
+                let byte = src.get(row + px / 2).copied().unwrap_or(0);
+                *pixel = if px.is_multiple_of(2) {
+                    byte & 0x0F
+                } else {
+                    byte >> 4
+                };
+            }
+            dst[y * words_per_row + w] = PixelWord::pack(quad).bits();
+        }
+    }
+    true
+}
+
 /// The window/DSP geometry the factory driver programs into the EBC.
 ///
 /// `ebc_win_dsp_set` (@`0xC05A1D20`) writes five registers from the driver's
@@ -416,6 +454,29 @@ mod tests {
             third_scale: false,
         };
         assert_eq!(plain.to_panel(), plain);
+    }
+
+    #[test]
+    fn a_gray4_frame_packs_into_ebc_words() {
+        // 4 pixels wide, 2 rows; the compositor packs two pixels per byte,
+        // even x in the low nibble
+        let src = [0x10u8, 0x32, 0x54, 0x76];
+        let mut dst = [0u16; 2];
+        assert!(pack_gray4_frame(&src, 4, 2, &mut dst));
+        // row 0: pixels 0,1 from byte 0 (0x10 → 0, 1), pixels 2,3 from
+        // byte 1 (0x32 → 2, 3)
+        assert_eq!(dst[0], 0x3210);
+        // row 1: bytes 2 and 3 (0x54 → 4, 5; 0x76 → 6, 7)
+        assert_eq!(dst[1], 0x7654);
+        for word in dst {
+            let grey = PixelWord::pack([
+                word as u8 & 0xF,
+                (word >> 4) as u8 & 0xF,
+                (word >> 8) as u8 & 0xF,
+                (word >> 12) as u8 & 0xF,
+            ]);
+            assert_eq!(grey.bits(), word);
+        }
     }
 
     #[test]
