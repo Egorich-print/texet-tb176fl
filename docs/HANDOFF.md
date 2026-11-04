@@ -294,6 +294,13 @@ Things that cost real time and will cost you time again:
 
 ---
 
+## 7a. The physical session, in one page
+
+`research/device/BRING-UP-RUNBOOK.md` is the runbook for the hardware
+bring-up: the two USB routes (Rockchip LOADER and the recovery adbd), the
+exact timings, what the collectors do on their own, how to read the result,
+and the failure modes we have already paid for. Everything is read-only.
+
 ## 8. What to do next — MISSION-002
 
 > **Read this before the list below.** The plan below is the *original*

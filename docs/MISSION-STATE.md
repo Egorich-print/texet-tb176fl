@@ -107,6 +107,10 @@ opened over USB. That changed three things:
 "enter main menu" while plugging USB, for the LOADER route). Everything else
 is automated and armed.
 
+**The session is written down step by step in
+`research/device/BRING-UP-RUNBOOK.md`** — the two routes, the timings, the
+failure modes and what not to touch.
+
 ---
 
 ## 1. Current phase

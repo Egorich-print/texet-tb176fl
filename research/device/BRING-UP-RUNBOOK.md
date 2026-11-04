@@ -1,0 +1,128 @@
+# Bring-up runbook — the physical session, step by step
+
+**Everything below is one owner action plus a few minutes of waiting.** The
+machine does the rest: the collectors are already armed and will capture,
+decode and summarise without further input.
+
+The goal of the session is to answer the questions that software cannot:
+this reader's own copy of the E-Ink waveform, the panel's pixel format as the
+running system reports it, and the live `/proc` maps of this board.
+
+---
+
+## 0. TL;DR
+
+1. **Turn the book fully off** (hold the power button until the screen dies).
+2. **Hold the "enter main menu" button.**
+3. **Without letting go, plug the micro-USB into the Mac** (directly, no hub).
+4. **Wait 3 seconds. Release the button.**
+5. Say so here — the hunt starts on its own.
+
+If that does not enumerate, fall back to route B below.
+
+---
+
+## 1. Route A — Rockchip LOADER mode (preferred)
+
+This is the mode the vendor's own flashing tool uses, and it is the **only**
+route that can read the whole NAND: chip version, NAND geometry, the device's
+own parameter block and every partition. No time window, no root, no writes.
+
+| step | what you do | what you see on the Mac |
+|---|---|---|
+| 1 | power the book **off** (hold power until the screen is dark) | — |
+| 2 | **hold** the "enter main menu" button | — |
+| 3 | plug the micro-USB **into the Mac directly** (a USB 2.0 hub breaks the handshake — measured) | `teXet@…` appears in the USB tree |
+| 4 | hold ~3 s, release the button | the board re-enumerates as a Rockchip device |
+| 5 | tell me | `rkflashtool` answers, and the hunt streams every partition |
+
+The collector is `scripts/rkflashtool-nand-hunt.py`; its log is
+`research/device/rkflashtool/hunt.log`. It reads **only** — the verbs it
+uses are `v`, `n`, `p` and `r`.
+
+**Do not** run the vendor flasher, and do not accept its "Erase IDB" step.
+That is the one irreversible operation in this whole project; nothing here
+needs it.
+
+## 2. Route B — the recovery adbd (fallback)
+
+If the book does not enter LOADER mode, the factory kernel's adbd can still
+answer — but it lives only **10–20 seconds**, so the timing matters.
+
+| step | what you do | what happens |
+|---|---|---|
+| 1 | hold the power button for **15–20 s** (a real power cycle — a cable replug does *not* restart adbd) | the book is fully unpowered |
+| 2 | press power to boot it | the kernel starts |
+| 3 | plug the micro-USB in (directly, no hub) | adbd appears in `adb devices` as `0123456789ABCDEF  recovery` |
+| 4 | tell me | `scripts/adb-snapshot.py` fires 40 read-only probes, escalates to root if needed, and scans the NAND heads for the waveform |
+
+The capture lands in `research/device/adb/`; `scripts/adb-summarize.py` turns
+it into `research/device/adb/SUMMARY.md`.
+
+**Two measured traps** (both cost us a session):
+* a **USB 2.0 hub breaks the handshake** — plug the book into the Mac itself;
+* **"present on USB" is not "usable"** — after ~20 s the gadget stays
+  enumerated while the transport is dead (`read failed`). Only a **power
+  cycle** re-opens the window; a fresh adb server does not.
+
+## 3. Route C — the UART pads (optional)
+
+The test pads on the board have produced **0 bytes** across four power
+cycles and seven baud rates (115200/230400/57600/38400/9600/19200/76800).
+The most likely explanation: the console is `ttyS1` = GPIO2a4/a5, while the
+pads are more likely the **Bluetooth** UART (UART0/UART2 go to the BCM4329).
+
+If you want to settle it: enable **Bluetooth** in the book and run
+
+```bash
+scripts/uart-console.sh /dev/cu.usbserial-A5069RR4 1500000
+```
+
+The Bluetooth chip speaks HCI at 1 500 000 baud, so traffic there would prove
+the pads are the Bluetooth UART and that the console is elsewhere.
+
+## 4. What happens automatically
+
+| collector | watches for | writes to |
+|---|---|---|
+| `scripts/rkflashtool-nand-hunt.py` | a Rockchip LOADER device (VID `0x2207`) | `research/device/rkflashtool/` |
+| `scripts/adb-snapshot.py` | the book appearing in `adb devices` | `research/device/adb/` |
+| `scripts/uart-console.sh` | the FTDI port | `research/device/uart/` |
+| `scripts/tpl-watchdog.sh` + `tpl-listener` | any USB enumeration change | `research/device/tpl.log` |
+
+All four are running now. Nothing needs to be started by hand.
+
+## 5. How to read the result
+
+* `research/device/adb/SUMMARY.md` — the board's own `/proc` data, summarised.
+* `research/device/rkflashtool/waveform-hits.json` — every candidate
+  waveform container found in the NAND, each **validated by the kernel's own
+  rules** (size field, `Einks` tag, trailing CRC-32), so a hit is proof, not
+  a guess.
+* `research/device/adb/waveform-hits.txt` — the same, from the adb route
+  (partition heads only; the full scan is route A).
+
+If the waveform turns up, the mission can compare it against the reference
+blob we already validated (`research/eink/artifacts/README.md`) — same
+container, possibly a different panel code.
+
+## 6. If something does not work
+
+| symptom | cause | action |
+|---|---|---|
+| nothing enumerates on the Mac | the book is not in LOADER mode and adbd has expired | power-cycle (route B) |
+| the USB tree shows `teXet` but `adb devices` does not | adbd has exited; the gadget is still enumerated | power-cycle; do not wait |
+| `adb devices` shows `offline` | the transport died mid-session | power-cycle |
+| `rkflashtool: cannot open device` | the book is not in LOADER mode | hold "enter main menu" while plugging |
+| `no /proc/mtd` in the adb log | the capture was not root | the collector retries with `adb root`; if it still says that, the window closed early |
+| the UART stays silent | the pads are not the console | route C, or skip it — the console is not needed for the capture |
+
+## 7. Never
+
+* **"Erase IDB"** and any other destructive step of the vendor flasher.
+* Writing to the NAND (`rkflashtool w`), erasing partitions, or running the
+  factory updater on this book.
+* Plugging the book through a USB hub.
+
+Everything in this session is read-only. The worst outcome of a failed
+attempt is that nothing happened.
