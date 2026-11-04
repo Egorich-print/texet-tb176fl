@@ -32,6 +32,67 @@ network; **no write operation was performed on the device**.
 
 ---
 
+## 0. USB / ADB route — OPENED 2026-11-04
+
+The USB port of the book is **data-capable**, and the device reaches a state
+where a shell is reachable over adb. This supersedes the earlier assumption
+that the port was charge-only.
+
+**Descriptors seen on the wire (macOS `ioreg -p IOUSB`):**
+
+```
+USB Product Name : teXet
+USB Vendor Name  : RockChip
+idVendor         : 2996  (0x0BB4 — Rockchip's Android/recovery gadget VID)
+USB Serial Number: 4013000001
+```
+
+> Note: **0x0BB4, not 0x2207.** `rkflashtool` matches the MASKROM/LOADER
+> interfaces (VID 0x2207, PIDs 0x330a/0x330c/0x330d/0x330e/0x330f/0x3507/0x350a),
+> so it reports `cannot open device` for this device — the book is in
+> **recovery/adbd** mode, not in MASKROM/LOADER mode. The Windows `rockusb`
+> driver would likewise not bind it. The workable route on macOS is **adb**.
+
+**`adb devices` on the book:**
+
+```
+0123456789ABCDEF       recovery
+```
+
+The Rockchip recovery adbd reports the generic serial `0123456789ABCDEF`; the
+owner's phone (`R9WN91MEFDJ`, Samsung SM_T295) is never touched by any script
+in this repository.
+
+**What worked, what did not:**
+
+| condition | result |
+|---|---|
+| book behind a **USB 2.0 hub** | enumerates, adbd starts, handshake never completes → state `offline`, device flaps on/off. Rockchip recovery through a hub is unreliable — **plug the book directly into the Mac** |
+| book **direct** on a Mac port | adb reaches the `recovery` state and **accepts commands** — the shell is `/system/bin/sh`; `id` → `id: not found`, `cat /proc/cmdline` → `Permission denied` |
+| ~10–20 s later | the link drops to `offline`; `adb kill-server/start-server` and `adb reconnect` do **not** recover it — the device's adbd has exited its window |
+| recovery | re-enter by unplugging/replugging USB while holding the "enter main menu" button; each replug opens a fresh window |
+
+**Consequences for the mission:**
+
+* the earlier "the device exposes no data service" statement applies to the
+  **LAN**, and only while the device had no DHCP lease; the USB/adb route was
+  not open at that time and is open now;
+* `scripts/adb-snapshot.py` performs the read-only snapshot in **one** `adb
+  shell` invocation (30 reads split by `===MARKER===` lines), because the window
+  is short enough that per-command round-trips lose data;
+* the recovery shell is minimal and `/proc` reads are **denied** for it, so the
+  snapshot may need a root-capable path (recovery adbd normally runs as root —
+  the denial above may be the shell's own uid).
+
+**macOS specifics worth remembering:**
+
+* `stty` silently refuses to change the baud rate of an FTDI node (it stays at
+  the 9600 FTDI default) — configure the port through `termios` instead;
+* `/dev/tty.*` (dial-in) **blocks in `open()`** waiting for carrier detect,
+  which a UART never asserts — always use `/dev/cu.*` (callout).
+
+---
+
 ## 1. How the device was found
 
 The device never enumerated on USB — the book was in charge-only USB mode, and

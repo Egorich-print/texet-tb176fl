@@ -13,11 +13,17 @@
 #                          feed 5 V into it)
 #
 # Usage:
-#   scripts/uart-console.sh                 # auto-detect a serial port
-#   scripts/uart-console.sh /dev/tty.usbserial-0001
-#   scripts/uart-console.sh /dev/tty.usbserial-0001 115200
+#   scripts/uart-console.sh                       # auto-detect a serial port
+#   scripts/uart-console.sh /dev/cu.usbserial-0001
+#   scripts/uart-console.sh /dev/cu.usbserial-0001 115200
 #
-# Ctrl-C stops the capture. The log is written to research/device/uart/.
+# Notes:
+# * Use the /dev/cu.* (callout) node. The /dev/tty.* (dial-in) node blocks in
+#   open() until carrier detect, which a UART never asserts.
+# * On macOS `stty` refuses to change the baud rate of an FTDI node (it stays
+#   at the 9600 default), so the port is configured through termios instead.
+#
+# Ctrl-C stops the capture. Logs go to research/device/uart/ (git-ignored).
 set -euo pipefail
 
 repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -28,7 +34,6 @@ baud="${2:-115200}"
 port="${1:-}"
 
 if [[ -z "$port" ]]; then
-  # macOS: /dev/cu.* is the call-out device (correct one for a terminal).
   port="$(ls /dev/cu.usbserial* /dev/cu.SLAB* /dev/cu.usbmodem* 2>/dev/null | head -1 || true)"
   if [[ -z "$port" ]]; then
     echo "no serial port found — plug in the USB-TTL adapter, or pass a device path" >&2
@@ -39,23 +44,51 @@ if [[ -z "$port" ]]; then
 fi
 
 [[ -e "$port" ]] || { echo "no such device: $port" >&2; exit 1; }
+case "$port" in
+  /dev/tty.*) echo "use the callout node (${port/tty./cu.}) — the dial-in node blocks on carrier detect" >&2; exit 1 ;;
+esac
 
 log="$outdir/console-$(date +%Y%m%d-%H%M%S).log"
-echo "port   : $port"
-echo "baud   : $baud"
-echo "log    : $log"
-echo "stop   : Ctrl-C"
-echo
+echo "port : $port"
+echo "baud : $baud"
+echo "log  : $log"
+echo "stop : Ctrl-C"
 
-# Raw settings, no echo, no flow control. 8N1, matching the factory cmdline.
-stty -f "$port" "$baud" raw -echo -crtscts 2>/dev/null || {
-  echo "stty failed on $port — is the adapter plugged in and readable?" >&2
-  exit 1
-}
+python3 - "$port" "$baud" "$log" <<'PY'
+import os, select, sys, termios, time
 
-cleanup() { kill "$cat_pid" 2>/dev/null || true; }
-trap cleanup EXIT INT TERM
+port, baud, logpath = sys.argv[1], int(sys.argv[2]), sys.argv[3]
+fd = os.open(port, os.O_RDWR | os.O_NOCTTY)
+a = termios.tcgetattr(fd)
+a[0] = 0                      # iflag: raw
+a[1] = 0                      # oflag: raw
+a[2] = termios.CS8 | termios.CREAD | termios.CLOCAL
+a[3] = 0                      # lflag: raw
+a[4] = getattr(termios, f"B{baud}")
+a[5] = a[4]
+a[6][termios.VMIN] = 0
+a[6][termios.VTIME] = 0
+termios.tcsetattr(fd, termios.TCSANOW, a)
 
-cat "$port" > "$log" &
-cat_pid=$!
-wait "$cat_pid" || true
+log = open(logpath, "ab", buffering=0)
+log.write(f"\n===== capture start {time.strftime('%H:%M:%S')} {port} {baud} =====\n".encode())
+print(f"listening on {port} @ {baud}", flush=True)
+try:
+    while True:
+        r, _, _ = select.select([fd], [], [], 0.3)
+        if not r:
+            continue
+        data = os.read(fd, 4096)
+        if not data:
+            continue
+        log.write(data)
+        log.write(b"\n")
+        sys.stdout.write(data.decode("latin-1"))
+        sys.stdout.flush()
+except KeyboardInterrupt:
+    pass
+finally:
+    log.write(f"\n===== capture end {time.strftime('%H:%M:%S')} =====\n".encode())
+    log.close()
+    os.close(fd)
+PY
