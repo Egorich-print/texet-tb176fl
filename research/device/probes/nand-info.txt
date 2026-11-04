@@ -1,2 +1,12 @@
 rkflashtool: info: rkflashtool v6.1
-rkflashtool: fatal: cannot open device
+rkflashtool: info: Detected RK2918...
+rkflashtool: info: interface claimed
+rkflashtool: info: Flash ID: 2c 68 04 4a a9
+rkflashtool: info: Flash Info:
+	Manufacturer: Micron (4)
+	Flash Size: 4096MB
+	Block Size: 1024KB
+	Page Size: 4KB
+	ECC Bits: 24
+	Access Time: 30
+	Flash CS: <0>

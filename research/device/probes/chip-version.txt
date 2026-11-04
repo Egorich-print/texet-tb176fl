@@ -1,2 +1,4 @@
 rkflashtool: info: rkflashtool v6.1
-rkflashtool: fatal: cannot open device
+rkflashtool: info: Detected RK2918...
+rkflashtool: info: interface claimed
+rkflashtool: info: chip version: 290X-2010.10.01-V100

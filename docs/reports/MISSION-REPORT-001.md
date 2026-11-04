@@ -293,6 +293,42 @@ teXet TB-176FL E-Ink reader.
 > *smaller* at a bigger size because less text fits on the page — and one
 > of them read the frame's packed bytes as if a byte were a pixel.
 >
+> **CONTINUATION (2026-11-04, eleventh pass — the device answered).**
+> The book went into the Rockchip **LOADER** mode and the capture ran
+> automatically. It is the **first real capture of the device's own flash**:
+> the earlier attempt (2026-11-03) produced empty files.
+>
+> Four things came out of it, and one of them is a negative result that
+> redirects the hardware work:
+>
+> 1. **The kernel the book runs is byte-for-byte the kernel in the factory
+>    update image** (`8d4c01a8…`), verified with the repository's own
+>    recovery tool. Everything the mission concluded from the update package
+>    is therefore a statement about the code this book actually runs.
+> 2. **The device's own parameter block** agrees field for field with the
+>    extracted one — and carries one field the update package's lacked:
+>    `#COMBINATION_KEY: 0,6,A,1,0`. The full `mtdparts` layout and the
+>    NAND's geometry (**page 4 KB, block 1 MiB, 24-bit ECC**) are now
+>    `VERIFIED`, which **closes `Q-001`**.
+> 3. The loader reports the chip family as **`290X`** — family-level, not a
+>    part number, and **not** a contradiction of the teardown's RK2906 top
+>    mark.
+> 4. **The waveform container is not in the book's NAND.** The whole 4 GB
+>    was searched by the kernel's *own* recognition rule, plus the 4 MiB
+>    the MTD layout does not cover, and the factory update package does not
+>    carry one either. The kernel has a second source — the SPI path — and
+>    the E-Ink controller lives on the **panel module**, which has never been
+>    opened. ⇒ **the next hardware target is a SPI NOR flash chip on the
+>    panel module.**
+>
+> Two bugs in the first hunt were fixed on the way: it searched for the bare
+> magic `OED` anywhere, which matches the kernel's own string
+> `COOKIE_ECHOED` (the two "hits" in `boot` and `recovery` were that), and
+> it read whole partitions in one call, which **stalled** on `system` with no
+> error. The new `scripts/scan-flash-waveform.py` reads in bounded chunks
+> with a timeout per chunk, and recognises the container the way the kernel
+> does.
+>
 > **Executor:** MiniMax M3.1 Flash / MiniMax Code, with 8 parallel research
 > subagents on the Heterion Router.
 

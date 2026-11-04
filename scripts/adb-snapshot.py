@@ -27,13 +27,23 @@ OUT = (sys.argv[1] if len(sys.argv) > 1 and sys.argv[1] else
 DEADLINE_S = float(sys.argv[2]) if len(sys.argv) > 2 else 3600.0
 os.makedirs(OUT, exist_ok=True)
 
+# The order matters: the window is 10-20 s and it closes without warning,
+# so the probes that answer an open question come first. `/proc/iomem` is
+# the one that settles the board's peripheral map (Q-002), and `/proc/mtd`
+# and the command line are cheap and confirm what the loader already said.
 READS_A = [
-    ("cmdline", "cat /proc/cmdline"),
-    ("cpuinfo", "cat /proc/cpuinfo"),
-    ("meminfo", "cat /proc/meminfo"),
-    ("mtd", "cat /proc/mtd"),
-    ("partitions", "cat /proc/partitions"),
     ("iomem", "cat /proc/iomem"),
+    ("cmdline", "cat /proc/cmdline"),
+    ("mtd", "cat /proc/mtd"),
+    ("cpuinfo", "cat /proc/cpuinfo"),
+    ("dt_model", "cat /proc/device-tree/model"),
+    # The three that answer the remaining open questions: the digitiser
+    # (Q-006), the frontlight (Q-005) and the battery (Q-007).
+    ("input_devices", "cat /proc/bus/input/devices"),
+    ("power_supply", "cat /sys/class/power_supply/*/uevent 2>&1"),
+    ("backlight", "cat /sys/class/backlight/*/{brightness,max_brightness,bl_power} 2>&1"),
+    ("partitions", "cat /proc/partitions"),
+    ("meminfo", "cat /proc/meminfo"),
     ("interrupts", "cat /proc/interrupts"),
     ("version", "cat /proc/version"),
     ("uptime", "cat /proc/uptime"),
@@ -102,8 +112,10 @@ def usb_state():
     recovery window may have opened.
     """
     try:
-        out = subprocess.run(["ioreg", "-p", "IOUSB", "-w", "0"],
-                             capture_output=True, text=True, timeout=20).stdout
+        # The device's properties are only shown with the recursive form.
+        out = subprocess.run(
+            ["ioreg", "-p", "IOUSB", "-w", "0", "-r", "-c", "IOUSBHostDevice"],
+            capture_output=True, text=True, timeout=20).stdout
     except Exception:
         return False, ""
     for line in out.splitlines():
@@ -111,6 +123,12 @@ def usb_state():
             name = re.search(r"teXet@[0-9a-fA-F]+", line)
             node = re.search(r"id 0x[0-9a-fA-F]+", line)
             return True, " ".join(x.group(0) for x in (name, node) if x)
+    # The book in LOADER mode (Rockchip VID 0x2207) enumerates under its own
+    # name, not as "teXet" — and seeing it is exactly the signal that the
+    # book is about to re-enumerate. That is the moment to drop a stale adb
+    # transport, so the next window is not hidden behind a dead handle.
+    if '"idVendor" = 8711' in out:  # 0x2207, Rockchip
+        return True, "loader(0x2207)"
     return False, ""
 
 
@@ -135,16 +153,38 @@ def snapshot(tag, script=None):
     """One attempt at the batch. Returns True when the data landed."""
     global ATTEMPTS
     ATTEMPTS += 1
+    # The output is streamed, not collected at the end: the session can die
+    # at any moment, and what arrived before it died is still evidence.
+    # Waiting for the process to finish would throw it away.
+    path = os.path.join(OUT, f"raw-session-{tag}.txt")
     try:
-        r = subprocess.run(["adb", "-s", SERIAL, "shell", script or SCRIPT_A],
-                           capture_output=True, text=True, timeout=90)
-    except subprocess.TimeoutExpired:
+        proc = subprocess.Popen(
+            ["adb", "-s", SERIAL, "shell", script or SCRIPT_A],
+            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+        )
+    except Exception as exc:  # noqa: BLE001
+        print(f"[{time.strftime('%H:%M:%S')}] cannot start the shell: {exc}", flush=True)
         return False
-    out = (r.stdout or "") + (r.stderr or "")
+    out = ""
+    try:
+        with open(path, "w") as f:
+            deadline = time.time() + 90
+            for line in proc.stdout:
+                out += line
+                f.write(line)
+                f.flush()
+                if time.time() > deadline:
+                    break
+    except Exception as exc:  # noqa: BLE001
+        print(f"[{time.strftime('%H:%M:%S')}] the stream broke: {exc}", flush=True)
+    finally:
+        try:
+            proc.kill()
+        except Exception:  # noqa: BLE001
+            pass
+        proc.wait()
     if "===FILE:" not in out:
         return False
-    with open(os.path.join(OUT, f"raw-session-{tag}.txt"), "w") as f:
-        f.write(out)
     print(f"[{time.strftime('%H:%M:%S')}] captured {len(out)} bytes "
           f"(attempt {ATTEMPTS}, tag {tag})", flush=True)
     cur = None

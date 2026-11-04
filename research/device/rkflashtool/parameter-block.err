@@ -1,0 +1,5 @@
+rkflashtool: info: rkflashtool v6.1
+rkflashtool: info: Detected RK2918...
+rkflashtool: info: interface claimed
+rkflashtool: info: reading parameters at offset 0x00000000
+rkflashtool: info: size:  0x00000277

@@ -33,6 +33,14 @@ research/device/probes/part-*.bin
 research/device/rkflashtool/part-*.bin
 research/device/rkflashtool/waveform-*.bin
 research/device/rkflashtool/parameter-block.bin
+# The kernel carved out of the device's own flash: the same bytes as the
+# update image's kernel, which is already in the repository. The hash is
+# the evidence.
+research/device/rkflashtool/kernel-from-device.bin
+# The tool's stderr for the partition reads: the same eight lines repeated
+# per read. The table they carry is distilled into
+# research/device/rkflashtool/loader-partition-table.md.
+research/device/rkflashtool/part-*.err
 # Process noise.
 research/device/watcher.out
 research/device/watch.log
