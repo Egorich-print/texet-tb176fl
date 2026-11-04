@@ -3332,6 +3332,7 @@ dependencies = [
  "texet-common",
  "texet-eink-compositor",
  "texet-eink-core",
+ "texet-platform-rk29",
 ]
 
 [[package]]
