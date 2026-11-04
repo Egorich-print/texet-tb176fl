@@ -556,15 +556,22 @@ RK2906 OEM data packet's `waveform.rkf` — now checks it end to end.
 The **per-mode phase counts** — the ghosting model's missing input — fall out
 of that last row:
 
-| path | band 0 (≤3 °C) | band 5 (≤18 °C) | band 9 (≤30 °C) | band 13 (>43 °C) |
-|---|---|---|---|---|
-| 1 | 101 | 145 | 85 | 75 |
-| 2 | 119 | 62 | 51 | 68 |
-| 3 | 119 | 62 | 51 | 68 |
-| 4 | 49 | 25 | 20 | 18 |
-| default | 22 | 12 | 10 | 10 |
+| path (temp table) | band 0 (≤3 °C) | band 5 (≤18 °C) | band 9 (≤30 °C) | band 13 (>43 °C) | modes that read it |
+|---|---|---|---|---|---|
+| Mode1 (`0x91`) | 101 | 145 | 85 | 75 | 5 |
+| Mode2 (`0xD1`) | 119 | 62 | 51 | 68 | 0, 1, 3, 4, 7, 8, 9, 11 |
+| Mode3 (`0x151`) | 119 | 62 | 51 | 68 | 10 |
+| Mode4 (`0x191`) | 49 | 25 | 20 | 18 | 6 |
+| Default (`0x111`) | 22 | 12 | 10 | 10 | 2, 12 |
 
 (full table: `python3 tools/kernel-recover/decode_waveform.py <blob>`)
+
+**Which mode reads which table is the driver's business; what is *in* a table
+is the waveform file's.** The mode→table mapping above is code (replayed under
+Unicorn, see `EPD-ABI-AND-MODES.md` §7.2), but the *counts* are a property of
+the RK2906 reference file — the very same table in this reader's own waveform
+may hold a different waveform. That is why the table is shipped as
+`VENDOR_PHASE_COUNTS` (per table) rather than as per-mode numbers.
 
 **These numbers now ship as hardware facts.** `texet_platform_rk29::waveform`
 carries them in `VENDOR_PHASE_COUNTS` (one row per waveform path, one column

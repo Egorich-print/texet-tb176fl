@@ -59,10 +59,19 @@ pub const TEMPERATURE_BANDS: [i32; 13] = [3, 6, 9, 12, 15, 18, 21, 24, 27, 30, 3
 /// `the_vendor_phase_table_matches_the_real_blob` pins every cell against
 /// the blob itself.
 ///
-/// What they buy: the ghosting model can no longer guess. A full refresh runs
-/// **49…145** phases (depending on the waveform family and the temperature),
-/// a partial update **10…22** — and the phase count *changes with the panel
-/// temperature*, which no structural model could express.
+/// **What the rows are, and what they are not.** A row is a *waveform table*
+/// of the container (its own temperature-band list and records), not a
+/// refresh mode. Which mode reads which row is the driver's business and is
+/// pinned by [`ModePath::for_mode_id`]; what is *inside* a row is the
+/// waveform file's business, and the numbers here are the **RK2906 reference
+/// file's** — this reader's own waveform may hold different waveforms in the
+/// same tables.
+///
+/// What they buy: the ghosting model can no longer guess. The tables hold
+/// between **10** and **145** phases, and the count *changes with the panel
+/// temperature*, which no structural model could express. Which mode reads
+/// which table is [`ModePath::for_mode_id`]'s business; the numbers above
+/// are the RK2906 reference file's.
 pub const VENDOR_PHASE_COUNTS: [[u8; 14]; 5] = [
     // Mode1 — EPD_OVERLAY
     [101, 91, 79, 79, 79, 145, 125, 125, 101, 85, 81, 75, 75, 75],
@@ -284,15 +293,31 @@ impl ModePath {
         self.temp_base() - 0x1D
     }
 
-    /// The path the driver takes for a refresh-mode id (0–12).
+    /// The waveform path the driver selects for a refresh-mode id.
+    ///
+    /// The driver dispatches through **two** tables, and the mode id reaches
+    /// the waveform only through both of them:
+    ///
+    /// 1. the mode id picks a block in the 13-entry jump table at
+    ///    `0xC05A21E4`, and that block supplies the **LUT slot** `r1`
+    ///    (`mov r1, #imm`): 0→5, 1→2, 2→6, 3→2, 4→2, 5→1, 6→4, 7→2, 8→2,
+    ///    9→2, 10→3, 11→2, 12→6;
+    /// 2. the slot picks one of six copies of the selection code
+    ///    (`sub r6, r6, #1` @`0xC05A08B0` then `cmp r6, #5` /
+    ///    `ldrls pc, [pc, r6, lsl #2]` @`0xC05A08CC`), and each copy carries
+    ///    its **own** temperature-band table.
+    ///
+    /// Both dispatches were replayed under Unicorn to get this table; the
+    /// earlier reading in `research/eink/EPD-ABI-AND-MODES.md` §7.2 had
+    /// mistaken the copy index for the mode id, and was wrong for every mode
+    /// but one.
     pub const fn for_mode_id(id: u8) -> Self {
         match id {
-            1 => ModePath::Mode1,
-            2 => ModePath::Mode2,
-            3 => ModePath::Mode3,
-            4 => ModePath::Mode4,
-            5 => ModePath::Mode2,
+            5 => ModePath::Mode1,
+            0 | 1 | 3 | 4 | 7 | 8 | 9 | 11 => ModePath::Mode2,
+            10 => ModePath::Mode3,
             6 => ModePath::Mode4,
+            // modes 2 (EPD_FULL_GC16) and 12 (EPD_A2)
             _ => ModePath::Default,
         }
     }
@@ -510,14 +535,16 @@ mod tests {
     #[test]
     fn temp_bands_parse_until_terminator() {
         let blob = sample_blob();
-        let view = ModeView::for_mode_id(&blob, 1);
+        // mode 5 is the one the driver sends to the Mode1 table (0x91)
+        let view = ModeView::for_mode_id(&blob, 5);
         assert_eq!(view.temp_bands(), Some(&[20u8, 40][..]));
     }
 
     #[test]
     fn record_selection_follows_the_boundary_scan() {
         let blob = sample_blob();
-        let view = ModeView::for_mode_id(&blob, 1);
+        // mode 5 is the one the driver sends to the Mode1 table (0x91)
+        let view = ModeView::for_mode_id(&blob, 5);
         // temp 5 → below the first boundary → index 0 → offset 0x100
         let cold = view.record_for_temp(5).unwrap();
         assert_eq!(cold.offset, 0x100);
@@ -525,17 +552,20 @@ mod tests {
         // temp 30 → above boundary[0] → index 1 → second offset word (0 here)
         let warm = view.record_for_temp(30).unwrap();
         assert_eq!(warm.offset, 0);
-        // mode 3 uses its own path (0x134/0x151) — untouched in this blob
-        let m3 = ModeView::for_mode_id(&blob, 3);
-        assert_eq!(m3.temp_bands(), Some(&[][..]));
+        // another mode uses a different path (Mode3, band table 0x151) —
+        // untouched in this blob
+        let m10 = ModeView::for_mode_id(&blob, 10);
+        assert_eq!(m10.temp_bands(), Some(&[][..]));
     }
 
     #[test]
     fn mode_paths_map_like_the_driver() {
-        assert_eq!(ModePath::for_mode_id(1), ModePath::Mode1);
-        assert_eq!(ModePath::for_mode_id(5), ModePath::Mode2);
+        assert_eq!(ModePath::for_mode_id(5), ModePath::Mode1);
+        assert_eq!(ModePath::for_mode_id(1), ModePath::Mode2);
+        assert_eq!(ModePath::for_mode_id(10), ModePath::Mode3);
         assert_eq!(ModePath::for_mode_id(6), ModePath::Mode4);
-        assert_eq!(ModePath::for_mode_id(9), ModePath::Default);
+        assert_eq!(ModePath::for_mode_id(9), ModePath::Mode2);
+        assert_eq!(ModePath::for_mode_id(12), ModePath::Default);
         assert_eq!(ModePath::Mode1.offset_base(), 0x74);
         assert_eq!(ModePath::Mode2.offset_base(), 0xB4);
         assert_eq!(ModePath::Default.temp_base(), 0x111);
@@ -581,8 +611,9 @@ mod tests {
             assert_eq!(view.temp_bands(), Some(&expected[..]), "mode {id}");
         }
 
-        // the first record of path 1 sits at 0xAD0 and declares 101 phases
-        let view = ModeView::for_mode_id(&blob, 1);
+        // the first record of the Mode1 table sits at 0xAD0 and declares 101
+        // phases; mode 5 is the one the driver sends there
+        let view = ModeView::for_mode_id(&blob, 5);
         let rec = view.record_for_temp(0).unwrap();
         assert_eq!(rec.offset, 0xAD0);
         assert_eq!(rec.size, 101);
@@ -603,7 +634,7 @@ mod tests {
         };
         let (weights, _) = weights(&blob).unwrap();
         let tree = crate::lutcodec::build_tree(&weights);
-        let view = ModeView::for_mode_id(&blob, 1);
+        let view = ModeView::for_mode_id(&blob, 5);
         let rec = view.record_for_temp(0).unwrap();
         let mut out = Vec::new();
         crate::lutcodec::decode(
@@ -614,6 +645,31 @@ mod tests {
         )
         .expect("the record decodes with the recovered codec");
         assert_eq!(out.len(), 26);
+    }
+
+    /// The mode → waveform-path mapping is a property of the *driver*, not of
+    /// the blob, so it is pinned here against the values replayed under
+    /// Unicorn from the two dispatch tables.
+    #[test]
+    fn the_mode_to_path_mapping_matches_the_driver() {
+        let expected = [
+            (0u8, ModePath::Mode2),  // EPD_AUTO
+            (1, ModePath::Mode2),    // EPD_OVERLAY
+            (2, ModePath::Default),  // EPD_FULL_GC16
+            (3, ModePath::Mode2),    // EPD_FULL_GL16
+            (4, ModePath::Mode2),    // EPD_FULL_GLR16
+            (5, ModePath::Mode1),    // EPD_FULL_GLD16
+            (6, ModePath::Mode4),    // EPD_FULL_GCC16
+            (7, ModePath::Mode2),    // EPD_PART_GC16
+            (8, ModePath::Mode2),    // EPD_PART_GL16
+            (9, ModePath::Mode2),    // EPD_PART_GLR16
+            (10, ModePath::Mode3),   // EPD_PART_GLD16
+            (11, ModePath::Mode2),   // EPD_PART_GCC16
+            (12, ModePath::Default), // EPD_A2
+        ];
+        for (mode, path) in expected {
+            assert_eq!(ModePath::for_mode_id(mode), path, "mode {mode}");
+        }
     }
 
     #[test]
@@ -647,10 +703,20 @@ mod tests {
         assert_eq!(band_index(3), 1);
         assert_eq!(band_index(43), 13);
         assert_eq!(band_index(49), 13);
-        // the full refreshes run many more phases than the partial ones
-        let full = vendor_phase_count(2, 20).unwrap();
-        let partial = vendor_phase_count(8, 20).unwrap();
-        assert!(full > partial * 2, "full {full} vs partial {partial}");
+        // The counts are temperature-dependent, and different modes use
+        // different waveform tables — so their phase budgets differ.
+        //
+        // Note what this does *not* say: which table is cheaper is a
+        // property of the waveform *file*, not of the driver. The driver only
+        // says which table a mode reads; what is in it is the OEM's choice.
+        let cold = vendor_phase_count(5, 0).unwrap();
+        let warm = vendor_phase_count(5, 45).unwrap();
+        assert!(cold > warm, "cold {cold} vs warm {warm}");
+        assert_ne!(
+            vendor_phase_count(5, 20),
+            vendor_phase_count(2, 20),
+            "different waveform tables, different phase budgets"
+        );
     }
 
     #[test]
@@ -661,8 +727,8 @@ mod tests {
         };
         let (weights, _) = weights(&blob).unwrap();
         let tree = crate::lutcodec::build_tree(&weights);
-        // mode 1 at 20 °C falls into band 6 (boundaries 3,6,…,18) → 125 phases
-        let view = ModeView::for_mode_id(&blob, 1);
+        // mode 5 at 20 °C falls into band 6 (boundaries 3,6,…,18) → 125 phases
+        let view = ModeView::for_mode_id(&blob, 5);
         let rec = view.record_for_temp(20).unwrap();
         assert_eq!(rec.phase_count(), 125);
         let mut intermediate = Vec::new();

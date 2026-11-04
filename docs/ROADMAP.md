@@ -147,12 +147,15 @@ the EPD controller.
   **The ghosting model's input is no longer a guess (2026-11-04):** the vendor
   waveform is in hand (the RK2906 OEM packet's `waveform.rkf`, validated by
   the kernel's own CRC and decoded record by record), so the **phase counts
-  are measured** — a full refresh runs **49…145** phases, a partial one
-  **10…22**, and the count **changes with the panel temperature**
-  (`texet_platform_rk29::waveform::VENDOR_PHASE_COUNTS`, `E-120`). The
-  compositor's panel state now carries them (`PhaseCounts`,
-  `PanelState::set_phase_counts`) and the plan's mechanism says whether its
-  phase count is *measured* or structural. Still open: the **physical** half
+  are measured** — the waveform tables hold between **10** and **145** phases
+  and the count **changes with the panel temperature**
+  (`texet_platform_rk29::waveform::VENDOR_PHASE_COUNTS`, `E-120`). Which
+  refresh mode reads which table was recovered from the driver's own two
+  dispatch tables (replayed under Unicorn; an earlier reading had mistaken
+  the copy index for the mode id — corrected). The compositor's panel state
+  now carries the counts (`PhaseCounts`, `PanelState::set_phase_counts`) and
+  the plan's mechanism says whether its phase count is *measured* or
+  structural. Still open: the **physical** half
   of the model — what a phase does to the glass — which needs the panel
   controller (`Q-003`), and the device's own copy of the waveform, to confirm
   the reference blob is this board's file.

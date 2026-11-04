@@ -336,17 +336,38 @@ from the instruction encodings rather than quoted (see §7.1a).
 2. the mode selects a **temperature-boundary table** (byte scan, 0-terminated,
    up to 50 entries) and an **offset table** (u32 offsets into the blob):
 
-| Mode path | temp table at | offset table at |
-|---|---|---|
-| 1 | `0x91` | `0x74` |
-| 2 | `0xD1` | `0xB4` |
-| 3 | `0x151` | `0x134` |
-| 4 | `0x191` | `0x174` |
-| 5 | `0xD1` | `0xB4` (shares 2) |
-| 6 | `0x191` | `0x174` (shares 4) |
-| default (0, 7–12) | `0x111` | `0xF4` |
+The mode reaches the waveform through **two** dispatch tables, and both were
+replayed under Unicorn (2026-11-04) to get this right:
 
-   Offset table base = temp-table base − 0x1D in every case.
+1. the mode id picks a block in the 13-entry jump table at `0xC05A21E4`; the
+   block supplies the **LUT slot** `r1`
+   (`mov r1, #imm`): 0→5, 1→2, 2→6, 3→2, 4→2, 5→1, 6→4, 7→2, 8→2, 9→2,
+   10→3, 11→2, 12→6;
+2. the slot picks one of six copies of the selection code
+   (`sub r6, r6, #1` @`0xC05A08B0`; `cmp r6, #5` / `ldrls pc, [pc, r6, lsl #2]`
+   @`0xC05A08CC`), and each copy carries its own temperature table.
+
+| Mode path (temp table) | offset table (word base) | modes that read it |
+|---|---|---|
+| `0x91` | `0x74` | 5 (`EPD_FULL_GLD16`) |
+| `0xD1` | `0xB4` | 0 (`EPD_AUTO`), 1 (`EPD_OVERLAY`), 3 (`EPD_FULL_GL16`), 4 (`EPD_FULL_GLR16`), 7 (`EPD_PART_GC16`), 8 (`EPD_PART_GL16`), 9 (`EPD_PART_GLR16`), 11 (`EPD_PART_GCC16`) |
+| `0x151` | `0x134` | 10 (`EPD_PART_GLD16`) |
+| `0x191` | `0x174` | 6 (`EPD_FULL_GCC16`) |
+| `0x111` | `0xF4` | 2 (`EPD_FULL_GC16`), 12 (`EPD_A2`) |
+
+   Offset table base = temp-table base − 0x1D in every case — and the **byte**
+   offset of that table is *four times* the word base
+   (`ldr r2, [blob, (band + base) << 2]` @`0xC05A0958`).
+
+> ⚠️ **Correction (2026-11-04).** The table above previously read
+> "mode 1 → `0x91`, mode 2 → `0xD1`, mode 3 → `0x151`, …, default → `0x111`".
+> That was the **copy index mistaken for the mode id**, and it was wrong for
+> every mode but one: the mode id never reaches a copy directly — it goes
+> through the jump table and the slot table first. The wrong reading made
+> `crates/platform-rk29`'s `ModePath::for_mode_id` (and the phase counts
+> derived from it) report the wrong waveform per mode; both are fixed, and
+> the mapping is now pinned by
+> `the_mode_to_path_mapping_matches_the_driver`.
 3. `wave_record = blob[off_tbl[idx]]` where `idx` = number of boundary bytes
    ≤ temperature;
 4. `wave_record` = `{u32 size; u8 zip_data[size]}` (size read as the low
