@@ -155,7 +155,11 @@ the EPD controller.
   the copy index for the mode id — corrected). The compositor's panel state
   now carries the counts (`PhaseCounts`, `PanelState::set_phase_counts`) and
   the plan's mechanism says whether its phase count is *measured* or
-  structural. The **EBC refresh sequence** is recovered as well
+  structural — and the compositor now *plans* against them: the simulator's
+  `vendor_phase_counts(temp)` feeds `Compositor::set_phase_counts`, so a partial
+  refresh at 22 °C is planned as the **54** phases the panel really runs, not
+  the structural guess of 2.
+  The **EBC refresh sequence** is recovered as well
   (`research/eink/EBC-REFRESH-SEQUENCE.md`): the six op functions the driver
   installs, the order it calls them in (DSP control → image address → waveform
   table), and every register each one writes. Still open: the **physical**

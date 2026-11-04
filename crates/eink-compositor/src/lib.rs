@@ -29,8 +29,8 @@ use core::fmt;
 
 use texet_common::{Dimensions, Gray, Point, Rect};
 use texet_eink_core::{
-    DirtyRegions, Frame, PanelState, PixelFormat, RefreshIntent, RefreshMode, RefreshPlan,
-    RefreshScheduler, SchedulerPolicy, WaveformProfile,
+    DirtyRegions, Frame, PanelState, PhaseCounts, PixelFormat, RefreshIntent, RefreshMode,
+    RefreshPlan, RefreshScheduler, SchedulerPolicy, WaveformProfile,
 };
 
 /// A hardware panel that the compositor can drive.
@@ -211,6 +211,22 @@ impl<B: PanelBackend> Compositor<B> {
         &self.panel
     }
 
+    /// The panel state, mutably - for the hardware facts the caller learns
+    /// (battery, temperature, phase counts).
+    pub fn panel_mut(&mut self) -> &mut PanelState {
+        &mut self.panel
+    }
+
+    /// Sets the panel's **measured** phase counts: how many phases each
+    /// refresh mode really drives the panel through.
+    ///
+    /// The vendor waveform carries that count in every record, and it depends
+    /// on the panel temperature - so a caller that knows the temperature can
+    /// plan against the real numbers instead of the structural estimate.
+    pub fn set_phase_counts(&mut self, counts: PhaseCounts) {
+        self.panel.set_phase_counts(counts);
+    }
+
     /// Advances the compositor's monotonic clock.
     pub fn tick(&mut self, delta_ms: u64) {
         self.clock_ms = self.clock_ms.saturating_add(delta_ms);
@@ -363,6 +379,26 @@ mod tests {
 
     /// A faulted panel must not be driven again, and the residual image must
     /// not advance: the panel keeps showing what it was showing.
+    /// The plan must carry the **measured** phase count when the caller
+    /// supplied one - the ghosting model reads it from there.
+    #[test]
+    fn the_plan_carries_the_measured_phase_count() {
+        let dims = Dimensions::new(64, 64);
+        let mut compositor = Compositor::new(RecordingBackend::new(dims), dims, PixelFormat::Gray4);
+        compositor.set_phase_counts(PhaseCounts {
+            full: 119,
+            partial: 54,
+            fast_mono: 10,
+        });
+        compositor.invalidate(Rect::new(0, 0, 64, 64));
+        let plan = compositor.refresh(RefreshIntent::Quality).unwrap();
+        assert_eq!(plan.mechanism.phases, 119);
+        assert!(
+            plan.mechanism.measured,
+            "the plan must say the count is measured"
+        );
+    }
+
     #[test]
     fn a_faulted_panel_is_not_driven_again() {
         let dims = Dimensions::new(100, 100);

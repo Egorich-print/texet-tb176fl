@@ -27,7 +27,7 @@ use texet_eink_compositor::Compositor;
 use texet_eink_core::{Frame, PixelFormat, RefreshIntent};
 use texet_eink_raster::font;
 use texet_eink_raster::{draw_page, frame_to_ascii};
-use texet_eink_simulator::SimulatedPanel;
+use texet_eink_simulator::{SimulatedPanel, vendor_phase_counts};
 use texet_text_layout::{DocumentRenderer, LayoutConfig, TextMeasurer};
 
 /// A measurer that uses the real bitmap font metrics.
@@ -51,6 +51,7 @@ struct Options {
     width: u32,
     height: u32,
     intent: RefreshIntent,
+    temp: i32,
 }
 
 impl Default for Options {
@@ -65,6 +66,7 @@ impl Default for Options {
             width: 600,
             height: 800,
             intent: RefreshIntent::Fast,
+            temp: 20,
         }
     }
 }
@@ -112,6 +114,10 @@ fn parse_args() -> Result<Options, String> {
                     .parse()
                     .map_err(|_| "--height needs a number".to_string())?;
             }
+            "--temp" => {
+                let v = args.next().ok_or("--temp needs a value")?;
+                o.temp = v.parse().map_err(|_| "--temp needs a number".to_string())?;
+            }
             "--intent" => {
                 let v = args.next().ok_or("--intent needs a value")?;
                 o.intent = match v.as_str() {
@@ -126,7 +132,7 @@ fn parse_args() -> Result<Options, String> {
                 println!(
                     "tb176fl-sim <file> [--format txt|md|json|epub] [--page N] \
                      [--pgm out.pgm] [--ascii] [--scale N] [--width W] [--height H] \
-                     [--intent fast|interactive|quality|full]"
+                     [--intent fast|interactive|quality|full] [--temp C]"
                 );
                 std::process::exit(0);
             }
@@ -214,6 +220,13 @@ fn main() -> ExitCode {
     // refresh decision is measured rather than asserted.
     let panel = SimulatedPanel::new(dims);
     let mut compositor = Compositor::new(panel, dims, PixelFormat::Gray4);
+    // Plan against the panel's *real* phase counts: the vendor waveform
+    // carries them, and they change with the panel temperature.
+    {
+        let counts = vendor_phase_counts(options.temp);
+        compositor.panel_mut().set_conditions(true, options.temp);
+        compositor.set_phase_counts(counts);
+    }
     compositor.draw(&texet_eink_compositor::Surface {
         rect: Rect::new(0, 0, dims.width, dims.height),
         content: frame.clone(),
@@ -233,6 +246,10 @@ fn main() -> ExitCode {
     println!("changed pixels : {}", plan.changed_pixels);
     println!("driven pixels  : {}", plan.driven_pixels);
     println!("estimated time : {} ms (model)", plan.estimated_ms);
+    println!(
+        "phases         : {} (vendor count at {} °C)",
+        plan.mechanism.phases, options.temp
+    );
     println!("escalated      : {}", plan.escalated_to_full);
 
     if options.ascii {
