@@ -553,6 +553,16 @@ pub struct PanelState {
     refresh_counter: u32,
     /// Consecutive failed refreshes. Reset by every successful refresh.
     consecutive_failures: u32,
+    /// Whether the battery is high enough for a refresh. The caller supplies
+    /// this: the factory driver checks it through the SoC's ADC
+    /// (`rk29_adc_ebc_battery_check`), because an E-Ink refresh is long and
+    /// draws real current, and one that starts at a low battery and finishes
+    /// flat can leave permanent artefacts in the glass.
+    battery_ok: bool,
+    /// The panel temperature in degrees Celsius. The vendor's waveform tables
+    /// are indexed over 0..=49 °C (`epd_lut_data_get` clamps the range), so
+    /// outside it the correct waveform does not exist.
+    temperature_c: i32,
     /// Whether the panel has been declared faulted and must not be driven
     /// again until something clears it. See [`RefreshScheduler::report_failure`].
     safe_state: bool,
@@ -570,6 +580,8 @@ impl fmt::Debug for PanelState {
             .field("refresh_counter", &self.refresh_counter)
             .field("consecutive_failures", &self.consecutive_failures)
             .field("safe_state", &self.safe_state)
+            .field("battery_ok", &self.battery_ok)
+            .field("temperature_c", &self.temperature_c)
             .finish()
     }
 }
@@ -582,6 +594,8 @@ impl PanelState {
             dims,
             consecutive_failures: 0,
             safe_state: false,
+            battery_ok: true,
+            temperature_c: 20,
             pixels,
             last_full_refresh_ms: 0,
             partial_refreshes_since_full: 0,
@@ -604,6 +618,32 @@ impl PanelState {
     /// Consecutive failed refreshes since the last success.
     pub fn consecutive_failures(&self) -> u32 {
         self.consecutive_failures
+    }
+
+    /// The temperature band the vendor's waveform tables cover (0..=49 °C).
+    pub const TEMPERATURE_RANGE_C: (i32, i32) = (0, 49);
+
+    /// Sets the conditions the caller knows about: battery health and panel
+    /// temperature. Both are preconditions for a refresh.
+    pub fn set_conditions(&mut self, battery_ok: bool, temperature_c: i32) {
+        self.battery_ok = battery_ok;
+        self.temperature_c = temperature_c;
+    }
+
+    /// Whether the battery is high enough for a refresh.
+    pub fn battery_ok(&self) -> bool {
+        self.battery_ok
+    }
+
+    /// The panel temperature in degrees Celsius.
+    pub fn temperature_c(&self) -> i32 {
+        self.temperature_c
+    }
+
+    /// Whether the temperature is inside the band the waveform covers.
+    pub fn temperature_in_range(&self) -> bool {
+        let (lo, hi) = Self::TEMPERATURE_RANGE_C;
+        (lo..=hi).contains(&self.temperature_c)
     }
 
     /// Whether the panel is in the **safe state**: it must not be driven again
@@ -822,7 +862,14 @@ impl RefreshScheduler {
         // Degrade to the slowest mode the panel actually has; if it has none,
         // no update may be driven at all.
         let mut update_possible = self.policy.available_waveforms.has(waveform);
-        if !update_possible {
+        // Preconditions the vendor driver checks before touching the panel: a
+        // low battery and an out-of-range temperature both mean "do not
+        // refresh" (the waveform for that temperature does not exist, and a
+        // refresh that runs flat on the battery leaves permanent artefacts).
+        if !panel.battery_ok() || !panel.temperature_in_range() {
+            update_possible = false;
+        }
+        if !update_possible && panel.battery_ok() && panel.temperature_in_range() {
             if mode != RefreshMode::Full && self.policy.available_waveforms.full {
                 mode = RefreshMode::Full;
                 waveform = WaveformProfile::Full;
@@ -1075,6 +1122,48 @@ mod tests {
         let scheduler = RefreshScheduler::new(policy);
         let plan = scheduler.plan(&panel, &desired, RefreshIntent::Full, 100);
         assert!(!plan.update_possible, "no waveform means no update");
+    }
+
+    /// The vendor driver checks the battery (through the SoC's ADC) and the
+    /// temperature before it touches the panel: a refresh that runs flat on the
+    /// battery, or at a temperature whose waveform does not exist, must not be
+    /// started.
+    #[test]
+    fn a_low_battery_or_a_cold_panel_blocks_the_refresh() {
+        let dims = Dimensions::new(64, 64);
+        let mut panel = PanelState::new(dims);
+        let desired = {
+            let mut f = Frame::new(dims, PixelFormat::Gray4);
+            f.fill(Gray::BLACK);
+            f
+        };
+        let scheduler = RefreshScheduler::default();
+
+        // A low battery blocks the refresh, whatever the waveform situation.
+        panel.set_conditions(false, 20);
+        let plan = scheduler.plan(&panel, &desired, RefreshIntent::Full, 100);
+        assert!(
+            !plan.update_possible,
+            "a low battery must block the refresh"
+        );
+
+        // A temperature outside the waveform band blocks it too.
+        panel.set_conditions(true, -5);
+        let plan = scheduler.plan(&panel, &desired, RefreshIntent::Full, 100);
+        assert!(
+            !plan.update_possible,
+            "an out-of-range temperature must block it"
+        );
+
+        panel.set_conditions(true, 60);
+        let plan = scheduler.plan(&panel, &desired, RefreshIntent::Full, 100);
+        assert!(!plan.update_possible);
+
+        // Inside the band it refreshes again.
+        panel.set_conditions(true, 20);
+        let plan = scheduler.plan(&panel, &desired, RefreshIntent::Full, 100);
+        assert!(plan.update_possible);
+        assert!(panel.temperature_in_range());
     }
 
     /// The mission requires a safe state on a failed update: after repeated
