@@ -195,6 +195,26 @@ with a test that pins the packing and the lane selection.
 per 16-bit word → the phase's LUT applied per pixel → one byte of four 2-bit
 drive codes per source word → the EBC's DSP buffer → the panel bus.
 
+**Where the lane indices come from.** The driver calls the transformation with
+**two** arrays, not one (`ebc_frame_start` @`0xC05A292C`):
+
+```
+r0 = the output buffer
+r1 = the source window   (framebuffer + 8)
+r2 = the lane array     (panel scan order + 8)
+```
+
+The lane array is the **panel's scan order** - four 4-bit lane indices per
+16-bit word, one per pixel - and it is produced by the scan setup
+(`ebc_panel_scan_set`, `op[0x00]`, which writes the scan-parameter block
+`0x0C…0x38`). Its *values* are therefore panel-specific: the driver's geometry
+(`set_epd_info`: 800×600, a timing constant `0x14`) is what the scan setup
+feeds them from. For a bare-metal backend this array has to be produced the
+same way; how the scan parameters map to lane indices is `INFERRED` — the
+driver packs the indices, the derivation is not in the kernel.
+
+The first eight bytes of both arrays are a header the driver skips (+8).
+
 ## 4. What the HAL can do about it
 
 `crates/platform-rk29/src/ebc.rs` now carries:
