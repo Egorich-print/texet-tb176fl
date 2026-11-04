@@ -23,6 +23,7 @@ extern crate alloc;
 #[cfg(test)]
 extern crate std;
 
+pub mod csv;
 pub mod epub;
 pub mod fb2;
 
@@ -46,6 +47,7 @@ pub enum Format {
     PlainText,
     Markdown,
     Json,
+    Csv,
     Epub,
     Fb2,
     Unknown,
@@ -57,6 +59,7 @@ impl Format {
             "txt" | "text" => Format::PlainText,
             "md" | "markdown" => Format::Markdown,
             "json" => Format::Json,
+            "csv" => Format::Csv,
             "epub" => Format::Epub,
             "fb2" => Format::Fb2,
             _ => Format::Unknown,
@@ -74,6 +77,7 @@ pub fn parse(input: &[u8], format: Format) -> Result<Document, ParseError> {
     }
     match format {
         Format::PlainText => parse_plain_text(input),
+        Format::Csv => csv::parse_csv(input),
         Format::Markdown => parse_markdown(input),
         Format::Json => parse_json(input),
         Format::Epub => epub::parse_epub(input),

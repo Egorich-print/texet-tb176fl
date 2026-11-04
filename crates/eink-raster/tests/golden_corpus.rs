@@ -156,6 +156,21 @@ fn golden_json() {
     );
 }
 
+/// A CSV file, through the CSV parser and the table layout.
+#[test]
+fn golden_csv() {
+    let document =
+        texet_document_formats::parse(&fixture("sample.csv"), texet_document_formats::Format::Csv)
+            .expect("the CSV fixture must parse");
+    let frame = render(document, Dimensions::new(480, 240));
+    check_golden(
+        "csv",
+        &frame_to_pgm(&frame),
+        frame.dims().width,
+        frame.dims().height,
+    );
+}
+
 #[test]
 fn golden_ui_home() {
     let frame = ui_screen(Screen::Home);

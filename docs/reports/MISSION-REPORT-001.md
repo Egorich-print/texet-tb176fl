@@ -202,6 +202,27 @@ teXet TB-176FL E-Ink reader.
 > shift the byte offsets wherever the case mapping changes the length, so
 > the comparison is per character and the offsets stay true.
 >
+> **CONTINUATION (2026-11-04, seventh pass).** **CSV** — the next
+> format in the mission's priority list, after TXT, Markdown, JSON, EPUB and
+> FB2 — is implemented, and it is the first format to use the table layout
+> that was fixed earlier in the day.
+>
+> A CSV file is a **table**, not a list of paragraphs, so it becomes one:
+> the first row is the header, the rest are its rows, and each column gets
+> a width of its own. A cell that does not fit wraps inside its own share
+> rather than running into its neighbour.
+>
+> The parser is RFC 4180's shape — a quoted field keeps its commas and its
+> newlines, a doubled quote is one quote, a BOM is stripped — and it is
+> **bounded**: too many rows, too many columns or too long a cell are
+> refused *before* the memory is taken, not after. It is in the
+> adversarial-input suite with the bytes that make it work hardest.
+>
+> One bug worth recording: the field accumulator **trimmed** the field but
+> did not **empty** it, so every field inherited the previous one's text
+> and the table read `["a", "ab", "ab"c"]`. Six of the parser's own tests
+> caught it at once — which is what they are for.
+>
 > **Executor:** MiniMax M3.1 Flash / MiniMax Code, with 8 parallel research
 > subagents on the Heterion Router.
 

@@ -7,11 +7,12 @@
 
 use texet_document_formats::{Format, parse};
 
-fn all_formats() -> [Format; 4] {
+fn all_formats() -> [Format; 5] {
     [
         Format::PlainText,
         Format::Markdown,
         Format::Json,
+        Format::Csv,
         Format::Fb2,
     ]
 }
@@ -42,6 +43,8 @@ fn parsers_never_panic_on_junk() {
         b"\xff\xfe\x00broken",
         b"{\"a\":[1,2,3],",
         b"# \n\n\n```\nunterminated fence",
+        b"a,\"b,c\",d\n",
+        b"\"unterminated",
     ];
 
     for f in all_formats() {
@@ -116,6 +119,32 @@ fn the_zip_reader_survives_arbitrary_bytes() {
             buf[0..4].copy_from_slice(b"PK\x03\x04");
         }
         let _ = texet_document_formats::epub::zipfile::ZipArchive::parse(&buf);
+    }
+}
+
+/// The CSV parser's own edge cases, driven with the shapes that make it
+/// work hardest: quotes, embedded newlines and commas, and a file that is
+/// almost entirely one enormous field.
+#[test]
+fn the_csv_parser_survives_its_own_edge_cases() {
+    let mut rng = Rng(0x0C5_0C5);
+    for _ in 0..2000 {
+        let n = (rng.next() % 512) as usize;
+        let mut buf = vec![0u8; n];
+        for b in buf.iter_mut() {
+            // Mostly CSV-ish bytes, so the parser is actually exercised
+            // rather than rejected on the first byte.
+            let pick = rng.next() % 10;
+            *b = match pick {
+                0 => b'"',
+                1 => b',',
+                2 => b'\n',
+                3 => b'\r',
+                4 => b' ',
+                _ => (rng.next() % 256) as u8,
+            };
+        }
+        let _ = parse(&buf, Format::Csv);
     }
 }
 

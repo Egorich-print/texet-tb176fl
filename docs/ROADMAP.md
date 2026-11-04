@@ -116,7 +116,13 @@ Legend: **✅** done · **▶** in progress · **○** not started · **🔒** b
   way it finds an ASCII one and reports exact byte offsets. Both are
   exposed: the CLI prints the contents, and the companion's READER view
   shows them next to the document.
-* ○ CSV, images (PNG/JPEG), HTML, RTF.
+* ✅ **CSV** — RFC 4180's shape, bounded: a quoted field keeps its commas
+  **and** its newlines, a doubled quote is one quote, a BOM is stripped,
+  and a file is a **table** — which is what a spreadsheet is, not a list of
+  paragraphs. The limits (rows, columns, cell length) are refused *before*
+  the memory is taken, not after. The parser is in the adversarial-input
+  suite with the shapes that make it work hardest.
+* ○ images (PNG/JPEG), HTML, RTF.
 * ○ DOCX / ODT via a zip + XML path; the old binary DOC/XLS formats only if
   there is a reason.
 * ○ PDF — a **separate** renderer (ADR 0003), not another parser.

@@ -1,0 +1,6 @@
+region,base,size,notes
+DRAM,0x60000000,256 MiB,"DDR3, 128M×16"
+waveform window,0x6BE00000,1 MiB,"the vendor's container"
+EBC,0x10114000,16 KiB,"IRQ 47"
+framebuffer,0x6BF00000,9 MiB,"source only"
+"kernel load",0x60408000,,from the ATAG

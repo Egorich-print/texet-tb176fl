@@ -429,8 +429,10 @@ impl Paginator {
                 Block::Table { rows, .. } => {
                     let size = self.config.body_size_pt;
                     let h = self.config.line_height;
-                    // The gap between two columns is one space.
-                    let gap = measurer.measure(" ", size);
+                    // The gap between two columns. One space is not enough:
+                    // a column is exactly as wide as its widest cell, so a
+                    // single space would run the columns into each other.
+                    let gap = measurer.measure("  ", size);
                     let ncols = rows.iter().map(|r| r.len()).max().unwrap_or(0);
                     if ncols == 0 {
                         y += self.config.paragraph_spacing;
