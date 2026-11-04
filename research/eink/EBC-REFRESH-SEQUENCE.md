@@ -140,6 +140,28 @@ waveform blob → record → zip_decode → rst_format_change
 What is left is the bus-level detail: the clock/latch protocol of the
 8-bit parallel bus and the EBC's own timing registers — hardware-only.
 
+## 3b. Starting a frame — the last host-side step
+
+`ebc_frame_start` (@`0xC05A27BC`) is what actually kicks a refresh off, and
+it is short:
+
+```
+r1 = frame->address + 0xA000_0000
+reg[0x24] = r1                 ; IMAGE_ADDR, with the start flag
+reg[0x28] = 0                  ; IMAGE_ADDR_2
+get_auto_image_sARM(...)       ; the driver's own geometry helper
+<mode-specific> full_win_mode_data_change(...)   ; the pixel path of §3a
+```
+
+⇒ **the frame is started by the `0xA000_0000` bit in the image-address
+word.** Writing the plain address (what `program_image_addr` does) only
+*points* the EBC at the frame; the flag is the "go" signal. The second
+address word is zero.
+
+The HAL therefore has two distinct operations now:
+`program_image_addr` (point at a frame) and `program_frame_start` (point
+*and* start), and the panel driver uses the second.
+
 ## 4. What the HAL can do about it
 
 `crates/platform-rk29/src/ebc.rs` now carries:
@@ -148,7 +170,9 @@ What is left is the bus-level detail: the clock/latch protocol of the
 * `DspCtrl` — `REG 0x08`;
 * `WinDsp` — the five window/DSP registers `0x20`, `0x2C`, `0x30`, `0x34`,
   `0x38`, with the factory's encodings, and `EbcDriver::program_win_dsp`;
-* `EbcDriver::program_image_addr` (`0x24`/`0x28`);
+* `EbcDriver::program_image_addr` (`0x24`/`0x28`) and
+  `EbcDriver::program_frame_start` (the same pair with the `0xA000_0000`
+  start flag in the address word, §3b);
 * `EbcDriver::clear_border` (`0x40`..`0x4C`);
 * `EbcDriver::write_completion` (`0x50 = 0xFFFF`);
 * `EbcDriver::dispatch(mode)` — the op-path plan.

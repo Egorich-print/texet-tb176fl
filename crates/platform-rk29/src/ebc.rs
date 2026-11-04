@@ -173,6 +173,13 @@ pub fn pack_gray4_frame(src: &[u8], width: usize, height: usize, dst: &mut [u16]
     true
 }
 
+/// The bit in the image-address word that **starts a frame**.
+///
+/// `ebc_frame_start` (@`0xC05A2820`) ORs `0xA000_0000` into the frame's
+/// address before writing it to `REG 0x24`; that is the EBC's "go" signal.
+/// Evidence: factory disassembly.
+pub const FRAME_START_FLAG: u32 = 0xA000_0000;
+
 /// The window/DSP geometry the factory driver programs into the EBC.
 ///
 /// `ebc_win_dsp_set` (@`0xC05A1D20`) writes five registers from the driver's
@@ -358,6 +365,23 @@ impl EbcDriver {
         field_b: u32,
     ) -> Result<(), H::Error> {
         hal.write_reg(regs::DSP_CTRL, DspCtrl::new(field_a, field_b).bits())
+    }
+
+    /// **Starts a frame**: writes the image address with the start flag set
+    /// and zeroes the second address word.
+    ///
+    /// `ebc_frame_start` (@`0xC05A2820`) does
+    /// `address | 0xA000_0000 -> REG 0x24` and `0 -> REG 0x28` — the flag in
+    /// the address word is what tells the EBC's DSP to start driving the
+    /// panel. Writing the plain address (as `program_image_addr` does) only
+    /// *points* the EBC at the frame.
+    pub fn program_frame_start<H: EbcHal>(
+        &self,
+        hal: &mut H,
+        address: u32,
+    ) -> Result<(), H::Error> {
+        hal.write_reg(regs::IMAGE_ADDR, address | FRAME_START_FLAG)?;
+        hal.write_reg(regs::IMAGE_ADDR_2, 0)
     }
 
     /// Programs the image source address pair (`REG 0x24`/`0x28`), as

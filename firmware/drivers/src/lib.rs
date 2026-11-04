@@ -164,8 +164,10 @@ impl<H: EbcHal<Error: core::fmt::Debug>, W: WaveformSource> Rk29Panel<H, W> {
         self.driver
             .program_dsp_ctrl(&mut self.hal, field_a, field_b)
             .map_err(|e| BackendError::Transport(format!("{e:?}")))?;
+        // The frame starts when the image address is written with the start
+        // flag set - the factory's `ebc_frame_start` does exactly that.
         self.driver
-            .program_image_addr(&mut self.hal, self.frame_address, self.frame_address)
+            .program_frame_start(&mut self.hal, self.frame_address)
             .map_err(|e| BackendError::Transport(format!("{e:?}")))?;
 
         let status = self
@@ -242,6 +244,7 @@ mod tests {
     use alloc::vec::Vec;
     use texet_common::Rect;
     use texet_eink_core::{MechanismProfile, WaveformProfile};
+    use texet_platform_rk29::ebc::FRAME_START_FLAG;
     use texet_platform_rk29::regs;
 
     /// A HAL that records every register write, so the driver's sequence can
@@ -340,11 +343,18 @@ mod tests {
                 regs::LINE_COUNT,   // 0x50 completion
             ]
         );
-        // the image address is the framebuffer window
+        // the image address is the framebuffer window, with the start flag
+        // the factory driver sets in `ebc_frame_start`
         assert!(
             hal.writes
                 .iter()
-                .any(|(o, v)| *o == regs::IMAGE_ADDR && *v == 0x6BF0_0000)
+                .any(|(o, v)| { *o == regs::IMAGE_ADDR && *v == (0x6BF0_0000 | FRAME_START_FLAG) })
+        );
+        // the second address word is zero, as the factory writes it
+        assert!(
+            hal.writes
+                .iter()
+                .any(|(o, v)| *o == regs::IMAGE_ADDR_2 && *v == 0)
         );
         // the completion write is "all lines"
         assert!(
