@@ -20,9 +20,26 @@ Source: `research/hardware/POWER-TREE.md`, `research/hardware/HARDWARE-INVENTORY
 | Panel power sequencing | `rk29_ebc_set_auto_power_off` (EBC engine) | VERIFIED (symbol) | `rk29_ebc*` strings (offset `0x43e270`) |
 | Panel rails (PMIC) | **`tps65185_probe_after_ebc`** — the TI TPS65185 is probed *after* the EBC, so the E-Ink rail/VCOM sequencing is driven by that PMIC, not by the SoC | VERIFIED (symbol) | kernel symbol table, `System.map` (`E-047`, `E-112`) |
 | Battery guard on E-Ink ops | **`rk29_adc_ebc_battery_check`** — the EBC driver measures the battery through the SoC's ADC as part of an E-Ink operation (a refresh on a collapsing VDD can damage the panel) | VERIFIED (symbol) | kernel symbol table (`E-112`) |
+| Main PMIC | **ACT8931** — and it is also the **charger**: the driver exposes `act8931_charge_init`, `act8931_charge_timer_callback`, `act8931_charge_io_init` next to the regulator API (`act8931_ldo_set_voltage/mode/enable`, `act8931_dcdc_*`) | VERIFIED (symbols) | kernel symbol table (`E-114`) |
+| Regulator rails declared by the board | `ACT_LDO1..4` **and `ACT_DCDC1..3`**, each with the programmable range **600 000 – 3 900 000 µV** (0.6–3.9 V) | VERIFIED (board data) | the board-data blob of the factory kernel (`tools/kernel-recover/parse_board_data.py`; `E-114`) |
+| Rail-name discrepancy | the kernel's ACT8931 driver names only `act_ldo1..4` and `act_dcdc1..2`, while the board data declares a **third DCDC** (`ACT_DCDC3`) | VERIFIED (both) | `E-114` — either the third DCDC is unused on this board or the driver predates it; the live rails come from the device |
 | Frontlight | `rk28_bl` via `/sys/class/backlight/rk28_bl/brightness` (also sysfs LED `/sys/class/leds/lcd-backlight/brightness`) | VERIFIED | `elf_00` (offset `0x0172CE40`; E-041) |
 | Battery monitoring | voltage + NTC temperature (in EPD path); the E-Ink path additionally checks the battery through the **ADC** (`rk29_adc_ebc_battery_check`) | VERIFIED (symbol) | `ntc temperature = %d` (offset `0x4d9448`); kernel symbol table (`E-112`) |
 | SoC VPU clock/power domain | `hclk_cpu_vcodec`, `pd_vcodec` | VERIFIED strings | H264-VPU (offsets `0x4c1648`, `0x4c1669`) |
+
+## The board's own regulator data (2026-11-04)
+
+The board-data blob of the factory kernel declares the ACT8931's rails with
+their programmable voltage range, and the kernel's ACT8931 driver implements
+both the regulators **and the charger**. Decoded from the blob:
+
+| rail | range | note |
+|---|---|---|
+| `ACT_LDO1` … `ACT_LDO4` | 600 mV – 3.9 V | four LDOs |
+| `ACT_DCDC1` … `ACT_DCDC3` | 600 mV – 3.9 V | three bucks; the driver's own table names only two |
+
+The per-rail *set* voltages are not in the blob — they are programmed at runtime
+by the driver, so they belong to the device-side unknown list below.
 
 ## Unknown (need datasheet / device)
 
