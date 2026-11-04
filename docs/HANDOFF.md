@@ -2,7 +2,9 @@
 
 **For:** an AI model picking this project up in a different application, with no
 prior context.
-**Written:** 2026-10-31.
+**Written:** 2026-10-31 · **updated 2026-11-04** (hardware bring-up session:
+the E-Ink waveform is decoded, and the two USB routes into the book are
+documented below).
 **Repository:** `/Volumes/Netac_SSD/ai-workstation/Projects/texet-tb176fl`
 (external Netac SSD, macOS host; git repo, branch `main`, tag `v0.1.0`).
 
@@ -161,12 +163,13 @@ tools/{stream-bench,media-bench}/ reproducible benchmarks
 | Gate | Result |
 |---|---|
 | `cargo build --workspace` | clean |
-| `cargo test --workspace` | **60 passed, 0 failed** |
+| `cargo test --workspace` | **128 passed, 0 failed** |
 | `cargo clippy --workspace --all-targets` | **0 warnings, 0 errors** |
 | `cargo fmt --all --check` | clean |
 | `scripts/check-firmware-portability.sh` | **PASS** (all firmware crates + kernel build `no_std` for ARMv7-A) |
 | `scripts/run-qemu-smoke.sh` | **PASS** (12/12 boot milestones in order, `TB176FL_BOOT_OK`) |
 | `pnpm build` + `cargo check -p desktop-companion` | both pass |
+| `scripts/check-mission-rules.sh` | **PASS** (the mission's own safety rules are machine-checked) |
 
 The kernel boots under QEMU's **`realview-pb-a8`** (ARM Cortex-A8 — the same
 core family as the RK2918's), on the PL011 UART at `0x10009000`, and emits
@@ -266,6 +269,25 @@ Things that cost real time and will cost you time again:
 * The **firmware kernel is its own cargo workspace** (`firmware/kernel/`), so
   `cargo build --workspace` at the root must not try to link an ARM kernel
   into a host object.
+* **The book's recovery adbd needs a *power cycle*, not a cable replug.**
+  It lives ~10-20 s, then the transport dies with `read failed` while the USB
+  gadget stays enumerated - so "present on USB" is not "usable", and
+  `adb kill-server`/`adb reconnect`/a fresh adb server do **not** bring it
+  back (measured 2026-11-04 06:12). A **USB 2.0 hub breaks the handshake**
+  entirely: plug the book directly into the Mac.
+* **There is a second, better USB mode: Rockchip LOADER (VID `0x2207`).**
+  Power off, hold "enter main menu", plug micro-USB - the board then speaks
+  the protocol `rkflashtool` understands, so chip version, NAND geometry, the
+  parameter block and any partition can be read with no short window and no
+  root. `scripts/rkflashtool-nand-hunt.py` does exactly that, read-only.
+* **The vendor's CRC-32 is not CRC-32/MPEG-2.** The polynomial literal in the
+  factory kernel reads `b7 0d c1 04` = `0x04C10DB7`, with init 0 and no final
+  inversion. Reading those bytes as `0x04C11DB7` is an easy slip - and the
+  real waveform blob catches it (`tools/kernel-recover/verify_crc_emulation.py`
+  compares the Python implementation with the *emulated kernel code*).
+* **macOS refuses `pip install` without `--break-system-packages`** (PEP 668),
+  and `capstone`/`unicorn` are needed for the disassembly and emulation
+  harnesses in `tools/kernel-recover/`.
 * MCP servers available in the original session: `rea` (reverse engineering),
   `lsp` (rust-glancer), `exa` (web search). If your app has no such tools,
   the repository is self-sufficient: everything needed is on disk.
@@ -273,6 +295,15 @@ Things that cost real time and will cost you time again:
 ---
 
 ## 8. What to do next — MISSION-002
+
+> **Read this before the list below.** The plan below is the *original*
+> MISSION-002 brief, kept verbatim so the method stays visible. The **current
+> status** is in `docs/ROADMAP.md` (P0 hardware identification, P1 EPD
+> reconstruction, P2 the HAL and P3 the compositor are done or nearly done;
+> P4, hardware H.264, is the next research target) and in
+> `docs/MISSION-STATE.md` (the handover point as of 2026-11-04). The
+> hardware bring-up that is still open is M9, and it is **one physical step
+> away** - see `research/device/LIVE-DEVICE-EVIDENCE.md`.
 
 Full brief: **`docs/MISSION-002-BRIEF.md`** (self-contained; it repeats the
 corrected facts, the references and the acceptance criteria). Summary:
@@ -324,9 +355,14 @@ corrected facts, the references and the acceptance criteria). Summary:
   **direct/LUT** and **full/differential**, and **single-phase vs
   multi-phase** waveforms.
 * The ghosting model's *shape* is already waveform-derived (`floor + span /
-  phases`). What remains is the **calibration**: the per-mode phase counts live in
-  the waveform blob, which is not on the device. Re-pin the existing pinning
-  test when they arrive.
+  phases`). The **calibration is done** (2026-11-04): the RK2906 OEM packet's
+  `waveform.rkf` was validated by the kernel's own CRC, decoded record by
+  record, and the **per-mode phase counts are measured** - a full refresh runs
+  49...145 phases, a partial one 10...22, and the count changes with the panel
+  temperature. They ship as `waveform::VENDOR_PHASE_COUNTS` in the HAL crate and
+  the compositor's panel state carries them (`PhaseCounts`).
+  What is still open is the *physical* half (what a phase does to the glass),
+  which needs the panel controller itself.
 * Keep scheduler *policy* (when to force a full refresh) separate from
   *mechanism* (which waveform the panel accepts).
 * Golden-frame tests over the real waveform set.
