@@ -118,10 +118,19 @@ def main():
     deadline = time.time() + DEADLINE_S
     attempt = 0
     while time.time() < deadline:
+        # Do not wait for the state string: the adb server's view lags the
+        # device, and a direct `adb shell` either works or fails fast.
         state = adb_state()
         if state not in ("device", "recovery"):
-            time.sleep(0.3)
-            continue
+            try:
+                probe = subprocess.run(["adb", "-s", SERIAL, "shell", "echo OK"],
+                                       capture_output=True, text=True, timeout=15)
+                if "OK" not in (probe.stdout or ""):
+                    time.sleep(0.25)
+                    continue
+            except Exception:
+                time.sleep(0.25)
+                continue
         if snapshot("plain"):
             print("split into per-command files", flush=True)
             # Phase 2: if the shell is not root, ask adbd to restart as root
