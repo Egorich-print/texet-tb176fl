@@ -829,7 +829,8 @@ mod tests {
             .filter(|&(x, y)| dithered_black.get(Point::new(x, y)) == Some(Gray::WHITE))
             .count();
         assert_eq!(
-            whites, 0,
+            whites,
+            0,
             "black must stay black: {whites} of {} pixels came out white",
             dims.width * dims.height
         );
@@ -843,7 +844,8 @@ mod tests {
             .filter(|&(x, y)| dithered_white.get(Point::new(x, y)) == Some(Gray::BLACK))
             .count();
         assert_eq!(
-            blacks, 0,
+            blacks,
+            0,
             "white must stay white: {blacks} of {} pixels came out black",
             dims.width * dims.height
         );
