@@ -577,6 +577,7 @@ dependencies = [
  "texet-eink-raster",
  "texet-eink-simulator",
  "texet-text-layout",
+ "texet-ui-model",
 ]
 
 [[package]]
@@ -3381,6 +3382,13 @@ version = "0.1.0"
 dependencies = [
  "texet-common",
  "texet-document-core",
+]
+
+[[package]]
+name = "texet-ui-model"
+version = "0.1.0"
+dependencies = [
+ "texet-common",
 ]
 
 [[package]]

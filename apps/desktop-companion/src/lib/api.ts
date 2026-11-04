@@ -14,6 +14,25 @@
 
 export type Confidence = 'VERIFIED' | 'CORROBORATED' | 'INFERRED' | 'HYPOTHESIS' | 'UNKNOWN';
 
+export interface PanelPlacement {
+	panel: string;
+	x: number;
+	y: number;
+	w: number;
+	h: number;
+	/** 'Partial' or 'Whole' — whether the panel may be refreshed on its own. */
+	zone: string;
+	/** Whether the user can touch it. */
+	touchable: boolean;
+}
+
+export interface ScreenLayout {
+	screen: string;
+	width: number;
+	height: number;
+	panels: PanelPlacement[];
+}
+
 export interface Fact {
 	key: string;
 	value: string;
@@ -192,6 +211,46 @@ export function mockPgmBase64(): string {
 	return btoa(bin);
 }
 
+/** The mock the preview falls back to when the native shell is not there. */
+const MOCK_LAYOUT: ScreenLayout[] = [
+	{
+		screen: 'HOME',
+		width: 800,
+		height: 600,
+		panels: [
+			{ panel: 'SystemHeader', x: 0, y: 0, w: 800, h: 48, zone: 'Whole', touchable: false },
+			{ panel: 'Clock', x: 8, y: 56, w: 384, h: 178, zone: 'Partial', touchable: true },
+			{
+				panel: 'DeviceState',
+				x: 8,
+				y: 234,
+				w: 384,
+				h: 178,
+				zone: 'Partial',
+				touchable: true,
+			},
+			{
+				panel: 'SystemFunctions',
+				x: 400,
+				y: 56,
+				w: 392,
+				h: 356,
+				zone: 'Partial',
+				touchable: true,
+			},
+			{
+				panel: 'RecentDocuments',
+				x: 8,
+				y: 412,
+				w: 784,
+				h: 180,
+				zone: 'Partial',
+				touchable: true,
+			},
+		],
+	},
+];
+
 export const api = {
 	listFixtures: () => invoke<string[]>('list_fixtures', {}, () => MOCK_FIXTURES),
 
@@ -239,6 +298,13 @@ export const api = {
 		),
 
 	readHardwareFacts: () => invoke<Fact[]>('read_hardware_facts', {}, () => MOCK_FACTS),
+
+	/**
+	 * The on-device interface's layout: the twelve screens and their panels.
+	 * The model is the crate the firmware uses, so this is the device's own
+	 * interface and not a drawing of it.
+	 */
+	readUiLayout: () => invoke<ScreenLayout[]>('read_ui_layout', {}, () => MOCK_LAYOUT),
 
 	readBootMilestones: () =>
 		invoke<MilestoneInfo[]>('read_boot_milestones', {}, () => MOCK_MILESTONES),

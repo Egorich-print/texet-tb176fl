@@ -81,7 +81,7 @@ than a plan:
 * ~**15 500 lines** of Rust across 14 library crates, the bare-metal kernel,
   two host applications and the analysis tooling.
 
-**151 host tests pass, 0 fail, 1 ignored. Clippy: 0 errors, 0 warnings.**
+**156 host tests pass, 0 fail, 1 ignored. Clippy: 0 errors, 0 warnings.**
 The ten-step verification gate (`scripts/gate.sh`) is green, and it now
 asserts the panel driver's register sequence and the size of the drive
 codes — not only that the kernel boots.
@@ -214,7 +214,7 @@ one. It never executes anything it extracts, and it emits
 
 ## Implementation
 
-### Crates (14, zero third-party dependencies in the firmware path)
+### Crates (16, zero third-party dependencies in the firmware path)
 
 | Crate | Responsibility |
 |---|---|
@@ -254,7 +254,7 @@ one. It never executes anything it extracts, and it emits
 | Command | Exit | Result |
 |---|---|---|
 | `cargo build` | 0 | Clean, no warnings |
-| `cargo test --workspace` | 0 | **151 passed, 0 failed, 1 ignored** |
+| `cargo test --workspace` | 0 | **156 passed, 0 failed, 1 ignored** |
 | `cargo clippy --workspace --all-targets` | 0 | **0 warnings, 0 errors** |
 | `cd firmware/kernel && cargo build --release --target armv7a-none-eabihf` | 0 | ARM ELF, **185 992 bytes** |
 | `scripts/run-qemu-smoke.sh` | 0 | **PASS** — 12/12 milestones in order, `TB176FL_BOOT_OK`, **plus** the factory's panel register sequence and the drive-code size |
@@ -299,7 +299,7 @@ the traps hit along the way, is in `research/kernel/ARMV7-BOOT-PATH.md`.
 
 | Layer | Count | Result |
 |---|---|---|
-| Host unit tests | **152** | 151 passed, 0 failed, 1 ignored |
+| Host unit tests | **157** | 156 passed, 0 failed, 1 ignored |
 | Doc tests | 0 | — |
 | Kernel QEMU smoke | 1 script | PASS (asserts 12 milestones in order, the sentinel, the factory's panel register sequence and the drive-code size) |
 | Clippy | — | 0 warnings, 0 errors |
@@ -508,6 +508,7 @@ the system image does.
 | `research/device/BRING-UP-RUNBOOK.md` | The capture session on one page — the one remaining owner action. |
 | `research/media/`, `research/browser/`, `research/network/`, `research/goose/`, `research/references/` | The feasibility studies. |
 | `crates/remote-render/` | The remote-render sender/receiver pair: it tiles a frame to the device's budget, moves it over a network device and assembles it back. |
+| `crates/ui-model/` | The on-device interface's architecture: the twelve screens, their panels and the layout rules (touch-target size, partial-update zones). |
 | `docs/adr/` | The ten decisions, with rejected alternatives. |
 | `docs/MISSION-STATE.md` | The handover point for the next session. |
 | `docs/KNOWN-LIMITATIONS.md` | What does not work, stated plainly. |

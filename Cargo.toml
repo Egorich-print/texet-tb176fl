@@ -14,6 +14,8 @@ members = [
     "crates/network-core",
     "crates/streaming-protocol",
     "crates/remote-render",
+    "crates/ui-model",
+    "crates/ui-model",
     "crates/platform-rk29",
     "firmware/drivers",
     "apps/simulator-cli",
@@ -68,6 +70,7 @@ texet-media-core = { path = "crates/media-core", default-features = false }
 texet-network-core = { path = "crates/network-core", default-features = false }
 streaming-protocol = { path = "crates/streaming-protocol", default-features = false }
 texet-platform-rk29 = { path = "crates/platform-rk29", default-features = false }
+texet-ui-model = { path = "crates/ui-model", default-features = false }
 texet-firmware-drivers = { path = "firmware/drivers", default-features = false }
 
 [profile.release]

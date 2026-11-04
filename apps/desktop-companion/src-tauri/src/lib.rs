@@ -35,6 +35,27 @@ pub struct Fact {
 }
 
 #[derive(Serialize)]
+pub struct PanelPlacement {
+    pub panel: String,
+    pub x: u32,
+    pub y: u32,
+    pub w: u32,
+    pub h: u32,
+    /// "Partial" or "Whole" — whether the panel may be refreshed on its own.
+    pub zone: String,
+    /// Whether the user can touch it.
+    pub touchable: bool,
+}
+
+#[derive(Serialize)]
+pub struct ScreenLayout {
+    pub screen: String,
+    pub width: u32,
+    pub height: u32,
+    pub panels: Vec<PanelPlacement>,
+}
+
+#[derive(Serialize)]
 pub struct DocumentSummary {
     pub title: String,
     pub author: Option<String>,
@@ -361,6 +382,38 @@ fn simulate_refresh(
     })
 }
 
+/// The on-device interface's layout: the twelve screens and their panels.
+///
+/// The model is the crate the firmware would use, so the companion shows the
+/// device's own interface rather than a drawing of it.
+#[command]
+fn read_ui_layout() -> Vec<ScreenLayout> {
+    texet_ui_model::Screen::ALL
+        .iter()
+        .map(|screen| {
+            let layout = texet_ui_model::panel_layout(*screen);
+            ScreenLayout {
+                screen: layout.screen.title().to_string(),
+                width: layout.dims.width,
+                height: layout.dims.height,
+                panels: layout
+                    .panels
+                    .iter()
+                    .map(|p| PanelPlacement {
+                        panel: format!("{:?}", p.panel),
+                        x: p.rect.x,
+                        y: p.rect.y,
+                        w: p.rect.width,
+                        h: p.rect.height,
+                        zone: format!("{:?}", p.zone),
+                        touchable: p.touchable,
+                    })
+                    .collect(),
+            }
+        })
+        .collect()
+}
+
 /// Reads the hardware facts out of the research documents, with the
 /// confidence labels the research already assigned.
 #[command]
@@ -486,6 +539,7 @@ pub fn run() {
             simulate_refresh,
             read_hardware_facts,
             read_boot_milestones,
+            read_ui_layout,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

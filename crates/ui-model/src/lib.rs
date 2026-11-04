@@ -1,0 +1,419 @@
+//! The on-device interface: the twelve screens, their panels and the rules
+//! the layout obeys.
+//!
+//! This crate is the **model**, not the drawing. It knows which panels a
+//! screen is made of, where they sit on an 800×600 panel, and which of them
+//! may be updated on their own — and it knows nothing about fonts, canvases
+//! or the compositor. That split is the point: the same model can be drawn by
+//! the firmware's renderer, by the host simulator and by the desktop
+//! companion, and the *layout* can be tested without a screen.
+//!
+//! # The rules the layout obeys
+//!
+//! E-Ink is slow and has no animation. So:
+//!
+//! * a touch target is never smaller than [`MIN_TOUCH`] on a side — the
+//!   panel is a finger, not a mouse;
+//! * the panels a screen is made of are laid out in a **grid**, and the grid
+//!   is computed from the screen's real size, not from a hard-coded one;
+//! * every panel carries a **zone**: whether it may be refreshed on its own
+//!   or has to take the whole screen with it. That distinction is what the
+//!   compositor's partial update is built on, so it belongs to the model and
+//!   not to the drawing code.
+//!
+//! The visual language the mission asks for — industrial, informative,
+//! terminal typography, an expressive grid and minimal navigation — is a
+//! property of the *content* of the panels; this crate fixes the structure.
+
+#![cfg_attr(not(test), no_std)]
+extern crate alloc;
+
+use alloc::vec::Vec;
+
+use texet_common::{Dimensions, Rect};
+
+/// The panel's real size: 800×600, from the factory's own `set_epd_info`
+/// (`0x320` = 800, `0x258` = 600). Evidence: `E-043b`.
+pub const PANEL_WIDTH: u32 = 800;
+/// The panel's real height. Evidence: `E-043b`.
+pub const PANEL_HEIGHT: u32 = 600;
+
+/// The smallest side a touch target may have.
+///
+/// A finger on a 800×600 panel, read at arm's length: anything under about
+/// 8 mm is a miss. The panel is 6.5 inches wide, so 48 pixels is about
+/// 3.9 mm — too small. 64 pixels is about 5.2 mm, which is the lower end of
+/// what a thumb can hit reliably.
+pub const MIN_TOUCH: u32 = 64;
+
+/// The twelve screens the mission lists.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Screen {
+    /// The home screen: a compact system header and the usual shortcuts.
+    Home,
+    /// The document library.
+    Library,
+    /// The reader.
+    Reader,
+    /// The file manager.
+    Files,
+    /// The browser.
+    Browser,
+    /// Network and Wi-Fi.
+    Network,
+    /// The remote display.
+    Remote,
+    /// Settings.
+    Settings,
+    /// System information.
+    SystemInfo,
+    /// Hardware diagnostics.
+    Diagnostics,
+    /// Developer mode.
+    Developer,
+    /// Firmware and recovery information.
+    Firmware,
+}
+
+impl Screen {
+    /// Every screen, in the mission's order.
+    pub const ALL: [Screen; 12] = [
+        Screen::Home,
+        Screen::Library,
+        Screen::Reader,
+        Screen::Files,
+        Screen::Browser,
+        Screen::Network,
+        Screen::Remote,
+        Screen::Settings,
+        Screen::SystemInfo,
+        Screen::Diagnostics,
+        Screen::Developer,
+        Screen::Firmware,
+    ];
+
+    /// The screen's name, as the interface shows it.
+    pub const fn title(self) -> &'static str {
+        match self {
+            Screen::Home => "HOME",
+            Screen::Library => "LIBRARY",
+            Screen::Reader => "READER",
+            Screen::Files => "FILES",
+            Screen::Browser => "BROWSER",
+            Screen::Network => "NETWORK",
+            Screen::Remote => "REMOTE",
+            Screen::Settings => "SETTINGS",
+            Screen::SystemInfo => "SYSTEM",
+            Screen::Diagnostics => "DIAGNOSTICS",
+            Screen::Developer => "DEVELOPER",
+            Screen::Firmware => "FIRMWARE",
+        }
+    }
+}
+
+/// A panel on a screen.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Panel {
+    /// The compact system header: time, battery, Wi-Fi.
+    SystemHeader,
+    /// The clock.
+    Clock,
+    /// The battery state.
+    Battery,
+    /// The Wi-Fi state.
+    Wifi,
+    /// The most recently opened documents.
+    RecentDocuments,
+    /// A shortcut to the library.
+    LibraryShortcut,
+    /// A shortcut to the browser.
+    BrowserShortcut,
+    /// A shortcut to the terminal.
+    TerminalShortcut,
+    /// The device's state.
+    DeviceState,
+    /// The system functions panel.
+    SystemFunctions,
+    /// The document list.
+    DocumentList,
+    /// The page being read.
+    Page,
+    /// The file list.
+    FileList,
+    /// The address bar.
+    AddressBar,
+    /// The network status.
+    NetworkStatus,
+    /// The remote display's state.
+    RemoteState,
+    /// A settings row.
+    SettingRow,
+    /// A fact in the system information list.
+    FactRow,
+    /// A diagnostic line.
+    DiagnosticLine,
+    /// A developer switch.
+    DeveloperRow,
+    /// A firmware or recovery fact.
+    FirmwareFact,
+}
+
+/// Whether a panel may be refreshed on its own.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Zone {
+    /// The panel changes on its own — it can take a partial update.
+    Partial,
+    /// The panel belongs to the whole screen: it changes only when the
+    /// screen does, so it never triggers a refresh by itself.
+    Whole,
+}
+
+/// One panel and where it sits.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Placement {
+    /// Which panel this is.
+    pub panel: Panel,
+    /// Where it sits on the screen.
+    pub rect: Rect,
+    /// Whether it may be refreshed on its own.
+    pub zone: Zone,
+    /// Whether the user can touch it.
+    ///
+    /// The system header is a status line, not a control: it may be short.
+    /// Everything the user can actually hit must be at least
+    /// [`MIN_TOUCH`] on a side.
+    pub touchable: bool,
+}
+
+/// A screen's layout: its panels, in reading order.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Layout {
+    /// Which screen this is.
+    pub screen: Screen,
+    /// The size the layout was computed for.
+    pub dims: Dimensions,
+    /// The panels, top to bottom.
+    pub panels: Vec<Placement>,
+}
+
+impl Layout {
+    /// The panels that may take a partial update.
+    pub fn partial_zones(&self) -> Vec<Rect> {
+        self.panels
+            .iter()
+            .filter(|p| p.zone == Zone::Partial)
+            .map(|p| p.rect)
+            .collect()
+    }
+
+    /// Whether every panel is inside the screen and every panel the user can
+    /// touch is big enough to hit.
+    pub fn is_sound(&self) -> bool {
+        self.panels.iter().all(|p| {
+            let inside = p.rect.x + p.rect.width <= self.dims.width
+                && p.rect.y + p.rect.height <= self.dims.height;
+            let big_enough =
+                !p.touchable || (p.rect.width >= MIN_TOUCH && p.rect.height >= MIN_TOUCH);
+            inside && big_enough
+        })
+    }
+}
+
+/// The system's header: time, battery, Wi-Fi — one line, always on top.
+const HEADER_HEIGHT: u32 = 48;
+
+/// Computes a screen's layout for the given panel size.
+///
+/// The panel is normally the device's own 800×600, but the layout is computed
+/// from whatever size it is given, so the host preview and the firmware agree
+/// by construction.
+pub fn layout(screen: Screen, dims: Dimensions) -> Layout {
+    let mut panels = Vec::new();
+    let header = Rect::new(0, 0, dims.width, HEADER_HEIGHT);
+    panels.push(Placement {
+        panel: Panel::SystemHeader,
+        rect: header,
+        zone: Zone::Whole,
+        touchable: false,
+    });
+
+    let top = HEADER_HEIGHT + 8;
+    let body_h = dims.height.saturating_sub(top + 8);
+    let body_w = dims.width.saturating_sub(16);
+
+    match screen {
+        Screen::Home => {
+            // The mission's home screen: a compact system header (time,
+            // battery, Wi-Fi), the clock, the device's state, the system
+            // functions — the library, the browser, the terminal — and the
+            // most recent documents.
+            //
+            // A left column of state, a right column of shortcuts, and the
+            // recent documents across the bottom.
+            let col = body_w / 2;
+            let third = body_h / 3;
+            panels.push(Placement {
+                panel: Panel::Clock,
+                rect: Rect::new(8, top, col - 8, third),
+                zone: Zone::Partial,
+                touchable: true,
+            });
+            panels.push(Placement {
+                panel: Panel::DeviceState,
+                rect: Rect::new(8, top + third, col - 8, third),
+                zone: Zone::Partial,
+                touchable: true,
+            });
+            panels.push(Placement {
+                panel: Panel::SystemFunctions,
+                rect: Rect::new(col + 8, top, col - 8, 2 * third),
+                zone: Zone::Partial,
+                touchable: true,
+            });
+            panels.push(Placement {
+                panel: Panel::RecentDocuments,
+                rect: Rect::new(8, top + 2 * third, body_w, body_h - 2 * third),
+                zone: Zone::Partial,
+                touchable: true,
+            });
+        }
+        Screen::Library | Screen::Files => {
+            panels.push(Placement {
+                panel: if screen == Screen::Library {
+                    Panel::DocumentList
+                } else {
+                    Panel::FileList
+                },
+                rect: Rect::new(8, top, body_w, body_h),
+                zone: Zone::Partial,
+                touchable: true,
+            });
+        }
+        Screen::Reader => {
+            panels.push(Placement {
+                panel: Panel::Page,
+                rect: Rect::new(8, top, body_w, body_h),
+                zone: Zone::Partial,
+                touchable: true,
+            });
+        }
+        Screen::Browser => {
+            panels.push(Placement {
+                panel: Panel::AddressBar,
+                rect: Rect::new(8, top, body_w, MIN_TOUCH),
+                zone: Zone::Whole,
+                touchable: true,
+            });
+            panels.push(Placement {
+                panel: Panel::Page,
+                rect: Rect::new(8, top + MIN_TOUCH + 8, body_w, body_h - MIN_TOUCH - 8),
+                zone: Zone::Partial,
+                touchable: true,
+            });
+        }
+        Screen::Network | Screen::Remote => {
+            panels.push(Placement {
+                panel: if screen == Screen::Network {
+                    Panel::NetworkStatus
+                } else {
+                    Panel::RemoteState
+                },
+                rect: Rect::new(8, top, body_w, body_h),
+                zone: Zone::Partial,
+                touchable: true,
+            });
+        }
+        Screen::Settings | Screen::Developer => {
+            panels.push(Placement {
+                panel: if screen == Screen::Settings {
+                    Panel::SettingRow
+                } else {
+                    Panel::DeveloperRow
+                },
+                rect: Rect::new(8, top, body_w, body_h),
+                zone: Zone::Partial,
+                touchable: true,
+            });
+        }
+        Screen::SystemInfo | Screen::Diagnostics | Screen::Firmware => {
+            panels.push(Placement {
+                panel: if screen == Screen::SystemInfo {
+                    Panel::FactRow
+                } else if screen == Screen::Diagnostics {
+                    Panel::DiagnosticLine
+                } else {
+                    Panel::FirmwareFact
+                },
+                rect: Rect::new(8, top, body_w, body_h),
+                zone: Zone::Partial,
+                touchable: true,
+            });
+        }
+    }
+
+    Layout {
+        screen,
+        dims,
+        panels,
+    }
+}
+
+/// The layout of the device's own panel.
+pub fn panel_layout(screen: Screen) -> Layout {
+    layout(screen, Dimensions::new(PANEL_WIDTH, PANEL_HEIGHT))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn there_are_twelve_screens() {
+        assert_eq!(Screen::ALL.len(), 12);
+        let mut titles = Vec::new();
+        for screen in Screen::ALL {
+            assert!(!titles.contains(&screen.title()), "duplicate title");
+            titles.push(screen.title());
+        }
+    }
+
+    #[test]
+    fn every_screen_lays_out_on_the_real_panel() {
+        for screen in Screen::ALL {
+            let layout = panel_layout(screen);
+            assert!(
+                layout.is_sound(),
+                "{:?} has a panel that is too small",
+                screen
+            );
+            assert!(!layout.panels.is_empty());
+            // The header is always first.
+            assert_eq!(layout.panels[0].panel, Panel::SystemHeader);
+        }
+    }
+
+    #[test]
+    fn the_layout_follows_the_panel_it_is_given() {
+        let wide = layout(Screen::Library, Dimensions::new(1024, 768));
+        let narrow = layout(Screen::Library, Dimensions::new(800, 600));
+        assert!(wide.panels[1].rect.width > narrow.panels[1].rect.width);
+    }
+
+    #[test]
+    fn the_home_screen_offers_the_shortcuts_the_mission_lists() {
+        let layout = panel_layout(Screen::Home);
+        let panels: Vec<Panel> = layout.panels.iter().map(|p| p.panel).collect();
+        assert!(panels.contains(&Panel::Clock));
+        assert!(panels.contains(&Panel::DeviceState));
+        assert!(panels.contains(&Panel::SystemFunctions));
+        assert!(panels.contains(&Panel::RecentDocuments));
+    }
+
+    #[test]
+    fn the_header_is_never_a_partial_zone() {
+        for screen in Screen::ALL {
+            let layout = panel_layout(screen);
+            assert_eq!(layout.panels[0].zone, Zone::Whole);
+        }
+    }
+}

@@ -108,8 +108,14 @@ Legend: **✅** done · **▶** in progress · **○** not started · **🔒** b
   re-asks the backend for both the page and the refresh report.
 * ▶ Verify the native shell launches on macOS (the frontend build and the
   backend compile are verified; the Tauri runtime was not launched).
-* ▶ Design the on-device UI: the E-Ink visual language, the twelve screens
-  listed in the mission, large touch targets, minimal animation.
+* ✅ **The on-device UI's architecture** — `crates/ui-model`: the twelve
+  screens the mission lists, the panels each is made of, where they sit on
+  the real 800×600 panel, and which of them may be refreshed on their own.
+  The rules are in the model, not in the drawing: a touch target is never
+  smaller than 64 px, the layout is computed from the panel's real size
+  rather than a hard-coded one, and the system header is a status line
+  rather than a control. The desktop companion reads the same model through a
+  Tauri command, so what it shows is the device's own interface.
 * 🔒 On-device UI validation.
 
 ## M7 — Goose experiment · ✅ done
