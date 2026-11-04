@@ -179,10 +179,12 @@ pub fn pack_gray4_frame(src: &[u8], width: usize, height: usize, dst: &mut [u16]
 /// `add r1, r1, #0xA000_0000` and writes the result to `REG 0x24`: the two
 /// high bits are the EBC's "go" signal. It is an **addition**, not a bitwise
 /// OR — and the difference is not cosmetic. The factory's own instruction is
-/// `add r1, r1, #0xA000_0000` (`0xE2812A00` at `0xC05A2820`), so a frame
-/// address that already has bit 29 or bit 31 set would *carry* into the flag
-/// bits and lose its own value in the 32-bit result. The EBC's frame address
-/// therefore has to be a word with those bits clear.
+/// `add r1, r1, #0xA000_0000` (`0xE281120A` at `0xC05A2820`), so a frame
+/// address that already has bit 29 or bit 31 set loses the corresponding flag
+/// bit: an address with bit 29 set gives `0xC000_0000` for `0x2000_0000`
+/// (the flag's bit 29 is gone), and an address with bit 31 set carries
+/// straight out of the 32-bit result. The EBC's frame address therefore has
+/// to be a word with bits 29 and 31 clear.
 /// Evidence: factory disassembly.
 pub const FRAME_START_FLAG: u32 = 0xA000_0000;
 
@@ -190,16 +192,22 @@ pub const FRAME_START_FLAG: u32 = 0xA000_0000;
 ///
 /// The factory **adds** [`FRAME_START_FLAG`] to the address, so the two high
 /// bits of the word are the "start" signal — and the addition only leaves
-/// them set if the address itself had them clear. An address with bit 29 or
-/// bit 31 set therefore *carries* into the flag and loses its own value in
-/// the 32-bit result: the EBC would be pointed at the wrong place and the
-/// frame would never start.
+/// them set if the address itself had them clear.
+///
+/// * an address with **bit 29** set loses the flag's bit 29
+///   (`0x2000_0000 + 0xA000_0000 = 0xC000_0000` — no carry, but the flag
+///   is no longer `1010`);
+/// * an address with **bit 31** set carries out of the 32-bit result
+///   entirely (`0x8000_0000 + 0xA000_0000 = 0x2000_0000`).
+///
+/// So the address must have bits 29 and 31 clear. That is stricter than
+/// "below `0x2000_0000`" but not the same rule: `0x4000_0000` is usable
+/// (`+ 0xA0000000 = 0xE0000000`, both flag bits set, no carry).
 ///
 /// The board's `win1 buf` framebuffer window (`0x6BF00000`) has bit 29 set,
 /// so it **cannot** be the EBC's image address. The EBC reads from the
 /// driver's own DSP buffer instead (the buffer queue of the factory driver,
-/// `research/eink/EBC-PANEL-INTERFACE.md` §12) — and that buffer has to live
-/// below `0x2000_0000`.
+/// `research/eink/EBC-PANEL-INTERFACE.md` §12).
 pub const fn image_address_is_usable(address: u32) -> bool {
     address & FRAME_START_FLAG == 0
 }

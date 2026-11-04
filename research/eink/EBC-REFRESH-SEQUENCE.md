@@ -159,7 +159,7 @@ word.** Writing the plain address (what `program_image_addr` does) only
 address word is zero.
 
 **The flag is _added_, not OR-ed — and that is a constraint, not a detail.**
-The instruction is literally `add r1, r1, #0xA0000000` (`0xE2812A00` at
+The instruction is literally `add r1, r1, #0xA0000000` (`0xE281120A` at
 `0xC05A2820`), with the carry kept:
 
 ```
@@ -182,8 +182,12 @@ the flag and loses its own value in the 32-bit result:
 
 ⇒ The EBC reads from **the driver's own DSP buffer** — the buffer queue of
 the factory driver (`E-112`, `research/eink/EBC-PANEL-INTERFACE.md` §12) —
-and that buffer has to live **below `0x2000_0000`**, where the addition does
-not carry. The `win1 buf` window is the *source* the host-side pixel
+and that buffer must have **bits 29 and 31 clear**: an address with bit 29
+set loses the flag's bit 29 (`0x2000_0000 + 0xA0000000 = 0xC0000000` — no
+carry), and one with bit 31 set carries out of the 32-bit result entirely.
+That is stricter than "below `0x2000_0000`" but not the same rule:
+`0x4000_0000` is usable (`+ 0xA0000000 = 0xE0000000`, both flag bits set,
+no carry). The `win1 buf` window is the *source* the host-side pixel
 transformation (§3c) reads from; the transformed drive codes go into the
 separate DSP buffer, and *that* is what the image address points at.
 
@@ -233,13 +237,28 @@ c05a1f40  ubfx   r7, r6, #8, #4 ; grey A   -> picks the table word
 c05a1f44  ubfx   sl, r6, #4, #4 ; grey B
 c05a1f48  ubfx   r1, r6, #0xc, #4 ; grey C
 c05a1f4c  and    r6, r6, #0xf   ; grey D
-c05a1f50  ldr    r7, [r5, r7, lsl #2] ; the level's word
+c05a1f50  ldr    r7, [r5, r7, lsl #2] ; the level's word for A
 c05a1f54  asr    r8, r2, #7     ; the lane of A: (word >> 7) & 0x1e
+c05a1f58  ldr    sb, [r5, sl, lsl #2] ; the level's word for B
+c05a1f5c  and    r8, r8, #0x1e  ; the lane of A, two bits at a time
 c05a1f60  asr    sl, r2, #3     ; the lane of B: (word >> 3) & 0x1e
+c05a1f64  ldr    r6, [r5, r6, lsl #2] ; the level's word for D
+c05a1f68  asr    r8, r7, r8     ; code A
+c05a1f6c  and    sl, sl, #0x1e  ; the lane of B, two bits at a time
 c05a1f70  and    r7, r2, #0xf   ; the lane of D
+c05a1f74  ldr    r1, [r5, r1, lsl #2] ; the level's word for C
+c05a1f78  asr    sl, sb, sl     ; code B
+c05a1f7c  and    r8, r8, #3     ; code A, two bits
 c05a1f80  asr    r2, r2, #0xb   ; the lane of C: (word >> 11) & 0x1e
+c05a1f84  and    sl, sl, #3     ; code B, two bits
+c05a1f88  lsl    r7, r7, #1     ; the lane of D, doubled
+c05a1f8c  and    r2, r2, #0x1e  ; the lane of C, two bits at a time
+c05a1f90  asr    r7, r6, r7     ; code D
+c05a1f94  asr    r2, r1, r2     ; code C
 c05a1f98  lsl    r8, r8, #4     ; code A << 4
+c05a1f9c  and    r7, r7, #3     ; code D, two bits
 c05a1fa0  orr    sl, r8, sl, lsl #2
+c05a1fa4  and    r2, r2, #3     ; code C, two bits
 c05a1fa8  orr    r7, sl, r7
 c05a1fac  orr    r6, r7, r2, lsl #6 ; | code C << 6
 c05a1fb0  strb   r6, [r0, ip]  ; one byte out
@@ -336,7 +355,8 @@ c05a5ed8  strh  fp, [sl, #0x24]
 ```
 
 The array's length is `width × height / 16` and the descriptor is at
-`ebc_info + 0x174` (`ebc_dsp_buf_get` @`0xC05A802C`).
+`ebc_info + 0x174` (read at `0xC05A1EA8`; `ebc_dsp_buf_get` @`0xC05A802C`
+walks the buffer list and never touches that field).
 
 ⇒ **no panel data is needed for the host-side transformation.** The second
 array is a derived mask, and the values in it are chosen by the factory. The

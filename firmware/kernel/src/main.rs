@@ -255,7 +255,7 @@ pub extern "C" fn rust_boot_main() -> ! {
         let ok = sum == 0xA5 * 4096 && probe.len() == 4096;
         boot.mark(
             Milestone::MemoryReady,
-            Some(if ok { "heap=8M,alloc=ok" } else { "alloc=FAILED" }),
+            Some(if ok { HEAP_SIZE_LABEL } else { "alloc=FAILED" }),
         );
     }
 
@@ -375,6 +375,13 @@ pub extern "C" fn rust_boot_main() -> ! {
 /// and FPEXC.EN clear, the first `vmov` in the image raises an undefined
 /// instruction, and a kernel whose display path is written in `f32` then
 /// dies in the compositor with no explanation.
+/// The heap's size as the boot log reports it.
+///
+/// The number is the kernel's, not a literal in a message: the heap grew to
+/// 16 MiB when the panel's drive codes (one byte per source word, per phase)
+/// needed room for them.
+const HEAP_SIZE_LABEL: &str = "heap=16M,alloc=ok";
+
 fn enable_fpu() {
     // CPACR: full access to CP10 (bits 21:20) and CP11 (bits 23:22).
     let mut cpacr: u32;

@@ -9,21 +9,22 @@
  *   - RAM at 0x0000_0000 (128 MiB)
  *   - PrimeCell PL011 UART0 at 0x1000_9000
  *
- * The exception vector table is defined *here* rather than in Rust because the
- * first word must hold the initial stack pointer, whose value is only known
- * at link time.
+ * The exception vector table is written in assembly, in
+ * `firmware/kernel/src/vectors.rs`; this script only places it. The layout is
+ * ARMv7-A's:
+ *   0x00  reset
+ *   0x04  undefined instruction
+ *   0x08  software interrupt
+ *   0x0C  prefetch abort
+ *   0x10  data abort
+ *   0x14  reserved
+ *   0x18  IRQ
+ *   0x1C  FIQ
+ *   0x20+ reserved
  *
- * ARMv7-A vector table layout:
- *   0x00  initial stack pointer
- *   0x04  reset vector
- *   0x08  undefined instruction
- *   0x0C  software interrupt
- *   0x10  prefetch abort
- *   0x14  data abort
- *   0x18  reserved
- *   0x1C  IRQ
- *   0x20  FIQ
- *   0x24+ reserved
+ * There is **no initial stack pointer word** — that is the ARMv7-M layout.
+ * And every slot holds a *branch*, not a handler address: the CPU jumps to
+ * `VBAR + offset` and executes the instruction it finds there.
  */
 
 ENTRY(_start)

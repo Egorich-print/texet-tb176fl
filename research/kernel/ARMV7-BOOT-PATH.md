@@ -147,8 +147,9 @@ and the decoder turns a cleared flag into an undefined instruction
 ```
 
 QEMU starts a system-mode AArch32 guest with the FP system **off**
-(`target/arm/tcg/cpu32.c`: `env->vfp.xregs[ARM_VFP_FPEXC] = 0;`), so the guest
-has to switch it on itself — exactly as on hardware.
+(`target/arm/cpu.c`, `arm_cpu_reset_hold()`:
+`env->vfp.xregs[ARM_VFP_FPEXC] = 0;`), so the guest has to switch it on
+itself — exactly as on hardware.
 
 `FPEXC` is reached with `VMRS`/`VMSR` (the A32 `MRC`/`MCR` forms with
 `c15, c10, 0`):
@@ -167,11 +168,12 @@ vbar=0x00000000 cpacr=0x00f00000 sctlr=0x00c50078 fpexc=0x40000000
 `fpexc=0x40000000` is bit 30 set — the FP system is on, and the compositor's
 `f32` code runs.
 
-**Rust's inline assembly cannot write these registers** (`mrc p15, 0, rX, c15,
-c10, 0` is rejected: the coprocessor registers of CP15 are not on the inline
-assembly whitelist, and `c0` parses as a coprocessor register rather than as
-the `opc2` immediate). The access lives in a small assembly shim in
-`firmware/kernel/src/main.rs`.
+The access lives in a small assembly shim in
+`firmware/kernel/src/main.rs`, written in the A32 `VMRS`/`VMSR` forms. It is
+a convenience, not a necessity: the pinned toolchain (rustc 1.99.1) also
+accepts `mrc p15, 0, rX, c15, c10, 0` in inline assembly — but only with the
+`opc2` written as a number, because `c0` parses as a coprocessor register
+name rather than as the immediate.
 
 ---
 
@@ -187,11 +189,12 @@ That is the layout the handler uses, and it is the layout real hardware
 produces.
 
 **Under QEMU it does not.** QEMU's A/R-profile AArch32 model does not push an
-exception frame for an exception taken from EL1 (the frame push lives in the
-M-profile path and in the AArch64 path; `take_aarch32_exception()` in
-`target/arm/helper.c` only switches the mode and sets `PC`). The handler
-therefore reads leftovers from the interrupted stack and reports a PC that is
-not the faulting one.
+exception frame for an exception taken from EL1: the frame push exists only
+in the M-profile path (`v7m_push_stack()` in `target/arm/tcg/m_helper.c`),
+while `take_aarch32_exception()` in `target/arm/helper.c` only switches the
+mode and sets `PC`. In AArch64 there is no push either — the guest's own
+vector code builds the frame. The handler therefore reads leftovers from the
+interrupted stack and reports a PC that is not the faulting one.
 
 The consequence for the reader of this document:
 
@@ -246,7 +249,7 @@ Traps hit along the way, worth recording:
 | `CPACR` + `FPEXC.EN` both set | `firmware/kernel/src/main.rs` (`enable_fpu`) |
 | Exception handlers that report slot, PC, CPSR and the opcode | `firmware/kernel/src/main.rs` (`vec_handler!`, `exception_entry`) |
 | An FPU probe before anything depends on `f32` | `firmware/kernel/src/main.rs` (`probe_fpu`) |
-| A 1 MiB bump heap so the compositor can allocate | `firmware/kernel/src/heap.rs` |
+| A 16 MiB bump heap — the panel's drive codes are one byte per source word, per phase | `firmware/kernel/src/heap.rs` |
 | The display milestone on real product code | `firmware/kernel/src/display.rs` |
 | The **real** panel driver driven at the panel's geometry, with the register sequence checked against the factory's | `firmware/kernel/src/display.rs` (`drive_panel`); `scripts/run-qemu-smoke.sh` |
 
@@ -254,9 +257,12 @@ The kernel now boots under QEMU through all twelve milestones and prints the
 sentinel:
 
 ```
+vbar=0x00000000 cpacr=0x00f00000 sctlr=0x00c50078 fpexc=0x40000000
+panel: 14 writes seq=factory offs=04,20,2c,30,34,38,40,44,48,4c,08,24,28,50
+panel: geometry=800x600 words=120000 irq=0x00000010 img=ok codes=1200000/10ph
 --- tb176fl boot trace ---
-heap used: 13808 bytes
-display: mode=Full phases=10 region=32x32+0+0 changed=0 measured=true
+heap used: 7204736 bytes
+display: mode=Full phases=10 region=32x32+0+0 changed=256 measured=true
 [00] BOOT_ENTER qemu:realview-pb-a8
 ...
 [11] UI_READY boot-complete

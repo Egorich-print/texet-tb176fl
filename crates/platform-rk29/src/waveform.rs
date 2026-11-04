@@ -407,18 +407,22 @@ pub fn apply_phase_table(
 /// ```
 ///
 /// The layout is `[group][level][phase]`: one 64-byte block per grey level,
-/// holding that level's word for the group's 16 phases. The buffer is
-/// `phases * 64` bytes — exactly what the driver allocates
-/// (`kmalloc(count*64)`).
+/// holding that level's word for the group's 16 phases.
+///
+/// The buffer here is `phases * 64` bytes — what the driver allocates
+/// (`kmalloc(count*64)`). The factory's own `rst_format_change` always writes
+/// a whole group (16 × 64 = 1024 bytes per group, the tail of the last
+/// group included); for the phases that are actually driven the bytes are
+/// identical, and this reader simply stops at `phases * 64`.
 ///
 /// Returns `None` when the intermediate is too short for the phase count.
 pub fn expand_rst(intermediate: &[u8], phases: usize) -> Option<alloc::vec::Vec<u8>> {
     let groups = phases.div_ceil(16);
-    // The kernel decodes `(count + 3) / 4` bytes but reads the expansion
-    // input as u32 - for counts that are not a multiple of four it reads one
-    // word past the end. Here the missing bytes are zero; in the kernel they
-    // are whatever the heap held, which the vendor's own encoder made sure
-    // to never matter (the last group's high bytes are unused).
+    // The intermediate is read as u32 — one word per group of **16** phases
+    // — so it is `4 * ceil(phases / 16)` bytes. (The kernel's own decoder
+    // reads `(count + 3) / 4` bytes, which is smaller; the missing bytes are
+    // unused, and the vendor's encoder made sure they never mattered. Here
+    // they are simply zero.)
     if intermediate.is_empty() {
         return None;
     }

@@ -170,6 +170,27 @@ here **without re-running any research**.
 >
 > Details: `E-133` (corrected), `E-140`, `E-141`, `E-143`;
 > `research/eink/EBC-REFRESH-SEQUENCE.md` §3c.
+>
+> ### ✅ 2026-11-04 — independent audit of today's findings (AUDIT-004)
+>
+> An independent verifier (an agent that did not produce the work) checked
+> every claim of E-134…E-143 against the **factory binary**, **QEMU's
+> source**, the **linked kernel image** and a **live boot** — including
+> disassembling every quoted address and machine word, and recomputing the two
+> LUT test vectors by hand from the instruction sequence.
+>
+> **Verdict: PASS.** No claim was refuted; the substance of all ten stands.
+> Fourteen corrections to the *wording* were required and applied: a
+> misquoted machine word (`0xE2812A00` → `0xE281120A`), a stale ARMv7-M
+> header in the linker script, a false claim about what Rust's inline
+> assembly can and cannot do, an over-generalised carry rule, a wrong QEMU
+> file citation, an internally contradictory E-133, a stale boot log, a
+> mis-stated heap size, a wrong function citation, two stale comments in the
+> code, an abridged instruction listing and the direction of the lane-array
+> substitution.
+>
+> The audit is at `docs/audit/AUDIT-004.md`.
+
 
 > ### ✅ 2026-11-04 — M5: the remote-render pair that actually moves tiles
 >

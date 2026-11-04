@@ -129,8 +129,12 @@ Legend: **✅** done · **▶** in progress · **○** not started · **🔒** b
 * ✅ Build, test and clippy gates are green and reproducible.
 * ✅ Documentation rewritten to a measurable content bar after a first
   attempt produced stubs.
-* ▶ A dedicated verifier pass over the claims: every statement in the docs
-  checked against the code, the image or a cited source.
+* ✅ A dedicated verifier pass over the claims — **`docs/audit/AUDIT-004.md`**
+  (2026-11-04): an independent agent checked E-134…E-143, the boot-path
+  research and the refresh-sequence section against the factory binary, QEMU's
+  source, the linked kernel image and a live boot. **PASS** — no claim
+  refuted — with 14 corrections to the wording, all applied in the same
+  commit.
 * ▶ Licence audit of anything added since the register was written.
 
 ## MISSION-002 — RK2906 hardware reconstruction & EPD driver foundation · ✅ done (2026-11-03)
