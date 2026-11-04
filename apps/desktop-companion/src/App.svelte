@@ -49,7 +49,7 @@
 			<span class="chip" class:live={backendLive} class:mock={!backendLive}>
 				{backendLive ? 'BACKEND: LIVE' : 'BACKEND: MOCK'}
 			</span>
-			<span class="chip">TARGET: ROCKCHIP RK2918</span>
+			<span class="chip">TARGET: ROCKCHIP RK2906</span>
 			<span class="chip warn">HARDWARE: NOT RUN</span>
 		</div>
 	</header>

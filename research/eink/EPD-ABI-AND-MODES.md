@@ -59,7 +59,8 @@ Frame buffers are a **pool of 4-bpp EBC-format buffers** allocated in
 * working image copy `width × height × 2` bytes (`VERIFIED`, probe);
 * per-buffer phys offset handed to user space, `ebc_mmap` maps it
   (`ebc_phy_buf_base_get` called from `ebc_mmap`) — `VERIFIED`;
-* panel geometry is **800 × 600** (`set_epd_info`: 0x320=800, 0x258=600,
+* panel geometry is **600 × 800**, portrait (`set_epd_info`: 0x320 = 800 scan
+  lines, 0x258 = 600 pixels per line — the factory's pair is height × width;
   plus derived values 896 and 270; scale `VERIFIED` from disasm constants).
   The panel is run in portrait: the *kernel* sees 800 wide / 600 high.
 

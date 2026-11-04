@@ -32,11 +32,13 @@ use alloc::vec::Vec;
 
 use texet_common::{Dimensions, Rect};
 
-/// The panel's real size: 800×600, from the factory's own `set_epd_info`
-/// (`0x320` = 800, `0x258` = 600). Evidence: `E-043b`.
-pub const PANEL_WIDTH: u32 = 800;
-/// The panel's real height. Evidence: `E-043b`.
-pub const PANEL_HEIGHT: u32 = 600;
+/// The panel's real width: **600**. The panel is portrait — the owner has
+/// the device in front of them and that is what it shows. Evidence:
+/// `E-043b` (the factory's `0x258`) and the device itself.
+pub const PANEL_WIDTH: u32 = 600;
+/// The panel's real height: **800**. Evidence: `E-043b` (the factory's
+/// `0x320`) and the device itself.
+pub const PANEL_HEIGHT: u32 = 800;
 
 /// The smallest side a touch target may have.
 ///

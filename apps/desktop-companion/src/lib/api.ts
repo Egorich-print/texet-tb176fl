@@ -168,7 +168,7 @@ const MOCK_REFRESH: RefreshReport = {
 };
 
 const MOCK_FACTS: Fact[] = [
-	{ key: 'soc', value: 'Rockchip RK2918 (rk29sdk / machine 2929)', confidence: 'CORROBORATED' },
+	{ key: 'soc', value: 'Rockchip RK2906 (APSB284; rk29sdk / machine 2929)', confidence: 'VERIFIED' },
 	{ key: 'cpu', value: 'Single ARM Cortex-A8, ARMv7-A', confidence: 'CORROBORATED' },
 	{ key: 'ram', value: '128 MB @ 0x60000000', confidence: 'CORROBORATED' },
 	{ key: 'storage', value: 'NAND flash, 10 mtdparts partitions', confidence: 'VERIFIED' },

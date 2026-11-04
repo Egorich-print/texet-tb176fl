@@ -49,7 +49,7 @@ here **without re-running any research**.
 >
 > The display milestone no longer stops at the simulator: the kernel plans a
 > refresh with the **real** compositor at the panel's **real geometry**
-> (800×600, 4 bpp), publishes the frame into the EBC's image buffer and
+> (600×800, portrait, 4 bpp), publishes the frame into the EBC's image buffer and
 > drives the **real** `Rk29Panel` driver through a HAL that records the
 > register writes. The recorded sequence is checked against the factory's,
 > and the boot log prints it:
@@ -124,7 +124,7 @@ here **without re-running any research**.
 > applied to them, and the resulting **drive codes** land in the EBC's image
 > buffer — one byte per source word, **per phase** (the factory's output
 > index is reset at every phase boundary). At the panel's real geometry
-> (800×600 = 120 000 source words) a full refresh at 22 °C is 10 phases, so
+> (600×800 = 120 000 source words) a full refresh at 22 °C is 10 phases, so
 > the EBC's buffer is 1.2 MB of codes, and the whole chain runs in ~200 ms
 > under QEMU.
 >

@@ -50,9 +50,9 @@ the factory image alone did not settle it.
 
 ### E-Ink
 - Controller register map / opcodes (E-043; no `epdc` string in carved ELF).
-- Panel **part number** (still unknown). The panel **size** is known: 800x600,
-  from the factory's own `set_epd_info` (`0x320` = 800, `0x258` = 600) — the
-  "600x800 grayscale panel" of the user spec is the *page* size, not the
+- Panel **part number** (still unknown). The panel **size** is known: **600x800,
+  portrait** — the factory's own `set_epd_info` carries `0x320` = 800 scan
+  lines and `0x258` = 600 pixels per line, and the device shows a portrait
   screen.
 - ~~Waveform/LUT location (NAND vs SPI)~~ **resolved**: NAND → the 1 MiB window at `0x6BE00000` (E-024); the SPI-flash path in the driver is unused on this board. The *format* is recovered (E-043, E-044); the *container* details are in `research/eink/EBC-PANEL-INTERFACE.md`.
 - Fast mono (A2/DU), ghost-removal sequences, temperature compensation — NOT evidenced (E-044).

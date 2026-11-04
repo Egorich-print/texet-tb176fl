@@ -110,7 +110,8 @@ Legend: **✅** done · **▶** in progress · **○** not started · **🔒** b
   backend compile are verified; the Tauri runtime was not launched).
 * ✅ **The on-device UI's architecture** — `crates/ui-model`: the twelve
   screens the mission lists, the panels each is made of, where they sit on
-  the real 800×600 panel, and which of them may be refreshed on their own.
+  the real 600×800 portrait panel, and which of them may be refreshed on
+  their own.
   The rules are in the model, not in the drawing: a touch target is never
   smaller than 64 px, the layout is computed from the panel's real size
   rather than a hard-coded one, and the system header is a status line

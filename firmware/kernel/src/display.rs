@@ -71,9 +71,10 @@ pub struct PanelProbe {
     pub phases: u32,
 }
 
-/// The panel's geometry, as the factory driver has it.
-const PANEL_WIDTH: u32 = 800;
-const PANEL_HEIGHT: u32 = 600;
+/// The panel's geometry, as the factory driver has it: **600 wide, 800
+/// tall** — the panel is portrait.
+const PANEL_WIDTH: u32 = 600;
+const PANEL_HEIGHT: u32 = 800;
 
 /// Renders a page and plans one refresh of it.
 pub fn render_and_plan(dims: Dimensions, temperature_c: i32) -> DisplayProbe {
@@ -241,8 +242,11 @@ fn panel_window() -> WinDsp {
         control: 0,
         win2_low: 0,
         win2_high: 0,
-        win3_low: PANEL_WIDTH,
-        win3_high: PANEL_HEIGHT,
+        // The window register's low half is the number of scan lines (the
+        // height) and its high half the pixels per line (the width) — the
+        // order the factory writes them in.
+        win3_height: PANEL_HEIGHT,
+        win3_width: PANEL_WIDTH,
         win5_a: 0x14,
         win5_b: 0,
         win5_c: 0,

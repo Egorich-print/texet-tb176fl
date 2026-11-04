@@ -118,7 +118,7 @@ With symbols restored, the workflow is cheap:
 
 1. `rk29_ebc_probe` — resources, ioremaps, clocks, IRQ, buffer pool, and the
    LUT-source branch (`get_lut_position`).
-2. `set_epd_info` — panel geometry constants (800×600 here) and the shared
+2. `set_epd_info` — panel geometry constants (600×800 here — the factory's pair is 0x320 = 800 scan lines, 0x258 = 600 pixels per line) and the shared
    info struct.
 3. `ebc_io_ctl` — the ioctl switch (`cmd − base`, jump table), struct sizes
    (`copy_to_user`/`copy_from_user` lengths), notifier/wait logic.

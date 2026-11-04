@@ -15,7 +15,8 @@ use crate::regs;
 
 /// Panel geometry as the factory kernel programs it.
 ///
-/// The TB-176FL panel is 800×600 (`set_epd_info` constants 0x320/0x258;
+/// The TB-176FL panel is **600×800** — portrait (`set_epd_info` constants
+/// 0x320/0x258, in the order height/width;
 /// `VERIFIED`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PanelGeometry {
@@ -24,20 +25,32 @@ pub struct PanelGeometry {
 }
 
 impl PanelGeometry {
-    /// The factory panel geometry (800×600).
+    /// The factory panel geometry: **600 wide, 800 tall**.
+    ///
+    /// The factory's `ebc_info` carries the pair `0x320` (800) and `0x258`
+    /// (600) in the low and high halves of the window register
+    /// (`ebc_info[0x94] | ebc_info[0x98] << 16`). The **low** half is the one
+    /// the scan timing is derived from (`ebc_power_set`:
+    /// `((ebc_info[0x94] + 3) >> 2) + ebc_info[0x9C] + 5`) — and the scan
+    /// timing is a *per-line* quantity, so the low half is the number of
+    /// lines: the height. The high half, 600, is the pixels per line: the
+    /// width. The panel is portrait.
+    ///
+    /// This matches what the device shows (the owner's own observation).
     pub const TB176FL: PanelGeometry = PanelGeometry {
-        width: 800,
-        height: 600,
+        width: 600,
+        height: 800,
     };
 }
 
 /// Register `0x04` — scan/timing control.
 ///
 /// `ebc_power_set` writes `((A + 3) >> 2) + (B + 5)` in the high half and
-/// `0x6400 | 3` in the low half, where `A = ebc_info[0x94]` (the 800 panel
-/// dimension) and `B = ebc_info[0x9C]` (a small timing field, 20 on this
-/// board — `set_epd_info` constant). Evidence: factory disassembly,
-/// `VERIFIED` as an encoding; the bit-field *meanings* are `INFERRED`.
+/// `0x6400 | 3` in the low half, where `A = ebc_info[0x94]` (the panel's
+/// **height**, 800 — it is the number of scan lines the timing is derived
+/// from) and `B = ebc_info[0x9C]` (a small timing field, 20 on this board —
+/// `set_epd_info` constant). Evidence: factory disassembly, `VERIFIED` as an
+/// encoding; the bit-field *meanings* are `INFERRED`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ScanCtrl(u32);
 
@@ -48,13 +61,17 @@ impl ScanCtrl {
 
     /// Encodes the value for a panel dimension and timing field, exactly as
     /// the factory driver does.
-    pub const fn encode(dim_a: u32, timing_b: u32) -> Self {
-        let high = ((dim_a + 3) >> 2) + timing_b + 5;
+    ///
+    /// The dimension is the panel's **height** — the number of scan lines.
+    /// The factory takes it from `ebc_info[0x94]`, the low half of the window
+    /// register, and the scan timing it produces is a per-line quantity.
+    pub const fn encode(height: u32, timing_b: u32) -> Self {
+        let high = ((height + 3) >> 2) + timing_b + 5;
         ScanCtrl((high << 16) | regs::SCAN_CTRL_FLAGS)
     }
 
     /// The scan control for the factory panel info
-    /// (`dim_a = 800`, `timing_b = 0x14`).
+    /// (`height = 800`, `timing_b = 0x14`).
     pub const fn tb176fl() -> Self {
         Self::encode(800, Self::FACTORY_TIMING_B)
     }
@@ -237,10 +254,12 @@ pub struct WinDsp {
     pub win2_low: u32,
     /// The high half of the `0x2C` pair (`ebc_info[0xB4]`).
     pub win2_high: u32,
-    /// The low half of the `0x30`/`0x34` pairs (`ebc_info[0x94]`).
-    pub win3_low: u32,
-    /// The high half of the `0x30`/`0x34` pairs (`ebc_info[0x98]`).
-    pub win3_high: u32,
+    /// The low half of the `0x30`/`0x34` pair (`ebc_info[0x94]`) — the
+    /// panel's **height**, the number of scan lines.
+    pub win3_height: u32,
+    /// The high half of the `0x30`/`0x34` pair (`ebc_info[0x98]`) — the
+    /// panel's **width**, the pixels per line.
+    pub win3_width: u32,
     /// `ebc_info[0x9C]` — the timing constant (`0x14` on this board).
     pub win5_a: u32,
     /// `ebc_info[0xA0]`.
@@ -260,11 +279,11 @@ impl WinDsp {
             ),
             (
                 regs::WIN_DSP_3,
-                (self.win3_low & 0xFFFF) | (self.win3_high << 16),
+                (self.win3_height & 0xFFFF) | (self.win3_width << 16),
             ),
             (
                 regs::WIN_DSP_4,
-                (self.win3_low & 0xFFFF) | (self.win3_high << 16),
+                (self.win3_height & 0xFFFF) | (self.win3_width << 16),
             ),
             (
                 regs::WIN_DSP_5,
@@ -553,9 +572,9 @@ mod tests {
             control: 0x0000_1234,
             win2_low: 0xBEEF,
             win2_high: 0x1234,
-            win3_low: 0x0320, // ebc_info[0x94] — the 800 px panel width
-            win3_high: 0x0258,
-            win5_a: 0x0014, // ebc_info[0x9C] — the timing constant
+            win3_height: 0x0320, // ebc_info[0x94] — 800 scan lines
+            win3_width: 0x0258,  // ebc_info[0x98] — 600 pixels per line
+            win5_a: 0x0014,      // ebc_info[0x9C] — the timing constant
             win5_b: 0x0100,
             win5_c: 0x0020,
         };

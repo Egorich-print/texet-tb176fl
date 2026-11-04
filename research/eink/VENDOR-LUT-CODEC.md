@@ -637,7 +637,8 @@ sure the high bytes of that last group are unused.
 
 The blob is the **RK2906 reference packet's** waveform, not this device's own
 NAND copy. Its panel code (`V220_C105_60_WN5E21_ED060XC5_CTC`) is not yet
-tied to this board's panel (`800×600`, VERIFIED from `set_epd_info`), so
+tied to this board's panel (600×800, portrait; VERIFIED from `set_epd_info`),
+so
 "this is the file in *this* reader" remains `INFERRED`. Reading the device's
 own copy — read-only, in Rockchip LOADER mode — is what closes it
 (`scripts/rkflashtool-nand-hunt.py`).

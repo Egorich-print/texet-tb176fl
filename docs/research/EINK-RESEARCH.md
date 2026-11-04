@@ -24,9 +24,9 @@ Consolidates `research/eink/*.md` and adds E-Ink reference context from
 - Waveform/LUT mechanism and medium (NAND vs SPI) — `epd_lut_from_nand_init`/`from_spi_init` both exist
   but the actual source is UNKNOWN.
 
-Panel size "600x800 grayscale" came from the user spec; the image itself
-gives the real screen size — 800x600, from `set_epd_info` (`0x320` = 800,
-`0x258` = 600). The spec's number is the document *page* size.
+Panel size "600x800 grayscale" from the user spec is right: the image's own
+`set_epd_info` carries `0x320` = 800 scan lines and `0x258` = 600 pixels per
+line - height first - and the device shows a portrait 600x800 screen.
 
 ## Waveform reference (contingent, not teXet-confirmed)
 

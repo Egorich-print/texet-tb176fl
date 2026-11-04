@@ -30,6 +30,18 @@ teXet TB-176FL E-Ink reader.
 > | 4 | The factory **adds** `0xA0000000` to the EBC's image address rather than OR-ing it — so the address's two high bits must be clear, and the board's `win1 buf` (`0x6BF00000`) **cannot** be it (`E-139`) | the driver was corrected; the EBC reads the driver's own DSP buffer, in the low memory |
 > | 5 | The **drive-code byte** is packed in the source's own pixel order (D, B, A, C from the low bits up); the published implementation packed A, B, C, D and had the second array's C/D fields swapped (`E-140`) | the published bytes were wrong for every pixel but one; fixed and pinned by tests that follow the instruction sequence |
 > | 6 | The **second array is derived by the factory**, not panel data (`E-143`) | the last "unknown panel data" in the data path dissolved — the capture is *not* more valuable because of it |
+
+> **CORRECTION (2026-11-04, later the same day).** This report had also
+> accepted a change that read the panel as **800×600** and called the
+> companion's original **600×800** a bug. That was **wrong**: the panel is
+> **600×800, portrait**, and the owner's own device settles it. The
+> factory's pair is `0x320` = 800 **scan lines** and `0x258` = 600 **pixels
+> per line** — height first — and the scan timing is derived from the
+> low half (`ebc_power_set`: `((ebc_info[0x94] + 3) >> 2) + …`), which is
+> a per-line quantity, so 800 is the height. The change was reverted
+> everywhere and the axis names fixed instead. What the mistake really
+> showed is worth keeping: **a pair of numbers read out of a binary is not
+> an orientation.** The panel's shape had to come from the device.
 >
 > The kernel now drives the **real** panel driver at the panel's real
 > geometry, and the factory's register sequence is asserted by the gate:
@@ -63,7 +75,7 @@ than a plan:
 * a **bare-metal ARMv7 Rust kernel** that boots under QEMU's Cortex-A8
   machine and emits all twelve boot milestones in order, ending
   `TB176FL_BOOT_OK` — and, since 2026-11-04, one that **drives the real
-  E-Ink panel driver** at the panel's real geometry (800×600, 4 bpp),
+  E-Ink panel driver** at the panel's real geometry (600×800, portrait, 4 bpp),
   computing the host-side drive codes phase by phase and writing the
   factory's own register sequence;
 * an **E-Ink engine** — framebuffer, dirty-region tracker, refresh
