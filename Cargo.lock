@@ -3343,6 +3343,7 @@ dependencies = [
  "texet-common",
  "texet-eink-compositor",
  "texet-eink-core",
+ "texet-eink-simulator",
  "texet-platform-rk29",
 ]
 
