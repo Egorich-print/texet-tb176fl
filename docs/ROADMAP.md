@@ -139,10 +139,13 @@ the EPD controller.
   backend. The board package behind the `rk2918` feature stays compile-only and
   OFF by default (ADR-0009); its constants are now labelled *RK2918-tree*
   values pending an RK2906 re-derivation.
-* ▶ **P3 — E-Ink compositor v2.** The scheduler's vocabulary is now the hardware's
-  real modes (`EPD_AUTO`…`EPD_A2`). Still open: the ghosting model's *shape*
-  from the real waveform decomposition — that needs the waveform blob, which is
-  on the device (`scripts/adb-snapshot.py` phase 3 hunts the `rkf:v` container).
+* ▶ **P3 — E-Ink compositor v2.** The hardware's 13 modes are now **named** in
+  `crates/platform-rk29` (`ModeId::vendor_name` → `EPD_AUTO`…`EPD_A2`,
+  `CORROBORATED` by the vendor ABI) — but the compositor still works with its own
+  three-mode vocabulary (`Full`/`Partial`/`FastMono`), and **mapping the 13 onto
+  it is still open**. So is the ghosting model's *shape*, which needs the real
+  waveform decomposition — i.e. the waveform blob, which lives on the device
+  (`scripts/adb-snapshot.py` phase 3 hunts the `rkf:v` container).
 * ▶ **P4 — hardware H.264** *(priority raised by the owner)*. The VPU is
   real — the RK2906 datasheet substantiates H.264/VP8 decode and the factory
   ROM carries a Rockchip VPU service. The kernel tree ships only a prebuilt
