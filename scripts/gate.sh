@@ -112,6 +112,9 @@ else
     skip "desktop companion" "pnpm or WebKit/Tauri system libraries not found"
 fi
 
+# The mission's own safety rules (section 19) as a machine check.
+step "mission rules (section 19)" scripts/check-mission-rules.sh
+
 echo
 if [ "$FAILED" -eq 0 ]; then
     echo "==> [gate] ALL CHECKS PASSED"
