@@ -159,6 +159,67 @@ breaks it** (the adb handshake never completes and the device flaps), and the
 `scripts/adb-snapshot.py` asks for everything in one `adb shell` invocation and
 retries on every re-plug. Nothing was written to any device.
 
+### Why `rkflashtool` does *not* see this book
+
+`rkflashtool` matches the Rockchip **MASKROM/LOADER** interfaces: VID `0x2207`
+with PIDs `0x330a/0x330c/0x330d/0x330e/0x330f/0x3507/0x350a`. The teXet in
+recovery mode presents the **Android/recovery gadget** instead — VID `0x0BB4`,
+product `teXet` — so `rkflashtool v` answers `cannot open device` even while
+`adb` talks to the device happily. The two tools are not interchangeable here:
+
+| route | works on this book? | why |
+|---|---|---|
+| `rkflashtool v` / `n` / `p` / `r` | **no** | the book never presents VID 0x2207 |
+| `adb shell` in recovery | **yes** | the recovery adbd is a full userspace |
+| USB-serial console pads | unproven | see below |
+
+To use `rkflashtool` one would have to get the book into true MASKROM (the
+vendor manual's "Erase IDB" step), which is a destructive operation and out of
+scope for a read-only pass.
+
+### The two-minute checklist for the owner
+
+1. **Unplug** the book's USB cable from the Mac (no hub in the path).
+2. **Hold** the chassis button "enter main menu" — do not release it yet.
+3. **Plug** the USB cable into the Mac directly (a USB-C port with a *data*
+   adapter is fine; a charge-only adapter is not — check that the book charges
+   *and* that it enumerates).
+4. **Release** the button.
+5. If nothing happened, unplug and repeat once or twice — every plug-in opens a
+   fresh recovery window.
+
+Meanwhile, on the host:
+
+```bash
+scripts/adb-snapshot.py            # waits, then snapshots 40 read-only probes
+scripts/uart-console.sh            # optional: capture the UART pads at 115200
+```
+
+### UART pads: what is known and what is not
+
+The board carries four gold test pads silkscreened `TX`, `RX`, `3.3V`, `GND`.
+They are the right idea, but **no signal has ever appeared on them**:
+
+* 4 power cycles × 7 baud rates (115200/230400/57600/38400/9600/19200/76800),
+  with markers and console commands sent — **0 bytes back**, not even the echo
+  of our own marker;
+* the SoC-side pin names say the factory console is **UART1 = GPIO2a4/GPIO2a5**,
+  and the recovery image's board init hands **UART0 and UART2 to Bluetooth**
+  (BCM4329) — the pads sit in the RF corner of the board, next to `ANT`/`EARF`
+  and the coax pigtail, so they may well carry the **Bluetooth** UART rather
+  than the console (`E-101`, `E-102`, `research/eink/EBC-PANEL-INTERFACE.md`).
+
+So the UART pads are a *candidate* console, not a proven one. The ADB route is
+the one that is proven to deliver.
+
+### macOS serial gotchas (both measured, both cost time)
+
+* `stty` **silently refuses** to change the baud rate of an FTDI node — it stays
+  at the FTDI default of 9600. Configure the port through `termios` instead;
+  `scripts/uart-console.sh` does that.
+* `/dev/tty.*` (dial-in) **blocks in `open()`** waiting for carrier detect,
+  which a UART never asserts. Always open `/dev/cu.*` (callout).
+
 ---
 
 ## Unattended detection: `scripts/device-watch.sh`
