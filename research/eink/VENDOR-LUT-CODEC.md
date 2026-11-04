@@ -609,6 +609,30 @@ python3 tools/kernel-recover/verify_crc_emulation.py /tmp/texet-work/kernel_0.Im
 python3 tools/kernel-recover/decode_waveform.py <blob>
 ```
 
+### 3d. The container, parsed in Rust
+
+The container now has a production parser in the HAL crate:
+`texet_platform_rk29::waveform::WaveformBlob`.
+
+* `parse` performs **the kernel's own checks** — the size field (`u32` at +0,
+  ≤ `0x40000`), the magic `rkf:v` at +8, the vendor tag at +0x1C, and the
+  trailing CRC-32 at +size, computed with `crc32_vendor` (polynomial
+  `0x04C10DB7`, init 0, no final inversion — the algorithm measured against
+  the kernel's own code);
+* it then builds the Huffman tree from the de-obfuscated weights, decodes
+  **every** record of **every** mode and temperature band, and expands each
+  into its phase table;
+* `phase_table(mode_id, temp_c)` hands the driver the table for one refresh.
+
+The driver's `WaveformSource` trait is implemented for it, so the chain is
+closed: **container → phase table → driver → EBC registers → panel.**
+
+One detail worth writing down: the kernel decodes `(count + 3) / 4` bytes but
+reads the expansion input as u32 — for counts that are not a multiple of four
+it reads one word past the end of the decoded buffer. `expand_rst` therefore
+zero-pads the missing bytes rather than refusing; the vendor's encoder made
+sure the high bytes of that last group are unused.
+
 ### What this does *not* settle
 
 The blob is the **RK2906 reference packet's** waveform, not this device's own

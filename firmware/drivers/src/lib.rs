@@ -54,6 +54,17 @@ pub trait WaveformSource {
     fn phase_table(&self, mode_id: u8, temp_c: i32) -> Option<&[u8]>;
 }
 
+/// A parsed vendor waveform container is a [`WaveformSource`].
+///
+/// This is the production implementation the driver needs: the container that
+/// the loader copies into the waveform window, parsed into the phase tables
+/// the EBC is driven with.
+impl WaveformSource for texet_platform_rk29::waveform::WaveformBlob {
+    fn phase_table(&self, mode_id: u8, temp_c: i32) -> Option<&[u8]> {
+        texet_platform_rk29::waveform::WaveformBlob::phase_table(self, mode_id, temp_c)
+    }
+}
+
 /// Where the packed frame goes.
 ///
 /// On the real device this is the EBC's framebuffer window — the board data

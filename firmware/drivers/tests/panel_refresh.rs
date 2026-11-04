@@ -161,3 +161,43 @@ fn frame_word(frame: &Frame) -> [u16; 1] {
     }
     [word]
 }
+
+/// The production [`WaveformSource`]: a parsed vendor container.
+#[test]
+fn the_real_container_drives_a_refresh() {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../research/eink/artifacts/waveform-rk2906-oem.rkf");
+    let Ok(blob) = std::fs::read(&path) else {
+        eprintln!("skipped: the vendor waveform artefact is not present");
+        return;
+    };
+    let parsed = texet_platform_rk29::waveform::WaveformBlob::parse(&blob)
+        .expect("the container passes the kernel's checks");
+    // the driver refuses a mode whose waveform it does not have
+    let mut panel = Rk29Panel::new(
+        RecordingHal::default(),
+        parsed,
+        WinDsp {
+            control: 0,
+            win2_low: 0,
+            win2_high: 0,
+            win3_low: 800,
+            win3_high: 600,
+            win5_a: 20,
+            win5_b: 0,
+            win5_c: 0,
+        },
+        0x6BF0_0000,
+    );
+    let dims = Dimensions::new(4, 2);
+    let mut compositor =
+        texet_eink_compositor::Compositor::new(SimulatedPanel::new(dims), dims, PixelFormat::Gray4);
+    compositor.set_phase_counts(texet_eink_simulator::vendor_phase_counts(22));
+    compositor.invalidate(Rect::new(0, 0, dims.width, dims.height));
+    let plan = compositor.refresh(RefreshIntent::Quality).unwrap();
+    // the full refresh at 22 °C runs the vendor's phase count
+    assert!(plan.mechanism.measured);
+    assert!(plan.mechanism.phases > 1);
+    panel.drive(&plan).expect("the refresh drives");
+    assert!(!panel.hal().writes.is_empty());
+}

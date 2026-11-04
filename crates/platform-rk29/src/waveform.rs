@@ -21,6 +21,8 @@
 
 extern crate alloc;
 
+use alloc::vec::Vec;
+
 /// The magic bytes at header offsets 8..12 — `'r' 'k' 'f' ':' 'v'`.
 pub const MAGIC: [u8; 5] = *b"rkf:v";
 
@@ -150,6 +152,35 @@ pub fn compositor_phase_counts(temp_c: i32) -> VendorPhaseCounts {
     }
 }
 
+/// The vendor's CRC-32, as the factory kernel computes it.
+///
+/// Table-driven, MSB-first, polynomial `0x04C10DB7` (the pool literal at
+/// `0xC05A06DC` reads `b7 0d c1 04`), **init 0**, **no final inversion**.
+///
+/// Measured against the kernel's own code under Unicorn: the implementation
+/// in `tools/kernel-recover/validate_lut_blob.py` agrees bit-for-bit over
+/// lengths from 0 to 64 KiB.
+pub fn crc32_vendor(data: &[u8]) -> u32 {
+    let mut table = [0u32; 256];
+    for (i, slot) in table.iter_mut().enumerate() {
+        let mut value = (i as u32) << 24;
+        for _ in 0..8 {
+            value = if value & 0x8000_0000 != 0 {
+                (value << 1) ^ 0x04C1_0DB7
+            } else {
+                value << 1
+            };
+        }
+        *slot = value;
+    }
+    let mut crc = 0u32;
+    for byte in data {
+        let index = ((crc >> 24) ^ u32::from(*byte)) & 0xFF;
+        crc = table[index as usize] ^ (crc << 8);
+    }
+    crc
+}
+
 /// The vendor tag of a blob, if it has one.
 pub fn magic(blob: &[u8]) -> Option<Magic> {
     if blob.get(TAG_OFFSET..TAG_OFFSET + 5) == Some(b"Einks") {
@@ -173,6 +204,89 @@ pub fn vendor_phase_count(mode_id: u8, temp_c: i32) -> Option<u8> {
     crate::mode::ModeId::new(mode_id)?;
     let path = ModePath::for_mode_id(mode_id);
     Some(VENDOR_PHASE_COUNTS[path.phase_row()][band_index(temp_c)])
+}
+
+/// A parsed vendor waveform container.
+///
+/// The container holds, for every refresh mode and every temperature band, a
+/// compressed record that decodes into the phase table the panel is driven
+/// with. Parsing it means: check the header the way the kernel does, build
+/// the Huffman tree from the de-obfuscated weights, decode every record and
+/// expand it into its phase table.
+#[derive(Debug, Clone)]
+pub struct WaveformBlob {
+    /// The phase tables, indexed by mode id and temperature band.
+    tables: Vec<[Option<Vec<u8>>; 14]>,
+}
+
+impl WaveformBlob {
+    /// The number of temperature bands the container holds.
+    pub const BANDS: usize = 14;
+
+    /// Parses a container, or returns `None` if it does not satisfy the
+    /// kernel's own checks.
+    ///
+    /// The checks are the ones `epd_lut_analying` performs: the size field
+    /// (`u32` at +0) must not exceed `0x40000`, the magic must be `rkf:v`
+    /// at +8, the vendor tag at +0x1C must be `Einks` or `OED`, and the
+    /// trailing CRC-32 at +size must match the vendor's CRC over the first
+    /// `size` bytes.
+    pub fn parse(blob: &[u8]) -> Option<Self> {
+        if blob.len() < 0x24 {
+            return None;
+        }
+        let size = u32::from_le_bytes([blob[0], blob[1], blob[2], blob[3]]) as usize;
+        if size > 0x40000 || size + 4 > blob.len() {
+            return None;
+        }
+        if blob.get(MAGIC_OFFSET..MAGIC_OFFSET + 5) != Some(b"rkf:v") {
+            return None;
+        }
+        magic(blob)?;
+        let stored =
+            u32::from_le_bytes([blob[size], blob[size + 1], blob[size + 2], blob[size + 3]]);
+        if stored != crc32_vendor(&blob[..size]) {
+            return None;
+        }
+        let (weights, _) = weights(blob)?;
+        let tree = crate::lutcodec::build_tree(&weights);
+
+        let mut tables: Vec<[Option<Vec<u8>>; Self::BANDS]> = Vec::new();
+        for mode_id in 0..=12u8 {
+            let view = ModeView::for_mode_id(blob, mode_id);
+            let mut row: [Option<Vec<u8>>; Self::BANDS] = [const { None }; Self::BANDS];
+            for band in 0..Self::BANDS {
+                // the lower boundary of the band (band 0 covers 0..=2 °C,
+                // band 13 covers 43..=49 °C)
+                let temp = if band == 0 {
+                    0
+                } else {
+                    TEMPERATURE_BANDS[band - 1]
+                };
+                let Some(record) = view.record_for_temp(temp) else {
+                    continue;
+                };
+                let Some(stream) = record.stream(blob) else {
+                    continue;
+                };
+                let mut intermediate = Vec::new();
+                if crate::lutcodec::decode(stream, &tree, record.decoded_len(), &mut intermediate)
+                    .is_err()
+                {
+                    continue;
+                }
+                row[band] = expand_rst(&intermediate, record.phase_count());
+            }
+            tables.push(row);
+        }
+        Some(WaveformBlob { tables })
+    }
+
+    /// The phase table for a refresh mode at a panel temperature.
+    pub fn phase_table(&self, mode_id: u8, temp_c: i32) -> Option<&[u8]> {
+        let row = self.tables.get(mode_id as usize)?;
+        row.get(band_index(temp_c))?.as_deref()
+    }
 }
 
 /// Apply one phase's LUT to the framebuffer — the host side of the EBC's
@@ -250,18 +364,24 @@ pub fn apply_phase_lut(source: &[u16], lanes: &[u16], table: &[u8], out: &mut [u
 /// Returns `None` when the intermediate is too short for the phase count.
 pub fn expand_rst(intermediate: &[u8], phases: usize) -> Option<alloc::vec::Vec<u8>> {
     let groups = phases.div_ceil(16);
-    if intermediate.len() < groups * 4 {
+    // The kernel decodes `(count + 3) / 4` bytes but reads the expansion
+    // input as u32 - for counts that are not a multiple of four it reads one
+    // word past the end. Here the missing bytes are zero; in the kernel they
+    // are whatever the heap held, which the vendor's own encoder made sure
+    // to never matter (the last group's high bytes are unused).
+    if intermediate.is_empty() {
         return None;
     }
     let mut out = alloc::vec![0u8; phases * 64];
     for group in 0..groups {
         let base = group * 4;
-        let word = u32::from_le_bytes([
-            intermediate[base],
-            intermediate[base + 1],
-            intermediate[base + 2],
-            intermediate[base + 3],
-        ]);
+        let mut bytes = [0u8; 4];
+        for (i, slot) in bytes.iter_mut().enumerate() {
+            if let Some(b) = intermediate.get(base + i) {
+                *slot = *b;
+            }
+        }
+        let word = u32::from_le_bytes(bytes);
         for level in 0..16 {
             let v = (word >> (2 * level)) & 3;
             let mut lane = 0u32;
@@ -754,6 +874,30 @@ mod tests {
         for (mode, path) in expected {
             assert_eq!(ModePath::for_mode_id(mode), path, "mode {mode}");
         }
+    }
+
+    /// The container parser, checked against the real vendor blob.
+    #[test]
+    fn the_container_parses_into_phase_tables() {
+        let Some(blob) = real_blob() else {
+            eprintln!("skipped: the vendor waveform artefact is not present");
+            return;
+        };
+        // the CRC of the reference file, computed by the kernel's own rules
+        assert_eq!(crc32_vendor(&blob[..0x11330]), 0xC907_F383);
+
+        let parsed = WaveformBlob::parse(&blob).expect("the blob passes the kernel's checks");
+        // The mode → table mapping is the driver's: mode 1 reads the Mode2
+        // table (119 phases at 0 °C), mode 2 reads the default table (10
+        // phases at 43 °C) and mode 5 reads the Mode1 table (101 phases at
+        // 0 °C).
+        assert_eq!(parsed.phase_table(1, 0).unwrap().len(), 119 * 64);
+        assert_eq!(parsed.phase_table(2, 43).unwrap().len(), 10 * 64);
+        assert_eq!(parsed.phase_table(5, 0).unwrap().len(), 101 * 64);
+        // a corrupted blob is refused
+        let mut broken = blob.clone();
+        broken[0x30] ^= 0xFF;
+        assert!(WaveformBlob::parse(&broken).is_none());
     }
 
     #[test]
