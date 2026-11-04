@@ -186,7 +186,75 @@ pl330_chan_status                   rk29_pl330_submit       rk29_pl330_rq
 
 ---
 
-## 8. Open items
+## 9. Where the LUT comes from — closed by the driver's own code path
+
+```
+epd_lut_from_nand_init
+epd_lut_from_spi_init
+epd_lut_analying
+epd lut init error.
+lut analying error.
+=========lut error==========
+rk29 ebc lut op register errror.
+bit3:epdlut_dir debug info.
+epdlut_dir is disable others enable.
+```
+
+The driver offers **two** initialisers and picks by the board's storage:
+`epd_lut_from_nand_init` and `epd_lut_from_spi_init`. This board stores its
+flash in **NAND** (Micron 4 GB x8 MLC), and the loader already copies the
+waveform into the 1 MiB window at `0x6BE00000` (`E-024`, `wav_addr = %x` in
+`FlashBoot`) — so the SPI-flash path is a capability this board does not use.
+**The LUT medium question is closed: NAND.**
+
+`epdlut_dir` is a register bit that selects the direction of the LUT transfer.
+
+The waveform integrity check is in the driver too:
+
+```
+waveform crc err readcrc = %x crccheck = %x.
+```
+
+which is the same CRC the project re-derived by hand from the raw instruction
+encodings (`K = 0x14D0`, `research/eink/VENDOR-LUT-CODEC.md`).
+
+---
+
+## 10. Resources and debug interfaces the driver exposes
+
+| string | meaning |
+|---|---|
+| `ebc reg` | the EBC **register** resource (board data) |
+| `ebc irq` | the EBC **IRQ** resource |
+| `ebc buf` | the EBC **buffer** resource — the 1 MiB waveform window (`E-024`) |
+| `ebc power ctl : power_status %d` | power-state reporting |
+| `ebc buffer mode error!` / `ebc buffer add error!` | buffer-pool errors |
+| `dev_attr_ebc_dbg` / `ebc_dbg` / `gebc_dbg_lev = %d` | a **sysfs debug attribute** for the EBC |
+| `enter ebc_thread.` / `Failed to create ebc thread.` | the driver's worker thread |
+| `enter lut mode ebc_info->frame_total = %d.` | the per-frame total in the EBC info struct |
+| `ebc_gdrl` | (pin name `ebcgdr1` — data-read line) |
+
+The three resource names matter: they are the **board-data keys** the kernel
+looks up, so on a live device `/proc/iomem` or the driver probe messages name
+them directly. The `ebc_dbg` sysfs attribute is a live handle on the driver
+state.
+
+---
+
+## 11. One more observation
+
+The kernel image also contains symbols of the **e-Ink SDK** libraries —
+`xpath` (`_ZN5xpath18StepDynamicContext…`) and `empdf`
+(`_ZN5empdf11PDFDocument12derivePDFKeyE…`). These are the E Ink SDK's text
+layout and PDF engines, and they are **linked into the factory kernel image**,
+i.e. the SDK's PDF/text stack is part of the platform build, not just of the
+`system` partition. Worth knowing before writing our own document engine: the
+factory pipeline already had a PDF engine with e-paper-aware layout.
+
+
+---
+
+## 12. Open items
 
 | Question | How it would be settled |
 |---|---|
