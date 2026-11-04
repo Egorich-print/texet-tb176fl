@@ -95,6 +95,22 @@ impl WaveformHeader {
     /// `sub r3, r3, #imm` instructions in `epd_lut_from_spi_init` contribute
     /// `0x14C0` (`0x53 ROR 26`) and `0x10`.
     ///
+    /// The rule was then **confirmed by disassembly** (2026-11-04,
+    /// `tools/kernel-recover/verify_lut_paths.py`): the SPI path compares the
+    /// header bytes 8..12 against `r`,`k`,`f`,`:`,`v` one by one, loads the
+    /// checksum byte from offset `0x11` and the two version digits from
+    /// `0x0D`/`0x0F`, and evaluates `100·A + 10·B + (C − 0x14D0) == 0x65`.
+    ///
+    /// **Provenance caveat that matters for this board.** That check lives in
+    /// the *SPI-flash* initialiser only. This reader stores its flash in NAND,
+    /// so the driver takes `epd_lut_from_nand_init`, which contains **no**
+    /// checksum constant and never validates the decimal checksum — the shared
+    /// `epd_lut_analying` only checks the `Einks`/`OED` magic at `+0x1C`, the
+    /// LUT size (`<= 0x40000`) and inverts the 16-bit words. A checksum
+    /// mismatch on a NAND-stored waveform is therefore **not** by itself proof
+    /// of corruption, and this parser keeps the checksum informational rather
+    /// than rejecting on it.
+    ///
     /// What is still open is which *bytes* carry `A`, `B` and `C`: the rule
     /// has multiple byte solutions, and the loader's copy step is what maps
     /// the stack slots onto the file offsets. The waveform blob is not in the

@@ -235,6 +235,37 @@ Huffman code. The blob itself is read from SPI flash or NAND at init:
 `epd_lut_analying` is called from `epd_lut_from_nand_init+0xC`
 (`0xC05A0FDC`) and `epd_lut_from_spi_init+0x228` (`0xC05A1278`).
 
+### 5a. Which path checks what — and what that means for this board
+
+`tools/kernel-recover/verify_lut_paths.py` (added 2026-11-04) scans the two
+initialisers and the shared analyser for the `sub r3, r3, #imm` pair:
+
+| function | VA range | `sub r3, r3, #imm` | what it does |
+|---|---|---|---|
+| `epd_lut_from_nand_init` | `0xC05A0FD0`–`0xC05A1050` | **none** | calls `epd_lut_analying`, then tests the returned flag bit 3 |
+| `epd_lut_from_spi_init` | `0xC05A1050`–`0xC05A1344` | `0xC05A110C` (`#0x14C0`), `0xC05A1114` (`#0x10`) → **K = 0x14D0** | checks the `rkf:v` magic byte by byte (offsets 8..12 = `r`,`k`,`f`,`:`,`v`), reads the checksum byte at `0x11` and the two version digits at `0x0D`/`0x0F`, evaluates `100·A + 10·B + (C − 0x14D0) == 0x65` |
+| `epd_lut_analying` (shared) | `0xC05A0E30`–`0xC05A0FD0` | **none** | checks the `Einks`/`OED` magic **byte by byte at `+0x1C`** (`cmp r2,#0x45 'E'`, `#0x69 'i'`, `#0x6E 'n'`, `#0x6B 'k'`, `#0x73 's'`, or the `OED` alternative), the LUT size (`cmp r3,#0x40000` → 256 KiB limit), then inverts the 16-bit words (`eor r1,r1,#1`) while copying |
+
+**Two things follow.**
+
+1. The project's own findings are **confirmed by independent disassembly**: the
+   `rkf:v` magic at bytes 8..12, the `Einks`/`OED` magic at `+0x1C`, and the
+   checksum rule with `K = 0x14D0` are all exactly what the code does.
+2. **The decimal checksum is validated only on the SPI-flash path.** This
+   reader stores its flash in NAND (`epd_lut_from_nand_init` is the path it
+   takes), and that function contains no checksum constant and never checks the
+   decimal checksum — the shared analyser only validates the magic, the size
+   limit and the bit inversion.
+
+   ⇒ A checksum mismatch on a NAND-stored waveform is **not** by itself proof
+   of corruption: the vendor never checked it on the path this board uses. The
+   parser therefore keeps the checksum informational instead of rejecting on it
+   (`crates/platform-rk29/src/waveform.rs`).
+
+   The `0x40000` size limit is also new: the LUT region is at most **256 KiB**
+   (`blob+0x6D0` holds the frequency table, and the OEM packet loads
+   `waveform.rkf` as `0x25800` = 150 KiB).
+
 ## 6. `epd_lut_data_get` call sites and the record format
 
 Every record is `[u8 count][3 bytes unused][bitstream at record+4]`; the
