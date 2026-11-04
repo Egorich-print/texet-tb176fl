@@ -58,6 +58,9 @@ READS = [
     ("ps", "ps"),
     ("cat_property", "cat /default.prop"),
     ("ls_root_full", "ls -la /"),
+    ("self_cmdline", "cat /proc/self/cmdline"),
+    ("su_paths", "ls -l /sbin/su /system/bin/su /system/xbin/su /sbin/busybox /system/bin/busybox"),
+    ("mount_rw", "mount"),
 ]
 
 SCRIPT = "; ".join(f'echo "===FILE:{name}==="; {cmd} 2>&1' for name, cmd in READS)
@@ -77,6 +80,40 @@ def adb_state():
     return ""
 
 
+def snapshot(tag):
+    """Try one session; write raw-session-<tag>.txt and the split files.
+    Returns True when the batch landed."""
+    global attempt
+    attempt += 1
+    try:
+        r = subprocess.run(["adb", "-s", SERIAL, "shell", SCRIPT],
+                           capture_output=True, text=True, timeout=90)
+    except subprocess.TimeoutExpired:
+        return False
+    out = (r.stdout or "") + (r.stderr or "")
+    if "===FILE:" not in out:
+        return False
+    with open(os.path.join(OUT, f"raw-session-{tag}.txt"), "w") as f:
+        f.write(out)
+    print(f"[{time.strftime('%H:%M:%S')}] got {len(out)} bytes "
+          f"(attempt {attempt}, tag {tag})", flush=True)
+    cur = None
+    buf = []
+    for line in out.splitlines():
+        if line.startswith("===FILE:") and line.endswith("==="):
+            if cur is not None:
+                with open(os.path.join(OUT, f"{cur}.txt"), "w") as f:
+                    f.write("\n".join(buf))
+            cur = line[len("===FILE:"):-3]
+            buf = []
+        else:
+            buf.append(line)
+    if cur is not None:
+        with open(os.path.join(OUT, f"{cur}.txt"), "w") as f:
+            f.write("\n".join(buf))
+    return True
+
+
 def main():
     deadline = time.time() + DEADLINE_S
     attempt = 0
@@ -85,38 +122,28 @@ def main():
         if state not in ("device", "recovery"):
             time.sleep(0.3)
             continue
-        attempt += 1
-        try:
-            r = subprocess.run(["adb", "-s", SERIAL, "shell", SCRIPT],
-                               capture_output=True, text=True, timeout=90)
-        except subprocess.TimeoutExpired:
-            time.sleep(0.5)
-            continue
-        out = (r.stdout or "") + (r.stderr or "")
-        if "===FILE:" not in out:
-            time.sleep(0.5)
-            continue
-        with open(os.path.join(OUT, "raw-session.txt"), "w") as f:
-            f.write(out)
-        print(f"[{time.strftime('%H:%M:%S')}] got {len(out)} bytes "
-              f"(attempt {attempt}, state {state})", flush=True)
-        # split
-        cur = None
-        buf = []
-        for line in out.splitlines():
-            if line.startswith("===FILE:") and line.endswith("==="):
-                if cur is not None:
-                    with open(os.path.join(OUT, f"{cur}.txt"), "w") as f:
-                        f.write("\n".join(buf))
-                cur = line[len("===FILE:"):-3]
-                buf = []
-            else:
-                buf.append(line)
-        if cur is not None:
-            with open(os.path.join(OUT, f"{cur}.txt"), "w") as f:
-                f.write("\n".join(buf))
-        print("split into per-command files", flush=True)
-        return 0
+        if snapshot("plain"):
+            print("split into per-command files", flush=True)
+            # Phase 2: if the shell is not root, ask adbd to restart as root
+            # (non-destructive: it only restarts adbd, it does not touch flash)
+            # and try again in the next window.
+            status = ""
+            sp = os.path.join(OUT, "self_status.txt")
+            if os.path.exists(sp):
+                status = open(sp).read()
+            if "Uid:\t0" not in status:
+                print("shell is not root — trying 'adb root'", flush=True)
+                subprocess.run(["adb", "-s", SERIAL, "root"], capture_output=True,
+                               text=True, timeout=30)
+                time.sleep(3)
+                while time.time() < deadline:
+                    if adb_state() in ("device", "recovery"):
+                        if snapshot("root"):
+                            print("root session captured", flush=True)
+                            break
+                    time.sleep(0.4)
+            return 0
+        time.sleep(0.5)
     print(f"no successful session in {DEADLINE_S:.0f}s ({attempt} attempts)", flush=True)
     return 1
 
