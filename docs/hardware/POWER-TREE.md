@@ -18,8 +18,10 @@ Source: `research/hardware/POWER-TREE.md`, `research/hardware/HARDWARE-INVENTORY
 |---|---|---|---|
 | PMIC (E-ink panel rails) | TI TPS65185 ("papyrus") | CORROBORATED | `pmic-tps65185-i2c.c`, papyrus I2C (offset `0x4da6b9`; E-047) |
 | Panel power sequencing | `rk29_ebc_set_auto_power_off` (EBC engine) | VERIFIED (symbol) | `rk29_ebc*` strings (offset `0x43e270`) |
+| Panel rails (PMIC) | **`tps65185_probe_after_ebc`** — the TI TPS65185 is probed *after* the EBC, so the E-Ink rail/VCOM sequencing is driven by that PMIC, not by the SoC | VERIFIED (symbol) | kernel symbol table, `System.map` (`E-047`, `E-112`) |
+| Battery guard on E-Ink ops | **`rk29_adc_ebc_battery_check`** — the EBC driver measures the battery through the SoC's ADC as part of an E-Ink operation (a refresh on a collapsing VDD can damage the panel) | VERIFIED (symbol) | kernel symbol table (`E-112`) |
 | Frontlight | `rk28_bl` via `/sys/class/backlight/rk28_bl/brightness` (also sysfs LED `/sys/class/leds/lcd-backlight/brightness`) | VERIFIED | `elf_00` (offset `0x0172CE40`; E-041) |
-| Battery monitoring | voltage + NTC temperature (in EPD path) | INFERRED | `ntc temperature = %d` (offset `0x4d9448`) |
+| Battery monitoring | voltage + NTC temperature (in EPD path); the E-Ink path additionally checks the battery through the **ADC** (`rk29_adc_ebc_battery_check`) | VERIFIED (symbol) | `ntc temperature = %d` (offset `0x4d9448`); kernel symbol table (`E-112`) |
 | SoC VPU clock/power domain | `hclk_cpu_vcodec`, `pd_vcodec` | VERIFIED strings | H264-VPU (offsets `0x4c1648`, `0x4c1669`) |
 
 ## Unknown (need datasheet / device)
