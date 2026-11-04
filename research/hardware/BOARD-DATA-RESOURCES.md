@@ -58,22 +58,50 @@ python3 tools/kernel-recover/parse_board_data.py /tmp/kernel.bin
 * `gpu_mem` = `0x70000000` — the VPU/GPU memory window, matching the
   `vpu_mem` allocation the kernel makes (`arch/arm/mach-rk29/vpu_mem.c`).
 
-## The open one: `win1 buf` = 9 MiB at `0x6BF00000`
+## `win1 buf` = 9 MiB at `0x6BF00000` — the panel's framebuffer window
 
-A 9 MiB memory window immediately above the E-Ink waveform buffer, declared by
-the board and by nothing else in the resource list. Candidates, in order of
-likelihood:
+**Settled 2026-11-04 by the kernel's own strings.** The resource names sit
+consecutively in the board-data blob in exactly the order the framebuffer
+driver asks for them:
 
-| reading | evidence for / against |
-|---|---|
-| the **LCDC window 1 framebuffer** — the RK29 LCDC has two display windows, and this board declares window 1 but not window 0 | the name `win1` matches the LCDC driver's window naming; 9 MiB is a round preallocated size. Against: nothing in the factory strings names a `win0` resource, and the E-Ink panel's framebuffer would be allocated by the GPU, not from a fixed window |
-| the **EBC "DSP" buffer pool** — the driver's `ebc_phy_buf_base_get` / `ebc_virt_buf_base_get` / `ebc_add_to_dsp_buf_list` describe a buffer pool with physical and virtual addresses | the window sits right above the waveform buffer, where a panel-DSP buffer pool would live; the driver maintains a *list* of buffers, which a single flat window does not obviously provide |
-| the **framebuffer** for `/dev/graphics/fb0` | `/dev/graphics/fb0` exists on the device; against: the Rockchip fb driver allocates from `gpu_mem`/`vpu_mem`, not from a fixed board window |
+```
+rk29-fb
+lcdc reg
+lcdc irq
+win1 buf
+ebc buf
+```
 
-**How to settle it:** the live device. `/proc/iomem` (or `/proc/cmdline` +
-`/proc/mtd`) plus the EBC driver's own `ebc_phy_buf_base_get` value would name
-the window; `dmesg` from a running kernel prints the fb allocation. The
-recovery-adb route (`scripts/adb-snapshot.py`) is exactly the tool for that.
+and the driver that consumes them says what the window is for:
+
+```
+line_length = %d, yres_virtual = %d, win1_buf only = %dB
+%s sorry!!! win1 buf is not enough
+<3>%s %s: failed to get win1 memory
+```
+
+So `win1 buf` is the **display window's framebuffer memory** — the Rockchip
+`rk29-fb` driver requests `lcdc reg`, `lcdc irq`, `win1 buf` and `ebc buf`, and
+refuses an fb whose `line_length × yres_virtual` does not fit in the window
+("win1 buf is not enough").
+
+Two corroborations:
+
+* **`win0 buf` does not exist anywhere in the kernel** (0 hits, vs 2 for
+  `win1 buf`). The board uses **window 1 only**, and this board has exactly one
+  display — the E-Ink panel. Window 1 *is* the panel's window.
+* the framebuffer devices are `fb0` and `fb1` (`fb0_set_par`, `fb0 framebuffer_alloc`,
+  `>> fb1 dsp win0 info device_create_file err`), i.e. the LCDC exposes two
+  framebuffers and the driver registers a `dsp win0 info` attribute under `fb1`.
+
+That makes the 9 MiB window the **pre-allocated framebuffer for the E-Ink
+panel**, right above the 1 MiB waveform window — two device-owned memory
+regions for one panel: pixels below, waveform above.
+
+**Still open:** the exact pixel format and resolution the panel runs at (the
+driver compares `line_length` and `yres_virtual` against the window, but the
+values themselves come from the running kernel's `fb0_set_par`, i.e. from the
+device).
 
 ## Reproducing / caveats
 

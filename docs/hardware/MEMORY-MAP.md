@@ -59,7 +59,7 @@ Units: factory values as emitted by the kernel command line. Sector unit believe
 | Region | Value | Confidence | Source |
 |---|---|---|---|
 | E-Ink waveform/LUT | `0x6be00000` (`WAV_ADDR`), 1 MiB (`0x6BE00000..0x6BEFFFFF`) | VERIFIED addr, contents UNKNOWN | parameter block (E-024) + the board's own `"ebc buf"` resource (E-113) |
-| **`win1 buf`** | **`0x6BF00000..0x6C7FFFFF` (9 MiB)** | VERIFIED (declared), meaning UNKNOWN | the board's own board-data resource table (E-113) — unexplained so far; see `research/hardware/BOARD-DATA-RESOURCES.md` |
+| **`win1 buf`** | **`0x6BF00000..0x6C7FFFFF` (9 MiB)** — the **E-Ink panel's framebuffer window** | `VERIFIED` | board-data (E-113): the `rk29-fb` driver requests `lcdc reg`, `lcdc irq`, `win1 buf`, `ebc buf`; `win0 buf` does not exist, and this board has one display |
 | VPU memory region | `gpu_mem` = `0x70000000` | VERIFIED | the board's own board-data resource table (E-113); `vpu_mem` service allocates from it |
 | Galcore base address | `0x10120000` (`gpu_base`), configurable at runtime | VERIFIED base | board-data (E-113); `galcore.baseAddress` runtime override (HARDWARE-INVENTORY) |
 | LCDC register block | `0x1010C000..0x1010FFFF` (16 KiB), IRQ 45 | VERIFIED | board-data (E-113) |
