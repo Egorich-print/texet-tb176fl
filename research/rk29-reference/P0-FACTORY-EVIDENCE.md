@@ -129,8 +129,10 @@ What can be said without external sources:
 
 * The device runs a Rockchip **RK29xx-generation** bootloader and SDK. `VERIFIED`.
 * The board model is `rk29sdk`. `VERIFIED`.
-* The physical part is most likely **RK2918**. `INFERRED` — pending the
-  hardware chip id from the device, or an authoritative chip-code table.
+* ~~The physical part is most likely **RK2918**. `INFERRED`~~ **REJECTED
+  2026-11-03 (teardown): the part is a Rockchip **RK2906**.** `VERIFIED` from
+  the chip's top mark, cross-checked by the factory kernel's Vivante GPU
+  (`E-002b`).
 
 **Note on the RK2818 lineage.** RK2818 and RK2918 are the same generation of
 Rockchip silicon under two names (the RK28xx loader was carried forward as
@@ -300,7 +302,7 @@ the SDK lineage.
 
 | Claim | Before | After |
 |---|---|---|
-| SoC | "RK2918, `CORROBORATED`" / "RK2918 confirmed" | **RK29xx generation, board model `rk29sdk`** `VERIFIED`; **RK2918** `INFERRED` pending a chip id (`E-002`, `E-002b`) |
+| SoC | "RK2918, `CORROBORATED`" / "RK2918 confirmed" | **RK2906** `VERIFIED` (teardown, 2026-11-03); the RK29xx generation and board model `rk29sdk` were already `VERIFIED` (`E-002`, `E-002b`) |
 | `MACHINE: 2929` | treated as part-level evidence | **SDK constant** — the vendor's own tool emits it for its default board (`E-053`) |
 | `ATAG`, `KERNEL_IMG`, `CHECK_MASK`, `MACHINE_ID`, `MANUFACTURER`, `MAGIC` | listed as device facts | **SDK constants** (`E-053`) |
 | DRAM size | 128 MiB `VERIFIED` (from `RKAF`) | **≥ 192 MiB, likely 256 MiB**, `INFERRED` (strong); the 128 MiB was the template's (`E-029b`) |
