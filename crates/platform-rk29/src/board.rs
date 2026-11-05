@@ -346,6 +346,29 @@ pub const EBC_GPIO_PANEL_POWER: u8 = 186;
 /// driver also names `"backlight ctr"`.
 pub const EBC_GPIO_VCOM: u8 = 209;
 
+/// The **GRF** (general register file) base — the RK29's pin-mux and
+/// power-control registers.
+///
+/// The EBC's bus is muxed by one register: `GRF[0xC0] |= 0x00C00000` on
+/// power-up and `GRF[0xC0] &= ~0x00C00000` on power-down (factory
+/// disassembly, file `0x400A4` and `0x401F0`).
+pub const GRF_BASE: u32 = 0xFED0_8000;
+
+/// The GRF offset of the register that muxes the EBC's bus onto its pins.
+pub const GRF_EBC_MUX_OFFSET: u32 = 0x00C0;
+
+/// The bits in [`GRF_EBC_MUX_OFFSET`] that belong to the EBC bus.
+pub const GRF_EBC_MUX_MASK: u32 = 0x00C0_0000;
+
+/// The level the factory drives the panel's power pin to.
+///
+/// The line is **active low**: the factory drives GPIO 186 *high* to power
+/// the panel **down** (`ebc_power_off`, file `0x401B4`) and low to power it
+/// up.
+pub const fn ebc_panel_power_level(power_on: bool) -> bool {
+    !power_on
+}
+
 /// The GPIO the e-paper power chip's enable line sits on.
 pub const TPS65185_POWER_GPIO: u8 = 217;
 
@@ -456,6 +479,17 @@ mod tests {
             last_mv = uv;
             last_khz = khz;
         }
+    }
+
+    #[test]
+    fn the_grf_mux_register_is_the_factory_one() {
+        assert_eq!(GRF_BASE, 0xFED0_8000);
+        assert_eq!(GRF_BASE + GRF_EBC_MUX_OFFSET, 0xFED0_80C0);
+        assert_eq!(GRF_EBC_MUX_MASK, 0x00C0_0000);
+        // The panel's power line is active low: powering the panel down
+        // means driving it high.
+        assert!(!ebc_panel_power_level(true));
+        assert!(ebc_panel_power_level(false));
     }
 
     #[test]

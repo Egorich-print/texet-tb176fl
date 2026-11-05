@@ -158,6 +158,19 @@ on both sides. The model's *shape* is right; its content is incomplete.
 
 * `ebc_vcom_power_on` / `_off` are **printk-only stubs** (`0x40034`,
   `0x4004C`) — no GPIO, no register.
+* The panel's **bus is muxed** by one GRF register: `GRF[0xC0] |= 0x00C00000`
+  on power-up (`0x400A4`) and `GRF[0xC0] &= ~0x00C00000` on power-down
+  (`0x401F0`). With the RK29's GRF base `0xFED08000`, that register is
+  `0xFED080C0` — the fact is now in `board::GRF_BASE` /
+  `GRF_EBC_MUX_OFFSET` / `GRF_EBC_MUX_MASK`, though nothing drives it yet.
+* The panel's power line is **active low**: the factory drives GPIO 186
+  *high* to power the panel **down** (`0x401B4`).
+* `is_use_tps85185()` is `mov r0,#1; bx lr` — it **always** returns 1, so the
+  TPS65185 branch is the live one: power-on writes `REG 0x04 = 0x00E16403`
+  and then `tps65185_power_set(1)` over I²C; power-off calls
+  `tps65185_power_set(0)`, disables the clocks and unlocks the wake source.
+  The **non**-TPS65185 branch (the `0x00E16407` → `0x00E1641F` handshake with
+  its 8 ms/4 ms delays) is dead code on this board.
 * `ebc_power_on` / `ebc_power_off` drive **GPIO 186** (`RK29_PIN5_PD2`, the
   panel's power line, active low), **GPIO 152** (`FB_LCD_CABC_EN_PIN`) and
   **GPIO 209** (`papyrus-vcom-ctl`).
@@ -195,9 +208,9 @@ into the frame buffer.
 | `C-2` | **closed** | `ebc::PanelScan` — the five scan parameters, with the factory's formulas; the driver's own test asserts the factory's values `0x01510014`, `0x014F0023`, `0x02750004`, `0x02610008`, `0x02580320` |
 | `C-3` | **open** | the DSP RAM window: the factory copies 4 KiB into `base+0x1000`, but *what* it copies is the panel's command data and that is not settled — the window is not written yet |
 | `C-4` | **closed** | `regs::IRQ_CTRL_BASE` (0x28), `regs::IRQ_CTRL_GROUP` (0x8028) and the count form `(count << 9) | 0x28` |
-| `C-5` | **open** | the GRF pin-mux write: the crate has no GRF layer at all |
+| `C-5` | **partly** | the GRF pin-mux write: the *fact* is now in the crate (`GRF_BASE` 0xFED08000, the register at `+0xC0`, the mask `0x00C00000`) — but nothing drives it, and the crate still has no GRF layer |
 | `C-6` | **open** | the TPS65185 handshake: the crate has no I²C/regulator layer |
-| `C-7` | **partly** | the pin *numbers* are now facts (`board::EBC_GPIO_CABC_EN` 152, `EBC_GPIO_PANEL_POWER` 186, `EBC_GPIO_VCOM` 209) — but nothing drives them yet |
+| `C-7` | **partly** | the pin *numbers* are now facts (`board::EBC_GPIO_CABC_EN` 152, `EBC_GPIO_PANEL_POWER` 186 — **active low**, `EBC_GPIO_VCOM` 209), and the factory's own arithmetic confirms the numbering (`RK29_PIN5_PD2` = `5*32+26` = 186; `RK29_PIN6_PB0` = 200) — but nothing drives them yet |
 | `C-8` | **closed** | the refresh sequence no longer writes the border registers; the test asserts they are absent |
 | `C-9` | **closed** | `ModeId::dsp_ctrl_word()` produces the whole word, so the third runtime field is expressible |
 | `C-10` | **closed** | `win2_low`/`win2_high` = `0x380`/`0x258` → `REG 0x2C` = `0x02580380` |
