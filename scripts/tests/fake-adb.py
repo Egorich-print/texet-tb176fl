@@ -82,11 +82,35 @@ BODIES = {
 
 
 def fake_shell(script: str) -> int:
+    """A tiny shell.
+
+    It understands just enough to be faithful:
+
+    * `echo "===FILE:<name>==="` prints the marker **and** that file's body —
+      the real device's `cat` is what produces the body;
+    * any other `echo` prints its argument. The collector's shell probe is
+      exactly that (`echo __SHELL_OK__`), so the fake has to answer it: a
+      probe the fake ignores would make the collector believe the transport is
+      stale and never take a snapshot.
+    """
     out = []
-    for name in re.findall(r"===FILE:(\w+)===", script):
-        body = BODIES.get(name, f"(fake) {name}\n")
-        out.append(f"===FILE:{name}===")
-        out.append(body.rstrip("\n"))
+    for part in script.split(";"):
+        part = part.strip()
+        if not part:
+            continue
+        marker = re.fullmatch(r'echo\s+"===FILE:(\w+)==="', part)
+        if marker:
+            name = marker.group(1)
+            out.append(f"===FILE:{name}===")
+            if name != "END":
+                body = BODIES.get(name, f"(fake) {name}\n")
+                out.append(body.rstrip("\n"))
+            continue
+        echoed = re.fullmatch(r'echo\s+(?:"([^"]*)"|(\S+))', part)
+        if echoed:
+            out.append(echoed.group(1) if echoed.group(1) is not None else echoed.group(2))
+            continue
+        # Any other command (the `cat`s) produces its body with its marker.
     print("\n".join(out))
     return 0
 

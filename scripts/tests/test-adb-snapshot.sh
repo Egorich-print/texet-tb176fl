@@ -24,8 +24,8 @@ PATH="$WORK/bin:$PATH" python3 "$ROOT/scripts/adb-snapshot.py" "$WORK/out" 30 \
     >"$WORK/log" 2>&1 || true
 
 fail=0
-for artefact in raw-session-A.txt raw-session-B.txt mtd.txt cpuinfo.txt \
-                 iomem.txt waveform-hits.txt; do
+for artefact in raw-session-A1.txt raw-session-A2.txt raw-session-B.txt \
+                 mtd.txt cpuinfo.txt iomem.txt waveform-hits.txt; do
     if [ ! -s "$WORK/out/$artefact" ]; then
         echo "MISSING: $artefact"
         fail=1
@@ -39,6 +39,15 @@ fi
 
 if ! grep -qE "rkf:v|waveform.rkf" "$WORK/out/waveform-hits.txt" 2>/dev/null; then
     echo "the NAND hunt found nothing in the fake flash"
+    fail=1
+fi
+
+# The collector probes the shell before it takes anything. The fake's shell
+# answers, so a *silent* shell in the log means the probe is broken — which
+# is exactly how the real capture was lost on 2026-11-05 (the transport was
+# stale, the shell hung, and the collector believed the device was there).
+if grep -q "the shell is silent" "$WORK/log"; then
+    echo "the collector called the transport stale although the shell answered"
     fail=1
 fi
 

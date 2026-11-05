@@ -108,21 +108,53 @@ it into `research/device/adb/SUMMARY.md`.
   enumerated while the transport is dead (`read failed`). Only a **power
   cycle** re-opens the window; a fresh adb server does not.
 
-## 3. Route C — the UART pads (optional)
+## 3. Route C — the UART pads (optional, and re-wired first)
 
-The test pads on the board have produced **0 bytes** across four power
-cycles and seven baud rates (115200/230400/57600/38400/9600/19200/76800).
-The most likely explanation: the console is `ttyS1` = GPIO2a4/a5, while the
-pads are more likely the **Bluetooth** UART (UART0/UART2 go to the BCM4329).
+The console is **UART1 at 115200** (`console=ttyS1,115200n8n` — VERIFIED from
+the factory cmdline, `E-027`/`E-101`), on SoC pins `GPIO2a4` (uart1sin) and
+`GPIO2a5` (uart1sout). **There is nothing to guess and nothing to sweep.**
 
-If you want to settle it: enable **Bluetooth** in the book and run
+What the captures actually show is an *electrical* failure, not a protocol
+one (`E-152`):
+
+* the console capture ran **33 minutes at 115200** across several reboots and
+  captured **0 bytes**;
+* the macOS kernel log names the cause: the USB-TTL adapter left the bus
+  three times in that hour with
+  `AppleUSBHostPort::terminateDevice: destroying 0x0403/6001/0600 (FT232R USB UART): hardware connection lost`
+  (03:22:37, 03:45:51, 03:55:44) — a **physical** disconnect;
+* the first of those events is the **same second** the console capture ended.
+
+⇒ The adapter was powered **from the board's own `3.3V` pad**, and a rail
+that sags on reboot or on a panel refresh takes the receiver down *exactly
+while the console is talking*.
+
+**Rewire before retrying:**
+
+| adapter | to |
+|---|---|
+| TX | board **RX** pad |
+| RX | board **TX** pad |
+| GND | board **GND** pad |
+| **VCC** | **the Mac's own USB** — *not* the board's `3.3V` pad |
+
+and set the adapter's **VCCIO jumper to 3.3 V**, or its TX pin drives 5 V into
+the board's RX pad.
+
+Then:
 
 ```bash
-scripts/uart-console.sh /dev/cu.usbserial-A5069RR4 1500000
+scripts/uart-console-watch.py --baud 115200   # survives the adapter's brown-out
 ```
 
-The Bluetooth chip speaks HCI at 1 500 000 baud, so traffic there would prove
-the pads are the Bluetooth UART and that the console is elsewhere.
+and power-cycle the book. The watcher reopens the port whenever it
+disappears and timestamps every chunk, so the gaps tell the story of the
+reboot. A carriage return can be sent with `--poke` (harmless on a console).
+
+**If it still says nothing**, the remaining explanations are the wire, the
+pad, or the board not driving that pad — and `scripts/uart-loopback.py`
+(short the adapter's TX to its RX, with the board disconnected) is the test
+that separates "the book is silent" from "we cannot hear the book".
 
 ## 4. What happens automatically
 

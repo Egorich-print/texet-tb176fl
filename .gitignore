@@ -44,9 +44,18 @@ research/device/rkflashtool/part-*.err
 # Process noise.
 research/device/watcher.out
 research/device/watch.log
+# The adb collector's own log: it runs continuously, so the file changes on
+# its own and would show up as a modification on every commit.
+research/device/adb/capture-log.txt
 # Serial console captures from the UART test pads.
 research/device/uart/
 # The compiled listener binary.
 tools/macos-tpl-listener/tpl-listener
 research/device/tpl-watchdog.out
 research/eink/artifacts/*.rkf
+
+# The PNGs of the golden frames: derived artefacts for looking at, produced
+# by scripts/golden-to-png.py. The PGMs and their SHA-256 sidecars are the
+# corpus; the PNGs are not.
+tests/golden/*.png
+crates/eink-raster/tests/golden/*.png
