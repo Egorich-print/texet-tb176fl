@@ -518,27 +518,39 @@ node the kernel driver serves.
 
 | Crate | Role | Tests |
 |---|---|---|
-| `crates/common` | geometry, 4-bit grey | 5 |
-| `crates/eink-core` | framebuffer, dirty regions, refresh scheduler | 8 |
-| `crates/eink-compositor` | compositor + `PanelBackend` seam | 3 |
-| `crates/eink-simulator` | host panel + ghosting model | 3 |
-| `crates/document-core` | DocumentIR + FixedDocument | 2 |
-| `crates/document-formats` | TXT / Markdown / JSON parsers | 5 |
-| `crates/text-layout` | line breaking, pagination | 4 |
-| `crates/diagnostics` | boot milestone protocol (no alloc) | 4 |
-| `crates/media-core` | media API + mock backend | 4 |
-| `crates/network-core` | device/socket abstractions, tiling | 5 |
-| `crates/streaming-protocol` | remote-render wire format | agent-delivered |
+| `crates/common` | geometry, 4-bit grey | host-tested |
+| `crates/eink-core` | framebuffer, dirty regions, refresh scheduler | host-tested |
+| `crates/eink-compositor` | compositor + `PanelBackend` seam | host-tested |
+| `crates/eink-simulator` | host panel + ghosting model | host-tested |
+| `crates/eink-raster` | the rasteriser and the bitmap face | host-tested + golden corpus |
+| `crates/document-core` | DocumentIR + FixedDocument + the reader's search and contents | host-tested |
+| `crates/document-formats` | TXT / Markdown / JSON / CSV / EPUB / FB2 / PNG parsers | host-tested |
+| `crates/text-layout` | line breaking, pagination, the reader's typography settings | host-tested |
+| `crates/diagnostics` | boot milestone protocol (no alloc) | host-tested |
+| `crates/media-core` | media API + mock backend | host-tested |
+| `crates/network-core` | device/socket abstractions, tiling | host-tested |
+| `crates/streaming-protocol` | remote-render wire format | host-tested |
+| `crates/remote-render` | the tile sender and the receiver that assembles them | host-tested |
+| `crates/platform-rk29` | the verified-only RK29 HAL, the EBC driver, the waveform codec | host-tested |
+| `crates/ui-model` | the device's twelve screens and their layout | host-tested |
+| `crates/ui-render` | draws the interface into a frame | host-tested |
+| `crates/reader-state` | position, bookmarks, history | host-tested |
+| `crates/ram-fs` | the bounded, RAM-backed file store | host-tested |
+| `crates/reader-app` | the reader: the shelf, opening a book, paging, find, drawing | host-tested + QEMU smoke |
+| `firmware/drivers` | `Rk29Panel` — the real E-Ink register writes | QEMU smoke |
 | `firmware/kernel` | ARMv7 bare-metal kernel | QEMU smoke test |
 | `apps/simulator-cli` | host reader + simulator | runs |
 
-**Host test suite: 60 tests, 0 failures** (as of this writing).
+The exact test count moves with the tree — `cargo test --workspace` is the
+number that counts, not this table.
 
 ### 3.5 Verified behaviour
 
 ```
 $ scripts/run-qemu-smoke.sh
 ==> PASS: kernel booted, all 12 milestones emitted in order, sentinel present.
+==> PASS: the real panel driver wrote the factory's register sequence.
+==> PASS: the reader parsed a book, paginated it and drew it on the panel.
 ```
 
 Boot trace on QEMU `realview-pb-a8` (ARM Cortex-A8 — the same core family as
@@ -546,25 +558,33 @@ the RK2918):
 
 ```
 vbar=0x00000000 cpacr=0x00f00000 sctlr=0x00c50078 fpexc=0x40000000
+reader: books=1 bytes=2574 pages=2 page=0 toc=4 hits=3 ink=75493
 panel: 14 writes seq=factory offs=04,20,2c,30,34,38,40,44,48,4c,08,24,28,50
-panel: geometry=800x600 words=120000 irq=0x00000010 img=ok
+panel: geometry=600x800 words=120000 irq=0x00000010 img=ok codes=1200000/10ph win=0x02580320
 --- tb176fl boot trace ---
-heap used: 3611840 bytes
-display: mode=Full phases=10 region=32x32+0+0 changed=256 measured=true
+heap used: 6631708 bytes
+display: mode=Full phases=10 region=600x800+0+0 changed=75493 measured=true
 [00] BOOT_ENTER qemu:realview-pb-a8
 [01] STACK_READY sp=__stack_top
 [02] BSS_READY bss+data=ok
 [03] EXCEPTIONS_READY vectors=16,vbar=set
 [04] MMIO_READY uart=ok
 [05] TIMER_READY pending
-[06] MEMORY_READY heap=1M,alloc=ok
-[07] STORAGE_PROBE skipped
+[06] MEMORY_READY heap=16M,alloc=ok
+[07] STORAGE_PROBE ram-fs=ok,nand=absent
 [08] DISPLAY_PROBE plan=measured
-[09] INPUT_PROBE skipped
+[09] INPUT_PROBE skipped:no-touch-driver
 [10] NETWORK_PROBE skipped
 [11] UI_READY boot-complete
 TB176FL_BOOT_OK
 ```
+
+The `reader:` line is the new part: the kernel no longer draws a
+placeholder. It opens the built-in book from the RAM store, the real parser
+reads it, the real paginator lays it out at the panel's geometry, the find
+path finds the probe word, and the frame that goes to the EBC carries the
+book's own text — 75 493 ink pixels. The storage milestone says
+`ram-fs=ok,nand=absent`: the store is real, the NAND driver is not (`Q-002`).
 
 Five real bugs were found and fixed by actually running it, not by reading it:
 QEMU's ELF loader does not set SP at all (fixed with an assembly trampoline),

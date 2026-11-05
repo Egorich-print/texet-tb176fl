@@ -35,6 +35,7 @@ extern crate alloc;
 
 mod display;
 mod heap;
+mod reader;
 mod uart;
 mod vectors;
 
@@ -262,13 +263,59 @@ pub extern "C" fn rust_boot_main() -> ! {
     }
 
     // 8-10. Probes for hardware that is not present on this target.
-    boot.mark(Milestone::StorageProbe, Some("skipped"));
+    //
+    // The **storage** probe is no longer a blank: there is a real store
+    // (a bounded, RAM-backed file system) and a real book on the shelf in
+    // it. What is still absent is the *NAND* — the RK2906 controller's
+    // command set is unknown (`Q-002`), so there is nothing on the board
+    // to read a book from. The milestone says both halves, because a
+    // milestone that only said "ok" would claim a flash driver that does
+    // not exist.
+    let (app, reader) = match reader::build(display::panel_geometry()) {
+        Ok(built) => built,
+        Err(e) => {
+            // The reader is the device's reason to exist, so a failure to
+            // build it is reported loudly — and the boot sentinel is
+            // **not** printed, because the boot did not complete.
+            let mut console = make_console_raw();
+            let mut w = UartWriter::new(&mut console);
+            let _ = w.write_str("READER_FAILED ");
+            let _ = w.write_str(e.as_str());
+            let _ = w.write_str("\nTB176FL_BOOT_FAIL\n");
+            halt();
+        }
+    };
+    boot.mark(
+        Milestone::StorageProbe,
+        Some("ram-fs=ok,nand=absent"),
+    );
+    {
+        // The reader's own numbers, so the trace says what was drawn and
+        // not merely that "something" was.
+        let mut console = make_console_raw();
+        let mut w = UartWriter::new(&mut console);
+        let _ = w.write_str("reader: books=");
+        let _ = write_dec(&mut w, reader.books as u32);
+        let _ = w.write_str(" bytes=");
+        let _ = write_dec(&mut w, reader.bytes as u32);
+        let _ = w.write_str(" pages=");
+        let _ = write_dec(&mut w, reader.pages as u32);
+        let _ = w.write_str(" page=");
+        let _ = write_dec(&mut w, reader.page as u32);
+        let _ = w.write_str(" toc=");
+        let _ = write_dec(&mut w, reader.contents as u32);
+        let _ = w.write_str(" hits=");
+        let _ = write_dec(&mut w, reader.hits as u32);
+        let _ = w.write_str(" ink=");
+        let _ = write_dec(&mut w, reader.ink_pixels);
+        let _ = w.write_str("\n");
+    }
 
     // The display path is real even where the panel is not: the compositor
     // plans the refresh with the panel's *measured* phase counts, and a real
     // page is rendered with the real rasteriser. On the device the same
     // call drives the EBC.
-    let probe = display::render_and_plan(display::panel_geometry(), 20);
+    let probe = display::render_and_plan(&app, display::panel_geometry(), 20);
     boot.mark(
         Milestone::DisplayProbe,
         Some(if probe.measured { "plan=measured" } else { "plan=structural" }),
@@ -278,7 +325,7 @@ pub extern "C" fn rust_boot_main() -> ! {
     // driver, at the panel's real geometry, with the EBC mocked by a HAL that
     // records the register writes. The sequence is printed so it can be
     // compared with the factory's (`research/eink/EBC-REFRESH-SEQUENCE.md`).
-    let panel = display::drive_panel(22);
+    let panel = display::drive_panel(&app, 22);
     {
         let mut console = make_console_raw();
         let mut w = UartWriter::new(&mut console);
@@ -328,10 +375,6 @@ pub extern "C" fn rust_boot_main() -> ! {
     // The touch controller has **not** answered: there is no touch driver
     // (the controller's part number is `Q-006`), so the milestone says so.
     boot.mark(Milestone::InputProbe, Some("skipped:no-touch-driver"));
-    let _page = display::render_text_page(
-        display::panel_geometry(),
-        &["teXet TB-176FL", "bare-metal E-Ink reader"],
-    );
     boot.mark(Milestone::NetworkProbe, Some("skipped"));
 
     boot.mark(Milestone::UiReady, Some("boot-complete"));

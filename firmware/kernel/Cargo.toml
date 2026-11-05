@@ -60,6 +60,12 @@ texet-text-layout = { path = "../../crates/text-layout", default-features = fals
 # reaches the hardware is the sequence that was verified.
 texet-firmware-drivers = { path = "../drivers", default-features = false }
 texet-platform-rk29 = { path = "../../crates/platform-rk29", default-features = false }
+# The reader itself: the storage layer the books come from and the
+# application that opens one, paginates it and draws it. The kernel does
+# not implement a reader of its own — it asks the application, exactly as
+# the host tools do.
+texet-ram-fs = { path = "../../crates/ram-fs", default-features = false }
+texet-reader-app = { path = "../../crates/reader-app", default-features = false }
 texet-ui-model = { path = "../../crates/ui-model", default-features = false }
 texet-ui-render = { path = "../../crates/ui-render", default-features = false }
 

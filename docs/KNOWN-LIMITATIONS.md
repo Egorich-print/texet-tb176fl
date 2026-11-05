@@ -21,9 +21,9 @@ flash. Consequently:
 |---|---|
 | "The kernel boots" | **QEMU-verified only** — on QEMU's `realview-pb-a8` (ARM Cortex-A8). It has not executed on teXet silicon. |
 | "The E-Ink driver works" | There is **no bare-metal E-Ink driver running on hardware**. MISSION-002 (2026-10-31) recovered the factory kernel's EBC driver — ABI, modes, registers, waveform container — and built the verified-only `texet-platform-rk29` HAL with a simulation backend; see `research/eink/EPD-ABI-AND-MODES.md`. What does not exist yet is the driver *execution* on teXet silicon. |
-| "Touch works" | No touch driver. |
+| "Touch works" | No touch **driver** — the controller's part number is unknown (`Q-006`). Everything *above* it exists: the hit test and the navigation rules are the model's (`texet-ui-model`), the reader application applies them, and the console asks the same model, so the device's answer to a touch is one answer. |
 | "Wi-Fi works" | No network driver. The controller was identified but no bare-metal driver exists. |
-| "Storage works" | No NAND driver. |
+| "Storage works" | No NAND **driver** (`Q-002`). The storage *layer* exists (`crates/ram-fs`) and the reader reads from it; see §10.1. |
 
 `qemu-verified` and `hardware-required` are used consistently throughout the
 repository to keep this distinction visible.
@@ -236,3 +236,26 @@ suite.)
 
 Adding them before there is a working path would have produced architecture
 without evidence.
+
+### 10.1 The book comes from RAM, not from the NAND
+
+The reader is real — `crates/ram-fs` is the bounded store, `crates/reader-app`
+is the application, and the kernel opens a book, paginates it at the panel's
+geometry and drives the EBC with the page (`scripts/run-qemu-smoke.sh`
+asserts the numbers). What it is *not* is a **flash** reader:
+
+* the store is RAM, so the book is a constant in the image
+  (`firmware/kernel/src/book.md`) — a sample, not a library;
+* the NAND driver does not exist: the RK2906 controller's command set is
+  unknown (`Q-002`), and writing to the flash is forbidden by the mission
+  rules anyway;
+* a book is opened **whole**, so the whole document is in memory at once.
+  That is the right shape for the formats the project reads (they are all
+  bounded by the parsers), and it is the shape the NAND driver will have to
+  change when one arrives;
+* the reader's memory (`crates/reader-state`) is in RAM too, so the position
+  is lost across a power cycle.
+
+None of this is a claim that the device stores books. It is a claim that
+everything *above* the flash — parse, paginate, find, draw — works on bare
+metal.

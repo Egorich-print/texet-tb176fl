@@ -44,8 +44,37 @@ deliberately not built, and that the handover's active-task table still says the
 "does not enumerate on USB" after it streamed its own flash. §4 ranks the five gaps
 that matter most.
 
+---
+
+## 0. Addendum — what has been closed since (2026-11-05, later the same day)
+
+This report is a **snapshot** of the tree at `627ba79`. The gaps below are not all
+still open; the ones that have been closed are listed here, so the report is not read
+as a live to-do list. The table's own "Being closed in flight" notes (§5a) were
+written while the work was still happening.
+
+| Gap(s) | Status | Closed by |
+|---|---|---|
+| #5, #6, #7 — PNG unreachable, CSV/FB2 unreachable, format dispatch in three places | **closed** — `Format::Png` added; `Format::from_name`/`ALL`/`extension`/`is_reflowable` are the single source of truth; the CLI and the companion both ask the library | `6f6191d` |
+| #8 — `search()` had no surface | **closed** — the CLI has `--search`, the companion has a `search_document` command and a search box, and the reader application has a **page-aware** find (it searches what is on the pages) | `6f6191d`, this session |
+| #10 — the EPUB golden outside the corpus | **closed** — it is in the shared corpus with a SHA-256 sidecar | `6f6191d` |
+| #9 — the CLI ignored the reader's typography settings | **closed** — the CLI lays the page out with `ReaderSettings` and speaks the model's own vocabulary (`--size small|normal|large|huge`) instead of a raw `--scale`, so the preview and the device show the book at the same size | this session |
+| #11, #12, #19 (the input half) — the model's hit test | **closed** — `ui-model` owns `Layout::panel_at`; the console asks the model; the frontend's TypeScript copy is gone | `285b7ed` |
+| #13, #19, #20 — **no storage layer and no reader application** (§3, ranked gap #3) | **closed** — `crates/ram-fs` (the bounded store) and `crates/reader-app` (the shelf, opening a book, pagination at the panel's geometry, paging, bookmarks, find, drawing) exist, and the **kernel** opens the built-in book and drives the EBC with the page. The boot trace reports the numbers: 1 book, 2 pages, a 4-entry outline, 3 find hits, 75 493 ink pixels | this session (`E-154`) |
+| The gate holes (§3c) — a skipped stage could still report "ALL CHECKS PASSED" | **closed** — a skipped stage now fails the gate; `--allow-skips` downgrades it. A new `scripts/check-docs.py` makes the documentation's claims machine-checked | `6f6191d`, `151cb1c` |
+| The doc disagreements (§3, D-01…D-17) | **closed** — all 17 swept | `96692b8`, `151cb1c` |
+
+**Still open**, and unchanged by this addendum: the scalable face (#1), shaping and
+kerning (#2), a PDF renderer (#3), the remaining parsers (#4), the touch driver and
+the event loop (§4), the input and power policies, and the two items that need the
+glass (the physical half of the ghosting model and the panel's absolute timings).
+
+**Not closed by the reader work**: the **NAND driver**. The store is RAM and the book
+is a constant in the image — a sample, not a library. The storage milestone says so
+(`ram-fs=ok,nand=absent`), and `Q-002` is still open.
 
 ---
+
 
 ## 1. Gap table
 

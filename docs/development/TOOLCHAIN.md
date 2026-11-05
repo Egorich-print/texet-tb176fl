@@ -47,7 +47,7 @@ cd firmware/kernel && cargo build --release --target armv7a-none-eabihf
 cd ../.. && bash scripts/run-qemu-smoke.sh
 
 # 4. simulator CLI
-cargo run -p simulator-cli -- tests/fixtures/sample.md --format md --ascii --scale 2
+cargo run -p simulator-cli -- tests/fixtures/sample.md --format md --ascii --size normal
 
 # 5. firmware (re-derives artifacts; signature-driven)
 python3 tools/firmware-extract/extract_firmware.py \

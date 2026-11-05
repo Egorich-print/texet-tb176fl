@@ -1,0 +1,21 @@
+[package]
+name = "texet-ram-fs"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+description = "A bounded, RAM-backed file store for the bare-metal reader"
+
+[features]
+default = []
+# `std` is only for the host: the store itself needs nothing but `alloc`,
+# so the firmware target builds it exactly like every other crate in the
+# firmware path.
+std = []
+
+[dependencies]
+
+[lints.rust]
+unsafe_code = "forbid"
+missing_debug_implementations = "warn"

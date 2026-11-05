@@ -214,6 +214,29 @@ Legend: **✅** done · **▶** in progress · **○** not started · **🔒** b
   **touch emulation** whose hit test is the model's own. The companion's
   fallback mock is *generated* from the model
   (`cargo run -p ui-layout-dump`), so it cannot drift.
+* ✅ **What a touch *means* is the model's too** — `crates/ui-model/src/navigation.rs`.
+  The hit test said which panel is under the finger; it did not say what the
+  device would *do* about it, and the answer existed nowhere on the device
+  and twice in the console. There is now one `Navigator` — the screen, the
+  focus and a fixed-depth back stack — answering a point or a key with an
+  action. The rules are the ordinary ones of an e-book reader: a tap on the
+  **page** turns it (the left third goes back, the rest forward), a tap on a
+  **list** opens the focused item, a tap on a **shortcut** goes to the screen
+  it names, the **up/down keys** move the focus and **back** returns. The
+  model decides *what*; the application applies it. The console asks the same
+  model, so the console's touch emulation is the device's own navigation
+  rather than a second set of rules — and a test asserts they agree at every
+  panel of every screen.
+* ✅ **The reader application on the device** — `crates/ram-fs` (the bounded,
+  RAM-backed store) and `crates/reader-app` (the shelf, opening a book by its
+  name → format, pagination at the **page panel's** geometry, next/previous/
+  go-to-page, bookmarks, the position in `crates/reader-state`, a
+  **page-aware find** that searches what is *on* the pages, and the drawing
+  of the page into the model's page panel). The **kernel** opens the built-in
+  book and drives the EBC with it: the boot trace reports 1 book, 2 pages, a
+  4-entry outline, 3 find hits and 75 493 ink pixels, and the storage
+  milestone says `ram-fs=ok,nand=absent` — the store is real, the NAND
+  driver is not (`Q-002`).
 * 🔒 On-device UI validation.
 
 ## M7 — Goose experiment · ✅ done

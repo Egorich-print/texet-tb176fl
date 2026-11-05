@@ -11,7 +11,7 @@ crates test modules. No new test claims added here.
 | Host tests | `cargo test` | **56 passed, 0 failed** (as measured) |
 | Kernel build | `cd firmware/kernel && cargo build --release --target armv7a-none-eabihf` | pass, 80 024-byte ELF, no warnings |
 | QEMU smoke | `bash scripts/run-qemu-smoke.sh` | PASS, 12/12 milestones + sentinel |
-| Simulator CLI | `cargo run -p simulator-cli -- tests/fixtures/sample.md --format md --ascii --scale 2` | renders |
+| Simulator CLI | `cargo run -p simulator-cli -- tests/fixtures/sample.md --format md --ascii --size normal` | renders |
 | Firmware extract | `tools/firmware-extract/extract_firmware.py` | 2 kernels, 2 ramdisks, 2 cpio, ~232 ELF |
 
 ## Test distribution (claimed in MISSION-STATE, per crate)

@@ -121,6 +121,41 @@ if ! grep -q "win=0x02580320" "$LOG"; then
     exit 1
 fi
 
+# The reader must have drawn a **book**, not a placeholder: the store holds
+# one book, it was parsed into more than one page, its outline has entries,
+# the find path found the probe word, and the frame carries ink. A boot that
+# says "the interface drew" but nothing about a book would pass the
+# milestones above while the reader was quietly broken.
+if ! grep -q "reader: books=1 " "$LOG"; then
+    echo "FAIL: the reader did not report a book on the shelf" >&2
+    grep -o "reader: .*" "$LOG" >&2 || true
+    exit 1
+fi
+READER_LINE="$(grep -o 'reader: .*' "$LOG" | head -1 || true)"
+if ! printf '%s' "$READER_LINE" | grep -qE 'pages=[2-9][0-9]*'; then
+    echo "FAIL: the book was not paginated into more than one page: $READER_LINE" >&2
+    exit 1
+fi
+if ! printf '%s' "$READER_LINE" | grep -qE 'toc=[1-9][0-9]*'; then
+    echo "FAIL: the book has no outline: $READER_LINE" >&2
+    exit 1
+fi
+if ! printf '%s' "$READER_LINE" | grep -qE 'hits=[1-9][0-9]*'; then
+    echo "FAIL: the find path did not find the probe word: $READER_LINE" >&2
+    exit 1
+fi
+if ! printf '%s' "$READER_LINE" | grep -qE 'ink=[1-9][0-9]*'; then
+    echo "FAIL: the drawn frame carries no ink: $READER_LINE" >&2
+    exit 1
+fi
+# The storage milestone must say what is actually there: a RAM store that
+# works, and a NAND driver that does not exist yet.
+if ! grep -q "STORAGE_PROBE ram-fs=ok,nand=absent" "$LOG"; then
+    echo "FAIL: the storage milestone does not report the RAM store honestly" >&2
+    grep -o "STORAGE_PROBE.*" "$LOG" >&2 || true
+    exit 1
+fi
+
 # The host-side transformation must have produced the drive codes: one byte
 # per source word, per phase — 600x800/4 = 120000 bytes per phase.
 if ! grep -q "codes=1200000/" "$LOG"; then
@@ -132,4 +167,6 @@ fi
 echo "==> PASS: kernel booted, all 12 milestones emitted in order, sentinel present."
 echo "==> PASS: the real panel driver wrote the factory's register sequence."
 echo "    ($SEQ)"
+echo "==> PASS: the reader parsed a book, paginated it and drew it on the panel."
+echo "    ($READER_LINE)"
 echo "    (qemu-verified only. Hardware behaviour is still NOT RUN — HARDWARE REQUIRED.)"

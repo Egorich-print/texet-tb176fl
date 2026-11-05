@@ -126,7 +126,7 @@ Full write-up: `research/rk29-reference/P0-FACTORY-EVIDENCE.md`.
 
 ## 4. What exists today
 
-### Code (17 crates + kernel + 4 host apps)
+### Code (19 crates + kernel + 4 host apps)
 
 ```
 crates/common/          geometry, 4-bit grey
@@ -135,14 +135,24 @@ crates/eink-compositor/ compositor + the PanelBackend seam
 crates/eink-simulator/  host panel with an explicitly artificial ghosting model
 crates/eink-raster/     shared bitmap font + page->framebuffer + PGM encoder
 crates/document-core/   DocumentIR (reflowable) + FixedDocument (fixed layout)
-crates/document-formats/ TXT / Markdown / JSON parsers, bounded limits
+crates/document-formats/ TXT / Markdown / JSON / CSV / EPUB / FB2 / PNG parsers
 crates/text-layout/     line breaking, pagination, TextMeasurer seam
 crates/diagnostics/     boot milestone protocol (allocation-free)
 crates/media-core/      media pipeline API (hardware/software/mock backends)
 crates/network-core/    device trait, loopback, capability tiling
 crates/streaming-protocol/ remote-render wire format
+crates/remote-render/   the tile sender and the receiver that assembles them
+crates/platform-rk29/   the verified-only RK29 HAL, the EBC driver, the waveform codec
+crates/ui-model/        the device's twelve screens and their layout
+crates/ui-render/       draws the interface into a frame
+crates/reader-state/    position, bookmarks, history — bounded, no dependency
+crates/ram-fs/          the bounded, RAM-backed file store the books come from
+crates/reader-app/      the reader: the shelf, opening a book, paging, find, drawing
+firmware/drivers/       Rk29Panel — the real E-Ink register writes
 firmware/kernel/        bare-metal ARMv7 kernel (its own cargo workspace)
 apps/simulator-cli/     tb176fl-sim: host reader + simulator
+apps/eink-bench/        the E-Ink benchmark suite
+apps/ui-layout-dump/    the interface's layout, as the companion's mock
 apps/desktop-companion/ Tauri v2 + Svelte 5 engineering console
 tools/firmware-extract/ RKFW/RKAF extractor (never executes what it extracts)
 tools/{stream-bench,media-bench}/ reproducible benchmarks
@@ -442,7 +452,7 @@ scripts/run-qemu-smoke.sh
 cd firmware/kernel && cargo build --release --target armv7a-none-eabihf
 
 # Host simulator with the current compositor
-cargo run -p simulator-cli -- tests/fixtures/sample.md --format md --ascii --scale 2
+cargo run -p simulator-cli -- tests/fixtures/sample.md --format md --ascii --size normal
 ```
 
 ---

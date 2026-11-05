@@ -1,0 +1,28 @@
+[package]
+name = "texet-reader-app"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+description = "The reader application: the bookshelf, the open book and the page the reader is on"
+
+[features]
+default = []
+std = []
+
+[dependencies]
+texet-common = { workspace = true }
+texet-document-core = { workspace = true }
+texet-document-formats = { workspace = true }
+texet-eink-core = { workspace = true }
+texet-eink-raster = { workspace = true }
+texet-reader-state = { workspace = true }
+texet-ram-fs = { workspace = true }
+texet-text-layout = { workspace = true }
+texet-ui-model = { workspace = true }
+texet-ui-render = { workspace = true }
+
+[lints.rust]
+unsafe_code = "forbid"
+missing_debug_implementations = "warn"

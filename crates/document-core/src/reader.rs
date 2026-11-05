@@ -99,6 +99,37 @@ pub struct SearchMatch {
     pub offset: usize,
 }
 
+/// One match of a **text** search.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TextMatch {
+    /// The match's text, as it appears in the searched text.
+    pub text: String,
+    /// The byte offset of the match within the searched text.
+    pub offset: usize,
+}
+
+/// Searches a plain text for `needle`.
+///
+/// This is the matching itself, on a caller's text rather than on a
+/// document's blocks — so a caller that holds text (a rendered page, a
+/// panel's label, a line of a book) uses the *same* search as the document
+/// search and not a second implementation that could drift from it.
+///
+/// The search is **case-insensitive** and works on characters rather than
+/// bytes, so it finds a Cyrillic or accented word the same way it finds an
+/// ASCII one.
+///
+/// The offsets are **byte** offsets into the searched text.
+pub fn search_text(haystack: &str, needle: &str) -> Vec<TextMatch> {
+    find_all(haystack, needle)
+        .into_iter()
+        .map(|(offset, length)| TextMatch {
+            text: haystack[offset..offset + length].to_string(),
+            offset,
+        })
+        .collect()
+}
+
 /// Searches a document for `needle`.
 ///
 /// The search is **case-insensitive** and works on characters rather than
@@ -119,11 +150,11 @@ pub fn search(document: &Document, needle: &str) -> Vec<SearchMatch> {
     }
     for (index, block) in document.blocks.iter().enumerate() {
         let text = block_text(block);
-        for (offset, length) in find_all(&text, needle) {
+        for m in search_text(&text, needle) {
             out.push(SearchMatch {
                 block: index,
-                text: text[offset..offset + length].to_string(),
-                offset,
+                text: m.text,
+                offset: m.offset,
             });
         }
     }
@@ -326,5 +357,35 @@ mod tests {
     fn an_empty_needle_finds_nothing() {
         let doc = document();
         assert!(search(&doc, "").is_empty());
+    }
+
+    #[test]
+    fn the_text_search_finds_the_same_thing_as_the_document_search() {
+        let haystack = "Электронная бумага и electronic paper";
+        let hits = search_text(haystack, "бумага");
+        assert_eq!(hits.len(), 1);
+        assert_eq!(hits[0].text, "бумага");
+        // The offset is a byte offset into the searched text.
+        assert_eq!(
+            &haystack[hits[0].offset..hits[0].offset + hits[0].text.len()],
+            "бумага"
+        );
+        // Case does not matter, exactly as in the document search.
+        assert_eq!(search_text(haystack, "БУМАГА").len(), 1);
+        assert_eq!(search_text(haystack, "paper").len(), 1);
+        assert!(search_text(haystack, "nothing here").is_empty());
+        assert!(search_text(haystack, "").is_empty());
+    }
+
+    #[test]
+    fn the_text_search_finds_every_occurrence() {
+        let hits = search_text("panel panel panel", "panel");
+        assert_eq!(hits.len(), 3);
+        assert_eq!(
+            hits.iter()
+                .map(|h| h.offset)
+                .collect::<alloc::vec::Vec<_>>(),
+            alloc::vec![0, 6, 12]
+        );
     }
 }

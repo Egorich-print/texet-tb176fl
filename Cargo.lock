@@ -3390,6 +3390,26 @@ name = "texet-platform-rk29"
 version = "0.1.0"
 
 [[package]]
+name = "texet-ram-fs"
+version = "0.1.0"
+
+[[package]]
+name = "texet-reader-app"
+version = "0.1.0"
+dependencies = [
+ "texet-common",
+ "texet-document-core",
+ "texet-document-formats",
+ "texet-eink-core",
+ "texet-eink-raster",
+ "texet-ram-fs",
+ "texet-reader-state",
+ "texet-text-layout",
+ "texet-ui-model",
+ "texet-ui-render",
+]
+
+[[package]]
 name = "texet-reader-state"
 version = "0.1.0"
 dependencies = [

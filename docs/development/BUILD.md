@@ -56,7 +56,7 @@ Smoke targets ARM Cortex-A8 rather than ARM926 (ARMv7 `movw` rejected by older m
 ### Simulator CLI
 
 ```
-$ cargo run -p simulator-cli -- tests/fixtures/sample.md --format md --ascii --scale 2
+$ cargo run -p simulator-cli -- tests/fixtures/sample.md --format md --ascii --size normal
 ```
 
 Renders the preview bitmap through the real pipeline (partial refresh, 13 012 changed pixels quoted

@@ -83,7 +83,7 @@ cargo test
 scripts/run-qemu-smoke.sh
 
 # 3. Host simulator: parse -> paginate -> raster -> schedule -> panel
-cargo run -p simulator-cli -- tests/fixtures/sample.md --format md --ascii --scale 2
+cargo run -p simulator-cli -- tests/fixtures/sample.md --format md --ascii --size normal
 
 # 4. Recover the factory firmware partition map (needs the vendor archive)
 python3 tools/firmware-extract/extract_firmware.py \
