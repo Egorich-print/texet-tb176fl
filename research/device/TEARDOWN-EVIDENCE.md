@@ -253,6 +253,41 @@ probably that part, but the marking could not be read, so it stays `UNKNOWN`.
 
 ---
 
+## 5b. The console attempt of 2026-11-05 — what it showed
+
+The UART route was tried with a USB-TTL adapter on the four pads, with the
+adapter **powered from the board's own `3.3V` pad** (so the levels and the
+ground are the board's, and the `3.3V` jumper of the adapter on `3.3V`).
+The adapter enumerates on the Mac and its activity light comes on when the
+book powers on — **the board transmits on that line**.
+
+What the capture did *not* get, however, is any byte:
+
+* at **115200** (the kernel's `console=ttyS1,115200n8n`) — nothing, over a
+  window that covered two boot cycles;
+* at **1500000** (the SDK's debug UART, which the Bluetooth chip shares) —
+  nothing;
+* at 921600 and every other speed a Rockchip board is configured with —
+  nothing.
+
+Two things must be read together with that:
+
+* the **adapter then disappeared from the USB bus** mid-session (`Device not
+  configured`, and no `/dev` node afterwards), so at least the later windows
+  were reading a port that was going away;
+* the earlier cycles in the USB log are **not** evidence of a spontaneous
+  reboot loop — the owner was pressing `Reset` at the time, because the
+  screen looked frozen. The "reboot every 30-60 s" reading is therefore
+  **withdrawn**: what the capture saw was the book going in and out of the
+  loader under manual control.
+
+⇒ The console route is still open, and the next attempt is one command:
+`scripts/uart-sweep.py` tries ten speeds, reopening the port for each (an
+adapter that is unplugged and plugged back in comes back as a new node, and
+a capture that does not survive that silently reports nothing).
+
+---
+
 ## 6. Recommended next step — the UART console
 
 Nothing else in this document unlocks as much as the four pads. With a 3.3 V

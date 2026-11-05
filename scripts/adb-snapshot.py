@@ -295,9 +295,15 @@ def main():
             print(f"[{time.strftime('%H:%M:%S')}] usb={'yes' if usb else 'no'} "
                   f"adb_state='{state or '-'}' {node[:70]}", flush=True)
             last_usb = node
-            if usb:
-                # The book just re-enumerated: the adb server may still be
-                # holding a dead handle for it. Ask for a targeted rescan.
+            if usb and not state:
+                # The book just re-enumerated and adb is not answering: the
+                # server may still be holding a dead handle for it. Ask for
+                # a targeted rescan.
+                #
+                # **Only when adb is not answering.** A rescan *drops* the
+                # transport, so doing it to a book that is already listed
+                # would kill the very window it just opened — which is
+                # exactly what happened at 23:53:59.
                 reconnect_book()
                 state = adb_state()
                 last_reconnect = time.time()
