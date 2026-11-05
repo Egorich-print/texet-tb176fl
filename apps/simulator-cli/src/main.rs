@@ -12,7 +12,7 @@
 //! refresh policy can be tuned and regression-tested.
 //!
 //! Usage:
-//!   tb176fl-sim <file> [--format txt|md|json|csv|epub|fb2|png] [--page N]
+//!   tb176fl-sim <file> [--format txt|md|json|csv|epub|fb2|docx|png] [--page N]
 //!               [--pgm out.pgm] [--ascii] [--size NAME] [--width W] [--height H]
 //!               [--intent fast|interactive|quality|full] [--search TEXT]
 //!
@@ -134,7 +134,7 @@ fn parse_args() -> Result<Options, String> {
             }
             "-h" | "--help" => {
                 println!(
-                    "tb176fl-sim <file> [--format txt|md|json|csv|epub|fb2|png] \
+                    "tb176fl-sim <file> [--format txt|md|json|csv|epub|fb2|docx|png] \
                      [--page N] [--pgm out.pgm] [--ascii] [--size NAME] [--width W] \
                      [--height H] [--intent fast|interactive|quality|full] [--temp C] \
                      [--search TEXT]\n\n     The format is taken from the file's extension when \

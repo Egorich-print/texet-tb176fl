@@ -104,7 +104,7 @@ says what may cross a boundary.
 | `eink-simulator` | host panel + ghosting model | host-tested |
 | `eink-raster` | the rasteriser and the bitmap face | host-tested + golden corpus |
 | `document-core` | `DocumentIR` + `FixedDocument` + the reader's search and contents | host-tested |
-| `document-formats` | TXT / Markdown / JSON / CSV / EPUB / FB2 / PNG parsers | host-tested |
+| `document-formats` | TXT / Markdown / JSON / CSV / EPUB / FB2 / DOCX / PNG parsers | host-tested |
 | `text-layout` | line breaking, pagination, the reader's typography settings | host-tested |
 | `diagnostics` | boot milestone protocol, no alloc | host-tested |
 | `media-core` | media API + mock backend | host-tested |

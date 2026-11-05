@@ -60,7 +60,7 @@ descriptor) and 232 carved ARM ELF binaries. See
 | E-Ink framebuffer, dirty tracker, refresh scheduler | Host-tested | `cargo test -p texet-eink-core` |
 | E-Ink compositor + `PanelBackend` seam | Host-tested | `cargo test -p texet-eink-compositor` |
 | Host panel simulator (ghosting model) | Host-tested | `cargo test -p texet-eink-simulator` |
-| DocumentIR + TXT / Markdown / JSON parsers | Host-tested | `cargo test -p texet-document-formats` |
+| DocumentIR + TXT / Markdown / JSON / CSV / EPUB / FB2 / DOCX / PNG parsers | Host-tested | `cargo test -p texet-document-formats` |
 | Line breaking + pagination | Host-tested | `cargo test -p texet-text-layout` |
 | Host reader / simulator CLI | Runs | `cargo run -p simulator-cli -- tests/fixtures/sample.md --ascii` |
 | Firmware extraction pipeline | Runs, reproducible | `python3 tools/firmware-extract/extract_firmware.py …` |
@@ -105,7 +105,7 @@ crates/          hardware-independent libraries (no_std + alloc)
   eink-compositor/ compositor + the PanelBackend seam
   eink-simulator/  host panel simulator with a ghosting model
   document-core/   DocumentIR (reflowable) + FixedDocument (fixed layout)
-  document-formats/ TXT / Markdown / JSON parsers
+  document-formats/ TXT / Markdown / JSON / CSV / EPUB / FB2 / DOCX / PNG parsers
   text-layout/     line breaking and pagination
   diagnostics/     the boot milestone protocol
   media-core/      media pipeline API (decoder backend seam)

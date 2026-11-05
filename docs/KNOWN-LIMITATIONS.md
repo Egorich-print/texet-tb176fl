@@ -137,7 +137,8 @@ not.
 | FB2 | **Working** — an XML parser with `windows-1251` decoding, nested sections and the paragraph/emphasis model → DocumentIR. Not supported: binary attachments, exotic entities. |
 | CSV | **Working** — RFC 4180, bounded, in the adversarial suite; the first format to use the real table layout. |
 | PNG | **Working** — all colour types → the panel's 4 bpp grey, alpha over the white paper; Adam7 is refused with a clear error; reuses the EPUB inflate. |
-| PDF, HTML, RTF, DOC, DOCX, ODT, XLS, XLSX | Not implemented. The IR and renderer interfaces exist for them; the parsers do not. |
+| DOCX | **Working (2026-11-05)** — a bounded pipeline in `crates/document-formats/src/docx.rs`: the same ZIP reader and XML pull-parser the EPUB path uses, pointed at `word/document.xml`. Paragraphs, headings (resolved through `word/styles.xml` by style id *and* by outline level), bullet and numbered lists (distinguished through `word/numbering.xml`), tables and run emphasis. Not supported: tracked changes, text boxes, equations, and the old binary `.doc`, which is a different format and not a ZIP. |
+| PDF, HTML, RTF, DOC, ODT, XLS, XLSX | Not implemented. The IR and renderer interfaces exist for them; the parsers do not. |
 
 Fixed-layout formats (PDF) are deliberately *not* routed through the reflowable
 DocumentIR — see ADR 0003. Their renderer does not exist yet.

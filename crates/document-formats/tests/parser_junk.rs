@@ -7,13 +7,14 @@
 
 use texet_document_formats::{Format, parse};
 
-fn all_formats() -> [Format; 5] {
+fn all_formats() -> [Format; 6] {
     [
         Format::PlainText,
         Format::Markdown,
         Format::Json,
         Format::Csv,
         Format::Fb2,
+        Format::Docx,
     ]
 }
 
@@ -79,6 +80,34 @@ fn epub_rejects_junk_without_panicking() {
             buf[0..4].copy_from_slice(b"PK\x03\x04");
         }
         let _ = parse(&buf, Format::Epub);
+    }
+}
+
+/// DOCX is a ZIP holding XML, so the junk that hurts it is a ZIP that is
+/// well-formed enough to be opened and a document inside it that is not.
+#[test]
+fn docx_rejects_junk_without_panicking() {
+    let mut rng = Rng(0x0D0C_0D0C);
+    for _ in 0..1000 {
+        let n = (rng.next() % 256) as usize;
+        let mut buf = vec![0u8; n];
+        for b in buf.iter_mut() {
+            *b = (rng.next() % 256) as u8;
+        }
+        if buf.len() >= 4 {
+            buf[0..4].copy_from_slice(b"PK\x03\x04");
+        }
+        let _ = parse(&buf, Format::Docx);
+    }
+
+    // The fixture itself, truncated at every length: a ZIP that claims an
+    // entry the archive does not really hold.
+    let fixture = std::fs::read(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/sample.docx"),
+    )
+    .expect("the fixture must exist");
+    for cut in 0..fixture.len() {
+        let _ = parse(&fixture[..cut], Format::Docx);
     }
 }
 

@@ -24,6 +24,7 @@ extern crate alloc;
 extern crate std;
 
 pub mod csv;
+pub mod docx;
 pub mod epub;
 pub mod fb2;
 pub mod png;
@@ -55,6 +56,11 @@ pub enum Format {
     Csv,
     Epub,
     Fb2,
+    /// The Word format: a ZIP holding an OOXML package.
+    ///
+    /// The same machinery the EPUB path uses — a bounded ZIP reader and an
+    /// XML pull-parser — with a different package inside.
+    Docx,
     /// A raster image — the only **fixed-layout** format here.
     ///
     /// It is not reflowable: the page *is* the picture's pixels, so it
@@ -65,13 +71,14 @@ pub enum Format {
 
 impl Format {
     /// Every format the project can read.
-    pub const ALL: [Format; 7] = [
+    pub const ALL: [Format; 8] = [
         Format::PlainText,
         Format::Markdown,
         Format::Json,
         Format::Csv,
         Format::Epub,
         Format::Fb2,
+        Format::Docx,
         Format::Png,
     ];
 
@@ -90,6 +97,7 @@ impl Format {
             "csv" => Format::Csv,
             "epub" => Format::Epub,
             "fb2" => Format::Fb2,
+            "docx" => Format::Docx,
             "png" => Format::Png,
             _ => Format::Unknown,
         }
@@ -109,6 +117,7 @@ impl Format {
             Format::Csv => "csv",
             Format::Epub => "epub",
             Format::Fb2 => "fb2",
+            Format::Docx => "docx",
             Format::Png => "png",
             Format::Unknown => "bin",
         }
@@ -135,6 +144,7 @@ pub fn parse(input: &[u8], format: Format) -> Result<Document, ParseError> {
         Format::Json => parse_json(input),
         Format::Epub => epub::parse_epub(input),
         Format::Fb2 => fb2::parse_fb2(input),
+        Format::Docx => docx::parse_docx(input),
         // A picture has no blocks to reflow into. `parse_model` is the entry
         // point that can take it.
         Format::Png => Err(ParseError::InvalidFormat(
@@ -1002,6 +1012,13 @@ mod tests {
                 // these two are covered by their own modules' tests; here
                 // only the *dispatch* is checked.
                 Format::Epub | Format::Fb2 => continue,
+                Format::Docx => {
+                    // The real fixture, so the DOCX path is exercised on
+                    // the same bytes a Word package carries.
+                    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                        .join("../../tests/fixtures/sample.docx");
+                    std::fs::read(&path).expect("the DOCX fixture must exist")
+                }
                 Format::Png => {
                     // The real fixture, so the picture path is exercised on
                     // the same bytes the corpus renders.

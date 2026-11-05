@@ -986,6 +986,7 @@ mod tests {
             ("sample.md", "md"),
             ("sample.json", "json"),
             ("sample.txt", "txt"),
+            ("sample.docx", "docx"),
         ] {
             let summary = load_document(name.to_string(), format.to_string())
                 .unwrap_or_else(|e| panic!("{name} ({format}) must open: {e}"));

@@ -152,8 +152,18 @@ Legend: **✅** done · **▶** in progress · **○** not started · **🔒** b
   the colour handling. A real PNG file is decoded and drawn on the panel
   end-to-end and pinned by a golden frame.
 * ○ JPEG, HTML, RTF.
-* ○ DOCX / ODT via a zip + XML path; the old binary DOC/XLS formats only if
-  there is a reason.
+* ✅ **DOCX** — a zip + XML path, exactly as the roadmap said it would be:
+  the *same* bounded ZIP reader and XML pull-parser the EPUB path already
+  had, pointed at `word/document.xml`. Paragraphs, headings (resolved
+  through `word/styles.xml` by style id *and* by outline level, so a
+  Russian Word's `Заголовок 1` works too), bullet and numbered lists
+  (distinguished through `word/numbering.xml`), tables and run emphasis.
+  Not supported: tracked changes, text boxes, equations, and the old
+  binary `.doc` — a different format, and not a ZIP. The fixture is a real
+  OOXML package built by `tools/make-docx-fixture.py`, and the rendering
+  is pinned by a golden frame.
+* ○ ODT via the same path; the old binary DOC/XLS formats only if there is
+  a reason.
 * ○ PDF — a **separate** renderer (ADR 0003), not another parser.
 * ✅ **Property/fuzz tests over untrusted input** — a deterministic xorshift
   generator (no dependency, reproducible seeds) drives every parser that

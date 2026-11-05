@@ -135,7 +135,7 @@ crates/eink-compositor/ compositor + the PanelBackend seam
 crates/eink-simulator/  host panel with an explicitly artificial ghosting model
 crates/eink-raster/     shared bitmap font + page->framebuffer + PGM encoder
 crates/document-core/   DocumentIR (reflowable) + FixedDocument (fixed layout)
-crates/document-formats/ TXT / Markdown / JSON / CSV / EPUB / FB2 / PNG parsers
+crates/document-formats/ TXT / Markdown / JSON / CSV / EPUB / FB2 / DOCX / PNG parsers
 crates/text-layout/     line breaking, pagination, TextMeasurer seam
 crates/diagnostics/     boot milestone protocol (allocation-free)
 crates/media-core/      media pipeline API (hardware/software/mock backends)

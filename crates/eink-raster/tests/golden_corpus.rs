@@ -8,6 +8,7 @@
 //! |---|---|
 //! | `hello` | plain text, at the smallest size |
 //! | `epub-sample` | a book page, through the EPUB pipeline |
+//! | `docx-sample` | a book page, through the DOCX pipeline |
 //! | `table` | a table — the layout engine's row breaking |
 //! | `markdown` | the Markdown parser's output, rendered |
 //! | `json` | the JSON parser's output, rendered |
