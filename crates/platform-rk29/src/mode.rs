@@ -98,6 +98,35 @@ impl ModeId {
     /// The flag word the dispatcher passes to the *first* op call before the
     /// jump-table call: modes 2/3/6/7 get `0x2000_0000`, everything else
     /// `0x1000_0000` (or the mode is not on that path at all).
+    /// The factory's value for `REG 0x08` (the DSP control word) in this
+    /// mode.
+    ///
+    /// The factory's `ebc_dsp_ctl_set` builds it as
+    /// `0xC0000000 | 0x030000 | field_a | field_b | 0x08000000`, and the
+    /// three mode groups produce the three words the driver actually
+    /// writes:
+    ///
+    /// | modes | word |
+    /// |---|---|
+    /// | 0, 9, 11, 12 (the `op14` group) | `0xC8030000` |
+    /// | 1, 5, 8, 10 (`op10_a`) | `0xD8030000` |
+    /// | 2, 3, 6, 7 (`op10_b`) | `0xF8030000` |
+    ///
+    /// The previous revision of this model returned `0x10000000` for every
+    /// mode outside `op10_b`, which cannot produce the first two words.
+    /// Evidence: factory disassembly (file `0x19A194`–`0x19A19C`).
+    pub const fn dsp_ctrl_word(self) -> u32 {
+        let base = 0xC000_0000 | 0x0003_0000 | Self::OP10_ARG3;
+        let extra = if self.in_mask_op10_a() {
+            0x1000_0000
+        } else if self.in_mask_op10_b() {
+            0x3000_0000
+        } else {
+            0
+        };
+        base | extra
+    }
+
     pub const fn op10_flag_word(self) -> u32 {
         if self.in_mask_op10_b() {
             0x2000_0000

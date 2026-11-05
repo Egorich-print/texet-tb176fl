@@ -48,6 +48,26 @@ pub const FRAMEBUFFER_WINDOW_BASE: u32 = 0x6BF0_0000;
 /// Evidence: factory (board data).
 pub const FRAMEBUFFER_WINDOW_SIZE: u32 = 0x0090_0000;
 
+/// Register offset `0x00` — the controller's **top control register**.
+///
+/// The factory driver writes it twice per frame update with the value
+/// `ebc_info[0xDC]` masked: bits 7:2 cleared and bit 0 set (`0x01`), then
+/// either bits 7:2 set to one (`0xFD`) or a count field in bits 7:2
+/// (`((count - 1) << 2) & 0xFF | 1`). This is the register that pulses the
+/// controller's "go". The previous revision of this map had **no `0x00` at
+/// all**, so a driver built on it could not start a frame the way the
+/// factory does. Evidence: factory disassembly (`str r1, [r2]` @ file
+/// `0x19AA2C`, `0x19AA64`, `0x19AB3C`, `0x19AC28`).
+pub const TOP_CTRL: u16 = 0x00;
+
+/// The `0x01` value the factory writes to [`TOP_CTRL`] when it clears bits
+/// 7:2 and sets bit 0. Evidence: factory disassembly.
+pub const TOP_CTRL_GO: u32 = 0x0000_0001;
+
+/// The `0xFD` value the factory writes to [`TOP_CTRL`] when it sets bits
+/// 7:2 to one. Evidence: factory disassembly.
+pub const TOP_CTRL_GO_ALT: u32 = 0x0000_00FD;
+
 /// Register offset `0x04` — scan/timing control. The factory driver
 /// (`ebc_power_set`) writes `(((info[0x94] + 3) >> 2) + info[0x9C] + 5)
 /// << 16 | 0x6400 | 3` — on this board the 800 panel dimension and a
@@ -58,14 +78,42 @@ pub const SCAN_CTRL: u16 = 0x04;
 /// `0xC000_0000 | 0x3_0000 | r2 | r3`. Evidence: factory disassembly.
 pub const DSP_CTRL: u16 = 0x08;
 
-/// Register offset `0x0C` — first panel-scan/window parameter written by
-/// `ebc_panel_scan_set` / `ebc_win_dsp_set`. The driver writes the whole
-/// block `0x0C..=0x38` from mode/window data; the per-field semantics below
-/// `INFERRED` from the ioctl window plumbing.
-pub const SCAN_PARAM_FIRST: u16 = 0x0C;
+/// Register offset `0x0C` — the first of the **five** scan parameters
+/// `ebc_panel_scan_set` writes before the window block.
+///
+/// The previous revision of this map only *named* the range `0x0C..=0x38`
+/// and never encoded a single value; the factory writes five distinct
+/// registers here, and this board's values are `0x01510014`, `0x014F0023`,
+/// `0x02750004`, `0x02610008` and `0x02580320`. The per-field semantics are
+/// `INFERRED`; the encodings are `VERIFIED` (factory disassembly, file
+/// `0x199C70`…`0x199D04`).
+pub const SCAN_PARAM_1: u16 = 0x0C;
 
-/// Last offset of the scan/window parameter block (`0x38` inclusive).
-pub const SCAN_PARAM_LAST: u16 = 0x38;
+/// Register offset `0x10` — the second scan parameter. Evidence: factory
+/// disassembly (`str r1, [r2, #0x10]` @ file `0x199C94`).
+pub const SCAN_PARAM_2: u16 = 0x10;
+
+/// Register offset `0x14` — the third scan parameter. Evidence: factory
+/// disassembly (`str r1, [r2, #0x14]` @ file `0x199CC0`).
+pub const SCAN_PARAM_3: u16 = 0x14;
+
+/// Register offset `0x18` — the fourth scan parameter. Evidence: factory
+/// disassembly (`str r1, [r2, #0x18]` @ file `0x199CE8`).
+pub const SCAN_PARAM_4: u16 = 0x18;
+
+/// Register offset `0x1C` — the fifth scan parameter: the panel geometry
+/// `height | width << 16` (`0x02580320` on this board). Evidence: factory
+/// disassembly (`str r1, [r2, #0x1c]` @ file `0x199D04`).
+pub const SCAN_PARAM_5: u16 = 0x1C;
+
+/// The five scan parameters, in the order the factory writes them.
+pub const SCAN_PARAMS: [u16; 5] = [
+    SCAN_PARAM_1,
+    SCAN_PARAM_2,
+    SCAN_PARAM_3,
+    SCAN_PARAM_4,
+    SCAN_PARAM_5,
+];
 
 /// Register offset `0x20` — window/DSP control. `ebc_win_dsp_set` writes
 /// `arg | 0x10400 | 0x3C0` here (`orr r1, r1, #0x10400` /
@@ -103,7 +151,14 @@ pub const IMAGE_ADDR: u16 = 0x24;
 /// Evidence: factory disassembly.
 pub const IMAGE_ADDR_2: u16 = 0x28;
 
-/// Register offset `0x3C` — interrupt status / acknowledge. `rk29_ebc_irq`
+/// Register offset `0x3C` — interrupt status / acknowledge, and — on the
+/// frame path — the register the factory writes **whole words** into:
+/// `0x28`, `0x8028` or `(count << 9) | 0x28`. The previous revision of this
+/// map modelled the register only as a bit-ack register, which cannot
+/// produce those values. Evidence: factory disassembly (file `0x19A8C0`,
+/// `0x19AAF4`, `0x19ABD4`).
+///
+/// The interrupt status / acknowledge. `rk29_ebc_irq`
 /// reads it, then clears individual bits by writing them back:
 /// `0x40`, `0x80`, `0x100`, `0x10`. Evidence: factory disassembly. The
 /// bit names below are `INFERRED`.
@@ -129,11 +184,28 @@ pub const IRQ_BIT_100: u32 = 0x100;
 /// Register offset `0x40` — border control, first of the four registers
 /// `0x40/0x44/0x48/0x4C` that `ebc_border_set` clears to 0. Evidence:
 /// factory disassembly.
+///
+/// **The factory never executes that function on this board**: its
+/// operation-table slot (`+0x08`) is never called — there is no
+/// `ldr pc, [rX, #8]` anywhere in the EBC driver. A driver that writes
+/// these four registers writes registers the real driver leaves at their
+/// power-on value, so the project's own refresh sequence does **not** clear
+/// them. Evidence: factory disassembly (file `0x199DEC`…`0x199E1C`).
 pub const BORDER: u16 = 0x40;
 
+/// The `0x28` whole-word value the factory writes to [`IRQ_STATUS`] at the
+/// start of the frame path. Evidence: factory disassembly (file `0x19A8C0`).
+pub const IRQ_CTRL_BASE: u32 = 0x0000_0028;
+
+/// The `0x8028` whole-word value the factory writes to [`IRQ_STATUS`] on the
+/// mode-group path (modes 0, 9, 11, 12). Evidence: factory disassembly
+/// (file `0x19AAF4`).
+pub const IRQ_CTRL_GROUP: u32 = 0x0000_8028;
+
 /// Register offset `0x50` — window line count. The driver writes `0xFFFF`
-/// ("all lines") after an update completes and when a full-window update is
-/// queued. Evidence: factory disassembly.
+/// ("all lines") *between* the scan block and the window block, after the
+/// window block, and three more times on the frame path. Evidence: factory
+/// disassembly.
 pub const LINE_COUNT: u16 = 0x50;
 
 /// The `0xFFFF` value the driver writes to [`LINE_COUNT`].
@@ -146,6 +218,15 @@ pub const SCAN_CTRL_FLAGS: u32 = 0x6403;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_scan_parameters_are_the_five_the_factory_writes() {
+        // The factory writes five registers before the window block, not
+        // one unnamed range.
+        assert_eq!(SCAN_PARAMS, [0x0C, 0x10, 0x14, 0x18, 0x1C]);
+        // The top control register exists — the previous map had no 0x00.
+        assert_eq!(TOP_CTRL, 0x00);
+    }
 
     #[test]
     fn constants_match_the_recovered_map() {

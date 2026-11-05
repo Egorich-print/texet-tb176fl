@@ -33,8 +33,9 @@ use core::fmt::Debug;
 use texet_common::Dimensions;
 use texet_eink_compositor::{BackendError, PanelBackend};
 use texet_eink_core::{Frame, PixelFormat, RefreshMode, RefreshPlan};
-use texet_platform_rk29::ebc::{EbcDriver, EbcHal, PanelGeometry, PixelWord, WinDsp};
-use texet_platform_rk29::mode::ModeId;
+use texet_platform_rk29::ebc::{
+    EbcDriver, EbcHal, FrameTail, PanelGeometry, PanelScan, PixelWord, WinDsp,
+};
 use texet_platform_rk29::waveform;
 
 mod hal;
@@ -110,6 +111,17 @@ pub struct Rk29Panel<H, W> {
     /// high bits must be clear in it; see
     /// [`texet_platform_rk29::ebc::image_address_is_usable`].
     image_address: u32,
+    /// The scan parameters the EBC is programmed with (`REG 0x0C`…`0x1C`).
+    ///
+    /// The factory computes these from the board's own `ebc_info` block; the
+    /// values here are that block's, so they are the panel's own.
+    scan: PanelScan,
+    /// The count the factory's frame path ends with.
+    ///
+    /// The factory reads it from its own structure (`ebc_info[4]`) at run
+    /// time and what it counts is not settled statically, so the caller
+    /// supplies it. `INFERRED`.
+    frame_count: u32,
 }
 
 impl<H, W> Rk29Panel<H, W> {
@@ -127,7 +139,17 @@ impl<H, W> Rk29Panel<H, W> {
             temperature_c: 20,
             window,
             image_address,
+            scan: PanelScan::tb176fl(),
+            frame_count: 1,
         }
+    }
+
+    /// Sets the count the factory's frame path ends with.
+    ///
+    /// The value the factory uses is a run-time one of its own; this is
+    /// `INFERRED` until the driver is seen doing a real frame.
+    pub fn set_frame_count(&mut self, count: u32) {
+        self.frame_count = count;
     }
 
     /// The hardware abstraction the driver programs.
@@ -159,20 +181,6 @@ impl<H, W> Rk29Panel<H, W> {
 }
 
 impl<H: EbcHal<Error: core::fmt::Debug>, W: WaveformSource> Rk29Panel<H, W> {
-    /// The DSP-control flag words for a mode, from the dispatcher's masks
-    /// (`ebc_register_update` @`0xC05A2130`).
-    fn dsp_fields(&self, mode: ModeId) -> (u32, u32) {
-        let plan = self.driver.dispatch(mode);
-        let base = 0x0800_0000u32;
-        if plan.op10_b {
-            (0x2000_0000 | 0x1000_0000, base)
-        } else if plan.op14 {
-            (0, base)
-        } else {
-            (0x1000_0000, base)
-        }
-    }
-
     /// Programs the EBC for a refresh and runs it.
     ///
     /// The order is the factory driver's: the plan is checked against the
@@ -189,11 +197,26 @@ impl<H: EbcHal<Error: core::fmt::Debug>, W: WaveformSource> Rk29Panel<H, W> {
             return Err(BackendError::NoWaveform(plan.mode));
         }
 
-        // The factory driver has two phases: it *prepares* the panel (scan
-        // timing, window/DSP geometry, border) and then *updates* it (DSP
-        // control, image address, and the waveform table the EBC's DSP
-        // applies to the pixels). This driver does the same, minus the
-        // waveform application itself - the EBC's DSP does that.
+        // The factory driver has two phases: it *prepares* the panel (the
+        // scan parameters, the window/DSP geometry) and then *updates* it
+        // (DSP control, image address, and the control words that start the
+        // frame). This driver does the same, minus the waveform application
+        // itself - the EBC's DSP does that.
+        //
+        // The order is the factory's, register by register: the scan block
+        // `0x0C`..`0x1C`, the line count, the scan control, the window
+        // block `0x20`..`0x38`, the line count again - and then the frame:
+        // the DSP word, the line count, the image address pair, the line
+        // count, the address with the start flag, and the control words.
+        //
+        // The factory does **not** clear the border registers: its
+        // `ebc_border_set` is never called, so this driver does not either.
+        self.driver
+            .program_panel_scan(&mut self.hal, self.scan)
+            .map_err(|e| BackendError::Transport(format!("{e:?}")))?;
+        self.driver
+            .program_line_count(&mut self.hal)
+            .map_err(|e| BackendError::Transport(format!("{e:?}")))?;
         self.driver
             .program_scan_ctrl(&mut self.hal)
             .map_err(|e| BackendError::Transport(format!("{e:?}")))?;
@@ -201,16 +224,34 @@ impl<H: EbcHal<Error: core::fmt::Debug>, W: WaveformSource> Rk29Panel<H, W> {
             .program_win_dsp(&mut self.hal, self.window)
             .map_err(|e| BackendError::Transport(format!("{e:?}")))?;
         self.driver
-            .clear_border(&mut self.hal)
+            .program_line_count(&mut self.hal)
             .map_err(|e| BackendError::Transport(format!("{e:?}")))?;
-        let (field_a, field_b) = self.dsp_fields(mode_id);
+
+        let dsp_word = mode_id.dsp_ctrl_word();
         self.driver
-            .program_dsp_ctrl(&mut self.hal, field_a, field_b)
+            .program_dsp_word(&mut self.hal, dsp_word)
+            .map_err(|e| BackendError::Transport(format!("{e:?}")))?;
+        self.driver
+            .program_line_count(&mut self.hal)
+            .map_err(|e| BackendError::Transport(format!("{e:?}")))?;
+        self.driver
+            .program_image_addr(&mut self.hal, self.image_address, 0)
+            .map_err(|e| BackendError::Transport(format!("{e:?}")))?;
+        self.driver
+            .program_line_count(&mut self.hal)
             .map_err(|e| BackendError::Transport(format!("{e:?}")))?;
         // The frame starts when the image address is written with the start
         // flag set - the factory's `ebc_frame_start` does exactly that.
         self.driver
             .program_frame_start(&mut self.hal, self.image_address)
+            .map_err(|e| BackendError::Transport(format!("{e:?}")))?;
+        let tail = if mode_id.in_mask_op14() {
+            FrameTail::ModeGroup
+        } else {
+            FrameTail::Count(self.frame_count)
+        };
+        self.driver
+            .program_frame_go(&mut self.hal, dsp_word, tail)
             .map_err(|e| BackendError::Transport(format!("{e:?}")))?;
 
         let status = self
@@ -439,20 +480,39 @@ mod tests {
         assert_eq!(
             offsets,
             vec![
-                regs::SCAN_CTRL, // 0x04 scan/timing
-                regs::WIN_DSP,   // 0x20 window/DSP
-                regs::WIN_DSP_2, // 0x2C
-                regs::WIN_DSP_3, // 0x30
-                regs::WIN_DSP_4, // 0x34
-                regs::WIN_DSP_5, // 0x38
-                0x40,            // border
-                0x44,
-                0x48,
-                0x4C,
-                regs::DSP_CTRL,     // 0x08 the DSP control
-                regs::IMAGE_ADDR,   // 0x24 the frame
+                // prepare: the scan block, the line count, the scan/timing
+                // control, the window/DSP block, the line count
+                regs::SCAN_PARAM_1, // 0x0C
+                regs::SCAN_PARAM_2, // 0x10
+                regs::SCAN_PARAM_3, // 0x14
+                regs::SCAN_PARAM_4, // 0x18
+                regs::SCAN_PARAM_5, // 0x1C
+                regs::LINE_COUNT,   // 0x50
+                regs::SCAN_CTRL,    // 0x04 scan/timing
+                regs::WIN_DSP,      // 0x20 window/DSP
+                regs::WIN_DSP_2,    // 0x2C
+                regs::WIN_DSP_3,    // 0x30
+                regs::WIN_DSP_4,    // 0x34
+                regs::WIN_DSP_5,    // 0x38
+                regs::LINE_COUNT,   // 0x50
+                // update: the DSP control, the line count, the frame
+                // address, the line count, the address with the start flag
+                regs::DSP_CTRL,     // 0x08
+                regs::LINE_COUNT,   // 0x50
+                regs::IMAGE_ADDR,   // 0x24
                 regs::IMAGE_ADDR_2, // 0x28
-                regs::LINE_COUNT,   // 0x50 completion
+                regs::LINE_COUNT,   // 0x50
+                regs::IMAGE_ADDR,   // 0x24 with the start flag
+                regs::IMAGE_ADDR_2, // 0x28
+                // and the control words that end the frame
+                regs::IRQ_STATUS, // 0x3C
+                regs::DSP_CTRL,   // 0x08 the shadowed word
+                regs::TOP_CTRL,   // 0x00 the go
+                regs::LINE_COUNT, // 0x50
+                regs::TOP_CTRL,   // 0x00
+                regs::IRQ_STATUS, // 0x3C
+                regs::TOP_CTRL,   // 0x00
+                regs::LINE_COUNT, // 0x50 completion
             ]
         );
         // the image address is the framebuffer window, with the start flag

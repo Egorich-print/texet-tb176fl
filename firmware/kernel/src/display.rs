@@ -253,26 +253,47 @@ pub fn drive_panel(reader: &ReaderApp, temperature_c: i32) -> PanelProbe {
 
 /// Checks the recorded writes against the factory's sequence.
 ///
-/// The factory driver *prepares* the panel (scan timing, window/DSP geometry,
-/// border) and then *updates* it (DSP control, image address with the start
-/// flag, the frame's interrupt, completion). The order is the factory's, and
-/// so are the flags: the image address carries `0xA0000000`, which is what
-/// starts the frame, and the border registers are cleared.
+/// The factory driver *prepares* the panel (the five scan parameters, the
+/// line count, the scan control, the window/DSP geometry, the line count
+/// again) and then *updates* it (the DSP word, the image address pair, the
+/// address with the start flag, and the control words that end the frame).
+/// The order is the factory's, register by register — see
+/// `research/eink/EBC-FACTORY-DRIVER.md` — and so are the flags: the image
+/// address carries `0xA0000000`, which is what starts the frame.
+///
+/// The factory does **not** clear the border registers: its
+/// `ebc_border_set` is never called, so neither does this driver.
 fn is_factory_sequence(writes: &[(u16, u32)], expected_image_address: u32) -> bool {
-    const EXPECTED_OFFSETS: [u16; 14] = [
+    const EXPECTED_OFFSETS: [u16; 28] = [
+        // prepare
+        regs::SCAN_PARAM_1,
+        regs::SCAN_PARAM_2,
+        regs::SCAN_PARAM_3,
+        regs::SCAN_PARAM_4,
+        regs::SCAN_PARAM_5,
+        regs::LINE_COUNT,
         regs::SCAN_CTRL,
         regs::WIN_DSP,
         regs::WIN_DSP_2,
         regs::WIN_DSP_3,
         regs::WIN_DSP_4,
         regs::WIN_DSP_5,
-        0x40,
-        0x44,
-        0x48,
-        0x4C,
+        regs::LINE_COUNT,
+        // update
         regs::DSP_CTRL,
+        regs::LINE_COUNT,
         regs::IMAGE_ADDR,
         regs::IMAGE_ADDR_2,
+        regs::LINE_COUNT,
+        regs::IMAGE_ADDR,
+        regs::IMAGE_ADDR_2,
+        regs::IRQ_STATUS,
+        regs::DSP_CTRL,
+        regs::TOP_CTRL,
+        regs::LINE_COUNT,
+        regs::TOP_CTRL,
+        regs::IRQ_STATUS,
+        regs::TOP_CTRL,
         regs::LINE_COUNT,
     ];
     if writes.len() < EXPECTED_OFFSETS.len() {
@@ -283,23 +304,17 @@ fn is_factory_sequence(writes: &[(u16, u32)], expected_image_address: u32) -> bo
             return false;
         }
     }
-    // The border is cleared.
-    for index in 6..10 {
-        if writes[index].1 != 0 {
-            return false;
-        }
-    }
     // The image address starts the frame — the factory *adds* the flag to the
     // address, carry included — and the second word is zero.
-    let image = writes[11].1;
+    let image = writes[18].1;
     if image != expected_image_address.wrapping_add(FRAME_START_FLAG) {
         return false;
     }
-    if writes[12].1 != 0 {
+    if writes[19].1 != 0 {
         return false;
     }
     // The completion write asks for every line.
-    writes[13].1 == regs::LINE_COUNT_ALL
+    writes[27].1 == regs::LINE_COUNT_ALL
 }
 
 #[cfg(test)]
@@ -323,15 +338,21 @@ mod tests {
             "the register sequence is not the factory's: {:?}",
             probe.writes
         );
-        // Fourteen writes, at the factory's offsets.
-        assert_eq!(probe.writes.len(), 14);
+        // The factory's sequence, register by register: the scan block, the
+        // line count, the scan control, the window block, the line count;
+        // then the DSP word, the address pair, the address with the start
+        // flag and the control words that end the frame.
+        assert_eq!(probe.writes.len(), 28);
         let offsets: Vec<u16> = probe.writes.iter().map(|(offset, _)| *offset).collect();
         assert_eq!(
             offsets,
             vec![
-                0x04, 0x20, 0x2c, 0x30, 0x34, 0x38, 0x40, 0x44, 0x48, 0x4c, 0x08, 0x24, 0x28, 0x50
+                0x0c, 0x10, 0x14, 0x18, 0x1c, 0x50, 0x04, 0x20, 0x2c, 0x30, 0x34, 0x38, 0x50, 0x08,
+                0x50, 0x24, 0x28, 0x50, 0x24, 0x28, 0x3c, 0x08, 0x00, 0x50, 0x00, 0x3c, 0x00, 0x50,
             ]
         );
+        // The factory never clears the border registers.
+        assert!(!offsets.contains(&0x40));
     }
 
     /// The panel is programmed with the panel's **own** geometry.

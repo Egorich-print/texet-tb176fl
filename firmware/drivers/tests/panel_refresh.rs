@@ -134,13 +134,57 @@ fn a_frame_becomes_register_writes_and_drive_codes() {
     assert_eq!(out[0] & 0x03, 0x01);
 
     // --- and the register sequence -------------------------------------------
+    // The sequence is the factory's, register by register: the scan block
+    // `0x0C`..`0x1C`, the line count, the scan control, the window block
+    // `0x20`..`0x38`, the line count; then the frame: the DSP word, the line
+    // count, the image address pair, the line count, the address with the
+    // start flag, and the control words that end it.
     panel.drive(&plan).expect("the refresh drives");
     let offsets: Vec<u16> = panel.hal().writes.iter().map(|(o, _)| *o).collect();
-    assert_eq!(offsets.first(), Some(&regs::SCAN_CTRL));
-    assert_eq!(offsets.last(), Some(&regs::LINE_COUNT));
+    assert_eq!(
+        offsets,
+        vec![
+            // prepare: the scan block, the line count, the scan control,
+            // the window block, the line count
+            regs::SCAN_PARAM_1,
+            regs::SCAN_PARAM_2,
+            regs::SCAN_PARAM_3,
+            regs::SCAN_PARAM_4,
+            regs::SCAN_PARAM_5,
+            regs::LINE_COUNT,
+            regs::SCAN_CTRL,
+            regs::WIN_DSP,
+            regs::WIN_DSP_2,
+            regs::WIN_DSP_3,
+            regs::WIN_DSP_4,
+            regs::WIN_DSP_5,
+            regs::LINE_COUNT,
+            // update: the DSP word, the line count, the address pair, the
+            // line count, the address with the start flag
+            regs::DSP_CTRL,
+            regs::LINE_COUNT,
+            regs::IMAGE_ADDR,
+            regs::IMAGE_ADDR_2,
+            regs::LINE_COUNT,
+            regs::IMAGE_ADDR,
+            regs::IMAGE_ADDR_2,
+            // and the control words: 0x3C, the shadowed DSP word, the top
+            // control register, the line count, and the closing pair
+            regs::IRQ_STATUS,
+            regs::DSP_CTRL,
+            regs::TOP_CTRL,
+            regs::LINE_COUNT,
+            regs::TOP_CTRL,
+            regs::IRQ_STATUS,
+            regs::TOP_CTRL,
+            // the completion write
+            regs::LINE_COUNT,
+        ],
+        "the register sequence must be the factory's"
+    );
     assert!(
-        offsets.contains(&regs::IMAGE_ADDR) && offsets.contains(&regs::DSP_CTRL),
-        "the image address and the DSP control must both be written"
+        !offsets.contains(&regs::BORDER),
+        "the factory never clears the border registers"
     );
     assert!(
         panel

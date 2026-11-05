@@ -73,6 +73,25 @@ here **without re-running any research**.
 > descriptor states **800 × 600 portrait** from the silicon's side.
 > Report: `research/eink/EBC-FACTORY-DRIVER.md`; evidence `E-174`.
 >
+> ### ✅ 2026-11-05 (later) — 13 of the 22 E-Ink differences closed
+>
+> The implementation pass is made: the driver now writes the factory's
+> **28-register sequence**, register by register — the scan block
+> `0x0C`…`0x1C`, the line count, the scan control, the window block
+> `0x20`…`0x38`, the line count; then the DSP word, the address pair, the
+> address with the start flag and the control words. Concretely: the map
+> gained **register `0x00`** (the go/reset pulse it never had), the **five
+> scan parameters** (`PanelScan`), the **three DSP words** per mode group
+> (`0xC8030000`/`0xD8030000`/`0xF8030000`), the **whole-word `0x3C` values**,
+> the corrected `0x2C` (`0x02580380`) and `0x38` (`0x00080024`) — and the
+> driver **no longer clears the border registers**, because the factory
+> never does.
+>
+> Both the firmware driver's own test and the **QEMU boot smoke** assert the
+> factory's sequence. Still open: the DSP RAM window's payload, the GRF
+> pin-mux write, the TPS65185 handshake, the panel GPIO accesses, and the
+> run-time count the factory's frame path ends with.
+>
 > ### ✅ 2026-11-05 (later) — the loader, decrypted — and the NAND *command set*, read
 >
 > The command set was the one part of `Q-002` that the factory **kernel**

@@ -371,13 +371,14 @@ device's NAND.
   (`smcdata0..15`) over the SoC's SMC interface, with the EBC control lines
   multiplexed onto it (`E-172`) — a bus analyser is still wanted for the
   timings.
-* ▶ **The EBC register model is incomplete — 22 known differences**
-  (`E-174`, `research/eink/EBC-FACTORY-DRIVER.md`). The factory's own driver
-  is in the kernel and writes registers our model does not have (`0x00`, the
-  scan block `0x0C`…`0x1C`, the DSP RAM window `base+0x1000`), values that
-  differ (`0x2C`, `0x38`, `0x08`), and in a different order; we in turn write
-  four border registers the factory never writes. The list `C-1`…`C-22` is the
-  specification for the next pass over `crates/platform-rk29/src/{ebc,regs,mode}.rs`.
+* ▶ **The EBC register model — 22 differences found, 13 closed**
+  (`E-174`, `research/eink/EBC-FACTORY-DRIVER.md` §8). The factory's own
+  driver is in the kernel; the comparison produced the list `C-1`…`C-22`,
+  and the implementation pass closed 13 of them — the driver now writes the
+  factory's 28-register sequence, and both the driver's test and the QEMU
+  smoke assert it. **Still open**: the DSP RAM window's payload, the GRF
+  pin-mux write, the TPS65185 handshake, the panel GPIO accesses, and the
+  run-time count the factory's frame path ends with.
 * 🔒 Real refresh-mode timings, frontlight control, touch geometry, battery —
   all one device session away.
 * ✅ **Safe state on a failed refresh** — implemented: after `max_consecutive_failures` failed refreshes the panel is declared faulted and the compositor refuses to drive it (`BackendError::PanelFaulted`), because a partial refresh against an unknown residual image can bake artefacts into the glass.

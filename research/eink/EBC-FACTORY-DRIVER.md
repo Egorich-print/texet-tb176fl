@@ -13,8 +13,10 @@ about**, and **two of the values it writes differ from ours**. The
 differences are listed below as a work list (`C-1` … `C-22`), each with the
 factory's file offset on one side and our own `file:line` on the other.
 
-**Status: the comparison is done; the fixes are not.** The list below is the
-specification for the next pass over `crates/platform-rk29/src/{ebc,regs,mode}.rs`.
+**Status: the comparison is done, and so are most of the fixes.** The list
+below was the specification for the pass over
+`crates/platform-rk29/src/{ebc,regs,mode}.rs`; the pass has been made and the
+state of every item is in §5.
 
 ---
 
@@ -185,7 +187,41 @@ into the frame buffer.
 * **The waveform container.** Still absent from the package; the factory's
   copy lives in the DSP aperture, not in the update image.
 
-## 8. Reproducing this
+## 8. The state of the list after the implementation pass
+
+| # | state | what was done |
+|---|---|---|
+| `C-1` | **closed** | `regs::TOP_CTRL` (0x00) and the two "go" words; the driver writes it twice per frame |
+| `C-2` | **closed** | `ebc::PanelScan` — the five scan parameters, with the factory's formulas; the driver's own test asserts the factory's values `0x01510014`, `0x014F0023`, `0x02750004`, `0x02610008`, `0x02580320` |
+| `C-3` | **open** | the DSP RAM window: the factory copies 4 KiB into `base+0x1000`, but *what* it copies is the panel's command data and that is not settled — the window is not written yet |
+| `C-4` | **closed** | `regs::IRQ_CTRL_BASE` (0x28), `regs::IRQ_CTRL_GROUP` (0x8028) and the count form `(count << 9) | 0x28` |
+| `C-5` | **open** | the GRF pin-mux write: the crate has no GRF layer at all |
+| `C-6` | **open** | the TPS65185 handshake: the crate has no I²C/regulator layer |
+| `C-7` | **partly** | the pin *numbers* are now facts (`board::EBC_GPIO_CABC_EN` 152, `EBC_GPIO_PANEL_POWER` 186, `EBC_GPIO_VCOM` 209) — but nothing drives them yet |
+| `C-8` | **closed** | the refresh sequence no longer writes the border registers; the test asserts they are absent |
+| `C-9` | **closed** | `ModeId::dsp_ctrl_word()` produces the whole word, so the third runtime field is expressible |
+| `C-10` | **closed** | `win2_low`/`win2_high` = `0x380`/`0x258` → `REG 0x2C` = `0x02580380` |
+| `C-11` | **closed** | `win5_b` = `0x0F`, `win5_c` = `0x04` → `REG 0x38` = `0x00080024` |
+| `C-12` | **closed** | the three words `0xC8030000` / `0xD8030000` / `0xF8030000` by mode group |
+| `C-17` | **closed** | both the DSP word and the image address are written on every frame |
+| `C-18` | **closed** | the order is the factory's: DSP word → address pair → the address with the start flag → the control words |
+| `C-19` | **closed** | five line-count writes (`REG 0x50` = `0xFFFF`), where the factory writes them |
+| `C-20` | **closed** | the scan block is programmed before the window block |
+| `C-21` | **partly** | `REG 0x04` is written — but in the prepare phase, not in the power path; the TPS65185 half is open |
+| `C-22` | **closed** | `clear_border` is no longer called; the method stays as the record of what the factory's unused function would write |
+
+The register sequence is now **the factory's, register by register** — 28
+writes — and that is asserted twice: by the firmware driver's own test and
+by the QEMU boot smoke, which checks the offsets the kernel's panel probe
+recorded.
+
+**What still needs the panel (or the waveform)**: the DSP RAM window's
+payload, the GRF mux and the GPIO/regulator writes, and the one runtime
+value the frame path ends with — the factory's `ebc_info[4]`, which our
+driver takes as a parameter (`Rk29Panel::set_frame_count`) because its
+meaning is not settled statically.
+
+## 9. Reproducing this
 
 The disassembly is reproducible from the factory kernel with the usual
 helpers (`/tmp/texet-work/kdis2.py` in the working session; the kernel is

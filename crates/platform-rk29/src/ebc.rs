@@ -229,6 +229,91 @@ pub const fn image_address_is_usable(address: u32) -> bool {
     address & FRAME_START_FLAG == 0
 }
 
+/// The **scan parameters** the factory writes to `REG 0x0C`…`0x1C` before
+/// the window block.
+///
+/// `ebc_panel_scan_set` (file `0x199C70`…`0x199D04`) computes five values
+/// from the board's own `ebc_info` block and writes them in that order.
+/// This board's `ebc_info` carries:
+///
+/// | field | value | meaning |
+/// |---|---|---|
+/// | `0x94` | `0x320` (800) | panel height, in lines |
+/// | `0x98` | `0x258` (600) | panel width, in pixels |
+/// | `0x9C` | `0x14` (20) | timing B |
+/// | `0xA0` | `0x0F` (15) | timing C |
+/// | `0xA4` | `0x04` | timing D |
+/// | `0xA8` | `0x14` (20) | timing E |
+///
+/// and the *scan period* the driver derives from the height — `0x12C`
+/// (300) for a height of 800, `0x190` (400) above `0x4B0` and `0x1F4`
+/// (500) above `0x640` (file `0x19C1C30`–`0x19C1C44`).
+///
+/// The previous revision of this model wrote **none** of these five
+/// registers: the map named the range and the driver never programmed it.
+/// The encodings below are `VERIFIED` (factory disassembly); the *meanings*
+/// of the fields stay `INFERRED`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PanelScan {
+    /// The panel height in scan lines (`ebc_info[0x94]`).
+    pub height: u32,
+    /// The panel width in pixels (`ebc_info[0x98]`).
+    pub width: u32,
+    /// Timing field B (`ebc_info[0x9C]`).
+    pub timing_b: u32,
+    /// Timing field C (`ebc_info[0xA0]`).
+    pub timing_c: u32,
+    /// Timing field D (`ebc_info[0xA4]`).
+    pub timing_d: u32,
+    /// Timing field E (`ebc_info[0xA8]`).
+    pub timing_e: u32,
+}
+
+impl PanelScan {
+    /// The factory's scan period for a panel of this height.
+    ///
+    /// The dispatcher compares the height against `0x640` and `0x4B0` and
+    /// picks one of three constants.
+    pub const fn scan_period(height: u32) -> u32 {
+        if height > 0x640 {
+            0x1F4
+        } else if height > 0x4B0 {
+            0x190
+        } else {
+            0x12C
+        }
+    }
+
+    /// Encodes the five scan parameters, in the factory's order.
+    pub const fn registers(&self) -> [(u16, u32); 5] {
+        let period = Self::scan_period(self.height);
+        let p1 = self.timing_b | ((self.timing_b + self.timing_c + 2 + period) << 16);
+        let p2 = (self.timing_c + self.timing_b) | ((period + self.timing_c + self.timing_b) << 16);
+        let p3 = self.timing_d | ((self.timing_d + self.width + 5 + self.timing_e) << 16);
+        let p4 = (self.timing_d + 4) | ((self.width + 1 + self.timing_d + 4) << 16);
+        let p5 = self.height | (self.width << 16);
+        [
+            (regs::SCAN_PARAM_1, p1),
+            (regs::SCAN_PARAM_2, p2),
+            (regs::SCAN_PARAM_3, p3),
+            (regs::SCAN_PARAM_4, p4),
+            (regs::SCAN_PARAM_5, p5),
+        ]
+    }
+
+    /// The scan parameters of this board.
+    pub const fn tb176fl() -> Self {
+        PanelScan {
+            height: 800,
+            width: 600,
+            timing_b: 0x14,
+            timing_c: 0x0F,
+            timing_d: 0x04,
+            timing_e: 0x14,
+        }
+    }
+}
+
 /// The window/DSP geometry the factory driver programs into the EBC.
 ///
 /// `ebc_win_dsp_set` (@`0xC05A1D20`) writes five registers from the driver's
@@ -274,7 +359,15 @@ impl WinDsp {
     /// These are the values the factory's own `ebc_info` carries on this
     /// board — the window register's low half is the number of scan lines
     /// (the height) and its high half the pixels per line (the width), the
-    /// order the factory writes them in — and the `0x14` timing constant.
+    /// order the factory writes them in — and the timing constants `0x14`,
+    /// `0x0F` and `0x04`.
+    ///
+    /// `win2_low`/`win2_high` are `ebc_info[0xB0]`/`ebc_info[0xB4]`
+    /// (`0x380`/`0x258`), and `win5_a`/`win5_b`/`win5_c` are
+    /// `ebc_info[0x9C]`/`[0xA0]`/`[0xA4]` — the three fields the factory
+    /// adds together for the last window register. The previous revision of
+    /// this model carried `0` for the last two, which made `REG 0x38`
+    /// `0x00040015` instead of the factory's `0x00080024`.
     ///
     /// They live here rather than in the kernel because the *product* has to
     /// agree on them: the kernel programs the EBC with them, and the host
@@ -282,13 +375,13 @@ impl WinDsp {
     pub const fn tb176fl() -> Self {
         WinDsp {
             control: 0,
-            win2_low: 0,
-            win2_high: 0,
+            win2_low: 0x380,
+            win2_high: 0x258,
             win3_height: PanelGeometry::TB176FL.height as u32,
             win3_width: PanelGeometry::TB176FL.width as u32,
             win5_a: 0x14,
-            win5_b: 0,
-            win5_c: 0,
+            win5_b: 0x0F,
+            win5_c: 0x04,
         }
     }
 
@@ -375,6 +468,45 @@ impl DispatchPlan {
             op14: mode.in_mask_op14(),
             op10_b: mode.in_mask_op10_b(),
             args: mode.jump_table_args(),
+        }
+    }
+}
+
+/// How the frame path ends: the two control words the factory writes after
+/// it has started the address.
+///
+/// The factory has **two** endings, and which one it takes depends on the
+/// mode (file `0x19AAF4`…`0x19AC60`):
+///
+/// * the **mode-group** path — `REG 0x3C` gets `0x8028` and the top control
+///   register `REG 0x00` gets `0xFD`;
+/// * the **count** path — `REG 0x3C` gets `(count << 9) | 0x28` and `REG
+///   0x00` gets `((count - 1) << 2) & 0xFF | 1`, where the count is a
+///   **runtime** value the factory reads from its own structure
+///   (`ebc_info[4]`) — its meaning is not settled statically, so the caller
+///   supplies it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FrameTail {
+    /// The mode-group ending (modes 0, 9, 11, 12).
+    ModeGroup,
+    /// The count ending, with the count the caller knows.
+    Count(u32),
+}
+
+impl FrameTail {
+    /// The value the factory writes to `REG 0x3C`.
+    pub const fn irq_control(self) -> u32 {
+        match self {
+            FrameTail::ModeGroup => regs::IRQ_CTRL_GROUP,
+            FrameTail::Count(count) => (count << 9) | regs::IRQ_CTRL_BASE,
+        }
+    }
+
+    /// The value the factory writes to the top control register `REG 0x00`.
+    pub const fn top_control(self) -> u32 {
+        match self {
+            FrameTail::ModeGroup => regs::TOP_CTRL_GO_ALT,
+            FrameTail::Count(count) => (((count.wrapping_sub(1)) << 2) & 0xFF) | 1,
         }
     }
 }
@@ -479,8 +611,70 @@ impl EbcDriver {
         Ok(())
     }
 
+    /// Programs the five scan parameters (`REG 0x0C`…`0x1C`), in the
+    /// order `ebc_panel_scan_set` writes them.
+    ///
+    /// The previous revision of this driver never wrote these registers at
+    /// all — the map named the range and nothing programmed it.
+    pub fn program_panel_scan<H: EbcHal>(
+        &self,
+        hal: &mut H,
+        scan: PanelScan,
+    ) -> Result<(), H::Error> {
+        for (offset, value) in scan.registers() {
+            hal.write_reg(offset, value)?;
+        }
+        Ok(())
+    }
+
+    /// Writes the line-count register (`REG 0x50`).
+    ///
+    /// The factory writes it between the scan block and the window block,
+    /// after the window block, and three more times on the frame path — it
+    /// is the "all lines" value `0xFFFF`.
+    pub fn program_line_count<H: EbcHal>(&self, hal: &mut H) -> Result<(), H::Error> {
+        hal.write_reg(regs::LINE_COUNT, regs::LINE_COUNT_ALL)
+    }
+
+    /// Writes the DSP control word (`REG 0x08`) as the factory computes it.
+    ///
+    /// The factory's `ebc_dsp_ctl_set` builds the word from three runtime
+    /// fields; the mode model now produces the whole word directly (see
+    /// [`crate::mode::ModeId::dsp_ctrl_word`]), which is what the factory
+    /// writes on this board.
+    pub fn program_dsp_word<H: EbcHal>(&self, hal: &mut H, word: u32) -> Result<(), H::Error> {
+        hal.write_reg(regs::DSP_CTRL, word)
+    }
+
+    /// Runs the frame path's closing control writes.
+    ///
+    /// In the factory's order: `REG 0x3C` gets the control word, `REG 0x08`
+    /// is rewritten with the shadow value, the top control register `REG
+    /// 0x00` gets the "go" word, the line count is written, and the tail
+    /// (`REG 0x3C` and `REG 0x00` again) closes it.
+    pub fn program_frame_go<H: EbcHal>(
+        &self,
+        hal: &mut H,
+        dsp_shadow: u32,
+        tail: FrameTail,
+    ) -> Result<(), H::Error> {
+        hal.write_reg(regs::IRQ_STATUS, regs::IRQ_CTRL_BASE)?;
+        hal.write_reg(regs::DSP_CTRL, dsp_shadow | ModeId::OP10_ARG3)?;
+        hal.write_reg(regs::TOP_CTRL, regs::TOP_CTRL_GO)?;
+        self.program_line_count(hal)?;
+        hal.write_reg(regs::TOP_CTRL, regs::TOP_CTRL_GO)?;
+        hal.write_reg(regs::IRQ_STATUS, tail.irq_control())?;
+        hal.write_reg(regs::TOP_CTRL, tail.top_control())
+    }
+
     /// Clears the border registers (`REG 0x40..0x4C`), as
     /// `ebc_border_set` does.
+    ///
+    /// **The factory does not do this.** Its `ebc_border_set` exists but its
+    /// operation-table slot is never called, so the real driver leaves these
+    /// four registers at their power-on value. The method stays here as the
+    /// record of what the function *would* write; the refresh sequence does
+    /// not call it.
     pub fn clear_border<H: EbcHal>(&self, hal: &mut H) -> Result<(), H::Error> {
         for off in [0x40u16, 0x44, 0x48, 0x4C] {
             hal.write_reg(off, 0)?;
@@ -514,6 +708,44 @@ impl EbcDriver {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_scan_parameters_are_the_factory_values() {
+        // The five registers `ebc_panel_scan_set` writes on this board,
+        // as the factory's own disassembly computes them (file
+        // 0x199C70..0x199D04).
+        assert_eq!(
+            PanelScan::tb176fl().registers(),
+            [
+                (regs::SCAN_PARAM_1, 0x0151_0014),
+                (regs::SCAN_PARAM_2, 0x014F_0023),
+                (regs::SCAN_PARAM_3, 0x0275_0004),
+                (regs::SCAN_PARAM_4, 0x0261_0008),
+                (regs::SCAN_PARAM_5, 0x0258_0320),
+            ]
+        );
+    }
+
+    #[test]
+    fn the_window_block_is_the_factory_values() {
+        // ebc_win_dsp_set on this board (file 0x199D3C..0x199DB8).
+        let regs_out = WinDsp::tb176fl().registers();
+        assert!(regs_out.contains(&(regs::WIN_DSP, 0x0001_07C0)));
+        assert!(regs_out.contains(&(regs::WIN_DSP_2, 0x0258_0380)));
+        assert!(regs_out.contains(&(regs::WIN_DSP_3, 0x0258_0320)));
+        assert!(regs_out.contains(&(regs::WIN_DSP_4, 0x0258_0320)));
+        assert!(regs_out.contains(&(regs::WIN_DSP_5, 0x0008_0024)));
+    }
+
+    #[test]
+    fn the_frame_tail_carries_the_factory_control_words() {
+        assert_eq!(FrameTail::ModeGroup.irq_control(), 0x0000_8028);
+        assert_eq!(FrameTail::ModeGroup.top_control(), 0x0000_00FD);
+        assert_eq!(FrameTail::Count(1).irq_control(), 0x0000_0228);
+        assert_eq!(FrameTail::Count(1).top_control(), 0x0000_0001);
+        assert_eq!(FrameTail::Count(64).irq_control(), 0x0000_8028);
+        assert_eq!(FrameTail::Count(64).top_control(), 0x0000_00FD);
+    }
 
     #[test]
     fn scan_ctrl_matches_the_factory_formula() {

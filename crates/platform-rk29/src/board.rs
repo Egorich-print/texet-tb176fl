@@ -333,6 +333,19 @@ pub const CPU_DVFS_TABLE: [(u32, u32); 4] = [
     (1_249_000, 1_008_000),
 ];
 
+/// The E-Ink panel's backlight-enable pin — the factory's
+/// `FB_LCD_CABC_EN_PIN`, GPIO 152.
+pub const EBC_GPIO_CABC_EN: u8 = 152;
+
+/// The E-Ink panel's power/standby line — the factory's `RK29_PIN5_PD2`,
+/// GPIO 186. The kernel's own printk confirms the numbering: port 5, bank D,
+/// pin 2 is `5 * 32 + 26 = 186`.
+pub const EBC_GPIO_PANEL_POWER: u8 = 186;
+
+/// The e-paper VCOM control line — GPIO 209, which the kernel's backlight
+/// driver also names `"backlight ctr"`.
+pub const EBC_GPIO_VCOM: u8 = 209;
+
 /// The GPIO the e-paper power chip's enable line sits on.
 pub const TPS65185_POWER_GPIO: u8 = 217;
 
@@ -443,6 +456,19 @@ mod tests {
             last_mv = uv;
             last_khz = khz;
         }
+    }
+
+    #[test]
+    fn the_panel_pins_are_the_factory_numbers() {
+        // The EBC's own pins: the backlight enable, the panel power line
+        // and the VCOM control.
+        assert_eq!(EBC_GPIO_CABC_EN, 152);
+        assert_eq!(EBC_GPIO_PANEL_POWER, 186);
+        assert_eq!(EBC_GPIO_VCOM, 209);
+        // The kernel's printk names the panel power line `RK29_PIN5_PD2`:
+        // port 5, bank D, pin 2 -> 5 * 32 + 26 = 186. The numbering is
+        // therefore port * 32 + pin index.
+        assert_eq!(5 * 32 + 26, EBC_GPIO_PANEL_POWER);
     }
 
     #[test]
