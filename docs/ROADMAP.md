@@ -227,14 +227,26 @@ Legend: **✅** done · **▶** in progress · **○** not started · **🔒** b
   model, so the console's touch emulation is the device's own navigation
   rather than a second set of rules — and a test asserts they agree at every
   panel of every screen.
+* ✅ **The console's preview is the device's screen** — the companion used
+  to paginate and raster the document itself, for the whole 600×800 panel,
+  while the device lays the book out for the **page panel** — so the text
+  column was 16 px wider in the preview than on the device and the line
+  breaks were different. The console now asks the **reader application**,
+  the same one the kernel uses, so the preview is the device's screen: the
+  status bar, the panels and the book's own page, in the device's
+  geometry. Four copies of the text measurer existed and only the
+  *library's* was wrong — the corpus, the benchmark and the CLI each had
+  their own, and theirs scaled while the library's did not, so the corpus
+  pinned a behaviour the firmware never had (`E-156`). There is one
+  measurer now.
 * ✅ **The reader application on the device** — `crates/ram-fs` (the bounded,
   RAM-backed store) and `crates/reader-app` (the shelf, opening a book by its
   name → format, pagination at the **page panel's** geometry, next/previous/
   go-to-page, bookmarks, the position in `crates/reader-state`, a
   **page-aware find** that searches what is *on* the pages, and the drawing
   of the page into the model's page panel). The **kernel** opens the built-in
-  book and drives the EBC with it: the boot trace reports 1 book, 2 pages, a
-  4-entry outline, 3 find hits and 75 493 ink pixels, and the storage
+  book and drives the EBC with it: the boot trace reports 1 book, 3 pages, a
+  4-entry outline, 3 find hits and 68 277 ink pixels, and the storage
   milestone says `ram-fs=ok,nand=absent` — the store is real, the NAND
   driver is not (`Q-002`).
 * 🔒 On-device UI validation.

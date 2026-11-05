@@ -16,7 +16,7 @@
 use texet_common::{Dimensions, Gray, Point, Rect};
 use texet_document_core::{Block, Document, DocumentModel, Renderer, Span};
 use texet_eink_core::{Frame, PixelFormat, RefreshIntent};
-use texet_text_layout::{DocumentRenderer, LayoutConfig, TextMeasurer};
+use texet_text_layout::{DocumentRenderer, LayoutConfig};
 
 /// The panel's real geometry: 600 × 800, portrait, 4 bpp.
 pub const PANEL: Dimensions = Dimensions::new(600, 800);
@@ -175,13 +175,9 @@ fn the_document(edited: bool) -> Document {
 
 /// The rasteriser's own text measurement, so the paginator measures the
 /// same way the firmware does.
-struct FontMeasurer;
-
-impl TextMeasurer for FontMeasurer {
-    fn measure(&self, text: &str, size_pt: u16) -> u32 {
-        texet_eink_raster::font::text_width(text, if size_pt == 0 { 1 } else { size_pt as u32 })
-    }
-}
+/// The rasteriser's own text measurement — the **library's** measurer, not
+/// a copy of it, so the benchmark measures what the firmware measures.
+use texet_eink_raster::font::FontMeasurer;
 
 /// The reader's layout.
 fn layout() -> LayoutConfig {

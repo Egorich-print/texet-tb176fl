@@ -84,6 +84,7 @@ texet-platform-rk29 = { path = "crates/platform-rk29", default-features = false 
 texet-ui-model = { path = "crates/ui-model", default-features = false }
 texet-reader-state = { path = "crates/reader-state", default-features = false }
 texet-ram-fs = { path = "crates/ram-fs", default-features = false }
+texet-reader-app = { path = "crates/reader-app", default-features = false }
 texet-ui-render = { path = "crates/ui-render", default-features = false }
 texet-firmware-drivers = { path = "firmware/drivers", default-features = false }
 

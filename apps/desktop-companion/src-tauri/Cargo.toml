@@ -23,6 +23,11 @@ texet-document-formats = { path = "../../../crates/document-formats" }
 texet-text-layout = { path = "../../../crates/text-layout" }
 texet-diagnostics = { workspace = true }
 texet-reader-state = { workspace = true, features = ["std"] }
+# The reader application and the store under it: the console renders the
+# document through the **same** application the firmware uses, so its
+# preview is the device's screen.
+texet-ram-fs = { workspace = true, features = ["std"] }
+texet-reader-app = { workspace = true, features = ["std"] }
 texet-ui-model = { workspace = true }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

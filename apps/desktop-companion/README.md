@@ -13,7 +13,7 @@ depend on this app.
 
 | View | What it shows | Where the data comes from |
 |---|---|---|
-| **E-Ink preview** | The simulated 600×800 panel, rendered by the real rasteriser; grayscale / threshold / dithered views; a dirty-region overlay of the area the scheduler would drive; the scheduler's mode, waveform, region, changed-pixel count and estimated cost for each refresh intent. | `texet-eink-raster`, `texet-eink-compositor`, `texet-eink-simulator` |
+| **E-Ink preview** | The simulated 600×800 panel — **the device's screen**, drawn by the reader application the firmware uses: the status bar, the panels and the book's own page, laid out for the page panel and rasterised by the real rasteriser. Grayscale / threshold / dithered views; a dirty-region overlay of the area the scheduler would drive; the scheduler's mode, waveform, region, changed-pixel count and estimated cost for each refresh intent. | `texet-reader-app`, `texet-eink-raster`, `texet-eink-compositor`, `texet-eink-simulator` |
 | **Reader** | The parsed DocumentIR (block kinds and text) and the paginated page list, with page navigation. | `texet-document-formats`, `texet-text-layout` |
 | **Interface** | The device's own twelve screens, their panels, where they sit on the 600×800 panel and which may take a partial update — plus a touch emulation that asks the *model* which panel is under the point. | `texet-ui-model` |
 | **System** | The hardware facts with their confidence labels, read from the research documents and the factory parameter block — real data, not hard-coded strings. | `research/hardware/`, `research/factory-firmware/extracted/parameter.txt` |

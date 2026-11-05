@@ -9,16 +9,14 @@ mod common;
 use texet_common::Dimensions;
 use texet_document_core::{Block, Document, Span};
 use texet_eink_raster::{frame_to_pgm, rasterize_page};
-use texet_text_layout::{LayoutConfig, Paginator, TextMeasurer};
+use texet_text_layout::{LayoutConfig, Paginator};
 
 use common::check_golden;
 
-struct FontMeasurer;
-impl TextMeasurer for FontMeasurer {
-    fn measure(&self, text: &str, size_pt: u16) -> u32 {
-        texet_eink_raster::font::text_width(text, if size_pt == 0 { 1 } else { size_pt as u32 })
-    }
-}
+/// The rasteriser's own text measurement — the **library's** measurer, not
+/// a copy of it. A copy is a second implementation that can drift from the
+/// one the firmware uses.
+use texet_eink_raster::font::FontMeasurer;
 
 fn render_frame() -> Vec<u8> {
     let mut doc = Document::new();

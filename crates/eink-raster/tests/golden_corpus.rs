@@ -39,7 +39,7 @@ use texet_eink_compositor::Compositor;
 use texet_eink_core::{Frame, PixelFormat, RefreshIntent};
 use texet_eink_raster::{draw_page, frame_to_pgm};
 use texet_eink_simulator::SimulatedPanel;
-use texet_text_layout::{DocumentRenderer, LayoutConfig, TextMeasurer};
+use texet_text_layout::{DocumentRenderer, LayoutConfig};
 use texet_ui_model::{Screen, panel_layout};
 
 use common::{check_golden, check_golden_text, fixture};
@@ -48,13 +48,12 @@ use common::{check_golden, check_golden_text, fixture};
 const PANEL: Dimensions = Dimensions::new(600, 800);
 
 /// The rasteriser's own text measurement.
-struct FontMeasurer;
-
-impl TextMeasurer for FontMeasurer {
-    fn measure(&self, text: &str, size_pt: u16) -> u32 {
-        texet_eink_raster::font::text_width(text, if size_pt == 0 { 1 } else { size_pt as u32 })
-    }
-}
+///
+/// The **library's** measurer, not a copy of it: a copy is a second
+/// implementation that can drift from the one the firmware uses, and this
+/// one already had — it ignored the pixel scale, so a heading was measured
+/// at the body's width while it was drawn at twice that.
+use texet_eink_raster::font::FontMeasurer;
 
 /// The reader's layout.
 fn layout() -> LayoutConfig {

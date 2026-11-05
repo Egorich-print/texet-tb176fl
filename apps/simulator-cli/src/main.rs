@@ -29,19 +29,15 @@ use texet_eink_core::{Frame, PixelFormat, RefreshIntent};
 use texet_eink_raster::font;
 use texet_eink_raster::{draw_page, frame_to_ascii};
 use texet_eink_simulator::{SimulatedPanel, vendor_phase_counts};
+use texet_text_layout::DocumentRenderer;
 use texet_text_layout::settings::{ReaderSettings, TextSize};
-use texet_text_layout::{DocumentRenderer, TextMeasurer};
 
 /// A measurer that uses the real bitmap font metrics.
-struct FontMeasurer;
-
-impl TextMeasurer for FontMeasurer {
-    fn measure(&self, text: &str, size_pt: u16) -> u32 {
-        // `size_pt` is interpreted as a pixel scale factor for the preview.
-        let scale = (size_pt as u32).max(1);
-        font::text_width(text, scale)
-    }
-}
+///
+/// The **library's** measurer, not a copy of it: the copy that was here
+/// scaled correctly while the library's did not, and the library's is the
+/// one the firmware uses.
+use texet_eink_raster::font::FontMeasurer;
 
 struct Options {
     path: String,

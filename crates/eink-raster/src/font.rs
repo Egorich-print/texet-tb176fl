@@ -92,18 +92,64 @@ pub fn text_width(text: &str, scale: u32) -> u32 {
 }
 
 /// A measurer backed by this font's actual per-glyph advance widths.
+///
+/// The size is the **pixel scale** of the text, so the advance is scaled by
+/// it. A measurer that ignored the size would measure a heading at the
+/// body's width while the drawing used the heading's glyphs — the text
+/// would overflow the rectangle the layout reserved for it, and the
+/// paginator would fit more on the line than the line can hold.
+///
+/// (The companion and the golden corpus each carried their own copy of this
+/// measurer, and theirs were right while this one was not. There is one
+/// measurer now.)
 #[derive(Debug, Clone, Copy, Default)]
 pub struct FontMeasurer;
 
 impl TextMeasurer for FontMeasurer {
-    fn measure(&self, text: &str, _size_pt: u16) -> u32 {
-        text_width(text, 1)
+    fn measure(&self, text: &str, size_pt: u16) -> u32 {
+        text_width(text, size_pt.max(1) as u32)
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_measurer_scales_with_the_text_size() {
+        // The size is the **pixel scale**: a run drawn at twice the size is
+        // twice as wide. A measurer that ignored it would measure a heading
+        // at the body's width while the drawing used the heading's glyphs,
+        // and the text would overflow the rectangle the layout reserved.
+        //
+        // This one did exactly that, and the corpus did not catch it: the
+        // corpus carried its *own* copy of the measurer, and the copy was
+        // right while the library's was not. There is one measurer now.
+        let m = FontMeasurer;
+        assert_eq!(m.measure("hello", 1), text_width("hello", 1));
+        assert_eq!(m.measure("hello", 2), text_width("hello", 2));
+        assert_eq!(m.measure("hello", 2), m.measure("hello", 1) * 2);
+        assert_eq!(m.measure("hello", 4), m.measure("hello", 1) * 4);
+        // A zero scale is treated as one rather than as nothing.
+        assert_eq!(m.measure("hello", 0), m.measure("hello", 1));
+    }
+
+    #[test]
+    fn the_measured_width_is_the_drawn_width() {
+        // The drawing uses each glyph's own advance, so the width the
+        // layout reserves must be the width the rasteriser paints.
+        let m = FontMeasurer;
+        for text in ["hello", "Привет", "W", "iiiii"] {
+            for scale in 1..=4u16 {
+                let measured = m.measure(text, scale);
+                let drawn: u32 = text.chars().map(|c| advance(c) * scale as u32).sum();
+                assert_eq!(
+                    measured, drawn,
+                    "{text:?} at scale {scale}: measured {measured}, drawn {drawn}"
+                );
+            }
+        }
+    }
 
     #[test]
     fn space_is_blank() {

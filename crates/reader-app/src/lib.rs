@@ -223,6 +223,18 @@ impl ReaderApp {
         self.book.as_ref().map(|b| &b.model)
     }
 
+    /// The open book's pages, as they were laid out.
+    ///
+    /// These are the pages the application draws — the same pagination, the
+    /// same geometry — so a caller that shows them shows what the device
+    /// shows.
+    pub fn pages(&self) -> &[RenderedPage] {
+        match &self.book {
+            Some(book) => &book.pages,
+            None => &[],
+        }
+    }
+
     /// Searches the open book for `needle`.
     ///
     /// The search is over **what is on the pages** — the rendered text — so
@@ -899,6 +911,65 @@ mod tests {
         assert!(!app.handle(Input::Pointer { x: 300, y: 2 }));
         assert_eq!(app.screen(), Screen::Reader);
         assert_eq!(app.current_page(), 0);
+    }
+
+    #[test]
+    fn no_run_is_wider_than_the_text_column() {
+        // A run must be **drawn** inside the text column.
+        //
+        // The layout reserves a rectangle from the *measured* width, and
+        // the rasteriser paints the glyphs at their own advances. If the
+        // measurer under-measures — as the rasteriser's own measurer once
+        // did, by ignoring the pixel scale — the paginator thinks a long
+        // heading fits on one line, does not break it, and the heading is
+        // then painted across the margin.
+        //
+        // This is the test that would have caught it on the device.
+        let mut app = app();
+        app.store_mut()
+            .write(
+                "head.md",
+                b"# A heading that is much too long to fit on a single line at the heading size
+
+And a body paragraph under it.
+",
+            )
+            .unwrap();
+        app.open("head.md").unwrap();
+
+        let content = app.page_rect();
+        let margin = app.settings().margin;
+        let right = content.width.saturating_sub(margin);
+        for page in app.pages() {
+            for op in &page.ops {
+                let texet_document_core::DrawOp::Text {
+                    rect,
+                    spans,
+                    size_pt,
+                } = op
+                else {
+                    continue;
+                };
+                let scale = (*size_pt).max(1) as u32;
+                // The **ink** of the run: a trailing space is not counted,
+                // because a space has no ink — and the layout deliberately
+                // does not count it either, so that a line may end flush
+                // with the column.
+                let text: alloc::string::String = spans.iter().map(|s| s.text.as_str()).collect();
+                let drawn: u32 = text
+                    .trim_end()
+                    .chars()
+                    .map(texet_eink_raster::font::advance)
+                    .sum::<u32>()
+                    * scale;
+                assert!(
+                    rect.x + drawn <= right,
+                    "a run of {drawn} px at scale {scale} starts at {} and ends at {}, past the column's right edge {right}",
+                    rect.x,
+                    rect.x + drawn
+                );
+            }
+        }
     }
 
     #[test]

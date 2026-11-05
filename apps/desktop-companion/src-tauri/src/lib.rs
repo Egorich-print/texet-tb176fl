@@ -22,9 +22,10 @@ use texet_document_core::{Block, DocumentModel};
 use texet_document_formats::{Format, parse_model};
 use texet_eink_compositor::Compositor;
 use texet_eink_core::{PixelFormat, RefreshIntent};
-use texet_eink_raster::{frame_to_pgm, rasterize_page};
+use texet_eink_raster::frame_to_pgm;
 use texet_eink_simulator::SimulatedPanel;
-use texet_text_layout::{LayoutConfig, Paginator, TextMeasurer};
+use texet_ram_fs::FileSystem;
+use texet_reader_app::ReaderApp;
 
 // --- DTOs -------------------------------------------------------------------
 
@@ -267,29 +268,38 @@ fn reflowable_blocks(model: &DocumentModel) -> &[Block] {
     }
 }
 
-/// The preview's text metrics: the rasteriser's own per-glyph advances.
+/// The reader application over a document — the **same** application the
+/// firmware uses.
 ///
-/// The size the layout asks about is the **pixel scale** of that text, so
-/// the advance is scaled by it — otherwise a heading would be measured at
-/// the body's width and drawn at twice the size.
+/// The console used to paginate and raster the document itself, for the
+/// whole panel. The device lays the book out for the **page panel** — the
+/// rectangle the interface's model gives the page — and draws it there, so
+/// the text column is narrower and the line breaks are different. The
+/// console's preview was therefore not what the device shows.
 ///
-/// The advances must be the *real* per-glyph ones. A fixed advance per
-/// character (the widest glyph plus a gap) over-measures every narrow
-/// letter and under-measures every wide one, so the preview paginates
-/// differently from the firmware — the preview would show a page break the
-/// device never makes. The rasteriser draws each glyph at its own advance,
-/// so the measurer has to use the same table.
-struct PreviewMeasurer;
-
-impl TextMeasurer for PreviewMeasurer {
-    fn measure(&self, text: &str, size_pt: u16) -> u32 {
-        texet_eink_raster::font::text_width(text, size_pt.max(1) as u32)
-    }
-}
-
-fn layout_config(settings: texet_text_layout::settings::ReaderSettings) -> LayoutConfig {
-    // The font's own height is what the line heights must fit.
-    settings.to_layout_config(texet_eink_raster::font::GLYPH_HEIGHT)
+/// Now the console asks the reader application, so the preview *is* the
+/// device's screen: the same pagination, the same geometry, the same
+/// rasteriser. The document's own contents are still available separately
+/// (the blocks and the search), because those are about the document
+/// rather than about the screen.
+fn reader_app(path: &str, format: &str, dims: Dimensions) -> Result<ReaderApp, String> {
+    let resolved = resolve_document(path);
+    let bytes =
+        std::fs::read(&resolved).map_err(|e| format!("cannot read {}: {e}", resolved.display()))?;
+    let fmt = format_from_str(format);
+    // The book's *name* carries the format's extension, because the
+    // reader derives the format from the name — the same question a book
+    // from the NAND would go through.
+    let name = format!("book.{}", fmt.extension());
+    let mut app = ReaderApp::new(FileSystem::new(256 * 1024, 8), dims);
+    app.add_book(&name, &bytes)
+        .map_err(|e| format!("the store refused the document: {}", e.as_str()))?;
+    app.open(&name)
+        .map_err(|e| format!("cannot open the document: {}", e.as_str()))?;
+    // The stored settings are the reader's own, so the console shows the
+    // book at the size the reader chose.
+    app.set_settings(reader_settings());
+    Ok(app)
 }
 
 /// The reader's typographic settings, as they are stored.
@@ -462,23 +472,29 @@ fn paginate(
     width: u32,
     height: u32,
 ) -> Result<Vec<PageSummary>, String> {
-    let model = load_document_file(&path, &format)?;
     let dims = Dimensions::new(width, height);
-    let paginator = Paginator::new(layout_config(reader_settings()));
-    let pages = paginator.paginate(&model, dims, &PreviewMeasurer);
-    Ok(pages
+    let app = reader_app(&path, &format, dims)?;
+    Ok(app
+        .pages()
         .iter()
-        .map(|p| PageSummary {
-            index: p.index,
-            line_count: p.lines.len(),
-            lines: p
-                .lines
+        .map(|page| PageSummary {
+            index: page.index,
+            line_count: page.ops.len(),
+            lines: page
+                .ops
                 .iter()
-                .map(|l| LineSummary {
-                    y: l.y,
-                    height: l.height,
-                    size_pt: l.size_pt,
-                    text: l.spans.iter().map(|s| s.text.as_str()).collect(),
+                .filter_map(|op| match op {
+                    texet_document_core::DrawOp::Text {
+                        rect,
+                        spans,
+                        size_pt,
+                    } => Some(LineSummary {
+                        y: rect.y,
+                        height: rect.height,
+                        size_pt: *size_pt,
+                        text: spans.iter().map(|s| s.text.as_str()).collect(),
+                    }),
+                    _ => None,
                 })
                 .collect(),
         })
@@ -550,12 +566,12 @@ fn contents(
     width: u32,
     height: u32,
 ) -> Result<Vec<TocEntrySummary>, String> {
-    let model = load_document_file(&path, &format)?;
     let dims = Dimensions::new(width, height);
-    let paginator = Paginator::new(layout_config(reader_settings()));
-    let (_, toc) = paginator.paginate_model_with_toc(&model, dims, &PreviewMeasurer);
-    Ok(toc
-        .entries
+    let app = reader_app(&path, &format, dims)?;
+    // The contents come from the reader's own pagination, so a chapter's
+    // page number is the page it is really on — in the *device's* geometry.
+    Ok(app
+        .contents()
         .iter()
         .map(|entry| TocEntrySummary {
             level: entry.level,
@@ -566,6 +582,10 @@ fn contents(
 }
 
 /// Renders one page and returns it as a base64-encoded binary PGM.
+///
+/// The image is the **device's screen**: the status bar, the panels and the
+/// book's page, exactly as the kernel draws it — because the frame comes
+/// from the reader application, which is what the kernel uses.
 #[command]
 fn render_page_pgm(
     path: String,
@@ -574,15 +594,17 @@ fn render_page_pgm(
     width: u32,
     height: u32,
 ) -> Result<String, String> {
-    let model = load_document_file(&path, &format)?;
     let dims = Dimensions::new(width, height);
-    let paginator = Paginator::new(layout_config(reader_settings()));
-    let pages = paginator.paginate(&model, dims, &PreviewMeasurer);
-    let p = pages
-        .get(page as usize)
-        .ok_or_else(|| format!("page {page} out of range ({} pages)", pages.len()))?;
-    let raster = rasterize_page(p, dims);
-    Ok(base64_encode(&frame_to_pgm(&raster.frame)))
+    let mut app = reader_app(&path, &format, dims)?;
+    if page as usize >= app.page_count() {
+        return Err(format!(
+            "page {page} out of range ({} pages)",
+            app.page_count()
+        ));
+    }
+    app.go_to_page(page as usize);
+    let frame = app.render_to_frame();
+    Ok(base64_encode(&frame_to_pgm(&frame)))
 }
 
 /// Runs the real compositor and scheduler against a simulated panel and
@@ -596,20 +618,24 @@ fn simulate_refresh(
     height: u32,
     intent: String,
 ) -> Result<RefreshReport, String> {
-    let model = load_document_file(&path, &format)?;
     let dims = Dimensions::new(width, height);
-    let paginator = Paginator::new(layout_config(reader_settings()));
-    let pages = paginator.paginate(&model, dims, &PreviewMeasurer);
-    let p = pages
-        .get(page as usize)
-        .ok_or_else(|| format!("page {page} out of range ({} pages)", pages.len()))?;
-    let raster = rasterize_page(p, dims);
+    let mut app = reader_app(&path, &format, dims)?;
+    if page as usize >= app.page_count() {
+        return Err(format!(
+            "page {page} out of range ({} pages)",
+            app.page_count()
+        ));
+    }
+    app.go_to_page(page as usize);
+    // The frame is the device's screen — the same one the panel is driven
+    // with — so the scheduler's decision is the device's decision.
+    let raster = app.render_to_frame();
 
     let panel = SimulatedPanel::new(dims);
     let mut compositor = Compositor::new(panel, dims, PixelFormat::Gray4);
     compositor.draw(&texet_eink_compositor::Surface {
         rect: texet_common::Rect::new(0, 0, dims.width, dims.height),
-        content: raster.frame.clone(),
+        content: raster,
     });
     let plan = compositor
         .refresh(intent_from_str(&intent))
@@ -1139,6 +1165,46 @@ mod tests {
         );
     }
 
+    /// The console's preview is the **device's screen**.
+    ///
+    /// Not a drawing of the document: the status bar, the panels and the
+    /// book's own page, laid out for the page panel exactly as the kernel
+    /// lays it out. The console asks the reader application — the same one
+    /// the kernel uses — so the two cannot drift.
+    #[test]
+    fn the_preview_is_the_devices_screen() {
+        let dims = Dimensions::new(600, 800);
+        let app = reader_app("golden-doc.md", "md", dims).expect("the fixture must open");
+        let frame = app.render_to_frame();
+        assert_eq!(frame.dims(), dims);
+
+        // The status bar is a black band across the top of the screen.
+        let bar_ink = (0..dims.width)
+            .filter(|x| frame.get(Point::new(*x, 2)) == Some(Gray::BLACK))
+            .count();
+        assert!(
+            bar_ink > dims.width as usize / 2,
+            "the status bar is missing: only {bar_ink} of {} columns carry ink",
+            dims.width
+        );
+
+        // And the book's text is inside the page panel, below the bar.
+        let panel = texet_ui_model::panel_layout(texet_ui_model::Screen::Reader)
+            .panels
+            .iter()
+            .find(|p| p.panel == texet_ui_model::Panel::Page)
+            .expect("the reader screen has a page panel")
+            .rect;
+        let page_ink = (panel.y..panel.y + panel.height)
+            .flat_map(|y| (panel.x..panel.x + panel.width).map(move |x| (x, y)))
+            .filter(|(x, y)| frame.get(Point::new(*x, *y)) == Some(Gray::BLACK))
+            .count();
+        assert!(
+            page_ink > 100,
+            "the page panel is empty — the book's text was not drawn: {page_ink}"
+        );
+    }
+
     /// The scheduler really runs, against the simulated panel.
     #[test]
     fn the_scheduler_reports_a_decision() {
@@ -1240,14 +1306,21 @@ mod tests {
     fn a_bigger_text_size_fits_fewer_characters_on_a_line() {
         let mut state = texet_reader_state::ReaderState::new();
 
+        let bytes =
+            std::fs::read(resolve_document("golden-doc.md")).expect("the fixture must load");
+
+        // The **reader application** — the path the console and the device
+        // both take — so the test measures what they measure.
         let mut render_at = |size: texet_text_layout::settings::TextSize| -> Frame {
             state.settings.size = size;
             let settings = state.settings;
-            let model = load_document_file("golden-doc.md", "md").expect("the fixture must load");
             let dims = Dimensions::new(600, 800);
-            let paginator = Paginator::new(layout_config(settings));
-            let pages = paginator.paginate(&model, dims, &PreviewMeasurer);
-            rasterize_page(&pages[0], dims).frame
+            let mut app = ReaderApp::new(FileSystem::new(256 * 1024, 8), dims);
+            app.add_book("book.md", &bytes)
+                .expect("the store must take it");
+            app.open("book.md").expect("the book must open");
+            app.set_settings(settings);
+            app.render_to_frame()
         };
 
         let small = render_at(texet_text_layout::settings::TextSize::Small);
@@ -1264,10 +1337,20 @@ mod tests {
         // Note that the *page* holds **less** text at the bigger size —
         // fewer characters fit on a line — so the total ink can be smaller.
         // The width of the inked area is the honest measure of the size.
+        //
+        // The frame is the device's **screen**, so the measure is taken
+        // inside the **page panel** — the status bar is a black band across
+        // the whole width and would drown the measurement out.
+        let page_rect = texet_ui_model::panel_layout(texet_ui_model::Screen::Reader)
+            .panels
+            .iter()
+            .find(|p| p.panel == texet_ui_model::Panel::Page)
+            .expect("the reader screen has a page panel")
+            .rect;
         let inked_width = |frame: &Frame| {
             let mut widest = 0u32;
-            for x in 0..frame.dims().width {
-                let column_has_ink = (0..frame.dims().height)
+            for x in page_rect.x..page_rect.x + page_rect.width {
+                let column_has_ink = (page_rect.y..page_rect.y + page_rect.height)
                     .any(|y| frame.get(Point::new(x, y)) == Some(Gray::BLACK));
                 if column_has_ink {
                     widest = x;

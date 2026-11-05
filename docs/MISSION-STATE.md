@@ -558,12 +558,12 @@ the RK2918):
 
 ```
 vbar=0x00000000 cpacr=0x00f00000 sctlr=0x00c50078 fpexc=0x40000000
-reader: books=1 bytes=2574 pages=2 page=0 toc=4 hits=3 ink=75493
+reader: books=1 bytes=2574 pages=3 page=0 toc=4 hits=3 ink=68277
 panel: 14 writes seq=factory offs=04,20,2c,30,34,38,40,44,48,4c,08,24,28,50
 panel: geometry=600x800 words=120000 irq=0x00000010 img=ok codes=1200000/10ph win=0x02580320
 --- tb176fl boot trace ---
 heap used: 6631708 bytes
-display: mode=Full phases=10 region=600x800+0+0 changed=75493 measured=true
+display: mode=Full phases=10 region=600x800+0+0 changed=68277 measured=true
 [00] BOOT_ENTER qemu:realview-pb-a8
 [01] STACK_READY sp=__stack_top
 [02] BSS_READY bss+data=ok
@@ -583,7 +583,7 @@ The `reader:` line is the new part: the kernel no longer draws a
 placeholder. It opens the built-in book from the RAM store, the real parser
 reads it, the real paginator lays it out at the panel's geometry, the find
 path finds the probe word, and the frame that goes to the EBC carries the
-book's own text — 75 493 ink pixels. The storage milestone says
+book's own text — 68 277 ink pixels. The storage milestone says
 `ram-fs=ok,nand=absent`: the store is real, the NAND driver is not (`Q-002`).
 
 Five real bugs were found and fixed by actually running it, not by reading it:
