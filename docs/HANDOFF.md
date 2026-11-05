@@ -188,6 +188,14 @@ board file. Read it with `tools/kernel-recover/recover_board_config.py`
 `research/kernel/BOARD-CONFIG.md`; the same facts are in code in
 `crates/platform-rk29/src/board.rs`.
 
+The **E-Ink driver is in the kernel too**, and comparing it with the
+project's own model produced a **22-item work list** (`C-1`…`C-22`):
+registers our map does not have (`0x00`, the scan block `0x0C…0x1C`, the
+DSP RAM window), values that differ (`0x2C`, `0x38`, `0x08`), and an order
+that differs. Read `research/eink/EBC-FACTORY-DRIVER.md` before touching
+`crates/platform-rk29/src/{ebc,regs,mode}.rs` — it is the specification for
+that work, and the factory side of every item is cited to a file offset.
+
 ### Verified state
 
 | Gate | Result |

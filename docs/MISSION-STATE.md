@@ -43,10 +43,35 @@ here **without re-running any research**.
 >   (`gpio2a5_uart1sout`). The board also requests `GPIO_WIFI_POWER`
 >   = GPIO `0xCA` and `charge led` = GPIO `0x81`.
 >
+> * The **peripherals**, from the same kernel's own drivers (`E-175`): the
+>   touch controller's GPIOs are **hardcoded** in the driver — reset `205`,
+>   IRQ `2` (Linux IRQ **102**); the front light is **PWM channel 0** on
+>   `gpio1b5` with a control line on GPIO `186`, a 100 ms poll and a
+>   brightness ceiling of 52; the battery's **charge curve** is in the
+>   firmware (4120 mAh at the top) with the low/charge-ok pins on GPIO
+>   `130`/`131`; and the eight words that open the board structure are the
+>   **CPU DVFS table** (1.049 V/102 MHz … 1.249 V/1008 MHz).
+>
 > Tool: `tools/kernel-recover/recover_board_config.py` (self-validating, no
 > third-party dependency; a gate stage). Facts as code:
 > `crates/platform-rk29/src/board.rs`. Report:
 > `research/kernel/BOARD-CONFIG.md`.
+>
+> ### ✅ 2026-11-05 — the factory's own E-Ink driver, compared with ours — 22 differences
+>
+> The EBC driver is **in the kernel** (`ebc_panel_scan_set`,
+> `ebc_win_dsp_set`, `ebc_frame_start`, `ebc_register_update`, and the
+> TPS65185's `papyrus_set_vcom*`). Read against our own model it is
+> **incomplete**: our map has no register `0x00` at all, never programs the
+> scan block `0x0C…0x1C`, has no DSP RAM window, no GRF mux write, no
+> TPS65185 handshake and no panel GPIO; two of the values it writes differ
+> (`0x2C`, `0x38`), and one of our registers (`0x40…0x4C`, the border
+> registers) the factory never writes at all.
+>
+> The list `C-1`…`C-22` is the specification for the next pass over
+> `crates/platform-rk29/src/{ebc,regs,mode}.rs`; the board's own panel
+> descriptor states **800 × 600 portrait** from the silicon's side.
+> Report: `research/eink/EBC-FACTORY-DRIVER.md`; evidence `E-174`.
 >
 > ### ✅ 2026-11-05 (later) — the loader, decrypted — and the NAND *command set*, read
 >

@@ -252,6 +252,93 @@ pub const TOUCH_DRIVER: &str = "cytts_touch";
 /// The VCOM voltage levels the OEM's driver can select.
 pub const VCOM_VOLTAGE_LEVELS: u8 = 5;
 
+/// The GPIO that resets the touch controller.
+///
+/// The touch driver's platform data is empty — the GPIO is **hardcoded** in
+/// the driver — so the number below is the driver's own constant, not a
+/// board table entry.
+pub const TOUCH_RESET_GPIO: u8 = 205;
+
+/// The GPIO the touch controller raises its interrupt on.
+pub const TOUCH_IRQ_GPIO: u8 = 2;
+
+/// The Linux interrupt number the touch controller's GPIO maps to.
+///
+/// The kernel's GPIO-to-IRQ mapping for this board adds **100** to the GPIO
+/// number (the same offset the battery's low-battery pin uses), so the
+/// touch GPIO 2 becomes IRQ 102.
+pub const TOUCH_IRQ: u16 = 102;
+
+/// The front light's PWM channel.
+pub const FRONTLIGHT_PWM_CHANNEL: u8 = 0;
+
+/// The pin the front light's PWM output sits on — `gpio1b5`, the SoC's
+/// `pwm0` mux option.
+pub const FRONTLIGHT_PWM_PIN: &str = "gpio1b5";
+
+/// The GPIO the front light's control line sits on.
+///
+/// The backlight driver requests it by the name `"backlight ctr"`. The E-Ink
+/// driver's own power path names the same number as `RK29_PIN5_PD2` — the
+/// panel's power/standby line — so the two drivers share the pin.
+pub const FRONTLIGHT_CTRL_GPIO: u8 = 186;
+
+/// How often the front light's driver polls, in milliseconds.
+pub const FRONTLIGHT_POLL_MS: u32 = 100;
+
+/// The front light's brightness ceiling, as the driver counts it.
+pub const FRONTLIGHT_MAX_BRIGHTNESS: u32 = 52;
+
+/// The GPIO that reports the battery's "low" state.
+pub const BATTERY_LOW_GPIO: u8 = 130;
+
+/// The GPIO that reports the charger's "ok" state.
+pub const BATTERY_CHARGE_OK_GPIO: u8 = 131;
+
+/// The battery voltage the ADC's full scale corresponds to, in millivolts.
+///
+/// The driver converts a raw reading as `raw * 5000 / 1024` mV.
+pub const BATTERY_ADC_FULL_SCALE_MV: u32 = 5000;
+
+/// The battery's charge curve, as the driver carries it: (mV, mAh).
+///
+/// The driver looks the measured voltage up in this table to get the
+/// remaining capacity, so the *curve* is the firmware's own statement about
+/// the pack — the capacity in mAh at the top of the curve is the pack's
+/// rating.
+pub const BATTERY_CAPACITY_CURVE: [(u32, u32); 11] = [
+    (3540, 3610),
+    (3715, 3672),
+    (3798, 3705),
+    (3825, 3734),
+    (3841, 3764),
+    (3864, 3808),
+    (3930, 3845),
+    (3997, 3964),
+    (4047, 4034),
+    (4144, 4120),
+    (4200, 4120),
+];
+
+/// The voltage below which the driver reports the battery as empty, in
+/// millivolts.
+pub const BATTERY_EMPTY_MV: u32 = 3420;
+
+/// One operating point of the board's CPU DVFS table: (voltage in µV,
+/// frequency in kHz).
+pub const CPU_DVFS_TABLE: [(u32, u32); 4] = [
+    (1_049_000, 102_000),
+    (1_100_000, 408_000),
+    (1_149_000, 816_000),
+    (1_249_000, 1_008_000),
+];
+
+/// The GPIO the e-paper power chip's enable line sits on.
+pub const TPS65185_POWER_GPIO: u8 = 217;
+
+/// The GPIO the e-paper VCOM control line sits on.
+pub const TPS65185_VCOM_GPIO: u8 = 209;
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -318,6 +405,43 @@ mod tests {
                 assert_ne!(a.pin, b.pin);
                 assert_ne!(a.function, b.function);
             }
+        }
+    }
+
+    #[test]
+    fn the_touch_gpios_are_the_drivers_own_constants() {
+        assert_eq!(TOUCH_RESET_GPIO, 205);
+        assert_eq!(TOUCH_IRQ_GPIO, 2);
+        // The kernel's GPIO -> IRQ offset on this board is 100.
+        assert_eq!(TOUCH_IRQ, TOUCH_IRQ_GPIO as u16 + 100);
+    }
+
+    #[test]
+    fn the_battery_curve_is_monotonic_and_ends_at_its_empty_point() {
+        let mut last_mah = 0;
+        for (mv, mah) in BATTERY_CAPACITY_CURVE {
+            assert!(mah >= last_mah, "the curve goes backwards");
+            last_mah = mah;
+            assert!(mv >= 3540);
+        }
+        assert_eq!(BATTERY_EMPTY_MV, 3420);
+        // The pack's rating is the top of the curve.
+        assert_eq!(
+            BATTERY_CAPACITY_CURVE.last().unwrap().1,
+            4120,
+            "the pack's rating comes from the top of the curve"
+        );
+    }
+
+    #[test]
+    fn the_cpu_dvfs_table_is_ordered() {
+        let mut last_mv = 0;
+        let mut last_khz = 0;
+        for (uv, khz) in CPU_DVFS_TABLE {
+            assert!(uv > last_mv, "the voltage must rise with the frequency");
+            assert!(khz > last_khz, "the frequency must rise");
+            last_mv = uv;
+            last_khz = khz;
         }
     }
 

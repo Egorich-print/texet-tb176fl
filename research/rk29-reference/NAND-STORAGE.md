@@ -144,12 +144,20 @@ by two independent binaries.
 | `0x18` | 1070 ns (1076 for type 2) | row-address command |
 | `0x28` | 1098 ns | erase |
 | `0x3C` | 1133 ns | the second erase-phase command |
-| `0xFF` | — | **RESET**, written to `NANDC+0x00` during init |
 
 Bit 4 of `NANDC+0x0C` is **set** for `0x18`/`0x3C` and **cleared** for
 `0x10`/`0x28`: it is the phase bit that tells the controller which way the
 transaction runs. The page-read path issues the pair **row command → column
-command**, each followed by four address bytes.
+command**.
+
+**Correction (2026-11-05, later).** The command bytes are kept in the
+**driver's own structure** (`strb r0, [r1, #0x12]`), and they **never reach a
+controller register**: what the controller is handed is the *flags word* at
+`+0x00C`, which the driver composes *from* the command byte. The address is
+not four bytes either — it is packed into two 16-bit latches at `+0x130` and
+`+0x150`. The `0xFF` written during init is one leg of a **write-then-read-back
+handshake**, not a RESET command. See `E-173` and
+`research/kernel/LOADER-NAND-RECOVERY.md` §4.
 
 The table is *derived*, not assumed: the tool runs the dispatch function (a
 small ARM interpreter that refuses to guess) for every command byte and
@@ -163,14 +171,28 @@ compares the result with the table above (`E-166`).
   Rockchip NAND controller, which generates the NAND-level sequences itself, and
   no translation table exists in either binary (`E-167`). The **raw** NAND
   command set therefore stays `INFERRED`.
-* The command writer and a separate **chip-select** writer both modify bits
-  0-7 of `NANDC+0x00`; their ordering is not visible in the loader.
+* The **field split** of `NANDC+0x00` is now settled (`E-173`): bits [7:0] are
+  a one-hot **chip-select** mask (`1<<N`), bits [15:8] a separate field, bit 12
+  a chip-type flag, bits 5/9/13 hardware status. What the hardware *does*
+  with each field is still the hardware's business.
 * `chip->status == 2` selects the `{0x08, 0x0E}` pair and anything else the
   `{0x10, 0x18}` pair. That is a property of the *detected chip*, so which pair
   the fitted Micron part uses is **not** established statically (`E-168`).
-* The **Micron read-retry** path is present and located (the string
-  `Micron row=%lx,count %ld,status=%d` is referenced from file `0x599C` of the
-  decrypted `rk29usbplug`), but its command bytes have not been extracted yet.
+* The **Micron read-retry** path is now read (`E-176`). The vendor branch is
+  chosen by the **manufacturer id** against a 9-byte table at file `0xD948`
+  (`EC 98 AD C1 2C 07 20 89 45`) — index 4 is `0x2C`, Micron. The Micron
+  routine (file `0x5868`) writes into the driver's **command mailbox**: opcode
+  **`0xEF`** and column **`0x89`** — *structure* offsets +8 and +4, not the
+  controller — then reads the page, up to **8 attempts**. The retry table
+  itself is **generated at run time** (128 bytes built at `0x53AC`–`0x53E8`
+  into `gNandInfo-0x80`: `00 01 02 03 04 05 08 09 0C 0D 10 11 …`), so there
+  is no file-backed Micron table; the only file-backed ones are Hynix
+  (`0xDA64`) and Samsung (`0xDA80`).
+* **Whether this board takes the Micron-specific path at all** is an
+  inference, not a fact: the loader's Micron parameter builder additionally
+  gates on **device id ∈ {0x64, 0x84, 0x88}**, and the device id the loader's
+  live probe reported here is **`0x68`** — which is in no static table
+  (`E-176`).
 
 ## What is still open
 

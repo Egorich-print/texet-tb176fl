@@ -153,7 +153,60 @@ valid and output enable — with the EBC controller's own control lines
 multiplexed onto it. The `hostdata0..15` and `hostint` aliases are the same
 pins seen from the SoC's side: the SoC is the *host* on this bus.
 
-## 6. The GPIOs the board requests by name
+## 6. The touch controller's GPIOs
+
+The touch driver's platform data is **empty** — the GPIOs are hardcoded in
+the driver itself, so they are not board-table entries but the driver's own
+constants:
+
+| what | value | where |
+|---|---|---|
+| reset GPIO | **205** (`0xCD`) | `inferpoint_ts_probe`, file `0x27EB98` — the error string is `... TPS_GPIO_RESET gpio_request error` |
+| IRQ GPIO | **2** | file `0x27EBBC` — `... TPS_GPIO_IRQ ...` |
+| Linux IRQ | **102** | file `0x27ED78` — the kernel's GPIO→IRQ map adds 100 to the GPIO number (the same offset the battery's low pin uses) |
+
+The kernel's GPIO numbering is `port * 32 + pin index`, which the driver's own
+printk confirms: `RK29_PIN5_PD2` = 186 = `5 * 32 + 26`.
+
+## 7. The front light
+
+`rk29_backlight`'s platform data (file `0x4E533C`) gives:
+
+* **PWM channel 0**, muxed onto **`gpio1b5`** — the SoC's `pwm0` option
+  (`gpio1b5_pwm0_name`);
+* a control line on **GPIO 186** (`"backlight ctr"`), the same number the
+  E-Ink driver names `RK29_PIN5_PD2`, the panel's power line;
+* a driver-default **poll interval of 100 ms** and a **brightness ceiling of
+  52**; the duty is an 8-bit fraction of the period, inverted.
+
+## 8. The battery
+
+`rk2906-battery`'s platform data (file `0x4E5BD4`) gives the **low-battery
+GPIO 130** and the **charge-ok GPIO 131**. The raw ADC reading converts as
+`raw * 5000 / 1024` mV, and the driver carries the pack's **charge curve** as
+a flat (mV, mAh) table:
+
+```
+3540→3610  3715→3672  3798→3705  3825→3734  3841→3764  3864→3808
+3930→3845  3997→3964  4047→4034  4144→4120  4200→4120     (empty below 3420 mV)
+```
+
+So the pack's rating — 4120 mAh at the top of the curve — is the firmware's
+own statement, not a guess from the cell.
+
+The **ADC channel** is a runtime property and stays unknown; the ADC itself
+hangs off I²C (`rk29-adc` is an I²C adapter).
+
+## 9. The CPU's DVFS table
+
+The eight words that open the board structure are the **CPU voltage/frequency
+table**: four (voltage, frequency) pairs — 1.049 V/102 MHz, 1.100 V/408 MHz,
+1.149 V/816 MHz, 1.249 V/1008 MHz — proved by `board_update_cpufreq_table`
+(file `0x48878`), which walks them with an 8-byte stride, rounds the
+frequency to the clock's, and compares the voltage against the policy's
+`0x001312D0` (1.249 V).
+
+## 10. The GPIOs the board requests by name
 
 The board init asks for two pins by name:
 
@@ -170,7 +223,7 @@ The board init asks for two pins by name:
 So the Wi-Fi power rail is on GPIO `0xCA` (202) and the charge LED on GPIO
 `0x81` (129).
 
-## 7. What the bytes do not decide
+## 11. What the bytes do not decide
 
 * **Touch part number.** The family (Cypress/Infinite InTouch) is a fact;
   the part number is read from the chip at probe time.
@@ -180,11 +233,13 @@ So the Wi-Fi power rail is on GPIO `0xCA` (202) and the charge LED on GPIO
 * **GPIO number → pin name.** The kernel's numeric GPIO numbering is not
   decoded in this pass; the *names* are, and the two GPIO requests above are
   given by number, as the kernel gives them.
-* **Battery capacity and the front light's brightness steps.** The drivers
-  (`rk29_adc_battery`, `rk29_backlight`) are present, but their platform
-  data is filled in at runtime and is not read here.
+* **The ADC channel** the battery is read from — a runtime property.
+* **The `encrypt` chip's identity.** Its driver (`drivers/hwmon/encrypt/`)
+  names it with `ENCRYPT_DATA`/`ENCRYPT_CS`/`ENCRYPT_CLK` — a serial
+  **secret/key** chip, not an EEPROM — but the board's init never references
+  its table row, so who claims it is not settled.
 
-## 8. Reproducing this
+## 12. Reproducing this
 
 ```
 python3 tools/kernel-recover/recover_board_config.py \
