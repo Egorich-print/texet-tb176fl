@@ -3,8 +3,9 @@
 # The repository's single CI entry point (the "native gate").
 #
 # Runs the full verification gate: formatting, build, tests, clippy with a
-# zero-warning policy, the firmware portability gate and the QEMU boot
-# smoke test, plus the desktop companion (frontend + Rust side).
+# zero-warning policy, the firmware portability gate, the kernel's own unit
+# tests and the QEMU boot smoke test, plus the desktop companion (frontend
+# + Rust side).
 #
 # Environment discovery is explicit and reported: the companion needs
 # WebKit/Tauri system libraries and pnpm; the smoke test needs
@@ -113,6 +114,17 @@ rm -f "$CLIPPY_LOG"
 mkdir -p firmware/kernel/target
 
 step "firmware portability (no_std ARMv7-A)" scripts/check-firmware-portability.sh
+
+# The kernel's own unit tests, on the host.
+#
+# The kernel used to be **built** and never **tested**: the gate had no
+# stage for it, and the kernel had no `#[test]` functions at all (audit
+# G-05). Its code is now a library plus a binary, so the part that can be
+# checked without the device is checked — the panel driver's register
+# sequence, the reader's numbers and the shape of the boot trace, the same
+# facts the QEMU smoke test checks on the booted kernel, from the other
+# end.
+step "kernel unit tests (host)" scripts/check-kernel-tests.sh
 # QEMU boot smoke test.
 if command -v qemu-system-arm >/dev/null 2>&1; then
     step "QEMU boot smoke (12 milestones)" scripts/run-qemu-smoke.sh

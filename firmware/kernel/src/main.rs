@@ -33,12 +33,6 @@
 
 extern crate alloc;
 
-mod display;
-mod heap;
-mod reader;
-mod uart;
-mod vectors;
-
 use alloc::vec::Vec;
 use core::fmt::Write;
 use core::panic::PanicInfo;
@@ -47,11 +41,15 @@ use core::ptr::addr_of_mut;
 use core::sync::atomic::{AtomicU32, Ordering};
 
 use texet_diagnostics::{BootLog, CollectingSink, Milestone};
+use texet_kernel::display;
+use texet_kernel::heap;
+use texet_kernel::reader;
+use texet_kernel::trace;
+use texet_kernel::uart::UartWriter;
 #[cfg(not(feature = "rk2918"))]
-use uart::Pl011Uart;
+use texet_kernel::uart::Pl011Uart;
 #[cfg(feature = "rk2918")]
-use uart::Rk2918Uart;
-use uart::UartWriter;
+use texet_kernel::uart::Rk2918Uart;
 
 // --- Linker-provided symbols ------------------------------------------------
 
@@ -289,28 +287,6 @@ pub extern "C" fn rust_boot_main() -> ! {
         Milestone::StorageProbe,
         Some("ram-fs=ok,nand=absent"),
     );
-    {
-        // The reader's own numbers, so the trace says what was drawn and
-        // not merely that "something" was.
-        let mut console = make_console_raw();
-        let mut w = UartWriter::new(&mut console);
-        let _ = w.write_str("reader: books=");
-        let _ = write_dec(&mut w, reader.books as u32);
-        let _ = w.write_str(" bytes=");
-        let _ = write_dec(&mut w, reader.bytes as u32);
-        let _ = w.write_str(" pages=");
-        let _ = write_dec(&mut w, reader.pages as u32);
-        let _ = w.write_str(" page=");
-        let _ = write_dec(&mut w, reader.page as u32);
-        let _ = w.write_str(" toc=");
-        let _ = write_dec(&mut w, reader.contents as u32);
-        let _ = w.write_str(" hits=");
-        let _ = write_dec(&mut w, reader.hits as u32);
-        let _ = w.write_str(" ink=");
-        let _ = write_dec(&mut w, reader.ink_pixels);
-        let _ = w.write_str("\n");
-    }
-
     // The display path is real even where the panel is not: the compositor
     // plans the refresh with the panel's *measured* phase counts, and a real
     // page is rendered with the real rasteriser. On the device the same
@@ -380,23 +356,21 @@ pub extern "C" fn rust_boot_main() -> ! {
     boot.mark(Milestone::UiReady, Some("boot-complete"));
 
     // 9. Print the trace.
+    //
+    // The trace is a **pure function** (`texet_kernel::trace::boot_trace`),
+    // so the host can assert its exact shape — the order, the names, the
+    // numbers — without a device, without QEMU and without parsing a
+    // serial log. The QEMU smoke test then checks the same facts on the
+    // booted kernel.
     {
         let mut w = UartWriter::new(&mut console);
-        let _ = writeln!(w, "--- tb176fl boot trace ---");
-        let _ = writeln!(w, "heap used: {} bytes", heap::heap_used());
-        let _ = writeln!(
-            w,
-            "display: mode={:?} phases={} region={} changed={} measured={}",
-            probe.mode,
-            probe.phases,
-            probe.region,
-            probe.changed_pixels,
-            probe.measured
+        let _ = trace::boot_trace(
+            &mut w,
+            &reader,
+            &probe,
+            heap::heap_used(),
+            &boot.sink().iter().copied().collect::<Vec<_>>(),
         );
-        for record in boot.sink().iter() {
-            let _ = writeln!(w, "{record}");
-        }
-        let _ = writeln!(w, "TB176FL_BOOT_OK");
     }
 
     // 10. Idle loop. A real board would enter the scheduler here.

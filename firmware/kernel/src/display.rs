@@ -301,3 +301,75 @@ fn is_factory_sequence(writes: &[(u16, u32)], expected_image_address: u32) -> bo
     // The completion write asks for every line.
     writes[13].1 == regs::LINE_COUNT_ALL
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::reader;
+
+    /// The panel driver writes the **factory's** register sequence.
+    ///
+    /// The same fact the QEMU smoke test checks on the booted kernel, but
+    /// here on the host: the driver is driven through a HAL that records
+    /// the writes instead of touching hardware, so the sequence can be
+    /// compared with the factory's (`research/eink/EBC-REFRESH-SEQUENCE.md`)
+    /// without a device and without QEMU.
+    #[test]
+    fn the_panel_driver_writes_the_factorys_sequence() {
+        let (app, _) = reader::build(panel_geometry()).expect("the reader must build");
+        let probe = drive_panel(&app, 22);
+        assert!(
+            probe.sequence_ok,
+            "the register sequence is not the factory's: {:?}",
+            probe.writes
+        );
+        // Fourteen writes, at the factory's offsets.
+        assert_eq!(probe.writes.len(), 14);
+        let offsets: Vec<u16> = probe.writes.iter().map(|(offset, _)| *offset).collect();
+        assert_eq!(
+            offsets,
+            vec![
+                0x04, 0x20, 0x2c, 0x30, 0x34, 0x38, 0x40, 0x44, 0x48, 0x4c, 0x08, 0x24, 0x28, 0x50
+            ]
+        );
+    }
+
+    /// The panel is programmed with the panel's **own** geometry.
+    #[test]
+    fn the_panel_is_programmed_at_its_real_geometry() {
+        let (app, _) = reader::build(panel_geometry()).expect("the reader must build");
+        let probe = drive_panel(&app, 22);
+        assert_eq!(probe.width, 600);
+        assert_eq!(probe.height, 800);
+        // The frame is 4 bpp, so 600×800 pixels are 600×800/4 16-bit
+        // words.
+        assert_eq!(probe.words, 600 * 800 / 4);
+        // The image address is **not** checked here: it is the driver's
+        // buffer in the heap, and the factory's constraint on it ("the two
+        // high bits must be clear, because the factory *adds* the
+        // frame-start flag") is a property of **where the heap lives** —
+        // a property of the target's memory map, not of the code. On the
+        // host the heap is wherever the test harness puts it; on the board
+        // it is low memory. The QEMU smoke test checks it on the emulated
+        // board, where the answer is the one that matters.
+        //
+        // The window register carries the factory's own word: the low half
+        // is the number of scan lines and the high half the pixels per
+        // line.
+        assert_eq!(probe.window_word, 0x0258_0320);
+        // One byte of drive code per source word, per phase.
+        assert_eq!(probe.code_bytes, probe.words * u32::from(probe.phases));
+    }
+
+    /// The refresh plan is the one the panel's own phase counts produce.
+    #[test]
+    fn the_refresh_plan_uses_the_vendors_phase_counts() {
+        let (app, reader) = reader::build(panel_geometry()).expect("the reader must build");
+        let probe = render_and_plan(&app, panel_geometry(), 20);
+        assert!(probe.measured, "the plan must use the measured counts");
+        assert!(probe.phases > 0);
+        // The panel is blank, so everything the book draws is a change —
+        // and that is the book's own ink.
+        assert_eq!(probe.changed_pixels, u64::from(reader.ink_pixels));
+    }
+}

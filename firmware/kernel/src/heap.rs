@@ -33,14 +33,47 @@ use core::sync::atomic::{AtomicUsize, Ordering};
 /// DDR; this is a fraction of a percent.
 pub const HEAP_SIZE: usize = 16 * 1024 * 1024;
 
-static mut HEAP: [u8; HEAP_SIZE] = [0; HEAP_SIZE];
+/// The heap's base alignment.
+///
+/// The allocator hands out addresses at the alignment the caller asks for,
+/// so its **base** must itself be aligned to the largest alignment it
+/// promises. A `[u8; N]` static has an alignment of **1** — so without
+/// this, the allocator could hand out a misaligned pointer for a `u64`,
+/// which is a fault on ARM.
+///
+/// The bug was found by the host tests this file now carries: the
+/// allocator's alignment test asked for a 64-byte-aligned block and got
+/// one that was 16-aligned.
+/// The heap's storage.
+///
+/// The field is never *read* by name — the allocator hands out pointers
+/// into it — so the dead-code lint has nothing to say about it.
+#[repr(align(16))]
+struct AlignedHeap(#[allow(dead_code)] [u8; HEAP_SIZE]);
+
+static mut HEAP: AlignedHeap = AlignedHeap([0; HEAP_SIZE]);
+
+/// The largest alignment the allocator can promise.
+///
+/// A request for more is **refused** (null), not served from a
+/// misaligned address: an allocator that cannot meet the request must say
+/// so, because the `alloc` API treats null as an allocation failure and a
+/// caller can handle that — while a misaligned pointer cannot be handled
+/// at all.
+pub const MAX_ALIGN: usize = 16;
+
 static HEAP_USED: AtomicUsize = AtomicUsize::new(0);
 
 /// The bump allocator.
+#[derive(Debug)]
 pub struct BumpAllocator;
 
 unsafe impl GlobalAlloc for BumpAllocator {
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
+        // An alignment the allocator cannot promise is refused.
+        if layout.align() > MAX_ALIGN {
+            return core::ptr::null_mut();
+        }
         let base = core::ptr::addr_of_mut!(HEAP) as *mut u8;
         let mut used = HEAP_USED.load(Ordering::Relaxed);
         loop {
@@ -65,10 +98,83 @@ unsafe impl GlobalAlloc for BumpAllocator {
     }
 }
 
+// Under `cfg(test)` the **test harness** owns the global allocator, and a
+// second one would be a duplicate-allocator error. The allocator's own
+// logic is still tested — directly, through `BumpAllocator`.
+#[cfg(not(test))]
 #[global_allocator]
 static ALLOCATOR: BumpAllocator = BumpAllocator;
 
 /// How many bytes of the heap are in use.
 pub fn heap_used() -> usize {
     HEAP_USED.load(Ordering::Relaxed)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use core::alloc::Layout;
+
+    /// The allocator's behaviour, in one test.
+    ///
+    /// The counter is a **global**, and the test harness runs the tests in
+    /// parallel — so the allocator's facts are checked in one function, in
+    /// order, against the *deltas* rather than against absolute numbers.
+    /// (Three separate tests, each asserting an absolute count, raced with
+    /// each other and failed for that reason alone.)
+    #[test]
+    fn the_bump_allocator_hands_out_aligned_memory_and_counts_it() {
+        let allocator = BumpAllocator;
+
+        // --- it hands out memory, and counts it ---------------------------
+        let before = heap_used();
+        let layout = Layout::from_size_align(64, 8).expect("a valid layout");
+        let first = unsafe { allocator.alloc(layout) };
+        assert!(!first.is_null(), "the allocation must succeed");
+        let after_first = heap_used();
+        assert!(
+            after_first >= before + 64,
+            "the allocation must be counted: {before} -> {after_first}"
+        );
+
+        let second = unsafe { allocator.alloc(layout) };
+        assert!(!second.is_null());
+        // The second block starts after the first.
+        assert!(
+            (second as usize) >= (first as usize) + 64,
+            "the blocks must not overlap"
+        );
+        assert!(heap_used() >= after_first + 64);
+
+        // --- it honours the alignment -------------------------------------
+        for align in [1usize, 2, 4, 8, 16] {
+            let layout = Layout::from_size_align(3, align).expect("a valid layout");
+            let block = unsafe { allocator.alloc(layout) };
+            assert!(!block.is_null(), "an alignment of {align} must be served");
+            assert_eq!(
+                (block as usize) % align,
+                0,
+                "a block of alignment {align} was not aligned"
+            );
+        }
+
+        // --- an alignment it cannot promise is refused ---------------------
+        let too_aligned = Layout::from_size_align(8, 32).expect("a valid layout");
+        assert!(
+            unsafe { allocator.alloc(too_aligned) }.is_null(),
+            "an alignment of 32 must be refused, not served from a misaligned address"
+        );
+
+        // --- a request that does not fit is refused -----------------------
+        let impossible = Layout::from_size_align(HEAP_SIZE + 1, 1).expect("a valid layout");
+        assert!(
+            unsafe { allocator.alloc(impossible) }.is_null(),
+            "an oversized request must be refused"
+        );
+
+        unsafe {
+            allocator.dealloc(first, layout);
+            allocator.dealloc(second, layout);
+        }
+    }
 }

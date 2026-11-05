@@ -49,6 +49,7 @@ impl<U: Uart> Write for UartWriter<'_, U> {
 }
 
 /// Adapter that lets [`core::fmt::Write`] talk to a [`Uart`].
+#[derive(Debug)]
 pub struct UartWriter<'a, U: Uart> {
     pub uart: &'a mut U,
 }
@@ -240,5 +241,49 @@ impl Uart for Rk2918Uart {
         } else {
             None
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use alloc::string::String;
+    use alloc::vec::Vec;
+
+    /// A serial port that keeps what was written to it.
+    #[derive(Debug, Default)]
+    struct FakeUart {
+        written: Vec<u8>,
+    }
+
+    impl Uart for FakeUart {
+        fn write_byte(&mut self, b: u8) {
+            self.written.push(b);
+        }
+        fn can_read(&self) -> bool {
+            false
+        }
+        fn read_byte(&mut self) -> Option<u8> {
+            None
+        }
+    }
+
+    /// The writer sends the bytes, and only the bytes.
+    #[test]
+    fn the_writer_sends_what_it_is_given() {
+        let mut uart = FakeUart::default();
+        let mut w = UartWriter::new(&mut uart);
+        write!(w, "hello").expect("the write succeeds");
+        assert_eq!(uart.written, b"hello".to_vec());
+    }
+
+    /// A formatted line ends with a newline, as a console expects.
+    #[test]
+    fn a_formatted_line_ends_with_a_newline() {
+        let mut uart = FakeUart::default();
+        let mut w = UartWriter::new(&mut uart);
+        writeln!(w, "value={}", 42).expect("the write succeeds");
+        let text = String::from_utf8(uart.written).expect("the bytes are text");
+        assert_eq!(text, "value=42\n");
     }
 }

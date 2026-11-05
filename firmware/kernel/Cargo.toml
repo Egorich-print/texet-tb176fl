@@ -12,6 +12,17 @@ rust-version = "1.99"
 license = "Apache-2.0 OR MIT"
 description = "Bare-metal ARMv7 kernel for the teXet TB-176FL (Rockchip RK2906)"
 
+# The kernel's code is a **library** so that the host can test it: the gate
+# used to only *build* the kernel, which left the pure logic in it (the
+# heap's accounting, the panel driver's register sequence, the reader's
+# numbers, the shape of the boot trace) with no way to be checked at all
+# (audit G-05). The binary below is the entry point and the boot path.
+[lib]
+name = "texet_kernel"
+path = "src/lib.rs"
+test = true
+bench = false
+
 [[bin]]
 name = "tb176fl-kernel"
 path = "src/main.rs"

@@ -538,7 +538,7 @@ node the kernel driver serves.
 | `crates/ram-fs` | the bounded, RAM-backed file store | host-tested |
 | `crates/reader-app` | the reader: the shelf, opening a book, paging, find, drawing | host-tested + QEMU smoke |
 | `firmware/drivers` | `Rk29Panel` — the real E-Ink register writes | QEMU smoke |
-| `firmware/kernel` | ARMv7 bare-metal kernel | QEMU smoke test |
+| `firmware/kernel` | ARMv7 bare-metal kernel — a **library** (the checkable parts) and a **binary** (the entry point) | host-tested + QEMU smoke test |
 | `apps/simulator-cli` | host reader + simulator | runs |
 
 The exact test count moves with the tree — `cargo test --workspace` is the

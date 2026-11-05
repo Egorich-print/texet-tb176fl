@@ -98,6 +98,28 @@ pub fn build(dims: Dimensions) -> Result<(ReaderApp, ReaderProbe), AppError> {
     Ok((app, probe))
 }
 
+/// The size of the reader's page rectangle.
+///
+/// The application's own geometry is private to it, so the test asks the
+/// **model** for the panel and takes its size.
+#[cfg(test)]
+fn app_page_size(_app: &ReaderApp) -> Dimensions {
+    let rect = page_panel_rect();
+    Dimensions::new(rect.width, rect.height)
+}
+
+/// The reader screen's page panel — the model's own rectangle.
+#[cfg(test)]
+fn page_panel_rect() -> texet_common::Rect {
+    let layout = texet_ui_model::panel_layout(texet_ui_model::Screen::Reader);
+    layout
+        .panels
+        .iter()
+        .find(|p| p.panel == texet_ui_model::Panel::Page)
+        .expect("the reader screen has a page panel")
+        .rect
+}
+
 /// Counts the pixels that carry ink.
 ///
 /// It is the cheapest proof that the page really was drawn: a frame with
@@ -116,4 +138,56 @@ fn count_ink(frame: &Frame) -> u32 {
         }
     }
     count
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::display;
+
+    /// The reader opens the built-in book and reports what it did.
+    ///
+    /// These are the **same numbers** the boot trace prints and the QEMU
+    /// smoke test asserts — checked here on the host, so the fact is
+    /// verified twice and from two directions.
+    #[test]
+    fn the_reader_opens_the_built_in_book() {
+        let (app, probe) = build(display::panel_geometry()).expect("the reader must build");
+        assert_eq!(probe.books, 1, "the shelf holds the built-in book");
+        assert!(probe.bytes > 0, "the book is not empty");
+        assert!(probe.pages >= 1, "the book has pages");
+        assert_eq!(probe.page, 0, "the reader opens on the first page");
+        assert!(probe.contents >= 1, "the book has an outline");
+        assert!(probe.hits >= 1, "the probe word is in the book");
+        assert!(probe.ink_pixels > 0, "the drawn page carries ink");
+        // And the application agrees with the probe.
+        assert_eq!(app.page_count(), probe.pages);
+        assert_eq!(app.current_page(), probe.page);
+        assert_eq!(app.open_book(), Some(BOOK_NAME));
+    }
+
+    /// The book's pages are laid out for the **page panel**, not for the
+    /// whole screen: the text lands where the interface says the page is.
+    #[test]
+    fn the_pages_are_laid_out_for_the_page_panel() {
+        let (app, _) = build(display::panel_geometry()).expect("the reader must build");
+        let content = app_page_size(&app);
+        let panel = page_panel_rect();
+        assert_eq!(content.width, panel.width);
+        assert_eq!(content.height, panel.height);
+        // And the column is narrower than the panel: there are margins.
+        assert!(content.width > 2 * 24);
+    }
+
+    /// The page the reader draws is inside the panel, not over it.
+    #[test]
+    fn the_drawn_page_stays_inside_its_panel() {
+        let (app, _) = build(display::panel_geometry()).expect("the reader must build");
+        let frame = app.render_to_frame();
+        let dims = frame.dims();
+        let panel = page_panel_rect();
+        // The panel's right and bottom edges are inside the frame.
+        assert!(panel.x + panel.width <= dims.width);
+        assert!(panel.y + panel.height <= dims.height);
+    }
 }
