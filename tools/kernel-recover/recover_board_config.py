@@ -36,6 +36,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import struct
 import sys
 from pathlib import Path
@@ -68,6 +69,22 @@ EXPECTED_GPIOS = {
     "GPIO_WIFI_POWER": 0xCA,
     "charge led": 0x81,
 }
+# The E-Ink lines the SoC's GPIO mux table offers, and the SMC function each
+# of them can carry instead. Both halves are checked: a pin that carries an
+# "ebc" function is part of the panel's wiring, and the "smc" name says what
+# the panel is actually wired to.
+EXPECTED_EBC_PINS = {
+    "gpio0b5": "ebcvcom",
+    "gpio0b7": "ebcgdoe",
+    "gpio0b6": "ebcsdshr",
+    "gpio0b4": "ebcborder1",
+    "gpio0b3": "ebcborder0",
+    "gpio0d0": "ebcsdoe",
+    "gpio0d1": "ebcgdclk",
+    "gpio0c0": "ebcgdsp",
+    "gpio0c1": "ebcgdr1",
+}
+EXPECTED_EBC_PIN_COUNT = 28
 
 
 # --- the four ARM instruction forms the board init uses -------------------
@@ -265,6 +282,31 @@ def read_client_record(kernel: bytes, name_va: int) -> dict | None:
     }
 
 
+GPIO_ENTRY = re.compile(rb"gpio([0-8])([a-d])([0-7])((?:_[a-z0-9]+)*)_name\x00")
+
+
+def parse_gpio_mux(kernel: bytes) -> list[dict]:
+    """The kernel's GPIO mux table: every pin and the functions it can carry.
+
+    Each entry is a single string — "gpio0b5_ebcvcom_smcblsn0_name" — so the
+    pin is the first token and the functions are the ones after it. The
+    entries with an "ebc" function are the E-Ink controller's own lines.
+    """
+    out = []
+    for m in GPIO_ENTRY.finditer(kernel):
+        port, bank, pin = int(m.group(1)), m.group(2).decode(), int(m.group(3))
+        functions = [f.decode() for f in m.group(4).split(b"_") if f]
+        out.append(
+            {
+                "pin": f"gpio{port}{bank}{pin}",
+                "port": port,
+                "index": (ord(bank) - ord("a")) * 8 + pin,
+                "functions": functions,
+            }
+        )
+    return out
+
+
 def enumerate_client_table(kernel: bytes, seed_offset: int, span: int = 8) -> list[dict]:
     """Every record of the I2C client table, registered or not.
 
@@ -360,6 +402,8 @@ def main() -> int:
         record["registered_at"] = pending["at"]
         clients.append(record)
     gpios = extract_gpios(kernel, start, end)
+    mux = parse_gpio_mux(kernel)
+    ebc_pins = [m for m in mux if any(f.startswith("ebc") for f in m["functions"])]
     table = []
     if clients:
         seed = min(c["record_offset"] for c in clients)
@@ -383,6 +427,19 @@ def main() -> int:
             continue
         if got["addr"] != want["addr"]:
             problems.append(f"{name}: address {got['addr']:#x}, expected {want['addr']:#x}")
+    mux_by_pin = {m["pin"]: m for m in mux}
+    for pin, want in EXPECTED_EBC_PINS.items():
+        got = mux_by_pin.get(pin)
+        if got is None:
+            problems.append(f"{pin}: not in the GPIO mux table")
+            continue
+        if want not in got["functions"]:
+            problems.append(f"{pin}: does not carry {want}")
+    if len(ebc_pins) != EXPECTED_EBC_PIN_COUNT:
+        problems.append(
+            f"the mux table has {len(ebc_pins)} E-Ink pins, expected "
+            f"{EXPECTED_EBC_PIN_COUNT}"
+        )
     for name, want in EXPECTED_GPIOS.items():
         got = next((g for g in gpios if g["name"] == name), None)
         if got is None:
@@ -412,6 +469,8 @@ def main() -> int:
         "i2c_clients": clients,
         "i2c_client_table": table,
         "gpios": gpios,
+        "ebc_pins": ebc_pins,
+        "gpio_mux_entries": len(mux),
     }
     (outdir / "board-config.json").write_text(json.dumps(facts, indent=2) + "\n")
 
@@ -434,6 +493,11 @@ def main() -> int:
                 f"  {t['name']:<14} addr {t['addr']:#04x}  flags {t['flags']:<2} "
                 f"record {t['record_offset']:#x}  ({where})"
             )
+    print(f"\nGPIO mux table: {len(mux)} pins")
+    print(f"E-Ink (ebc) pins: {len(ebc_pins)}")
+    for m in ebc_pins:
+        ebc = [f for f in m["functions"] if f.startswith("ebc")]
+        print(f"  {m['pin']:<8} {'/'.join(ebc):<28} (of {'/'.join(m['functions'])})")
     print("\nGPIOs the board init requests:")
     for g in gpios:
         print(f"  {g['gpio']:#04x} ({g['gpio']:<4}) {g['name']:<20} at {g['at']:#x}")

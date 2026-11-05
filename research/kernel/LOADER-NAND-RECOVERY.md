@@ -152,11 +152,26 @@ later is still tracked) finds exactly these controller registers:
 
 | offset | used for |
 |---|---|
-| `+0x000` | the **command byte** (bits 0-7); bits 8-15 are flags |
+| `+0x000` | a **multi-field control register**, not a command register: bits [7:0] carry a **one-hot chip select** (`1<<N`) or a generic control byte, bits [15:8] are a separate field (preserved across a low-byte write), bit 12 is a chip-type flag; bits 5, 9 and 13 are hardware status |
 | `+0x004` | the **FMWAIT / timing** register (`"AccessTime = %d ns , CycleTiming = %d ns FMWAIT @0x%x"`) |
-| `+0x008` | set to `1` when a command is issued |
-| `+0x00C` | the **status/flags** word: bit 0, bit 4 (the phase bit), `0x2000`, `0x40000` |
+| `+0x008` | set to `1` when a command is issued (and, on another path, a multi-bit configuration word) |
+| `+0x00C` | the **flags word the driver composes**: bit 0, bit 4 (set for `0x18`/`0x3C`, cleared for `0x10`/`0x28`), bit 13 (`0x2000`), bit 18 (`0x40000`) |
+| `+0x010` | a mode-3 parameter register (bit 2 is cleared) |
+| `+0x020` / `+0x0D0` | the **status registers the driver actually tests**: bit 0 = done, bit 4 = error, read as a pair |
+| `+0x130` / `+0x150` | the **address latches** — the row/column address, packed into two 16-bit words |
 | `+0x150` | written once during setup |
+| `+0x160` | read back for the retry counter (bits 19:16) when bit 13 is set |
+
+> **Correction (2026-11-05, later).** An earlier version of this section
+> called `+0x000` "the command byte" and said the driver "writes one byte
+> into `NANDC+0x00`". The disassembly quoted in §4.2 already showed the
+> opposite — `strb r0, [r1, #0x12]` writes the command into the **driver's
+> own structure**, not into the controller — and a second, independent pass
+> over both blobs (a complete inventory of every access to the 16 KiB
+> window) confirms it: **the command bytes never reach a controller
+> register at all**. What reaches `+0x000` is a chip-select mask; what
+> reaches `+0x00C` is a flags word the driver composes *from* the command
+> byte. The prose was wrong; the bytes quoted under it were right.
 
 The stores the pass finds, with the constants it can prove:
 
@@ -194,12 +209,19 @@ The stores the pass finds, with the constants it can prove:
 ```
 
 **Bit 4 of `NANDC+0x0C` is the phase bit**: it is *set* for the commands
-`0x18`/`0x3C` and *cleared* for `0x10`/`0x28`. The command byte itself is
-written into `NANDC+0x00`.
+`0x18`/`0x3C` and *cleared* for `0x10`/`0x28`.
 
-The driver also writes **`0xFF`** into `NANDC+0x00` during init — the NAND
-**RESET** command (the tool finds it by the constant-propagation pass, which
-reports it as the store at file `0x6150`):
+**The command byte never reaches the controller.** `strb r0, [r1, #0x12]`
+stores it in the *driver's* structure (`chip->cmd`), where two other pieces
+of code read it: the dispatch that picks the access time (§4.3) and the
+timing builder at `0x30C0`. The controller only ever sees the **flags word**
+at `+0x00C`, which the driver composes by setting and clearing bits
+*according to* the command byte — bit 13 (`0x2000`) for the column command
+`0x08`, bit 18 (`0x40000`) for `0x28`/`0x3C`, bit 4 for `0x18`/`0x3C`.
+
+The driver also writes **`0xFF`** into `NANDC+0x00` during init (the tool
+finds it by the constant-propagation pass, which reports it as the store at
+file `0x6150`):
 
 ```
 0x614c  mov  r1, #0xff
@@ -210,6 +232,13 @@ The same init also writes `0x0000` to `NANDC+0x00` (file `0x6138`) and
 `0x2000` (file `0x6264`) — the latter is a **capability probe**: the driver
 writes a test bit and reads it back (`tst r1, #0x2000`) to find out whether
 the controller supports it.
+
+**What `0xFF` is, is not settled.** It is *not* a NAND RESET command as far
+as the bytes go: the init writes `0x00` to `+0x000`, reads it back and
+expects `0` (`tst r1, #0xff`), then writes `0xFF` and reads it back
+expecting `0xFF` — a **write-then-read-back handshake** on a register whose
+low byte the driver also uses as a chip-select. What the controller does
+with the byte is the hardware's business; the loader does not say.
 
 ### 4.3 The command → access-time table (derived, not assumed)
 
@@ -278,8 +307,17 @@ The page-read path issues the pair **row address → column address**:
         ... write 4 bytes (column address) ...
 ```
 
-So the driver's **command set** is: *one byte, written into `NANDC+0x00`,*
-followed by the address bytes.
+So the driver's **command set** is: *a command byte, kept in the driver's
+own structure*, which selects an access time and a set of bits in the flags
+word the controller is handed.
+
+**The address does not go out as four bytes either.** The row/column address
+is packed into **two 16-bit latches**, `+0x130` and `+0x150` (the word is
+`flags | ((column & 0xff) << 1)`), and there is no byte-granular address
+write to any controller register in either blob. The complete copy of the
+driver in `FlashBoot` has the full path (`0x8570`, `0x85B0`, `0x85B4`);
+`rk29usbplug` carries a trimmed copy that only zeroes the two latches during
+init (`0x6198`, `0x619C`).
 
 ---
 

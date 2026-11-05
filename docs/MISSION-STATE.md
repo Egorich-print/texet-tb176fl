@@ -739,10 +739,21 @@ answered twice over USB — as a Rockchip LOADER (its own flash read out:
 `HARDWARE REQUIRED` is the *other* half of the list:
 
 * the **RK2906** peripheral base addresses — no driver can be written safely
-  against the RK2918 tree, which is the wrong die;
-* E-Ink controller type, register map, waveform/LUT format.
+  against the RK2918 tree, which is the wrong die. *Partly answered 2026-11-05
+  from the firmware itself*: the board's own I2C clients and GPIOs are read
+  out of the factory kernel (`E-169`, `E-172`), so the map no longer has to
+  come from the wrong die;
+* E-Ink controller type, register map, waveform/LUT format. *The controller is
+  the board's own **EBC** at `0x10114000`/IRQ 47, on a **16-bit SMC bus**
+  whose 28 pins the kernel's GPIO mux table names* (`E-172`) — the waveform
+  itself is still missing;
 * Panel refresh modes and their real timings.
 * Frontlight PWM channel, touch controller geometry, battery/charger detail.
+  *The **touch controller is a Cypress/Infineon InTouch (CYTOPS)** part at
+  `0x71` on I2C bus 1 (`E-170`), the **charger/PMIC is the ACT8931** and the
+  **panel's power/VCOM chain is the TPS65185** (`E-171`); the front light's
+  PWM channel and the touch panel's geometry are runtime properties and stay
+  `HARDWARE REQUIRED`*;
 * NAND size and the true size of the `user` partition.
 
 **Non-hardware blockers (resolvable in software).**

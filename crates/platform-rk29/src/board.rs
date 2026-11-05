@@ -134,8 +134,9 @@ pub const GPIO_REQUESTS: [GpioRequest; 2] = [GPIO_WIFI_POWER, GPIO_CHARGE_LED];
 /// The table gives every pin the *functions* it can carry. The E-Ink
 /// entries are the ones that matter here: the panel is not wired to a
 /// proprietary bus but to the SoC's **SMC (asynchronous memory) interface**
-/// — `smcaddr0..4`, `smcdata8..15`, `smcblsn0/1`, `smcwen`, `smcadvn` — with
-/// the EBC controller's own control lines multiplexed onto the same pins.
+/// — `smcaddr0..6`, `smcdata0..15`, `smcblsn0/1`, `smcwen`, `smcadvn`,
+/// `smcoen` — with the EBC controller's own control lines multiplexed onto
+/// the same pins. Twenty-eight pins carry an `ebc` function.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct EbcPin {
     /// The kernel's name for the pin, e.g. `"gpio0b5"`.
@@ -193,16 +194,57 @@ pub const EBC_PIN_SDCE: [EbcPin; 3] = [
     },
 ];
 
-/// The panel's border lines and the VCOM line, as the kernel names them.
-pub const EBC_PINS: [EbcPin; 7] = [
+/// The E-Ink controller's source-drive output enable — `gpio0d0`,
+/// `ebcsdoe` (the bus's address-valid line).
+pub const EBC_PIN_SDOE: EbcPin = EbcPin {
+    pin: "gpio0d0",
+    function: "ebcsdoe",
+};
+
+/// The E-Ink controller's gate-drive clock — `gpio0d1`, `ebcgdclk`.
+pub const EBC_PIN_GDCLK: EbcPin = EbcPin {
+    pin: "gpio0d1",
+    function: "ebcgdclk",
+};
+
+/// The E-Ink controller's source-drive output — `gpio0c0`, `ebcgdsp`.
+pub const EBC_PIN_GDSP: EbcPin = EbcPin {
+    pin: "gpio0c0",
+    function: "ebcgdsp",
+};
+
+/// The E-Ink controller's gate-drive line 1 — `gpio0c1`, `ebcgdr1`.
+pub const EBC_PIN_GDR1: EbcPin = EbcPin {
+    pin: "gpio0c1",
+    function: "ebcgdr1",
+};
+
+/// The panel's control lines, as the kernel names them.
+pub const EBC_PINS: [EbcPin; 11] = [
     EBC_PIN_VCOM,
     EBC_PIN_GDOE,
     EBC_PIN_SDSHR,
     EBC_PIN_BORDER1,
     EBC_PIN_BORDER0,
+    EBC_PIN_SDOE,
+    EBC_PIN_GDCLK,
+    EBC_PIN_GDSP,
+    EBC_PIN_GDR1,
     EBC_PIN_SDCE[0],
     EBC_PIN_SDCE[1],
 ];
+
+/// The width of the panel's data bus, in bits.
+///
+/// The mux table shows the SMC data lines `smcdata0..7` on `gpio5c0..5c7`
+/// and `smcdata8..15` on `gpio0c0..0c7` — sixteen lines in all.
+pub const EBC_DATA_BUS_BITS: u8 = 16;
+
+/// The width of the panel's address bus, in bits.
+///
+/// Seven address lines: `smcaddr0..3` on `gpio0b0..0b3`, `smcaddr4` on
+/// `gpio0d1`, `smcaddr5` on `gpio5d0` and `smcaddr6` on `gpio5d1`.
+pub const EBC_ADDRESS_BUS_BITS: u8 = 7;
 
 /// The touch controller's family, as the kernel names it.
 pub const TOUCH_DRIVER: &str = "cytts_touch";
@@ -270,11 +312,18 @@ mod tests {
     #[test]
     fn the_ebc_pins_are_distinct_and_named() {
         for (i, a) in EBC_PINS.iter().enumerate() {
-            assert!(a.pin.starts_with("gpio0b"));
+            assert!(a.pin.starts_with("gpio0"));
             assert!(a.function.starts_with("ebc"));
             for b in EBC_PINS.iter().skip(i + 1) {
                 assert_ne!(a.pin, b.pin);
+                assert_ne!(a.function, b.function);
             }
         }
+    }
+
+    #[test]
+    fn the_panel_bus_is_sixteen_bits_wide() {
+        assert_eq!(EBC_DATA_BUS_BITS, 16);
+        assert_eq!(EBC_ADDRESS_BUS_BITS, 7);
     }
 }

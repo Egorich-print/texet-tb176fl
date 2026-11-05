@@ -135,11 +135,23 @@ carry:
 Two things follow. First, the **console** is confirmed from the board's own
 table: `gpio2a5_uart1sout_name` and `gpio2a4_uart1sin_name` — UART1 TX/RX,
 exactly what the kernel command line says (`console=ttyS1,115200n8n`).
+
 Second, the **E-Ink panel is not on a proprietary bus**: it is on the SoC's
-**SMC (asynchronous memory) interface** — `smcaddr0..4`, `smcdata8..15`,
-`smcblsn0/1`, `smcwen`, `smcadvn` — with the EBC controller's control lines
-multiplexed onto the same pins (`ebcvcom`, `ebcgdoe`, `ebcsdshr`,
-`ebcborder0/1`, `ebcsdce0..2`, `ebcgdclk`, `ebcgdsp`, `ebcgdr1`).
+**SMC (asynchronous memory) interface**, and the table shows the whole of it.
+Twenty-eight pins carry an `ebc` function:
+
+| group | pins | functions |
+|---|---|---|
+| data, low half | `gpio5c0`…`gpio5c7` | `ebcsddo0`…`ebcsddo7` = `smcdata0`…`smcdata7` |
+| data, high half | `gpio0c0`…`gpio0c7` | `ebcgdsp`, `ebcgdr1`, `ebcsdce0`…`ebcsdce5` = `smcdata8`…`smcdata15` |
+| address | `gpio0b0`…`gpio0b3`, `gpio0d1`, `gpio5d0`, `gpio5d1` | `ebcsdce0/1/2`, `ebcborder0`, `ebcgdclk`, `ebcsdle`, `ebcsdclk` = `smcaddr0`…`smcaddr6` |
+| control | `gpio0d0`, `gpio0b4`…`gpio0b7` | `ebcsdoe` = `smcadvn`, `ebcborder1` = `smcwen`, `ebcvcom` = `smcblsn0`, `ebcsdshr` = `smcblsn1` + `hostint`, `ebcgdoe` = `smcoen` |
+
+So the panel is reached over a **16-bit asynchronous memory bus** — sixteen
+data lines, seven address lines, two chip selects, write enable, address
+valid and output enable — with the EBC controller's own control lines
+multiplexed onto it. The `hostdata0..15` and `hostint` aliases are the same
+pins seen from the SoC's side: the SoC is the *host* on this bus.
 
 ## 6. The GPIOs the board requests by name
 

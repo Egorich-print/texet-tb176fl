@@ -770,7 +770,7 @@ def arm_nand_facts(blob: bytes) -> dict:
             f"{off:#08x}" for off in range(0, len(blob) - 3, 4) if w32(off) == NANDC_BASE
         ],
         "controller_registers": [],
-        "reset_command": None,
+        "control_word_handshake": None,
         "dispatch_function": None,
         "command_bytes": [],
     }
@@ -795,8 +795,12 @@ def arm_nand_facts(blob: bytes) -> dict:
                 "text": txt,
             }
         )
-        if val == 0xFF and off == 0 and facts["reset_command"] is None:
-            facts["reset_command"] = {"value": "0xff", "at": f"{addr:#08x}"}
+        if val == 0xFF and off == 0 and facts["control_word_handshake"] is None:
+            # Not a "RESET command": the byte is written to the control
+            # register and read straight back (write 0x00 -> expect 0, write
+            # 0xFF -> expect 0xFF). What the controller *does* with it is
+            # the hardware's business; the bytes do not say more.
+            facts["control_word_handshake"] = {"value": "0xff", "at": f"{addr:#08x}"}
 
     dispatch = find_dispatch(blob, insns)
     if dispatch is None:
@@ -907,10 +911,11 @@ def main(argv: list[str]) -> int:
         print("\nNAND controller facts stated by the driver:")
         print(f"  window            : {nand['nandc_window'][0]}..{nand['nandc_window'][1]}")
         print(f"  base constant at  : {nand['nandc_base_constant_offsets']}")
-        if nand["reset_command"]:
+        if nand.get("control_word_handshake"):
             print(
-                f"  reset command     : {nand['reset_command']['value']} "
-                f"written to NANDC+0x0000 at {nand['reset_command']['at']}"
+                f"  control word      : {nand['control_word_handshake']['value']} "
+                f"written to NANDC+0x0000 at {nand['control_word_handshake']['at']} "
+                f"(read back right after - a handshake, not a command)"
             )
         print("  command bytes     :")
         for c in nand["command_bytes"]:
