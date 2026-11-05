@@ -320,14 +320,14 @@ pub extern "C" fn rust_boot_main() -> ! {
         let _ = write_hex(&mut w, panel.window_word);
         let _ = w.write_str("\n");
     }
-    boot.mark(
-        Milestone::InputProbe,
-        Some(if panel.sequence_ok && panel.image_address_ok {
-            "ebc-seq=factory"
-        } else {
-            "ebc-seq=MISMATCH"
-        }),
-    );
+    // The EBC sequence check belongs to the **display** milestone — it is
+    // the panel answering. It used to be reported under `InputProbe`, whose
+    // meaning is "the touch controller answered a probe", so the boot log
+    // claimed a touch probe that never happened.
+    //
+    // The touch controller has **not** answered: there is no touch driver
+    // (the controller's part number is `Q-006`), so the milestone says so.
+    boot.mark(Milestone::InputProbe, Some("skipped:no-touch-driver"));
     let _page = display::render_text_page(
         display::panel_geometry(),
         &["teXet TB-176FL", "bare-metal E-Ink reader"],

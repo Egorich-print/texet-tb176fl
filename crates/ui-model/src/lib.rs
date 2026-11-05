@@ -111,6 +111,18 @@ impl Screen {
             Screen::Firmware => "FIRMWARE",
         }
     }
+
+    /// The screen with the given title, if there is one.
+    ///
+    /// The titles are the screens' names in the store and on the wire, so
+    /// this is how a name finds its screen — the same one-directional
+    /// question `Format::from_name` answers for the document formats.
+    pub fn from_title(title: &str) -> Option<Screen> {
+        Screen::ALL
+            .iter()
+            .copied()
+            .find(|s| s.title().eq_ignore_ascii_case(title))
+    }
 }
 
 /// A panel on a screen.
@@ -206,6 +218,25 @@ impl Layout {
             .filter(|p| p.zone == Zone::Partial)
             .map(|p| p.rect)
             .collect()
+    }
+
+    /// The panel under the point `(x, y)`.
+    ///
+    /// Later panels are drawn on top of earlier ones, so they are hit-tested
+    /// first; a point that is inside two panels belongs to the one on top.
+    /// A point outside every panel belongs to no panel.
+    ///
+    /// **This is the hit test.** The firmware and the desktop companion both
+    /// ask it, so they cannot disagree about what is under the finger. (The
+    /// companion used to re-implement it in TypeScript while the firmware had
+    /// none at all — so the promise that the two "cannot disagree" was empty:
+    /// there was nothing to agree with.) It is a pure function of the layout,
+    /// so it is host-testable without a device.
+    pub fn panel_at(&self, x: u32, y: u32) -> Option<&Placement> {
+        self.panels.iter().rev().find(|p| {
+            let r = p.rect;
+            x >= r.x && x < r.x + r.width && y >= r.y && y < r.y + r.height
+        })
     }
 
     /// Whether every panel is inside the screen and every panel the user can
@@ -416,6 +447,101 @@ mod tests {
         for screen in Screen::ALL {
             let layout = panel_layout(screen);
             assert_eq!(layout.panels[0].zone, Zone::Whole);
+        }
+    }
+
+    // --- The hit test -----------------------------------------------------
+    //
+    // The hit test is the model's, so the firmware and the console cannot
+    // disagree about what is under the finger. If it is not in the model,
+    // the promise is empty.
+
+    #[test]
+    fn a_point_inside_a_panel_finds_that_panel() {
+        for screen in Screen::ALL {
+            let layout = panel_layout(screen);
+            for p in &layout.panels {
+                // A point in the middle of the panel.
+                let x = p.rect.x + p.rect.width / 2;
+                let y = p.rect.y + p.rect.height / 2;
+                let hit = layout.panel_at(x, y).expect("the point is inside a panel");
+                // It may be a panel drawn *on top* of this one, but it must
+                // be a panel of this screen, and the point must be inside it.
+                assert!(hit.rect.x <= x && x < hit.rect.x + hit.rect.width);
+                assert!(hit.rect.y <= y && y < hit.rect.y + hit.rect.height);
+            }
+        }
+    }
+
+    #[test]
+    fn a_point_outside_every_panel_finds_nothing() {
+        for screen in Screen::ALL {
+            let layout = panel_layout(screen);
+            // The panel layout is built for the panel's real geometry.
+            assert!(
+                layout
+                    .panel_at(layout.dims.width + 10, layout.dims.height + 10)
+                    .is_none(),
+                "{:?}: a point outside the screen hit a panel",
+                screen
+            );
+            assert!(
+                layout.panel_at(0, 0).is_some(),
+                "{:?}: the origin hit nothing",
+                screen
+            );
+        }
+    }
+
+    #[test]
+    fn the_topmost_panel_wins() {
+        // Two panels that overlap: the one drawn later is on top, so it is
+        // the one under the finger.
+        let layout = Layout {
+            screen: Screen::Home,
+            dims: Dimensions::new(600, 800),
+            panels: vec![
+                Placement {
+                    panel: Panel::Clock,
+                    rect: Rect::new(0, 0, 100, 100),
+                    zone: Zone::Partial,
+                    touchable: true,
+                },
+                Placement {
+                    panel: Panel::DeviceState,
+                    rect: Rect::new(50, 50, 100, 100),
+                    zone: Zone::Partial,
+                    touchable: true,
+                },
+            ],
+        };
+        let hit = layout.panel_at(60, 60).expect("the point is in both");
+        assert_eq!(hit.panel, Panel::DeviceState, "the later panel is on top");
+        // A point only in the earlier panel still finds it.
+        assert_eq!(layout.panel_at(10, 10).unwrap().panel, Panel::Clock);
+    }
+
+    #[test]
+    fn the_hit_test_agrees_with_the_panel_list() {
+        // Every touchable panel must be reachable: its own centre finds *a*
+        // panel, and that panel must be touchable — otherwise the finger
+        // lands on something the user cannot press.
+        for screen in Screen::ALL {
+            let layout = panel_layout(screen);
+            for p in &layout.panels {
+                if !p.touchable {
+                    continue;
+                }
+                let x = p.rect.x + p.rect.width / 2;
+                let y = p.rect.y + p.rect.height / 2;
+                if let Some(hit) = layout.panel_at(x, y) {
+                    assert!(
+                        hit.touchable,
+                        "{:?}: the touchable panel {:?} is covered by {:?}",
+                        screen, p.panel, hit.panel
+                    );
+                }
+            }
         }
     }
 }

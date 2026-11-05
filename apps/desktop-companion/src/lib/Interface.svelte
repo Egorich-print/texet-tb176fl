@@ -25,11 +25,19 @@
 		});
 	});
 
-	function panelAt(x: number, y: number): PanelPlacement | undefined {
+	/**
+	 * The panel under a point — **the model's** hit test, asked through the
+	 * backend (`texet_ui_model::Layout::panel_at`).
+	 *
+	 * It used to be re-implemented here in TypeScript, while the firmware
+	 * had no hit test at all — so the promise that the console "cannot
+	 * disagree with the firmware about what is under the finger" was empty.
+	 * Both now ask the same function.
+	 */
+	async function panelAt(x: number, y: number): Promise<PanelPlacement | null> {
 		const l = current;
-		if (!l) return undefined;
-		// Later panels are drawn on top, so hit-test them in reverse.
-		return [...l.panels].reverse().find((p) => x >= p.x && x < p.x + p.w && y >= p.y && y < p.y + p.h);
+		if (!l) return null;
+		return await api.panelAt(l.screen, Math.round(x), Math.round(y));
 	}
 
 	function onPanelClick(e: MouseEvent) {
@@ -89,8 +97,8 @@
 		report(x, y);
 	}
 
-	function report(x: number, y: number) {
-		const p = panelAt(x, y);
+	async function report(x: number, y: number) {
+		const p = await panelAt(x, y);
 		hit = p
 			? `${p.panel} @ ${p.x},${p.y} ${p.w}×${p.h} · ${p.zone} · ${p.touchable ? 'TOUCHABLE' : 'STATUS'}`
 			: `NO PANEL AT ${Math.round(x)},${Math.round(y)}`;

@@ -327,6 +327,10 @@ import MOCK_LAYOUT from './ui-layout.mock.json';
 export const api = {
 	listFixtures: () => invoke<FixtureSummary[]>('list_fixtures', {}, () => MOCK_FIXTURES),
 
+	/** The panel under a point — the **model's** hit test, not a second one. */
+	panelAt: (screen: string, x: number, y: number) =>
+		invoke<PanelPlacement | null>('panel_at', { screen, x, y }, () => null),
+
 	searchDocument: (path: string, format: string, needle: string) =>
 		invoke<SearchMatchSummary[]>(
 			'search_document',

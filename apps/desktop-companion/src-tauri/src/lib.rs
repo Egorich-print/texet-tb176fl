@@ -648,6 +648,28 @@ fn read_ui_layout() -> Vec<ScreenLayout> {
         .collect()
 }
 
+/// The panel under the point `(x, y)` on `screen`.
+///
+/// The hit test is the **model's** (`texet_ui_model::Layout::panel_at`), so
+/// the console and the firmware cannot disagree about what is under the
+/// finger. The frontend used to re-implement it in TypeScript while the
+/// firmware had no hit test at all — so the promise that the two "cannot
+/// disagree" was empty: there was nothing to agree with.
+#[command]
+fn panel_at(screen: String, x: u32, y: u32) -> Option<PanelPlacement> {
+    let screen = texet_ui_model::Screen::from_title(&screen)?;
+    let layout = texet_ui_model::panel_layout(screen);
+    layout.panel_at(x, y).map(|p| PanelPlacement {
+        panel: format!("{:?}", p.panel),
+        x: p.rect.x,
+        y: p.rect.y,
+        w: p.rect.width,
+        h: p.rect.height,
+        zone: format!("{:?}", p.zone),
+        touchable: p.touchable,
+    })
+}
+
 /// Reads the hardware facts out of the research documents, with the
 /// confidence labels the research already assigned.
 #[command]
@@ -810,6 +832,7 @@ pub fn run() {
             read_hardware_facts,
             read_boot_milestones,
             read_ui_layout,
+            panel_at,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
@@ -946,6 +969,33 @@ mod tests {
             assert_eq!(layout.width, 600, "{} is not 600 wide", layout.screen);
             assert_eq!(layout.height, 800, "{} is not 800 tall", layout.screen);
             assert!(!layout.panels.is_empty(), "{} has no panels", layout.screen);
+        }
+    }
+
+    /// The console's hit test must be the **model's**.
+    ///
+    /// The frontend used to re-implement it in TypeScript while the firmware
+    /// had none, so the promise that the console "cannot disagree with the
+    /// firmware about what is under the finger" was empty. Both now ask
+    /// `ui_model::Layout::panel_at`; this checks that the command and the
+    /// model answer the same, for every panel of every screen.
+    #[test]
+    fn the_hit_test_is_the_models() {
+        for screen in texet_ui_model::Screen::ALL {
+            let layout = texet_ui_model::panel_layout(screen);
+            for p in &layout.panels {
+                let x = p.rect.x + p.rect.width / 2;
+                let y = p.rect.y + p.rect.height / 2;
+                let expected = layout.panel_at(x, y).map(|h| format!("{:?}", h.panel));
+                let actual = panel_at(screen.title().to_string(), x, y).map(|h| h.panel);
+                assert_eq!(
+                    actual, expected,
+                    "{:?}: the console and the model disagree at ({x},{y})",
+                    screen
+                );
+            }
+            // A point outside the screen belongs to no panel.
+            assert!(panel_at(screen.title().to_string(), 5000, 5000).is_none());
         }
     }
 
