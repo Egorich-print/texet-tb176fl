@@ -12,9 +12,9 @@
 //! refresh policy can be tuned and regression-tested.
 //!
 //! Usage:
-//!   tb176fl-sim <file> [--format txt|md|json] [--page N] [--pgm out.pgm]
-//!               [--ascii] [--scale N] [--width W] [--height H]
-//!               [--intent fast|interactive|quality|full]
+//!   tb176fl-sim <file> [--format txt|md|json|csv|epub|fb2|png] [--page N]
+//!               [--pgm out.pgm] [--ascii] [--scale N] [--width W] [--height H]
+//!               [--intent fast|interactive|quality|full] [--search TEXT]
 //!
 //! Exit codes: 0 = ok, 1 = usage error, 2 = input error.
 
