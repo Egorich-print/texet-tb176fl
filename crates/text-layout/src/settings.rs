@@ -143,9 +143,11 @@ mod tests {
     use super::*;
     use alloc::vec::Vec;
 
-    /// The face is thirteen pixels tall at scale 1 — the number the tests
-    /// use for the line heights.
-    const GLYPH_HEIGHT: u32 = 13;
+    /// The face's height at scale 1 — the rasteriser's `font::GLYPH_HEIGHT`.
+    /// This crate cannot depend on the rasteriser, so the number is a
+    /// stand-in; what the tests below check is the *relation* between the
+    /// line heights and the text size, which holds for any height.
+    const GLYPH_HEIGHT: u32 = 15;
 
     #[test]
     fn a_line_is_always_taller_than_the_glyphs_it_holds() {

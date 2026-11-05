@@ -10,9 +10,12 @@ the honest boundary between what has been built and what has been *proven*.
 The teXet TB-176FL has **not executed any of our code**. The device itself *was*
 inspected — the owner disassembled it on 2026-11-03 and the teardown photographs
 settled the SoC, NAND, DRAM size, Wi-Fi part and board identity
-(`research/device/TEARDOWN-EVIDENCE.md`) — but it exposes no data service on the
-LAN (no open TCP ports, ADB refused) and macOS has no Rockchip USB driver, so
-nothing has been deployed to it. Consequently:
+(`research/device/TEARDOWN-EVIDENCE.md`) — and it has since answered over USB
+twice: as a Rockchip **LOADER** device, from which its own flash was read
+(`rkflashtool`), and as a **recovery adbd**, which opens a ~10–20 second shell
+window (`scripts/adb-snapshot.py`). macOS has no Rockchip USB driver, so
+nothing has been *deployed* to it, and the mission forbids writing to the
+flash. Consequently:
 
 | Claim | Actual status |
 |---|---|
@@ -24,6 +27,12 @@ nothing has been deployed to it. Consequently:
 
 `qemu-verified` and `hardware-required` are used consistently throughout the
 repository to keep this distinction visible.
+
+**What the device *has* answered.** The LOADER route reads the device's own
+NAND: the partition table, the parameter block and the kernel came out of it
+(`E-144`…`E-147`, `E-150`). The adb route reads `/proc` — the peripheral map,
+the command line, the input devices and the power supply — but only in a
+window that lasts ten to twenty seconds and only after a power cycle.
 
 ---
 
@@ -77,8 +86,16 @@ dispatch, the waveform container (per-mode temperature tables, records,
 * the **timings** of the 13 refresh modes — their *names* are now known
   (`EPD_AUTO` … `EPD_A2`, `CORROBORATED` by Rockchip's public `ebc-dev` ABI,
   `E-097`), but the names were not read off this device;
-* the waveform *contents* (needs a device dump of `0x6BE00000`);
-* the vendor `zip` record compression (needed to reconstruct waveforms);
+* whether the *device's own* waveform is the OEM `waveform.rkf`. That file
+  was re-fetched, **passes the factory kernel's own validation** (magic
+  `rkf:v` at `+8`, the `Einks` tag at `+0x1C`, and the trailing CRC-32
+  computed with the kernel's own algorithm), and **all 70 of its records
+  decode** — but it is not on the device: the waveform container is in
+  **neither** the device's 4 GB of NAND (`E-150`) **nor** the update package,
+  so it must live on a **SPI NOR flash on the panel module**;
+* the vendor `zip` record compression — **recovered**: the codec is fully
+  specified and implemented in `crates/platform-rk29/src/lutcodec.rs`, pinned
+  against Python reference vectors;
 * the exact userspace call sites of `requestEpdMode`.
 
 The refresh *scheduler* in `crates/eink-core` uses the generic vocabulary of
@@ -95,11 +112,17 @@ phase-count curve, `residue = floor + span / phases`, derived from the
 recovered waveform structure (phases × 16 grey levels) and calibrated on
 the two points the old hand-tuned model carried. It exists so the scheduler
 can be exercised — ghosting accumulates, a full refresh clears it — and it
-is **not** a physical simulation; per-mode phase counts remain
-`BLOCKED_HARDWARE`. Its timings
+is **not** a physical simulation. Its timings
 (`full_refresh_ms = 1200`, `partial_refresh_ms = 180`, `fast_refresh_ms = 90`)
 are placeholders with the right order of magnitude for this panel class, not
 measurements. Do not quote them as panel characteristics.
+
+*Updated 2026-11-04:* the **per-mode phase counts are no longer
+`BLOCKED_HARDWARE`** — they were read out of the recovered OEM waveform
+blob, which decodes completely: path 1 runs 101…75 phases, paths 2 and 3
+119…51, path 4 49…18, the default path 22…10. What is still a placeholder
+is the *duration* of a phase: the counts are real, the milliseconds are
+not.
 
 ---
 
@@ -112,7 +135,9 @@ measurements. Do not quote them as panel characteristics.
 | JSON | Working — a minimal parser with an explicit nesting limit; the block mapping is simple and documented |
 | EPUB | **Working (2026-10-31)** — a bounded pipeline in `crates/document-formats/src/epub/`: ZIP reader (stored + raw-DEFLATE, pinned against zlib reference vectors), minimal XML pull-parser, OPF (title/creator/language/manifest/spine) and an XHTML subset (headings, paragraphs, lists, quotes, em/strong/code, img/hr) → DocumentIR. Not supported: DRM, CSS, images rendering, NCX/nav page lists, exotic XHTML. Verified against a real deflate-compressed fixture. |
 | FB2 | **Working** — an XML parser with `windows-1251` decoding, nested sections and the paragraph/emphasis model → DocumentIR. Not supported: binary attachments, exotic entities. |
-| PDF, HTML, RTF, DOC, DOCX, ODT, CSV, XLS, XLSX | Not implemented. The IR and renderer interfaces exist for them; the parsers do not. |
+| CSV | **Working** — RFC 4180, bounded, in the adversarial suite; the first format to use the real table layout. |
+| PNG | **Working** — all colour types → the panel's 4 bpp grey, alpha over the white paper; Adam7 is refused with a clear error; reuses the EPUB inflate. |
+| PDF, HTML, RTF, DOC, DOCX, ODT, XLS, XLSX | Not implemented. The IR and renderer interfaces exist for them; the parsers do not. |
 
 Fixed-layout formats (PDF) are deliberately *not* routed through the reflowable
 DocumentIR — see ADR 0003. Their renderer does not exist yet.
@@ -121,15 +146,24 @@ DocumentIR — see ADR 0003. Their renderer does not exist yet.
 
 ## 6. Typography
 
-The only font is a 3×5 bitmap font written for the preview
-(`apps/simulator-cli/src/font.rs`). It exists to prove the pipeline, not to
-be readable at length. A real reader needs an embedded subset of a proper
-typeface plus a shaping story, and the metrics have to come from the same
-font the rasteriser uses — the paginator's `TextMeasurer` interface already
-anticipates that.
+The face is a **bitmap subset of DejaVu Sans Mono 12 px**, renamed "Texet
+Mono" (`docs/THIRD-PARTY-LICENSES.md`), covering ASCII, Latin-1 and
+**Cyrillic**. It replaced a Menlo-based ASCII-only face that drew every
+Russian letter as a box — on a reader whose formats, search and encodings
+are all Cyrillic-aware.
 
-Pagination currently uses a fixed-advance measurer in the CLI, so line breaks
-in the preview are approximate.
+What is still missing:
+
+* **It is a bitmap at one size.** The text size is therefore an *integer
+  scale* of the face (1×, 2×, 3×, 4×), not a smooth slider: there is no
+  glyph between the steps. A real device would want either several rasterised
+  sizes or a scalable face.
+* **No shaping and no kerning**, so Latin, Cyrillic and mixed-script text
+  all use the same naive advance. Nothing in the pipeline needs more yet.
+* **No hinting**, so the small sizes are not optically optimised.
+
+The rasteriser is the seam where a scalable face would go: a `TextMeasurer`
+and a glyph source are the only two things that would change.
 
 ---
 
@@ -157,7 +191,13 @@ in the preview are approximate.
   only.
 * The full-screen frame at 4 bits per pixel is 240 KiB, which exceeds the
   per-message payload budget, so frames must be **tiled**. The tiling helper
-  exists and is tested; the sender does not exist yet.
+  exists and is tested, and the **sender exists too** — `crates/remote-render`
+  tiles a frame to the device's own budget and pushes the rectangles as
+  rectangle updates over a `NetworkDevice`, and the receiver parses them off
+  the wire and assembles them back into a frame. The round trip is
+  byte-identical. What does **not** exist is a **real network device**: the
+  loopback's 2 KiB frame limit was the binding constraint in the tests, so the
+  tiling budget has never been checked against the actual link.
 
 ---
 

@@ -7,10 +7,12 @@
 //!
 //! # Status
 //!
-//! `host-tested`. The font is a 3x5 bitmap face written for the preview
-//! (see [`font`]); it is not a typeface for reading. The rasteriser is the
-//! seam where a real embedded font would go: a `TextMeasurer` and a glyph
-//! source are the only two things that would change.
+//! `host-tested`. The font is a compact bitmap face — a subset of DejaVu Sans
+//! Mono covering ASCII, Latin-1 and **Cyrillic** (see [`font`]). It is
+//! readable, but it is a bitmap at one size, so the text size is an integer
+//! scale of it. The rasteriser is the seam where a scalable or hinted face
+//! would go: a `TextMeasurer` and a glyph source are the only two things that
+//! would change.
 
 #![cfg_attr(not(feature = "std"), no_std)]
 #![forbid(unsafe_code)]

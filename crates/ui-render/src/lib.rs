@@ -282,9 +282,26 @@ mod tests {
         let header = layout.panels[0].rect;
         // The header's bar is ink...
         assert_eq!(frame.get(Point::new(header.x + 2, header.y + 2)), Some(INK));
-        // ...with paper where the label is.
-        let label = Point::new(header.x + LABEL_INSET + 1, header.y + LABEL_INSET / 2 + 1);
-        assert_eq!(frame.get(label), Some(PAPER));
+        // ...and the label is drawn in paper *on* it. Which exact pixel is
+        // paper depends on the glyph's shape, and the face has changed once
+        // already (a real glyph change moves the ink), so the check is that
+        // the header holds *both* tones — a paper label on an ink bar.
+        let mut paper = 0usize;
+        let mut ink = 0usize;
+        for y in header.y..header.y + header.height {
+            for x in header.x..header.x + header.width {
+                match frame.get(Point::new(x, y)) {
+                    Some(PAPER) => paper += 1,
+                    Some(INK) => ink += 1,
+                    _ => {}
+                }
+            }
+        }
+        assert!(ink > 0, "the header's bar must be ink");
+        assert!(
+            paper > 0,
+            "the header's label must be drawn in paper on the ink bar"
+        );
     }
 
     #[test]

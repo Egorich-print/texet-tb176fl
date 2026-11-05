@@ -633,8 +633,12 @@ appears:
 * ~~EPUB parsing is stubbed~~ — **resolved 2026-10-31**: ZIP + inflate + OPF +
   XHTML → DocumentIR in `crates/document-formats/src/epub/`.
 * The `rk2918` feature compiles but is off by default.
-* No font beyond the 3×5 preview font; a real typeface is needed for a
-  readable reader.
+* ~~No font beyond the 3×5 preview font~~ — **resolved 2026-11-05**: the face
+  is a bitmap subset of DejaVu Sans Mono covering ASCII, Latin-1 and
+  **Cyrillic**, renamed "Texet Mono"
+  (`docs/THIRD-PARTY-LICENSES.md`). The corpus pins a Russian page as
+  pixels. What is still missing is a *scalable* face: the text size is an
+  integer scale of a bitmap, so the sizes are steps rather than a slider.
 
 ---
 

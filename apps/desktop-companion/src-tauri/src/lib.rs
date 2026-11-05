@@ -241,16 +241,23 @@ fn load_document_file(path: &str, format: &str) -> Result<Document, String> {
     parse(&bytes, fmt).map_err(|e| format!("parse failed: {e}"))
 }
 
-/// The preview font metrics: a fixed advance, derived from the bitmap font.
+/// The preview's text metrics: the rasteriser's own per-glyph advances.
 ///
 /// The size the layout asks about is the **pixel scale** of that text, so
 /// the advance is scaled by it — otherwise a heading would be measured at
 /// the body's width and drawn at twice the size.
+///
+/// The advances must be the *real* per-glyph ones. A fixed advance per
+/// character (the widest glyph plus a gap) over-measures every narrow
+/// letter and under-measures every wide one, so the preview paginates
+/// differently from the firmware — the preview would show a page break the
+/// device never makes. The rasteriser draws each glyph at its own advance,
+/// so the measurer has to use the same table.
 struct PreviewMeasurer;
 
 impl TextMeasurer for PreviewMeasurer {
     fn measure(&self, text: &str, size_pt: u16) -> u32 {
-        text.chars().count() as u32 * texet_eink_raster::font::ADVANCE * size_pt.max(1) as u32
+        texet_eink_raster::font::text_width(text, size_pt.max(1) as u32)
     }
 }
 

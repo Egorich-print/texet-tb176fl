@@ -11,6 +11,9 @@
 //! | `table` | a table — the layout engine's row breaking |
 //! | `markdown` | the Markdown parser's output, rendered |
 //! | `json` | the JSON parser's output, rendered |
+//! | `csv` | a CSV file, through the CSV parser and the table layout |
+//! | `picture` | a PNG, decoded into the panel's own grey |
+//! | `russian` | a Russian page — the face's Cyrillic coverage, pinned |
 //! | `ui-home` | the interface's home screen, at the panel's real geometry |
 //! | `ui-settings` | another screen, so the layout rules are pinned too |
 //! | `partial-update` | the panel's state after a partial refresh |
@@ -204,6 +207,37 @@ fn golden_picture() {
     frame.fill(Gray::WHITE);
     let _glyphs = draw_page(&mut frame, &pages[0]);
     check_golden("picture", &frame_to_pgm(&frame), dims.width, dims.height);
+}
+
+/// A Russian page — the corpus's proof that the face draws Cyrillic.
+///
+/// The reader is a Russian-market device: the FB2 decoder reads `windows-1251`,
+/// the search is Cyrillic-aware, and the text and Markdown readers take
+/// UTF-8. A golden frame of Russian text makes "the reader can read Russian"
+/// a pinned fact rather than a claim — and a face that lost its Cyrillic
+/// coverage would change every pixel of it.
+#[test]
+fn golden_russian() {
+    let mut document = Document::new();
+    document.blocks.push(Block::Heading {
+        level: 1,
+        spans: vec![Span::plain("Привет, мир")],
+    });
+    document.blocks.push(Block::Paragraph {
+        spans: vec![Span::plain(
+            "Электронная книга teXet TB-176FL: экран 600×800, четыре бита на пиксель.",
+        )],
+    });
+    document.blocks.push(Block::Paragraph {
+        spans: vec![Span::plain("Ёжик в тумане — ёжик, «ёлка», 1 234 567.")],
+    });
+    let frame = render(document, Dimensions::new(480, 220));
+    check_golden(
+        "russian",
+        &frame_to_pgm(&frame),
+        frame.dims().width,
+        frame.dims().height,
+    );
 }
 
 #[test]
