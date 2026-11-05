@@ -52,9 +52,9 @@ def dis(start_va, length):
                 if s: ann.append(f"-> {s}")
             except ValueError:
                 pass
-        m = re.match(r"(\w+), \[pc, #(-?\d+)\]", insn.op_str)
+        m = re.match(r"(\w+), \[pc, #(0x[0-9a-fA-F]+|-?\d+)\]", insn.op_str)
         if m and insn.mnemonic.startswith("ldr"):
-            imm = int(m.group(2))
+            imm = int(m.group(2), 0)
             pool = (insn.address + 8 + imm) & ~3
             v = word(pool)
             if v is not None:

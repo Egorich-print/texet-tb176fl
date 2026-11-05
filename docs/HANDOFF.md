@@ -168,6 +168,13 @@ tools/{stream-bench,media-bench}/ reproducible benchmarks
 · `docs/audit/AUDIT-001.md` · `docs/reports/MISSION-REPORT-001.md`
 · `research/EVIDENCE-INDEX.md` · `research/{hardware,boot,eink,media,browser,network,goose,references,rk29-reference}/`
 
+The **factory kernel** (the board's own Linux, recovered from the update
+package) is the single richest source of board facts: the symbol table, the
+peripheral map, the NAND driver's tables and the waveform container all come
+from it. Re-derive it with
+`tools/kernel-recover/recover_factory_kernel.py` (self-validating, 0.6 s over
+the 162 MB package) and read `research/kernel/FACTORY-KERNEL-RECOVERY.md`.
+
 ### Verified state
 
 | Gate | Result |

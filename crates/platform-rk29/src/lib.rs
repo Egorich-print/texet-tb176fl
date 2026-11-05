@@ -31,6 +31,10 @@
 //!   the [`ebc::EbcHal`] seam.
 //! * [`waveform`] — the waveform-container parser (structure only; the
 //!   vendor record compression is an explicit open item).
+//! * [`nand`] — the verified NAND facts of this board: the controller's
+//!   window, the pins, and the flash table the factory driver matches a chip
+//!   against. Facts only; the controller's command set is still unverified
+//!   and therefore absent.
 //! * [`mmio`] — the single module allowed to touch raw pointers.
 //! * [`backend`] — simulator and MMIO implementations of [`ebc::EbcHal`].
 
@@ -49,5 +53,6 @@ pub mod ebc;
 pub mod lutcodec;
 pub mod mmio;
 pub mod mode;
+pub mod nand;
 pub mod regs;
 pub mod waveform;

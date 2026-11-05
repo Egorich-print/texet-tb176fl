@@ -16,7 +16,40 @@ here **without re-running any research**.
 
 ---
 
-## 0. Where the project stands (2026-11-04)
+## 0. Where the project stands (2026-11-05)
+
+> ### ✅ 2026-11-05 — the factory kernel, recovered a second time — and the NAND controller, finally from *this* board
+>
+> The update package carries the board's own Linux kernel; it was already
+> carved and symbol-accurate (`E-070`, `E-071`, `E-144`), but the **NAND
+> controller** was still described from the *public* RK29 SDK tree and the
+> driver's own tables had never been read. A second pass re-derived the kernel
+> by a **different, self-validating** method — the file↔VA constant is fixed by
+> 64 independent `__kstrtab_*` strings that all agree on it, confirmed from the
+> other end by ARM's `__error` trap decoding as a branch-to-self, and the
+> candidate is chosen by the banner landing exactly on `linux_banner` — and
+> reproduced the **canonical** artefact (SHA-256 `8d4c01a8…74b5c`, two
+> byte-identical copies) in **0.6 s** over the 162 MB package, without needing
+> the `ANDROID!` headers.
+>
+> Three things came out of it that nobody had read:
+>
+> 1. **the board's own peripheral map** — seven memory windows and seventeen
+>    IRQs, named by the kernel: `lcdc reg` `0x1010C000`/IRQ 45,
+>    **`ebc reg` `0x10114000`/IRQ 47**, `gpu_base` `0x10120000`/`gpu_irq` 41,
+>    and an unnamed **16 KiB window at `0x10500000`** — the **NAND
+>    controller**, the same address and size the public SDK gives for
+>    `RK29_NANDC_PHYS`;
+> 2. **the NAND driver's own flash table** — 44 entries (16 MiB…2 GiB, 1.8 V /
+>    3.3 V, 8-/16-bit) and the manufacturer table with **`0x2C` = Micron** and
+>    the device id **`0xDA`** of the fitted part's family; and
+> 3. the driver announcing itself: **`rknand_base.c version: 4.40 20120824`**.
+>
+> The waveform container was re-derived from the disassembly independently and
+> matches the project's own parser; the container is still **not** in the
+> factory package (`Einks` occurs nowhere in the 162 MB image), so the SPI
+> flash on the unopened panel module remains the only candidate.
+> Details: `research/kernel/FACTORY-KERNEL-RECOVERY.md`; evidence `E-159`…`E-162`.
 
 > ### ✅ 2026-11-04 — the bare-metal kernel boots end to end
 >
