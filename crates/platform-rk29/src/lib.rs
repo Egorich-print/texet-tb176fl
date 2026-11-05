@@ -40,6 +40,10 @@
 //!   requests by name, the touch controller's family and the E-Ink
 //!   controller's control pins. The RK29 SDK has no device tree, so all of
 //!   it is compiled into the kernel.
+//! * [`touch`] — the touch controller's **wire protocol**, as the factory
+//!   driver speaks it: the two I²C transfers, the 13-byte report page, the
+//!   scaling, and the quarter turn between the controller's landscape space
+//!   and the portrait panel.
 //! * [`mmio`] — the single module allowed to touch raw pointers.
 //! * [`backend`] — simulator and MMIO implementations of [`ebc::EbcHal`].
 
@@ -61,4 +65,5 @@ pub mod mmio;
 pub mod mode;
 pub mod nand;
 pub mod regs;
+pub mod touch;
 pub mod waveform;
