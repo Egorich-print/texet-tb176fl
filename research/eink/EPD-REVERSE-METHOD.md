@@ -35,11 +35,29 @@ you expect.
 
 Factory loader blobs (471/472/FlashData/FlashBoot) are RC4-encrypted: strings
 come out empty while the SDK equivalents are readable. The key is the
-Rockchip constant in `rkdeveloptool crc.cpp P_RC4` (16 bytes); apply
-whole-blob for the 471 entry, **per-512-byte-sector** (re-key each sector) for
-loader entries — confirmed empirically by which variant produces valid ARM
-code (`push {...}` prologues) and readable strings. This is RK-tooling
-folklore made concrete; always verify by output quality, never by assumption.
+Rockchip constant in `rkdeveloptool crc.cpp P_RC4` (16 bytes).
+
+**The variant is per entry, not per class** (measured 2026-11-05, `E-163`):
+
+| entry | variant |
+|---|---|
+| 471 `RK29XX_DDR_USB_V2.0` | whole-blob |
+| 472 `rk29usbplug` | **whole-blob** |
+| `FlashData` | per-512-byte-sector (re-key each sector) |
+| `FlashBoot` | per-512-byte-sector |
+
+**How to tell, and why the obvious test lies.** A whole-blob decryption of a
+per-sector blob yields *no* recognisable strings — but its printable-byte
+ratio still looks healthy (random bytes are ~37 % printable), so "is it
+printable?" is not a test. The reverse trap is worse: a per-sector decryption
+of a whole-blob blob gets the **first sector right**, so "the head looks like
+code" is not a test either. The only reliable signal is the count of
+*recognisable Rockchip SDK strings* (anchors), which is what
+`tools/kernel-recover/recover_loader.py` uses; it refuses to continue unless
+every anchor of the entry appears.
+
+This is RK-tooling folklore made concrete; always verify by output quality,
+never by assumption.
 
 ### Step 3 — Carve the kernels from the Android boot images
 

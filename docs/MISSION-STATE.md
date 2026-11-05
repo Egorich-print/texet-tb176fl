@@ -18,6 +18,38 @@ here **without re-running any research**.
 
 ## 0. Where the project stands (2026-11-05)
 
+> ### ✅ 2026-11-05 (later) — the loader, decrypted — and the NAND *command set*, read
+>
+> The command set was the one part of `Q-002` that the factory **kernel**
+> could not give: that layer sits behind the driver's function-pointer table
+> and its symbols are not exported. It is, however, plainly present in the
+> **Rockchip USB loader**, which must initialise the NAND itself before it can
+> boot Linux. The loader lives in the RKFW package's BOOT section, RC4-encrypted
+> with Rockchip's constant key.
+>
+> * The **variant is per entry** — `rk29usbplug` decrypts *whole-blob*,
+>   `FlashData`/`FlashBoot` decrypt *per 512-byte sector* — so the old blanket
+>   rule was half wrong (`E-163`). The tool decides by counting *recognisable*
+>   SDK strings, because the printable-ratio test lies.
+> * `rk29usbplug` turns out to be **Rockchip's per-vendor flash chip driver**
+>   — with **Micron**, Samsung, Toshiba and Hynix branches. Micron is the
+>   fitted part, so the branch this board uses is there (`E-164`).
+> * The controller window **`0x10500000`–`0x10503FFF`** is now confirmed by
+>   **two independent binaries** — the kernel's resource list *and* the
+>   loader's own literal (`E-165`).
+> * The **command set is read**: the driver writes one byte into `NANDC+0x00`
+>   (plus the registers `+0x004` FMWAIT, `+0x008` issue, `+0x0C` status with
+>   its **phase bit**), issues **RESET `0xFF`**, and uses the bytes
+>   `0x00`/`0x08`/`0x0E`/`0x10`/`0x18`/`0x28`/`0x3C` — each with the
+>   access-time constant the driver pairs it with (1028–1133 ns). The table is
+>   *derived* by running the dispatch function, not assumed (`E-166`).
+> * What is **not** said: these are the **controller's** codes, not raw NAND
+>   opcodes, and the Micron read-retry path is located but not yet read
+>   (`E-167`, `E-168`).
+>
+> Tool: `tools/kernel-recover/recover_loader.py` (0.24 s over the 162 MB
+> package). Report: `research/kernel/LOADER-NAND-RECOVERY.md`.
+
 > ### ✅ 2026-11-05 — the factory kernel, recovered a second time — and the NAND controller, finally from *this* board
 >
 > The update package carries the board's own Linux kernel; it was already

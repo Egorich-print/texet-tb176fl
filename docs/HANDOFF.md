@@ -175,6 +175,12 @@ from it. Re-derive it with
 `tools/kernel-recover/recover_factory_kernel.py` (self-validating, 0.6 s over
 the 162 MB package) and read `research/kernel/FACTORY-KERNEL-RECOVERY.md`.
 
+The **Rockchip USB loader** (in the same package's BOOT section, RC4-encrypted)
+carries the **per-vendor NAND chip driver** — the layer the kernel does not
+expose — and therefore the controller's **command set**. Decrypt it with
+`tools/kernel-recover/recover_loader.py` (self-validating, 0.24 s) and read
+`research/kernel/LOADER-NAND-RECOVERY.md`.
+
 ### Verified state
 
 | Gate | Result |

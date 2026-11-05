@@ -109,14 +109,75 @@ is what the fitted x8 part needs.
   **4096 MB**, **page size 4 KB, block size 1024 KB, 24-bit ECC**, access time
   30 (`E-146`). The partition layout in force is `E-147`.
 
+## The command set (VERIFIED at the controller level, 2026-11-05)
+
+The controller's code is not reachable from the factory *kernel* — that layer
+sits behind the driver's function-pointer table and its symbols are not
+exported. It **is** reachable from the **Rockchip USB loader**, which must
+initialise the NAND itself before it can boot Linux. The loader lives in the
+RKFW package's BOOT section, RC4-encrypted; `tools/kernel-recover/recover_loader.py`
+decrypts it, validates the result and reads the driver
+(`E-163`, `E-164`, `research/kernel/LOADER-NAND-RECOVERY.md`).
+
+The driver holds the controller base as the literal **`0x10500000`** — the
+same window the kernel's own resource list declares (`E-165`), now confirmed
+by two independent binaries.
+
+### The registers the driver uses
+
+| offset | meaning |
+|---|---|
+| `+0x000` | the **command byte** (bits 0-7); bits 8-15 are flags |
+| `+0x004` | the **FMWAIT / timing** register (`AccessTime = %d ns , CycleTiming = %d ns FMWAIT @0x%x`) |
+| `+0x008` | set to `1` to issue the command |
+| `+0x00C` | the **status/flags** word: bit 0, **bit 4 = the phase bit**, `0x2000`, `0x40000` |
+| `+0x150` | written once during setup |
+
+### The commands
+
+| byte | access time | what the driver does with it |
+|---|---|---|
+| `0x00` | 1028 ns | the default branch of the dispatch |
+| `0x08` | 1056 ns | column-address command (flash type 2) |
+| `0x0E` | 1070 ns (1076 for type 2) | row-address command (flash type 2) |
+| `0x10` | 1056 ns | column-address command |
+| `0x18` | 1070 ns (1076 for type 2) | row-address command |
+| `0x28` | 1098 ns | erase |
+| `0x3C` | 1133 ns | the second erase-phase command |
+| `0xFF` | — | **RESET**, written to `NANDC+0x00` during init |
+
+Bit 4 of `NANDC+0x0C` is **set** for `0x18`/`0x3C` and **cleared** for
+`0x10`/`0x28`: it is the phase bit that tells the controller which way the
+transaction runs. The page-read path issues the pair **row command → column
+command**, each followed by four address bytes.
+
+The table is *derived*, not assumed: the tool runs the dispatch function (a
+small ARM interpreter that refuses to guess) for every command byte and
+compares the result with the table above (`E-166`).
+
+### What this does **not** say
+
+* These are the **controller's** codes, **not raw NAND opcodes**. `0x00`,
+  `0x10` and `0xFF` coincide with the standard NAND READ / PROGRAM / RESET;
+  `0x08`, `0x0E`, `0x18`, `0x28` and `0x3C` do not. The driver talks to the
+  Rockchip NAND controller, which generates the NAND-level sequences itself, and
+  no translation table exists in either binary (`E-167`). The **raw** NAND
+  command set therefore stays `INFERRED`.
+* The command writer and a separate **chip-select** writer both modify bits
+  0-7 of `NANDC+0x00`; their ordering is not visible in the loader.
+* `chip->status == 2` selects the `{0x08, 0x0E}` pair and anything else the
+  `{0x10, 0x18}` pair. That is a property of the *detected chip*, so which pair
+  the fitted Micron part uses is **not** established statically (`E-168`).
+* The **Micron read-retry** path is present and located (the string
+  `Micron row=%lx,count %ld,status=%d` is referenced from file `0x599C` of the
+  decrypted `rk29usbplug`), but its command bytes have not been extracted yet.
+
 ## What is still open
 
-* **The controller's command set** — the byte sequences the driver writes and
-  the register offsets it uses — is `INFERRED` from the public RK29 SDK tree.
-  The *window* it operates on is confirmed for this board (`E-160`), but the
-  code of that layer has not been read from this firmware: it is reached
-  through the driver's function-pointer table and its symbols are not
-  exported, so a static pass over the Image does not reach it.
+* The **raw** NAND command set (the bytes that actually reach the NAND chip)
+  — `INFERRED`; only the controller-level codes are read (`E-167`).
+* Which of the two command pairs the **fitted Micron part** uses, and the
+  vendor-specific read-retry sequence (`E-168`).
 * The **live** probe output (the driver's own printk of the detected chip id,
   page size, OOB and block count) still needs the running device.
 
@@ -127,5 +188,10 @@ is what the fitted x8 part needs.
    id, page size, OOB and block count at probe.
 2. Or read `NANDC_VER` at `0x10500160` from a bare-metal probe.
 
+3. The loader's own report of the flash parameters it programmed —
+   `No.%d FLASH INFO:%x %x %x %x %x %x` — names them and would settle which
+   command pair the fitted Micron part uses.
+
 Until then every layout statement beyond the ten `PARMw` partitions and the
-loader-reported geometry stays `UNKNOWN`.
+loader-reported geometry stays `UNKNOWN`; the *controller-level* command set is
+known (`E-166`), the raw NAND opcodes are not (`E-167`).
