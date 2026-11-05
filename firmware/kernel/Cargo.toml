@@ -20,8 +20,10 @@ bench = false
 
 [features]
 default = []
-# The QEMU Versatile/AB platform (ARM926EJ-S). This is the configuration that
-# is actually executed and verified in CI.
+# The QEMU **realview-pb-a8** platform (Cortex-A8). This is the configuration
+# that is actually executed and verified in CI — `scripts/run-qemu-smoke.sh`
+# runs `-M realview-pb-a8`. (Do not use `versatileab`: it is an ARM926EJ-S,
+# an ARMv5 core, and the kernel is ARMv7-A.)
 qemu = []
 # The physical teXet board. Enabling this compiles the RK29 platform code.
 #

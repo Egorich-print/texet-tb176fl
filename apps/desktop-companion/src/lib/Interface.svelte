@@ -59,7 +59,10 @@
 		const l = current;
 		if (!l) return;
 		const step = e.shiftKey ? 1 : 10;
-		let { x, y } = cursor;
+		// The cursor starts where the pointer was; before the first click
+		// there is none, so the keyboard starts at the panel's top-left
+		// rather than throwing.
+		let { x, y } = cursor ?? { x: 0, y: 0 };
 		switch (e.key) {
 			case 'ArrowLeft':
 				x = Math.max(0, x - step);

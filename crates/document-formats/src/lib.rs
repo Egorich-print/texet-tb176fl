@@ -33,7 +33,11 @@ use alloc::string::{String, ToString};
 use alloc::vec;
 use alloc::vec::Vec;
 
-use texet_document_core::{Block, Cell, Document, ParseError, Span, TextStyle};
+use texet_common::Dimensions;
+use texet_document_core::{
+    Block, Cell, Document, DocumentModel, FixedContent, FixedDocument, FixedPage, ParseError, Span,
+    TextStyle,
+};
 
 /// Maximum accepted input size for a single document.
 pub const MAX_INPUT: usize = 16 * 1024 * 1024;
@@ -42,7 +46,7 @@ pub const MAX_BLOCKS: usize = 200_000;
 /// Maximum structural nesting depth.
 pub const MAX_NESTING: usize = 64;
 
-/// Detects the document format from its extension.
+/// The format of a document.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Format {
     PlainText,
@@ -51,20 +55,68 @@ pub enum Format {
     Csv,
     Epub,
     Fb2,
+    /// A raster image — the only **fixed-layout** format here.
+    ///
+    /// It is not reflowable: the page *is* the picture's pixels, so it
+    /// produces a [`DocumentModel::Fixed`] rather than a [`Document`].
+    Png,
     Unknown,
 }
 
 impl Format {
-    pub fn from_extension(ext: &str) -> Format {
-        match ext.to_ascii_lowercase().as_str() {
+    /// Every format the project can read.
+    pub const ALL: [Format; 7] = [
+        Format::PlainText,
+        Format::Markdown,
+        Format::Json,
+        Format::Csv,
+        Format::Epub,
+        Format::Fb2,
+        Format::Png,
+    ];
+
+    /// The format a name or an extension names.
+    ///
+    /// This is the **single source of truth**: the CLI, the companion and the
+    /// tests all ask this function, so they cannot disagree about which
+    /// formats exist. They used to: the CLI knew four, the companion three,
+    /// and the frontend re-derived the map in TypeScript — while the parsers
+    /// for CSV and FB2 sat finished and unreachable.
+    pub fn from_name(name: &str) -> Format {
+        match name.to_ascii_lowercase().as_str() {
             "txt" | "text" => Format::PlainText,
             "md" | "markdown" => Format::Markdown,
             "json" => Format::Json,
             "csv" => Format::Csv,
             "epub" => Format::Epub,
             "fb2" => Format::Fb2,
+            "png" => Format::Png,
             _ => Format::Unknown,
         }
+    }
+
+    /// Detects the document format from its extension.
+    pub fn from_extension(ext: &str) -> Format {
+        Format::from_name(ext)
+    }
+
+    /// The extension the format is usually stored under.
+    pub const fn extension(self) -> &'static str {
+        match self {
+            Format::PlainText => "txt",
+            Format::Markdown => "md",
+            Format::Json => "json",
+            Format::Csv => "csv",
+            Format::Epub => "epub",
+            Format::Fb2 => "fb2",
+            Format::Png => "png",
+            Format::Unknown => "bin",
+        }
+    }
+
+    /// Whether the format is reflowable text, or a fixed-layout picture.
+    pub const fn is_reflowable(self) -> bool {
+        !matches!(self, Format::Png)
     }
 }
 
@@ -83,7 +135,42 @@ pub fn parse(input: &[u8], format: Format) -> Result<Document, ParseError> {
         Format::Json => parse_json(input),
         Format::Epub => epub::parse_epub(input),
         Format::Fb2 => fb2::parse_fb2(input),
+        // A picture has no blocks to reflow into. `parse_model` is the entry
+        // point that can take it.
+        Format::Png => Err(ParseError::InvalidFormat(
+            "a picture is a fixed-layout document; use parse_model".into(),
+        )),
         Format::Unknown => Err(ParseError::InvalidFormat("unknown format".into())),
+    }
+}
+
+/// Parses `input` into a **document model** — every format, in one call.
+///
+/// The reflowable formats produce a [`Document`]; the fixed-layout ones (a
+/// PNG image) produce a [`FixedDocument`], whose page *is* the picture's
+/// pixels. An application that opens "whatever the user picked" wants this
+/// and not [`parse`]: it is the only function that knows all seven formats,
+/// so nothing has to re-derive the list.
+pub fn parse_model(input: &[u8], format: Format) -> Result<DocumentModel, ParseError> {
+    if input.len() > MAX_INPUT {
+        return Err(ParseError::LimitExceeded {
+            what: "input size",
+            limit: MAX_INPUT as u64,
+        });
+    }
+    match format {
+        Format::Png => {
+            let image = png::decode_png(input)?;
+            let dims = Dimensions::new(image.width, image.height);
+            Ok(DocumentModel::Fixed(FixedDocument {
+                title: "picture".into(),
+                pages: vec![FixedPage {
+                    dims,
+                    content: FixedContent::Image(image.pixels),
+                }],
+            }))
+        }
+        other => Ok(DocumentModel::Reflowable(parse(input, other)?)),
     }
 }
 
@@ -875,6 +962,72 @@ mod tests {
             parse(b"x", Format::Unknown).unwrap_err(),
             ParseError::InvalidFormat(_)
         ));
+    }
+
+    /// Every format has a name, and the name finds the format.
+    ///
+    /// The parsers own the list of formats, and the applications ask this
+    /// crate what a name means. That only stays true if the two directions
+    /// agree — so they are checked against each other here, rather than in
+    /// each application (which is where the drift happened).
+    #[test]
+    fn every_format_has_a_name_that_finds_it() {
+        for format in Format::ALL {
+            assert_ne!(format, Format::Unknown);
+            assert_eq!(
+                Format::from_name(format.extension()),
+                format,
+                "the name {:?} does not find its own format",
+                format.extension()
+            );
+            assert_eq!(Format::from_extension(format.extension()), format);
+        }
+    }
+
+    /// Every format is reachable through the model-level entry point.
+    ///
+    /// `parse_model` is what an application calls to open "whatever the
+    /// user picked". A format that only worked through `parse` would be
+    /// finished and unreachable — which is exactly how the CSV and FB2
+    /// parsers sat for a week.
+    #[test]
+    fn every_format_is_reachable_through_the_model() {
+        for format in Format::ALL {
+            let bytes: alloc::vec::Vec<u8> = match format {
+                Format::PlainText => b"Hello.\n".to_vec(),
+                Format::Markdown => b"# Title\n\nText.\n".to_vec(),
+                Format::Json => b"{\"title\":\"Book\",\"text\":\"Hello\"}".to_vec(),
+                Format::Csv => b"a,b\n1,2\n".to_vec(),
+                // A minimal but *valid* EPUB and FB2 are big to inline, so
+                // these two are covered by their own modules' tests; here
+                // only the *dispatch* is checked.
+                Format::Epub | Format::Fb2 => continue,
+                Format::Png => {
+                    // The real fixture, so the picture path is exercised on
+                    // the same bytes the corpus renders.
+                    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                        .join("../../tests/fixtures/picture.png");
+                    std::fs::read(&path).expect("the PNG fixture must exist")
+                }
+                Format::Unknown => continue,
+            };
+            let model = parse_model(&bytes, format).expect("the format must parse");
+            match format {
+                Format::Png => {
+                    assert!(matches!(model, DocumentModel::Fixed(_)));
+                }
+                _ => {
+                    assert!(matches!(model, DocumentModel::Reflowable(_)));
+                }
+            }
+        }
+    }
+
+    /// A picture is not reflowable, and says so.
+    #[test]
+    fn a_picture_is_not_a_reflowable_document() {
+        let err = parse(b"not a png", Format::Png).unwrap_err();
+        assert!(matches!(err, ParseError::InvalidFormat(_)), "got {err:?}");
     }
 
     #[test]

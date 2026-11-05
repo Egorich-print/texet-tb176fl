@@ -17,8 +17,9 @@ use tauri::command;
 
 use texet_common::Dimensions;
 use texet_diagnostics::Milestone;
-use texet_document_core::{Block, Document};
-use texet_document_formats::{Format, parse};
+use texet_document_core::reader::search;
+use texet_document_core::{Block, DocumentModel};
+use texet_document_formats::{Format, parse_model};
 use texet_eink_compositor::Compositor;
 use texet_eink_core::{PixelFormat, RefreshIntent};
 use texet_eink_raster::{frame_to_pgm, rasterize_page};
@@ -201,12 +202,15 @@ fn repo_root() -> PathBuf {
         .unwrap_or_else(|| PathBuf::from("."))
 }
 
+/// The format a name names.
+///
+/// The parsers own this list (`Format::from_name`); the console used to keep
+/// its own, shorter copy — so it parsed a `.csv` as plain text and a `.fb2`
+/// as plain text, while the parsers for both sat finished and unreachable.
 fn format_from_str(s: &str) -> Format {
-    match s {
-        "md" | "markdown" => Format::Markdown,
-        "json" => Format::Json,
-        "epub" => Format::Epub,
-        _ => Format::PlainText,
+    match Format::from_name(s) {
+        Format::Unknown => Format::PlainText,
+        other => other,
     }
 }
 
@@ -233,12 +237,20 @@ fn resolve_document(path: &str) -> PathBuf {
     repo_root().join("tests/fixtures").join(p)
 }
 
-fn load_document_file(path: &str, format: &str) -> Result<Document, String> {
+fn load_document_file(path: &str, format: &str) -> Result<DocumentModel, String> {
     let resolved = resolve_document(path);
     let bytes =
         std::fs::read(&resolved).map_err(|e| format!("cannot read {}: {e}", resolved.display()))?;
     let fmt = format_from_str(format);
-    parse(&bytes, fmt).map_err(|e| format!("parse failed: {e}"))
+    parse_model(&bytes, fmt).map_err(|e| format!("parse failed: {e}"))
+}
+
+/// The blocks of a document, or none for a fixed-layout picture.
+fn reflowable_blocks(model: &DocumentModel) -> &[Block] {
+    match model {
+        DocumentModel::Reflowable(doc) => &doc.blocks,
+        DocumentModel::Fixed(_) => &[],
+    }
 }
 
 /// The preview's text metrics: the rasteriser's own per-glyph advances.
@@ -364,8 +376,21 @@ fn block_text(b: &Block) -> String {
 
 // --- Commands ---------------------------------------------------------------
 
+/// One fixture, with the format the **parsers** know it by.
+#[derive(Debug, Serialize)]
+pub struct FixtureSummary {
+    pub name: String,
+    /// The format name the frontend sends back.
+    ///
+    /// It comes from the parsers' own map (`Format::from_extension`), not
+    /// from a second list in the frontend: the console used to re-derive it
+    /// in TypeScript, and the two lists drifted — the dropdown offered a
+    /// `.csv` and a `.png` that were then parsed as plain text.
+    pub format: String,
+}
+
 #[command]
-fn list_fixtures() -> Vec<String> {
+fn list_fixtures() -> Vec<FixtureSummary> {
     let dir = repo_root().join("tests/fixtures");
     let mut out = Vec::new();
     if let Ok(entries) = std::fs::read_dir(&dir) {
@@ -374,24 +399,39 @@ fn list_fixtures() -> Vec<String> {
             if name.starts_with('.') {
                 continue;
             }
-            out.push(name);
+            let ext = name.rsplit('.').next().unwrap_or("");
+            let format = match Format::from_extension(ext) {
+                Format::Unknown => Format::PlainText,
+                known => known,
+            }
+            .extension();
+            out.push(FixtureSummary {
+                name,
+                format: format.to_string(),
+            });
         }
     }
-    out.sort();
+    out.sort_by(|a, b| a.name.cmp(&b.name));
     out
 }
 
 #[command]
 fn load_document(path: String, format: String) -> Result<DocumentSummary, String> {
-    let doc = load_document_file(&path, &format)?;
+    let model = load_document_file(&path, &format)?;
+    let blocks = reflowable_blocks(&model);
+    let (title, author, language) = match &model {
+        DocumentModel::Reflowable(doc) => {
+            (doc.title.clone(), doc.author.clone(), doc.language.clone())
+        }
+        DocumentModel::Fixed(doc) => (doc.title.clone(), None, None),
+    };
     Ok(DocumentSummary {
-        title: doc.title.clone(),
-        author: doc.author.clone(),
-        language: doc.language.clone(),
-        block_count: doc.block_count(),
-        char_count: doc.char_count(),
-        blocks: doc
-            .blocks
+        title,
+        author,
+        language,
+        block_count: blocks.len(),
+        char_count: blocks.iter().map(|b| block_text(b).chars().count()).sum(),
+        blocks: blocks
             .iter()
             .map(|b| BlockSummary {
                 kind: block_kind(b).into(),
@@ -408,14 +448,10 @@ fn paginate(
     width: u32,
     height: u32,
 ) -> Result<Vec<PageSummary>, String> {
-    let doc = load_document_file(&path, &format)?;
+    let model = load_document_file(&path, &format)?;
     let dims = Dimensions::new(width, height);
     let paginator = Paginator::new(layout_config(reader_settings()));
-    let pages = paginator.paginate(
-        &texet_document_core::DocumentModel::Reflowable(doc),
-        dims,
-        &PreviewMeasurer,
-    );
+    let pages = paginator.paginate(&model, dims, &PreviewMeasurer);
     Ok(pages
         .iter()
         .map(|p| PageSummary {
@@ -431,6 +467,44 @@ fn paginate(
                     text: l.spans.iter().map(|s| s.text.as_str()).collect(),
                 })
                 .collect(),
+        })
+        .collect())
+}
+
+/// One match of a search.
+#[derive(Debug, Serialize)]
+pub struct SearchMatchSummary {
+    /// The index of the block the match is in.
+    pub block: usize,
+    /// The **byte** offset of the match inside that block's text.
+    pub offset: usize,
+    /// The matched text.
+    pub text: String,
+}
+
+/// Searches the document for `needle`.
+///
+/// The search is **character-exact and Cyrillic-aware**: it compares
+/// characters, not bytes, so "память" is found in a Russian book and "Ё" is
+/// found where the book writes "ё" only if the book writes "Ё".
+///
+/// A picture has no text, so it has no matches.
+#[command]
+fn search_document(
+    path: String,
+    format: String,
+    needle: String,
+) -> Result<Vec<SearchMatchSummary>, String> {
+    let model = load_document_file(&path, &format)?;
+    let DocumentModel::Reflowable(doc) = &model else {
+        return Ok(Vec::new());
+    };
+    Ok(search(doc, &needle)
+        .into_iter()
+        .map(|m| SearchMatchSummary {
+            block: m.block,
+            offset: m.offset,
+            text: m.text,
         })
         .collect())
 }
@@ -462,10 +536,10 @@ fn contents(
     width: u32,
     height: u32,
 ) -> Result<Vec<TocEntrySummary>, String> {
-    let doc = load_document_file(&path, &format)?;
+    let model = load_document_file(&path, &format)?;
     let dims = Dimensions::new(width, height);
     let paginator = Paginator::new(layout_config(reader_settings()));
-    let (_, toc) = paginator.paginate_with_toc(&doc, dims, &PreviewMeasurer);
+    let (_, toc) = paginator.paginate_model_with_toc(&model, dims, &PreviewMeasurer);
     Ok(toc
         .entries
         .iter()
@@ -486,14 +560,10 @@ fn render_page_pgm(
     width: u32,
     height: u32,
 ) -> Result<String, String> {
-    let doc = load_document_file(&path, &format)?;
+    let model = load_document_file(&path, &format)?;
     let dims = Dimensions::new(width, height);
     let paginator = Paginator::new(layout_config(reader_settings()));
-    let pages = paginator.paginate(
-        &texet_document_core::DocumentModel::Reflowable(doc),
-        dims,
-        &PreviewMeasurer,
-    );
+    let pages = paginator.paginate(&model, dims, &PreviewMeasurer);
     let p = pages
         .get(page as usize)
         .ok_or_else(|| format!("page {page} out of range ({} pages)", pages.len()))?;
@@ -512,14 +582,10 @@ fn simulate_refresh(
     height: u32,
     intent: String,
 ) -> Result<RefreshReport, String> {
-    let doc = load_document_file(&path, &format)?;
+    let model = load_document_file(&path, &format)?;
     let dims = Dimensions::new(width, height);
     let paginator = Paginator::new(layout_config(reader_settings()));
-    let pages = paginator.paginate(
-        &texet_document_core::DocumentModel::Reflowable(doc),
-        dims,
-        &PreviewMeasurer,
-    );
+    let pages = paginator.paginate(&model, dims, &PreviewMeasurer);
     let p = pages
         .get(page as usize)
         .ok_or_else(|| format!("page {page} out of range ({} pages)", pages.len()))?;
@@ -732,6 +798,7 @@ pub fn run() {
     tauri::Builder::default()
         .invoke_handler(tauri::generate_handler![
             list_fixtures,
+            search_document,
             load_document,
             paginate,
             contents,
@@ -789,13 +856,76 @@ mod tests {
     fn the_fixtures_are_found() {
         let fixtures = list_fixtures();
         assert!(
-            fixtures.iter().any(|f| f == "golden-doc.md"),
+            fixtures.iter().any(|f| f.name == "golden-doc.md"),
             "the golden fixture is missing from {fixtures:?}"
         );
         for f in &fixtures {
             assert!(
-                repo_root().join("tests/fixtures").join(f).is_file(),
-                "{f} is listed but does not exist"
+                repo_root().join("tests/fixtures").join(&f.name).is_file(),
+                "{} is listed but does not exist",
+                f.name
+            );
+        }
+    }
+
+    /// The console must be able to open **every** format the parsers know.
+    ///
+    /// The CSV, FB2 and PNG parsers were finished and adversarially tested,
+    /// and *no application could open them*: the console kept its own,
+    /// shorter list of formats, so a `.csv` was parsed as plain text. The
+    /// formats are the parsers' business, so the console asks the parsers.
+    #[test]
+    fn every_format_the_parsers_know_can_be_opened() {
+        // The formats the fixture directory holds.
+        for (name, format) in [
+            ("sample.csv", "csv"),
+            ("picture.png", "png"),
+            ("sample.md", "md"),
+            ("sample.json", "json"),
+            ("sample.txt", "txt"),
+        ] {
+            let summary = load_document(name.to_string(), format.to_string())
+                .unwrap_or_else(|e| panic!("{name} ({format}) must open: {e}"));
+            if format == "png" {
+                // A picture has no text blocks — but it must still open.
+                assert_eq!(summary.block_count, 0);
+            } else {
+                assert!(summary.block_count > 0, "{name} has no blocks");
+                assert!(summary.char_count > 0, "{name} has no text");
+            }
+        }
+    }
+
+    /// A CSV opens as a **table**, not as text.
+    ///
+    /// The point of the CSV parser is the table layout; parsed as plain text
+    /// the commas would be part of the sentences.
+    #[test]
+    fn a_csv_opens_as_a_table() {
+        let summary = load_document("sample.csv".into(), "csv".into()).expect("the CSV must open");
+        let kinds: Vec<&str> = summary.blocks.iter().map(|b| b.kind.as_str()).collect();
+        assert!(
+            kinds.contains(&"table"),
+            "the CSV did not become a table: {kinds:?}"
+        );
+    }
+
+    /// The format the console reports for a fixture is the one the parsers
+    /// know it by — the frontend used to re-derive the list in TypeScript,
+    /// and the two lists drifted.
+    #[test]
+    fn the_reported_format_is_the_parser_s_format() {
+        let fixtures = list_fixtures();
+        for f in &fixtures {
+            let expected = match Format::from_extension(f.name.rsplit('.').next().unwrap_or("")) {
+                Format::Unknown => Format::PlainText,
+                known => known,
+            }
+            .extension();
+            assert_eq!(
+                f.format, expected,
+                "{} is reported as {} but the parsers say {expected}",
+                f.name, f.format
             );
         }
     }
@@ -968,14 +1098,10 @@ mod tests {
         let mut render_at = |size: texet_text_layout::settings::TextSize| -> Frame {
             state.settings.size = size;
             let settings = state.settings;
-            let doc = load_document_file("golden-doc.md", "md").expect("the fixture must load");
+            let model = load_document_file("golden-doc.md", "md").expect("the fixture must load");
             let dims = Dimensions::new(600, 800);
             let paginator = Paginator::new(layout_config(settings));
-            let pages = paginator.paginate(
-                &texet_document_core::DocumentModel::Reflowable(doc),
-                dims,
-                &PreviewMeasurer,
-            );
+            let pages = paginator.paginate(&model, dims, &PreviewMeasurer);
             rasterize_page(&pages[0], dims).frame
         };
 

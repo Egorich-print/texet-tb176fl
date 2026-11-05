@@ -22,7 +22,8 @@ use std::process::ExitCode;
 
 use texet_common::{Dimensions, Gray, Rect};
 use texet_document_core::DocumentModel;
-use texet_document_formats::{Format, parse};
+use texet_document_core::reader::search;
+use texet_document_formats::{Format, parse_model};
 use texet_eink_compositor::Compositor;
 use texet_eink_core::{Frame, PixelFormat, RefreshIntent};
 use texet_eink_raster::font;
@@ -52,6 +53,9 @@ struct Options {
     height: u32,
     intent: RefreshIntent,
     temp: i32,
+    /// A search string: the document is searched for it and the matches are
+    /// reported.
+    search: Option<String>,
 }
 
 impl Default for Options {
@@ -68,6 +72,7 @@ impl Default for Options {
             height: 800,
             intent: RefreshIntent::Fast,
             temp: 20,
+            search: None,
         }
     }
 }
@@ -83,13 +88,14 @@ fn parse_args() -> Result<Options, String> {
         match a.as_str() {
             "--format" => {
                 let v = args.next().ok_or("--format needs a value")?;
-                o.format = Some(match v.as_str() {
-                    "txt" | "text" => Format::PlainText,
-                    "md" | "markdown" => Format::Markdown,
-                    "json" => Format::Json,
-                    "epub" => Format::Epub,
-                    other => return Err(format!("unknown format: {other}")),
-                });
+                let f = Format::from_name(&v);
+                if f == Format::Unknown {
+                    return Err(format!("unknown format: {v}"));
+                }
+                o.format = Some(f);
+            }
+            "--search" => {
+                o.search = Some(args.next().ok_or("--search needs a value")?);
             }
             "--page" => {
                 let v = args.next().ok_or("--page needs a value")?;
@@ -131,9 +137,11 @@ fn parse_args() -> Result<Options, String> {
             }
             "-h" | "--help" => {
                 println!(
-                    "tb176fl-sim <file> [--format txt|md|json|epub] [--page N] \
-                     [--pgm out.pgm] [--ascii] [--scale N] [--width W] [--height H] \
-                     [--intent fast|interactive|quality|full] [--temp C]"
+                    "tb176fl-sim <file> [--format txt|md|json|csv|epub|fb2|png] \
+                     [--page N] [--pgm out.pgm] [--ascii] [--scale N] [--width W] \
+                     [--height H] [--intent fast|interactive|quality|full] [--temp C] \
+                     [--search TEXT]\n\n     The format is taken from the file's extension when \
+                     --format is not given."
                 );
                 std::process::exit(0);
             }
@@ -169,8 +177,18 @@ fn main() -> ExitCode {
     let format = options
         .format
         .unwrap_or_else(|| detect_format(&options.path));
-    let document = match parse(&bytes, format) {
-        Ok(d) => d,
+    if format == Format::Unknown {
+        eprintln!(
+            "tb176fl-sim: cannot tell the format of {} - pass --format",
+            options.path
+        );
+        return ExitCode::from(2);
+    }
+    // `parse_model`, not `parse`: a picture is a fixed-layout document, and
+    // the format list has to come from one place or the tool and the
+    // companion drift apart.
+    let model = match parse_model(&bytes, format) {
+        Ok(m) => m,
         Err(e) => {
             eprintln!("tb176fl-sim: parse failed: {e}");
             return ExitCode::from(2);
@@ -196,7 +214,7 @@ fn main() -> ExitCode {
     let renderer = DocumentRenderer::with_measurer(config, &FontMeasurer);
     // The pages and the contents come from the same pagination, so they
     // cannot disagree about where a chapter starts.
-    let (pages, toc) = match renderer.render_with_toc(&DocumentModel::Reflowable(document), dims) {
+    let (pages, toc) = match renderer.render_with_toc(&model, dims) {
         Ok(p) => p,
         Err(e) => {
             eprintln!("tb176fl-sim: render failed: {e}");
@@ -208,6 +226,16 @@ fn main() -> ExitCode {
     println!("format      : {format:?}");
     println!("page size   : {}x{}", dims.width, dims.height);
     println!("pages       : {}", pages.len());
+
+    // The search runs on the *reflowable* document, which is where the text
+    // lives. A picture has nothing to search.
+    if let (Some(needle), DocumentModel::Reflowable(document)) = (&options.search, &model) {
+        let matches = search(document, needle);
+        println!("search      : {needle:?} -> {} match(es)", matches.len());
+        for m in &matches {
+            println!("  block {} at +{} : {:?}", m.block, m.offset, m.text);
+        }
+    }
     if !toc.is_empty() {
         println!("contents    :");
         for entry in &toc.entries {

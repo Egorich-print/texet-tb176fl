@@ -67,7 +67,7 @@ fi
 # --- 19.3: no diagnostic service is opened by default -----------------------
 if grep -rnE "TcpListener|\.bind\(|socket\.socket.*bind" \
         --include="*.rs" --include="*.py" --include="*.sh" \
-        crates/ apps/desktop-companion/src-tauri/ scripts/ tools/ 2>/dev/null \
+        crates/ apps/desktop-companion/src-tauri/ scripts/ tools/ firmware/ 2>/dev/null \
    | grep -v "check-mission-rules.sh" | grep -q .; then
     fail "a listening socket appears in the runtime/tooling paths"
 else

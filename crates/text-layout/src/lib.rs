@@ -279,6 +279,25 @@ impl Paginator {
         (pages, toc)
     }
 
+    /// Paginates any document **and returns its table of contents**.
+    ///
+    /// A fixed-layout document has no headings, so its table of contents is
+    /// empty — but the caller gets the same shape either way, and does not
+    /// have to know which kind of document it holds.
+    pub fn paginate_model_with_toc(
+        &self,
+        model: &DocumentModel,
+        page_size: Dimensions,
+        measurer: &dyn TextMeasurer,
+    ) -> (Vec<Page>, TableOfContents) {
+        match model {
+            DocumentModel::Reflowable(doc) => self.paginate_with_toc(doc, page_size, measurer),
+            DocumentModel::Fixed(fixed) => {
+                (paginate_fixed(fixed, page_size), TableOfContents::default())
+            }
+        }
+    }
+
     /// Paginates a reflowable document.
     pub fn paginate_document(
         &self,

@@ -50,6 +50,19 @@ export interface BlockSummary {
 	text: string;
 }
 
+/** One fixture, with the format the backend will parse it as. */
+export interface FixtureSummary {
+	name: string;
+	format: string;
+}
+
+/** One match of a search in the document. */
+export interface SearchMatchSummary {
+	block: number;
+	offset: number;
+	text: string;
+}
+
 export interface DocumentSummary {
 	title: string;
 	author: string | null;
@@ -163,7 +176,10 @@ export async function invoke<T>(
 
 // --- mock dataset ------------------------------------------------------------
 
-const MOCK_FIXTURES = ['sample.md', 'sample.txt'];
+const MOCK_FIXTURES: FixtureSummary[] = [
+	{ name: 'sample.md', format: 'md' },
+	{ name: 'sample.txt', format: 'txt' },
+];
 
 const MOCK_DOCUMENT: DocumentSummary = {
 	title: 'TeXet TB-176FL',
@@ -309,7 +325,14 @@ export function mockPgmBase64(): string {
 import MOCK_LAYOUT from './ui-layout.mock.json';
 
 export const api = {
-	listFixtures: () => invoke<string[]>('list_fixtures', {}, () => MOCK_FIXTURES),
+	listFixtures: () => invoke<FixtureSummary[]>('list_fixtures', {}, () => MOCK_FIXTURES),
+
+	searchDocument: (path: string, format: string, needle: string) =>
+		invoke<SearchMatchSummary[]>(
+			'search_document',
+			{ path, format, needle },
+			() => [],
+		),
 
 	loadDocument: (path: string, format: string) =>
 		invoke<DocumentSummary>(

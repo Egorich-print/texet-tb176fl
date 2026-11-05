@@ -9,12 +9,22 @@
 # Environment discovery is explicit and reported: the companion needs
 # WebKit/Tauri system libraries and pnpm; the smoke test needs
 # qemu-system-arm. On a machine without them the affected stage is skipped
-# with a loud SKIP line rather than failing — the GitHub Actions runner
-# (which installs everything) is the authoritative full pass.
+# with a loud SKIP line — and the gate then **fails**, because a gate that
+# skipped the interesting stage must not report that everything passed. Pass
+# `--allow-skips` when the skips are expected (and the output still names
+# what was not verified).
 #
-# Usage: scripts/gate.sh
+# Usage: scripts/gate.sh [--allow-skips]
 
 set -uo pipefail
+
+ALLOW_SKIPS=0
+for arg in "$@"; do
+    case "$arg" in
+        --allow-skips) ALLOW_SKIPS=1 ;;
+        *) echo "usage: scripts/gate.sh [--allow-skips]" >&2; exit 2 ;;
+    esac
+done
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
@@ -33,6 +43,8 @@ if command -v rustup >/dev/null 2>&1; then
 fi
 
 FAILED=0
+SKIPPED=()
+
 step() {
     local name="$1"; shift
     echo "==> [gate] ${name}"
@@ -44,8 +56,14 @@ step() {
     fi
 }
 
+# A skipped stage is a stage that did **not** run. It used to print one line
+# and the gate still finished with "ALL CHECKS PASSED" — so a machine with
+# no qemu could report a green gate without the kernel smoke ever having
+# booted. A green gate is not a working system, and a gate that skips the
+# interesting part must not say "all".
 skip() {
     echo "==> [gate] SKIP: $1 ($2)"
+    SKIPPED+=("$1")
 }
 
 # Workspace scope: without the Tauri system libraries (bare Linux CI
@@ -106,7 +124,7 @@ fi
 # dependency set allows it — see companion_ok above.
 COMPANION="apps/desktop-companion"
 if [ "${#WORKSPACE_ARGS[@]}" -eq 0 ]; then
-    step "companion frontend (pnpm build)" bash -c "cd '$COMPANION' && pnpm install --frozen-lockfile && pnpm build"
+    step "companion frontend (pnpm build + svelte-check)" bash -c "cd '$COMPANION' && pnpm install --frozen-lockfile && pnpm build && pnpm exec svelte-check --threshold error"
     step "companion Rust side (cargo check)" cargo check -p desktop-companion
 else
     skip "desktop companion" "pnpm or WebKit/Tauri system libraries not found"
@@ -127,10 +145,21 @@ step "mission rules (section 19)" scripts/check-mission-rules.sh
 step "hardware test suite (12 categories)" python3 scripts/check-hardware-tests.py
 
 echo
-if [ "$FAILED" -eq 0 ]; then
-    echo "==> [gate] ALL CHECKS PASSED"
-    exit 0
-else
+if [ "$FAILED" -ne 0 ]; then
     echo "==> [gate] FAILED" >&2
     exit 1
 fi
+if [ "${#SKIPPED[@]}" -ne 0 ]; then
+    echo "==> [gate] PASSED WITH ${#SKIPPED[@]} SKIPPED STAGE(S) — these were NOT verified:" >&2
+    for name in "${SKIPPED[@]}"; do
+        echo "==> [gate]   - ${name}" >&2
+    done
+    if [ "${ALLOW_SKIPS:-0}" = "1" ]; then
+        echo "==> [gate] (--allow-skips: the exit code ignores the skips)" >&2
+        exit 0
+    fi
+    echo "==> [gate] install the missing tools, or pass --allow-skips if the skips are expected" >&2
+    exit 1
+fi
+echo "==> [gate] ALL CHECKS PASSED"
+exit 0

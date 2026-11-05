@@ -51,8 +51,13 @@
 		const pg = page;
 		const it = intent;
 		// The settings are part of the layout, so a change to them must
-		// re-render the page.
-		const size = textSize;
+		// re-render the page. The page is laid out by the backend from the
+		// *stored* settings, so there is nothing to pass — but the values
+		// have to be **read** here, because reading them is what registers
+		// the dependency that makes this effect run again.
+		void textSize;
+		void margin;
+		void leading;
 		if (!p) return;
 		busy = true;
 		Promise.all([

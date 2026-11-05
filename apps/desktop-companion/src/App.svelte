@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { api, isTauri } from './lib/api';
+	import type { FixtureSummary } from './lib/api';
 	import Preview from './lib/Preview.svelte';
 	import Reader from './lib/Reader.svelte';
 	import SystemInfo from './lib/SystemInfo.svelte';
@@ -9,7 +10,7 @@
 	type View = 'preview' | 'reader' | 'interface' | 'system' | 'boot';
 
 	let view = $state<View>('preview');
-	let fixtures = $state<string[]>([]);
+	let fixtures = $state<FixtureSummary[]>([]);
 	let fixture = $state<string>('');
 	let backendLive = $state<boolean>(isTauri());
 
@@ -28,13 +29,16 @@
 	$effect(() => {
 		api.listFixtures().then((f) => {
 			fixtures = f;
-			if (!fixture && f.length > 0) fixture = f[0];
+			if (!fixture && f.length > 0) fixture = f[0].name;
 		});
 	});
 
+	/** The format of the selected fixture — the backend's answer, not a
+	 * second map re-derived here. The frontend used to know four formats
+	 * while the parsers knew seven, and the dropdown offered a CSV that was
+	 * then parsed as plain text. */
 	function formatOf(path: string): string {
-		const ext = path.split('.').pop()?.toLowerCase() ?? 'txt';
-		return ext === 'md' ? 'md' : ext === 'json' ? 'json' : ext === 'epub' ? 'epub' : 'txt';
+		return fixtures.find((f) => f.name === path)?.format ?? 'txt';
 	}
 </script>
 

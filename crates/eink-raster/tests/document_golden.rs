@@ -7,6 +7,14 @@
 //!
 //! The golden is a PGM (P5) of the first page, exactly what the desktop
 //! companion displays and what the host CLI writes with `--pgm`.
+//!
+//! It lives in the **shared corpus** (`tests/golden/`) with its SHA-256
+//! sidecar, like every other golden: a frame that is edited on disk without
+//! re-blessing must fail, and that only works if the frame and its sidecar
+//! are checked by the same code.
+mod common;
+
+use common::check_golden;
 use texet_common::{Dimensions, Gray};
 use texet_document_core::{DocumentModel, Renderer};
 use texet_document_formats::{Format, parse};
@@ -15,7 +23,6 @@ use texet_eink_raster::{draw_page, frame_to_pgm};
 use texet_text_layout::{DocumentRenderer, LayoutConfig};
 
 const FIXTURE: &str = "../document-formats/tests/fixtures/sample.epub";
-const GOLDEN: &str = "tests/golden/epub-sample.pgm";
 
 #[test]
 fn the_epub_sample_renders_to_the_golden_frame() {
@@ -44,20 +51,5 @@ fn the_epub_sample_renders_to_the_golden_frame() {
 
     // `UPDATE_GOLDEN=1 cargo test -p texet-eink-raster --test document_golden`
     // re-blesses the golden after a deliberate change.
-    if std::env::var_os("UPDATE_GOLDEN").is_some() {
-        std::fs::write(GOLDEN, &rendered).expect("the golden is written");
-        eprintln!("golden re-blessed: {GOLDEN} ({} bytes)", rendered.len());
-        return;
-    }
-
-    let golden = std::fs::read(GOLDEN).expect("the golden frame");
-    assert_eq!(
-        rendered.len(),
-        golden.len(),
-        "the rendered page changed size"
-    );
-    assert_eq!(
-        rendered, golden,
-        "the rendered page drifted from the golden"
-    );
+    check_golden("epub-sample", &rendered, dims.width, dims.height);
 }

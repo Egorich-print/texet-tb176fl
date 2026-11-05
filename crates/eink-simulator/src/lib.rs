@@ -15,9 +15,12 @@
 //! count — `residue = floor + span / phases`. The two calibration constants
 //! are the old measured points: `floor` is what a full refresh leaves
 //! (0.02), `span` is set so a single-phase drive leaves the old fast-mono
-//! residue (0.55). Per-mode phase counts arrive with the real waveform blob
-//! (`BLOCKED_HARDWARE`); until then [`MechanismProfile`] supplies the
-//! structural minimums. The numbers must still not be quoted as panel
+//! residue (0.55). The per-mode phase counts are **known**: they were read
+//! out of the recovered OEM waveform blob and ship as
+//! `VENDOR_PHASE_COUNTS` (see `texet_platform_rk29::waveform`), so the
+//! simulator plans against the panel's own numbers. [`MechanismProfile`]
+//! still supplies the structural minimums for a mode the blob does not
+//! cover. The numbers must still not be quoted as panel
 //! characteristics.
 
 #![cfg_attr(not(feature = "std"), no_std)]

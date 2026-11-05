@@ -4,6 +4,7 @@
 		type DocumentSummary,
 		type PageSummary,
 		type ReaderStateSummary,
+		type SearchMatchSummary,
 		type TocEntrySummary,
 	} from './api';
 
@@ -16,6 +17,23 @@
 	let readerState = $state<ReaderStateSummary | null>(null);
 	let page = $state(0);
 	let error = $state<string>('');
+
+	// The search. It is character-exact and Cyrillic-aware, so it finds
+	// "память" in a Russian book — and it was finished, tested and reachable
+	// from nowhere until now.
+	let needle = $state('');
+	let matches = $state<SearchMatchSummary[]>([]);
+
+	$effect(() => {
+		const p = path;
+		const f = format;
+		const q = needle.trim();
+		if (!p || !q) {
+			matches = [];
+			return;
+		}
+		api.searchDocument(p, f, q).then((m) => (matches = m));
+	});
 
 	$effect(() => {
 		const p = path;
@@ -77,6 +95,27 @@
 							<span class="lvl">L{entry.level}</span>
 							<span class="text">{entry.text}</span>
 							<span class="pg">{entry.page === null ? '?' : entry.page + 1}</span>
+						</li>
+					{/each}
+				</ul>
+			{/if}
+			<h3 class="toc-title">SEARCH</h3>
+			<input
+				class="searchbox"
+				type="search"
+				placeholder="find in the document…"
+				bind:value={needle}
+			/>
+			{#if needle.trim()}
+				<div class="meta">
+					<span class="k">matches</span><span>{matches.length}</span>
+				</div>
+				<ul class="toc">
+					{#each matches as m, i (i)}
+						<li>
+							<span class="lvl">b{m.block}</span>
+							<span class="text">{m.text}</span>
+							<span class="pg">+{m.offset}</span>
 						</li>
 					{/each}
 				</ul>
@@ -152,6 +191,21 @@
 		font-size: 11px;
 		letter-spacing: 0.14em;
 		color: #7fa8c0;
+	}
+	.searchbox {
+		width: 100%;
+		box-sizing: border-box;
+		background: #101820;
+		border: 1px solid #24303c;
+		color: #d7e3ec;
+		font-family: inherit;
+		font-size: 12px;
+		padding: 4px 8px;
+		margin-bottom: 6px;
+	}
+	.searchbox:focus {
+		outline: none;
+		border-color: #3d5a6b;
 	}
 	.toc {
 		list-style: none;
