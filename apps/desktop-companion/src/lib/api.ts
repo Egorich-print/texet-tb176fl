@@ -32,6 +32,19 @@ export interface PanelPlacement {
 	touchable: boolean;
 }
 
+/**
+ * What a touch means, in the model's own words.
+ *
+ * `action` is one of `goto`, `next-page`, `previous-page`, `activate`,
+ * `focus` or `none`; `target` is the screen a `goto` leads to.
+ */
+export interface NavigationOutcome {
+	action: string;
+	target: string | null;
+	panel: string | null;
+	screen: string;
+}
+
 export interface ScreenLayout {
 	screen: string;
 	width: number;
@@ -330,6 +343,18 @@ export const api = {
 	/** The panel under a point — the **model's** hit test, not a second one. */
 	panelAt: (screen: string, x: number, y: number) =>
 		invoke<PanelPlacement | null>('panel_at', { screen, x, y }, () => null),
+
+	/**
+	 * What a touch at a point **means** — the model's navigation rules, the
+	 * same ones the firmware asks.
+	 */
+	navigate: (screen: string, x: number, y: number) =>
+		invoke<NavigationOutcome>('navigate', { screen, x, y }, () => ({
+			action: 'none',
+			target: null,
+			panel: null,
+			screen
+		})),
 
 	searchDocument: (path: string, format: string, needle: string) =>
 		invoke<SearchMatchSummary[]>(

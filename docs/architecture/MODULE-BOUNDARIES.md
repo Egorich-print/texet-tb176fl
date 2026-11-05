@@ -23,7 +23,7 @@ must never depend on Tauri, Svelte or host crates.
 | `eink-compositor` | `Compositor`, `PanelBackend` trait, `Surface`, refresh orchestration | `common`, `eink-core` | hardware, UI, Tauri |
 | `eink-simulator` | Host panel, `GhostingModel`, PGM/ASCII output, `PanelBackend` impl | `common`, `eink-core` | firmware MMIO, real HW |
 | `document-core` | `DocumentIR`, `FixedDocument`, `Renderer`, `ParseError` | `common` | file I/O, fonts |
-| `document-formats` | TXT / Markdown / JSON parsers | `document-core`, `common` | filesystem, network |
+| `document-formats` | TXT / Markdown / JSON / CSV / EPUB / FB2 / PNG parsers, and the single format list every caller asks | `document-core`, `common` | filesystem, network |
 | `text-layout` | Line breaking, pagination, measurement interface | `document-core`, `common` | rendering, fonts |
 | `media-core` | Media API, `DecoderBackend`, mock decoder, playback policy | `common` | any decoder, HW decode |
 | `network-core` | `NetworkDevice`, `LoopbackDevice`, `DisplayCapabilities`, tiling | `common` | TCP/IP stack, Wi-Fi driver |
@@ -31,11 +31,13 @@ must never depend on Tauri, Svelte or host crates.
 | `remote-render` | Tiles a frame to the device's budget and pushes it; the receiver assembles it back | `common`, `eink-core`, `streaming-protocol`, `network-core` | transport, HTTP |
 | `eink-raster` | The rasteriser and the bitmap face | `common`, `document-core`, `text-layout` | MMIO, hardware |
 | `platform-rk29` | The **verified-only** RK29 HAL: the EBC register block, the modes, the waveform codec | `common`, `eink-core` | any *unverified* address — every MMIO constant here is `VERIFIED` or `PROVISIONAL` and labelled |
-| `ui-model` | The device's twelve screens and their layout | `common` | hardware, UI toolkit |
+| `ui-model` | The device's twelve screens, their layout, the hit test and the navigation rules — what a touch *means* | `common` | hardware, UI toolkit |
 | `ui-render` | Draws the interface into a frame | `common`, `eink-core`, `ui-model`, `eink-raster` | hardware |
 | `reader-state` | Position, bookmarks, history | `common` (alloc) | file I/O beyond the host adapter, any dependency |
+| `ram-fs` | The bounded, RAM-backed file store: a named file is a sequence of bytes | `common` (alloc) | the flash, MMIO, any driver |
+| `reader-app` | The reader itself: the shelf, opening a book, paging, find, and drawing the page into the interface's page panel | `common`, `document-core`, `document-formats`, `text-layout`, `eink-core`, `eink-raster`, `ui-model`, `ui-render`, `reader-state`, `ram-fs` | the flash, MMIO, any driver, Tauri |
 | `firmware/drivers` | `Rk29Panel` — the real E-Ink register writes. **The only crate that may touch hardware registers** | `common`, `eink-core`, `platform-rk29` | apps, Tauri, all host crates |
-| `firmware/kernel` | Bare-metal boot, vector table, UART, milestones | `common`, `diagnostics`, `firmware/drivers` via traits | apps, Tauri, all host crates |
+| `firmware/kernel` | Bare-metal boot, vector table, UART, milestones | `common`, `diagnostics`, `firmware/drivers` via traits, `reader-app` | apps, Tauri, all host crates |
 | `apps/simulator-cli` | Host reader + simulated panel output | all domain crates | none cross-boundary |
 | `apps/desktop-companion` | Tauri/Svelte engineering console | domain crates via IPC | firmware |
 

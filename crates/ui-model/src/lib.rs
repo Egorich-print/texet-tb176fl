@@ -28,6 +28,8 @@
 #![cfg_attr(not(test), no_std)]
 extern crate alloc;
 
+pub mod navigation;
+
 use alloc::vec::Vec;
 
 use texet_common::{Dimensions, Rect};

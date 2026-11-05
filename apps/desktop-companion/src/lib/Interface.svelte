@@ -13,6 +13,8 @@
 	let layouts = $state<ScreenLayout[]>([]);
 	let screen = $state('HOME');
 	let hit = $state<string>('');
+	/** What the last touch **means**, in the model's own words. */
+	let meaning = $state<string>('');
 	let showZones = $state(true);
 	/** The touch cursor, in panel coordinates. */
 	let cursor = $state<{ x: number; y: number } | undefined>(undefined);
@@ -98,10 +100,17 @@
 	}
 
 	async function report(x: number, y: number) {
+		const l = current;
+		if (!l) return;
 		const p = await panelAt(x, y);
 		hit = p
 			? `${p.panel} @ ${p.x},${p.y} ${p.w}×${p.h} · ${p.zone} · ${p.touchable ? 'TOUCHABLE' : 'STATUS'}`
 			: `NO PANEL AT ${Math.round(x)},${Math.round(y)}`;
+		// And what the device would *do* about it — the model's navigation
+		// rules, the same ones the firmware asks. Without this the console
+		// says only what is under the finger, not what the finger means.
+		const nav = await api.navigate(l.screen, Math.round(x), Math.round(y));
+		meaning = nav.target ? `${nav.action} → ${nav.target}` : nav.action;
 	}
 </script>
 
@@ -151,7 +160,8 @@
 		</div>
 		<p class="hint">
 			Click the panel to emulate a touch — or use the arrow keys and Enter. The hit test is the model's, not
-			a second implementation of it.
+			a second implementation of it, and the second line says what the touch <em>means</em>: the model's own
+			navigation rules, the same ones the firmware asks.
 		</p>
 	</div>
 
@@ -172,6 +182,7 @@
 
 		<h2>TOUCH</h2>
 		<p class="readout">{hit || '—'}</p>
+		<p class="readout">{meaning || '—'}</p>
 
 		<h2>PANELS</h2>
 		<ul class="panels">

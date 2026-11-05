@@ -13,7 +13,7 @@
 //!
 //! Usage:
 //!   tb176fl-sim <file> [--format txt|md|json|csv|epub|fb2|png] [--page N]
-//!               [--pgm out.pgm] [--ascii] [--scale N] [--width W] [--height H]
+//!               [--pgm out.pgm] [--ascii] [--size NAME] [--width W] [--height H]
 //!               [--intent fast|interactive|quality|full] [--search TEXT]
 //!
 //! Exit codes: 0 = ok, 1 = usage error, 2 = input error.
@@ -29,7 +29,8 @@ use texet_eink_core::{Frame, PixelFormat, RefreshIntent};
 use texet_eink_raster::font;
 use texet_eink_raster::{draw_page, frame_to_ascii};
 use texet_eink_simulator::{SimulatedPanel, vendor_phase_counts};
-use texet_text_layout::{DocumentRenderer, LayoutConfig, TextMeasurer};
+use texet_text_layout::settings::{ReaderSettings, TextSize};
+use texet_text_layout::{DocumentRenderer, TextMeasurer};
 
 /// A measurer that uses the real bitmap font metrics.
 struct FontMeasurer;
@@ -48,7 +49,8 @@ struct Options {
     page: usize,
     pgm: Option<String>,
     ascii: bool,
-    scale: u32,
+    /// The reader's text size — the **model's** names, not a raw scale.
+    size: TextSize,
     width: u32,
     height: u32,
     intent: RefreshIntent,
@@ -66,7 +68,7 @@ impl Default for Options {
             page: 0,
             pgm: None,
             ascii: false,
-            scale: 2,
+            size: TextSize::Normal,
             // The panel's real geometry (E-043b): 600x800 - portrait.
             width: 600,
             height: 800,
@@ -103,11 +105,10 @@ fn parse_args() -> Result<Options, String> {
             }
             "--pgm" => o.pgm = Some(args.next().ok_or("--pgm needs a path")?),
             "--ascii" => o.ascii = true,
-            "--scale" => {
-                let v = args.next().ok_or("--scale needs a value")?;
-                o.scale = v
-                    .parse()
-                    .map_err(|_| "--scale needs a number".to_string())?;
+            "--size" => {
+                let v = args.next().ok_or("--size needs a value")?;
+                o.size = TextSize::from_name(&v)
+                    .ok_or_else(|| format!("unknown size: {v} (small, normal, large, huge)"))?;
             }
             "--width" => {
                 let v = args.next().ok_or("--width needs a value")?;
@@ -138,7 +139,7 @@ fn parse_args() -> Result<Options, String> {
             "-h" | "--help" => {
                 println!(
                     "tb176fl-sim <file> [--format txt|md|json|csv|epub|fb2|png] \
-                     [--page N] [--pgm out.pgm] [--ascii] [--scale N] [--width W] \
+                     [--page N] [--pgm out.pgm] [--ascii] [--size NAME] [--width W] \
                      [--height H] [--intent fast|interactive|quality|full] [--temp C] \
                      [--search TEXT]\n\n     The format is taken from the file's extension when \
                      --format is not given."
@@ -196,17 +197,16 @@ fn main() -> ExitCode {
     };
 
     let dims = Dimensions::new(options.width, options.height);
-    let config = LayoutConfig {
-        body_size_pt: options.scale as u16,
-        heading_size_pt: (options.scale * 2) as u16,
-        line_height: (font::GLYPH_HEIGHT * options.scale) + 4,
-        heading_line_height: (font::GLYPH_HEIGHT * options.scale * 2) + 6,
-        margin_left: 8,
-        margin_right: 8,
-        margin_top: 8,
-        margin_bottom: 12,
-        paragraph_spacing: 4,
+    // The layout comes from the **model's** settings, so the preview shows
+    // the book at the size the device shows it at. The margin is the
+    // preview's own — a preview wants more text on the screen — but the
+    // text size is the reader's.
+    let settings = ReaderSettings {
+        size: options.size,
+        margin: 8,
+        leading: 4,
     };
+    let config = settings.to_layout_config(font::GLYPH_HEIGHT);
 
     // The same path the firmware takes: the renderer turns the document into
     // drawable pages, the executor draws them into the frame. The host and
@@ -225,6 +225,11 @@ fn main() -> ExitCode {
     println!("file        : {}", options.path);
     println!("format      : {format:?}");
     println!("page size   : {}x{}", dims.width, dims.height);
+    println!(
+        "text size   : {} ({}x)",
+        options.size.title(),
+        options.size.body_scale()
+    );
     println!("pages       : {}", pages.len());
 
     // The search runs on the *reflowable* document, which is where the text

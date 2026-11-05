@@ -112,9 +112,11 @@ says what may cross a boundary.
 | `streaming-protocol` | remote-render wire format | host-tested |
 | `remote-render` | the tile sender and the receiver that assembles them | host-tested |
 | `platform-rk29` | the verified-only RK29 HAL, the EBC driver, the waveform codec | host-tested |
-| `ui-model` | the device's twelve screens and their layout | host-tested |
+| `ui-model` | the device's twelve screens, their layout, the hit test and the navigation rules | host-tested |
 | `ui-render` | draws the interface into a frame | host-tested |
 | `reader-state` | position, bookmarks, history — bounded, no dependency | host-tested |
+| `ram-fs` | the bounded, RAM-backed file store the books come from | host-tested |
+| `reader-app` | the reader: the shelf, opening a book, paging, find, drawing | host-tested + QEMU smoke |
 | `firmware/drivers` | `Rk29Panel` — the real E-Ink register writes | QEMU smoke |
 | `firmware/kernel` | ARMv7 bare-metal kernel | QEMU smoke |
 | `apps/simulator-cli` | host reader + simulator | runs |

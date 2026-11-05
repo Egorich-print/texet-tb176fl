@@ -48,6 +48,20 @@ pub struct PanelPlacement {
     pub touchable: bool,
 }
 
+/// What an input means, in words.
+#[derive(Serialize)]
+pub struct NavigationOutcome {
+    /// What the device would do: `goto`, `next-page`, `previous-page`,
+    /// `activate`, `focus` or `none`.
+    pub action: String,
+    /// The screen the action leads to, when it leads to one.
+    pub target: Option<String>,
+    /// The panel under the point, when there is one.
+    pub panel: Option<String>,
+    /// The screen the navigation ended on.
+    pub screen: String,
+}
+
 #[derive(Serialize)]
 pub struct ScreenLayout {
     pub screen: String,
@@ -670,6 +684,45 @@ fn panel_at(screen: String, x: u32, y: u32) -> Option<PanelPlacement> {
     })
 }
 
+/// What a touch at `(x, y)` on `screen` **means**.
+///
+/// The hit test says which panel is under the finger; this says what the
+/// device would *do* about it — and the answer comes from the **model's**
+/// navigation (`texet_ui_model::navigation`), the same rules the firmware
+/// asks. So the console and the device cannot disagree about what a touch
+/// does, only about what is drawn.
+#[command]
+fn navigate(screen: String, x: u32, y: u32) -> NavigationOutcome {
+    use texet_ui_model::navigation::{Action, Navigator};
+
+    let Some(start) = texet_ui_model::Screen::from_title(&screen) else {
+        return NavigationOutcome {
+            action: "none".into(),
+            target: None,
+            panel: None,
+            screen: screen.clone(),
+        };
+    };
+    let layout = texet_ui_model::panel_layout(start);
+    let panel = layout.panel_at(x, y).map(|p| format!("{:?}", p.panel));
+    let mut nav = Navigator::new(start);
+    let action = nav.pointer(x, y);
+    let (kind, target) = match action {
+        Action::None => ("none", None),
+        Action::Goto(s) => ("goto", Some(s.title().to_string())),
+        Action::NextPage => ("next-page", None),
+        Action::PreviousPage => ("previous-page", None),
+        Action::Activate => ("activate", None),
+        Action::Focus(_) => ("focus", None),
+    };
+    NavigationOutcome {
+        action: kind.into(),
+        target,
+        panel,
+        screen: nav.screen().title().to_string(),
+    }
+}
+
 /// Reads the hardware facts out of the research documents, with the
 /// confidence labels the research already assigned.
 #[command]
@@ -833,6 +886,7 @@ pub fn run() {
             read_boot_milestones,
             read_ui_layout,
             panel_at,
+            navigate,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
@@ -996,6 +1050,47 @@ mod tests {
             }
             // A point outside the screen belongs to no panel.
             assert!(panel_at(screen.title().to_string(), 5000, 5000).is_none());
+        }
+    }
+
+    /// The console's answer to a touch must be the **model's** answer.
+    ///
+    /// The console is an engineering console for a device that is not
+    /// reachable yet, so its touch emulation has to be the device's own
+    /// navigation — not a second set of rules in TypeScript that could
+    /// drift from the firmware's.
+    #[test]
+    fn the_navigation_is_the_models() {
+        use texet_ui_model::navigation::{Action, Navigator};
+
+        for screen in texet_ui_model::Screen::ALL {
+            for p in &texet_ui_model::panel_layout(screen).panels {
+                let x = p.rect.x + p.rect.width / 2;
+                let y = p.rect.y + p.rect.height / 2;
+                let mut nav = Navigator::new(screen);
+                let expected = match nav.pointer(x, y) {
+                    Action::None => "none",
+                    Action::Goto(s) => {
+                        assert_eq!(s.title(), nav.screen().title());
+                        "goto"
+                    }
+                    Action::NextPage => "next-page",
+                    Action::PreviousPage => "previous-page",
+                    Action::Activate => "activate",
+                    Action::Focus(_) => "focus",
+                };
+                let actual = navigate(screen.title().to_string(), x, y);
+                assert_eq!(
+                    actual.action, expected,
+                    "{:?}: the console and the model disagree at ({x},{y})",
+                    screen
+                );
+                // And the panel it names is the model's own hit test.
+                let expected_panel = texet_ui_model::panel_layout(screen)
+                    .panel_at(x, y)
+                    .map(|h| format!("{:?}", h.panel));
+                assert_eq!(actual.panel, expected_panel);
+            }
         }
     }
 
