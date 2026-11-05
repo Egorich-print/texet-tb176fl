@@ -126,7 +126,7 @@ Full write-up: `research/rk29-reference/P0-FACTORY-EVIDENCE.md`.
 
 ## 4. What exists today
 
-### Code (13 crates + kernel + 2 host apps)
+### Code (17 crates + kernel + 4 host apps)
 
 ```
 crates/common/          geometry, 4-bit grey
@@ -148,7 +148,7 @@ tools/firmware-extract/ RKFW/RKAF extractor (never executes what it extracts)
 tools/{stream-bench,media-bench}/ reproducible benchmarks
 ```
 
-### Documentation (77 files, ~4 600 lines)
+### Documentation (the tree's `docs/` and `research/` — the numbers drift, so read the files)
 
 `README.md` · `docs/architecture/{OVERVIEW,SYSTEM-DESIGN,MODULE-BOUNDARIES}.md`
 · `docs/adr/0001..0010` · `docs/hardware/*` · `docs/research/*`
@@ -163,7 +163,7 @@ tools/{stream-bench,media-bench}/ reproducible benchmarks
 | Gate | Result |
 |---|---|
 | `cargo build --workspace` | clean |
-| `cargo test --workspace` | **128 passed, 0 failed** |
+| `cargo test --workspace` | **0 failed** — the exact count moves with the tree |
 | `cargo clippy --workspace --all-targets` | **0 warnings, 0 errors** |
 | `cargo fmt --all --check` | clean |
 | `scripts/check-firmware-portability.sh` | **PASS** (all firmware crates + kernel build `no_std` for ARMv7-A) |
@@ -178,7 +178,7 @@ this trace:
 ```
 vbar=0x00000000 cpacr=0x00f00000 sctlr=0x00c50078 fpexc=0x40000000
 panel: 14 writes seq=factory offs=04,20,2c,30,34,38,40,44,48,4c,08,24,28,50
-panel: geometry=800x600 words=120000 irq=0x00000010 img=ok
+panel: geometry=600x800 words=120000 irq=0x00000010 img=ok
 [00] BOOT_ENTER qemu:realview-pb-a8
 [01] STACK_READY sp=__stack_top
 [02] BSS_READY bss+data=ok

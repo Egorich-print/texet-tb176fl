@@ -56,7 +56,7 @@ here **without re-running any research**.
 >
 > ```
 > panel: 14 writes seq=factory offs=04,20,2c,30,34,38,40,44,48,4c,08,24,28,50
-> panel: geometry=800x600 words=120000 irq=0x00000010 img=ok
+> panel: geometry=600x800 words=120000 irq=0x00000010 img=ok
 > ```
 >
 > Those fourteen offsets are the factory's own order — scan control, the
@@ -130,7 +130,7 @@ here **without re-running any research**.
 >
 > ```
 > panel: 14 writes seq=factory offs=04,20,2c,30,34,38,40,44,48,4c,08,24,28,50
-> panel: geometry=800x600 words=120000 irq=0x00000010 img=ok codes=1200000/10ph
+> panel: geometry=600x800 words=120000 irq=0x00000010 img=ok codes=1200000/10ph
 > ```
 >
 > The lane array — the per-source-word panel data — **cannot change the
@@ -601,10 +601,10 @@ context is required. The detailed next-mission brief is
 | CI / gate plumbing | other session | GitHub Actions + Jenkinsfile + `scripts/gate.sh` |
 | Independent audit of MISSION-002 | verifier | **done** — `docs/audit/AUDIT-002.md`: PASS on all 12 criteria, 0 Critical / 5 Major / 5 Minor. All 5 Major findings fixed (ghosting claim corrected, `WAV_ADDR` contradiction retracted, 128 MiB claims corrected across 16 documents, `mode.rs` mask prose corrected, LUT checksum constant re-derived from the raw encodings). |
 | Vendor-tooling validation of the parameter block | lead | done — `research/rk29-reference/PARAMETER-BLOCK-VALIDATION.md` |
-| Device bring-up attempt (USB + LAN) | lead | **blocked**: the device does not enumerate on USB and is not on the LAN |
+| Device bring-up attempt (USB + LAN) | lead | **done over USB, blocked over LAN** — the device enumerates as `teXet` and as a Rockchip LOADER, and its own flash was read out (`E-144`…`E-150`). The LAN route stays closed: the router never answers the book's DHCP requests |
 | Device capture — the physical session | **owner** | **the one remaining owner action.** The device enumerates on USB as the Rockchip ADB gadget (`0bb4:0c02`, serial `0123456789ABCDEF`) but **adbd is dead**: the macOS `adb` client finds the device and the handshake never completes, and a raw bulk-OUT write to the gadget **times out** (measured 2026-11-04). Recovery adbd only lives ~10–20 s after a *real* power cycle — a replug and a fresh adb server do not reopen it. Runbook: `research/device/BRING-UP-RUNBOOK.md` (route A = HOLD "enter main menu" + plug USB → Rockchip LOADER mode, VID `0x2207`; route B = hold power 15–20 s, then plug USB). No writes to NAND, no USB hub, never accept "Erase IDB". |
 | Root LAN detectors | **owner** | `sudo scripts/arm-detectors.sh` — needs a password the agent does not have |
-| Push the local commits | **owner** | ~73 local commits are ahead of `origin/main`; push needs an explicit confirmation |
+| Push the local commits | **owner** | the local branch is ahead of `origin/main`; push needs an explicit confirmation |
 | A07 redo — VPU / AV1 feasibility | worker | done (`research/media/`) |
 | Architecture / ADR / development docs | worker | done |
 | Hardware / research doc consolidation | worker | done |
@@ -618,11 +618,13 @@ context is required. The detailed next-mission brief is
 
 ## 5. Blockers
 
-**Hardware (the only true blocker).** No physical teXet is available, so
-everything below is `HARDWARE REQUIRED` and stays that way until the device
-appears:
+**Hardware (the only true blocker).** The device **is** in hand and has
+answered twice over USB — as a Rockchip LOADER (its own flash read out:
+`E-144`…`E-150`) and as a recovery adbd (`/proc` windows). What is still
+`HARDWARE REQUIRED` is the *other* half of the list:
 
-* RK2918 peripheral base addresses — no driver can be written safely.
+* the **RK2906** peripheral base addresses — no driver can be written safely
+  against the RK2918 tree, which is the wrong die;
 * E-Ink controller type, register map, waveform/LUT format.
 * Panel refresh modes and their real timings.
 * Frontlight PWM channel, touch controller geometry, battery/charger detail.

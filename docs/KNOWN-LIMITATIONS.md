@@ -226,8 +226,13 @@ placeholder policy, not the panel's. See
 ## 10. Things that are deliberately not built yet
 
 To keep the first vertical slice honest, the following were *not* added
-because nothing depends on them yet: a scheduler, a VFS, IPC, a widget
-toolkit, a font cache, a full TCP stack, a GPU driver.
+because nothing depends on them yet: a VFS, IPC, a widget toolkit, a font
+cache, a full TCP stack, a GPU driver.
+
+(The **refresh scheduler** is *not* in that list: it is the centre of
+`crates/eink-core` — `SchedulerPolicy`, `RefreshPlan`, the failure path to a
+safe state — and it is driven by the compositor and measured by the benchmark
+suite.)
 
 Adding them before there is a working path would have produced architecture
 without evidence.

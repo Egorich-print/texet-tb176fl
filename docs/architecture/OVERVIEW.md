@@ -35,12 +35,15 @@ The repository holds three kinds of artefacts:
 ## 2. The device
 
 * Manufacturer: teXet (a Russian brand). Product: TB-176FL, an e-book reader.
-* SoC: **Rockchip RK29xx generation** (board model `rk29sdk`, machine `2929`) —
-  `VERIFIED` from two independent factory config blocks. The physical part is
-  most likely **RK2918** but that is `INFERRED`: the loader's `emSupportChip`
-  field is `0x50` = `RK29_DEVICE`, the family, with no sub-chip selector —
-  see `research/rk29-reference/RK29-CHIP-IDENTIFICATION.md`.
-  `E-002`, not Allwinner A13 (`E-001` / `E-003`).
+* SoC: **Rockchip RK2906** — `VERIFIED` from the chip's top mark, read at the
+  teardown (`E-002b`). The factory config blocks give the board model
+  (`rk29sdk`, machine `2929`) and the loader's `emSupportChip` field is
+  `0x50` = `RK29_DEVICE`, the *family*, with no sub-chip selector — which is
+  why the family name (`RK29xx`) and not a part number appears in the
+  firmware. The device's own loader reports the family `290X` (`E-148`).
+  Not Allwinner A13 (`E-001` / `E-003`); **not** RK2918, which is `REJECTED`
+  (`E-002b`) — the public RK2918 tree is the *wrong die*, so every address
+  mined from it is RK2918-flavoured and unconfirmed for this board.
 * CPU: single ARM Cortex-A8, ARMv7-A, VFPv3, no NEON (corroborated,
   `E-009`).
 * RAM: **≥ 192 MiB** (likely a 256 MiB part; exact total `UNKNOWN`) at
@@ -66,7 +69,8 @@ The repository holds three kinds of artefacts:
 The mission was originally briefed around an Allwinner A13 (sun5i). The
 factory firmware contradicts this decisively: the image is an RKFW container
 for a Rockchip SoC, with `mtdparts=rk29xxnand`. All conclusions were
-re-based onto RK2918. PocketBook/A13 material is kept only as an
+re-based onto the RK29 family, and the teardown then named the part:
+**RK2906**. PocketBook/A13 material is kept only as an
 architecture reference and must never be quoted as a teXet fact. This is
 recorded as `E-001` and as lesson #2 in `docs/MISSION-STATE.md`.
 
@@ -76,36 +80,51 @@ recorded as `E-001` and as lesson #2 in `docs/MISSION-STATE.md`.
 |---|---|
 | Kernel boots, emits 12 milestones in order, sentinel `TB176FL_BOOT_OK` | `qemu-verified` on `realview-pb-a8` |
 | ARM ELF produced, 80 024 bytes | `qemu-verified` |
-| Host test suite (53 tests) | `host-verified` |
+| Host test suite | `host-verified` — the count is whatever `cargo test --workspace` reports; the tree holds ~300 `#[test]` functions |
 | `rk2918` feature compiles | `compile-only`, off by default |
-| E-Ink / touch / Wi-Fi / NAND drivers | do not exist — `HARDWARE REQUIRED` |
+| **E-Ink driver** | **exists and runs** — `firmware/drivers/src/lib.rs` (`Rk29Panel`) and `crates/platform-rk29/src/ebc.rs`; the kernel drives it. `qemu-verified`, **not** silicon-verified |
+| touch / Wi-Fi / NAND drivers | do not exist — `HARDWARE REQUIRED` |
 | RK2918 peripheral base addresses | `UNKNOWN` (`E-048`) |
-| E-Ink controller type, registers, waveform | `UNKNOWN` (`E-043`) |
+| E-Ink **host-side** driver: register block, ioctl ABI, 13 modes, waveform container | **recovered** (`E-024`, `E-097`, `E-133`) — implemented in `crates/platform-rk29` and driven by `firmware/drivers` |
+| E-Ink **panel-side** controller type | `UNKNOWN` — it lives on the panel module, which has not been opened (`E-095`, `E-150`) |
 
 See `docs/KNOWN-LIMITATIONS.md` for the full boundary.
 
-## 5. Crate inventory (11 + 2 applications)
+## 5. Crate inventory (17 + 4 applications)
+
+The list below is the *current* one; the authoritative list is
+`Cargo.toml`'s workspace members, and `docs/architecture/MODULE-BOUNDARIES.md`
+says what may cross a boundary.
 
 | Crate | Role | Tests |
 |---|---|---|
-| `common` | geometry, 4-bit grey tones | 5 |
-| `eink-core` | framebuffer, dirty regions, refresh scheduler | 8 |
-| `eink-compositor` | compositor + `PanelBackend` seam | 3 |
-| `eink-simulator` | host panel + ghosting model | 3 |
-| `document-core` | `DocumentIR` + `FixedDocument` | 2 |
-| `document-formats` | TXT / Markdown / JSON parsers | 5 |
-| `text-layout` | line breaking, pagination | 4 |
-| `diagnostics` | boot milestone protocol, no alloc | 4 |
-| `media-core` | media API + mock backend | 4 |
-| `network-core` | device/socket abstractions, tiling | 5 |
+| `common` | geometry, 4-bit grey tones | host-tested |
+| `eink-core` | framebuffer, dirty regions, refresh scheduler | host-tested |
+| `eink-compositor` | compositor + `PanelBackend` seam | host-tested |
+| `eink-simulator` | host panel + ghosting model | host-tested |
+| `eink-raster` | the rasteriser and the bitmap face | host-tested + golden corpus |
+| `document-core` | `DocumentIR` + `FixedDocument` + the reader's search and contents | host-tested |
+| `document-formats` | TXT / Markdown / JSON / CSV / EPUB / FB2 / PNG parsers | host-tested |
+| `text-layout` | line breaking, pagination, the reader's typography settings | host-tested |
+| `diagnostics` | boot milestone protocol, no alloc | host-tested |
+| `media-core` | media API + mock backend | host-tested |
+| `network-core` | device/socket abstractions, tiling | host-tested |
 | `streaming-protocol` | remote-render wire format | host-tested |
+| `remote-render` | the tile sender and the receiver that assembles them | host-tested |
+| `platform-rk29` | the verified-only RK29 HAL, the EBC driver, the waveform codec | host-tested |
+| `ui-model` | the device's twelve screens and their layout | host-tested |
+| `ui-render` | draws the interface into a frame | host-tested |
+| `reader-state` | position, bookmarks, history — bounded, no dependency | host-tested |
+| `firmware/drivers` | `Rk29Panel` — the real E-Ink register writes | QEMU smoke |
 | `firmware/kernel` | ARMv7 bare-metal kernel | QEMU smoke |
 | `apps/simulator-cli` | host reader + simulator | runs |
+| `apps/eink-bench` | the E-Ink benchmark suite (mission §10.5) | runs in the gate |
+| `apps/ui-layout-dump` | the interface's layout, as the companion's mock | runs |
 | `apps/desktop-companion` | Tauri + Svelte engineering console | supported-with-Tauri-deps |
 
-Seven pieces of deferred work are recorded in `docs/KNOWN-LIMITATIONS.md`
-(EPUB, real font, golden tests, property tests, font shaping, TCP stack,
-VFS). None of them is hidden or treated as done.
+The deferred work is recorded in `docs/KNOWN-LIMITATIONS.md` §10 (a VFS, IPC,
+a widget toolkit, a font cache, a full TCP stack, a GPU driver). None of it
+is hidden or treated as done.
 
 ## 6. Verification targets
 

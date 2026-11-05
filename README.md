@@ -34,14 +34,14 @@ wrong**, and the factory firmware says so:
 | Property | Value | Confidence |
 |---|---|---|
 | SoC | **Rockchip RK29xx generation**, board model `rk29sdk` | `VERIFIED` — from two independent factory config blocks |
-| Physical part | most likely **RK2918** | `INFERRED` — the loader's chip field is `0x50` = `RK29_DEVICE`, the *family*, not the part |
+| Physical part | **Rockchip RK2906** | `VERIFIED` — the chip's top mark, read at the teardown (`E-002b`). The loader's chip field is `0x50` = `RK29_DEVICE`, the *family*, not the part |
 | CPU | Single ARM Cortex-A8, ARMv7-A | `CORROBORATED` |
-| RAM | **128 MiB** @ `0x60000000` | `VERIFIED` — the package's `BEGIN RAM` block |
-| Storage | NAND-style MTD, 10 partitions | `VERIFIED`; the **physical part is `UNKNOWN`** |
+| RAM | **256 MiB** @ `0x60000000` | `VERIFIED` — the DRAM part number and the panel window at `0x6BF00000` (`E-029b`, `E-092`). The package's `BEGIN RAM` block says 128 MiB; that is the **SDK template's** value and it was withdrawn for this board |
+| Storage | NAND MTD, 10 partitions | `VERIFIED` — the part is a **Micron 4 GB** MTD NAND (`E-146`); the layout is the device's own (`E-147`) |
 | Console | `ttyS1`, 115200 8N1 | `VERIFIED` |
 | Kernel (factory) | Linux 2.6.32.27, Android | `VERIFIED` |
 | Panel | 600×800 greyscale E-Ink, `/dev/graphics/fb0` + "EPD mode" ioctl | `VERIFIED` for the interface, `UNKNOWN` for the controller |
-| Wi-Fi / touch / PMIC | RTL8188EU (USB) / CYTTSP / TPS65185 | `CORROBORATED` |
+| Wi-Fi / touch / PMIC | RTL8188EUS (USB) / CYTTSP / TPS65185 | `VERIFIED` (Wi-Fi part, read at the teardown) / `CORROBORATED` |
 
 Evidence: the vendor firmware image, its **two** embedded Rockchip
 configuration blocks (the `PARMw` parameter block and the `RKAF` package
@@ -127,7 +127,7 @@ docs/             architecture, ADRs, hardware, research, development, reports
 | Document | What it answers |
 |---|---|
 | [`docs/HANDOFF.md`](docs/HANDOFF.md) | **Self-contained handoff** for a different model/app; start here |
-| [`docs/MISSION-002-BRIEF.md`](docs/MISSION-002-BRIEF.md) | The next mission: RK2918 hardware reconstruction & EPD driver foundation |
+| [`docs/MISSION-002-BRIEF.md`](docs/MISSION-002-BRIEF.md) | The mission brief as issued on 2026-10-30 — **superseded**: it predates the RK2906 correction and the device session |
 | [`docs/MISSION-STATE.md`](docs/MISSION-STATE.md) | Where the project stands right now; resume here |
 | [`docs/architecture/OVERVIEW.md`](docs/architecture/OVERVIEW.md) | The system in one page |
 | [`docs/architecture/SYSTEM-DESIGN.md`](docs/architecture/SYSTEM-DESIGN.md) | Runtime, refresh model, module seams |

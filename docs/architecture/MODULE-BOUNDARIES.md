@@ -28,7 +28,14 @@ must never depend on Tauri, Svelte or host crates.
 | `media-core` | Media API, `DecoderBackend`, mock decoder, playback policy | `common` | any decoder, HW decode |
 | `network-core` | `NetworkDevice`, `LoopbackDevice`, `DisplayCapabilities`, tiling | `common` | TCP/IP stack, Wi-Fi driver |
 | `streaming-protocol` | Wire-format encode/decode for companion rendering | `common` (alloc) | transport, HTTP |
-| `firmware/kernel` | Bare-metal boot, vector table, UART, milestones | `common`, `diagnostics`, (later) drivers via traits | apps, Tauri, all host crates |
+| `remote-render` | Tiles a frame to the device's budget and pushes it; the receiver assembles it back | `common`, `eink-core`, `streaming-protocol`, `network-core` | transport, HTTP |
+| `eink-raster` | The rasteriser and the bitmap face | `common`, `document-core`, `text-layout` | MMIO, hardware |
+| `platform-rk29` | The **verified-only** RK29 HAL: the EBC register block, the modes, the waveform codec | `common`, `eink-core` | any *unverified* address — every MMIO constant here is `VERIFIED` or `PROVISIONAL` and labelled |
+| `ui-model` | The device's twelve screens and their layout | `common` | hardware, UI toolkit |
+| `ui-render` | Draws the interface into a frame | `common`, `eink-core`, `ui-model`, `eink-raster` | hardware |
+| `reader-state` | Position, bookmarks, history | `common` (alloc) | file I/O beyond the host adapter, any dependency |
+| `firmware/drivers` | `Rk29Panel` — the real E-Ink register writes. **The only crate that may touch hardware registers** | `common`, `eink-core`, `platform-rk29` | apps, Tauri, all host crates |
+| `firmware/kernel` | Bare-metal boot, vector table, UART, milestones | `common`, `diagnostics`, `firmware/drivers` via traits | apps, Tauri, all host crates |
 | `apps/simulator-cli` | Host reader + simulated panel output | all domain crates | none cross-boundary |
 | `apps/desktop-companion` | Tauri/Svelte engineering console | domain crates via IPC | firmware |
 

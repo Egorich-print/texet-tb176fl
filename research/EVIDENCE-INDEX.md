@@ -27,7 +27,7 @@ firmware.
 |---|---|---|---|---|
 | `SRC-IMG` | `teXet_TB-176FL_firmware_v1.0.img` | `1804e8b441945b903fc1889c8f8076f98cf1f247647746cf773b7976b884665c` | 162 494 052 | Rockchip RKFW container. Extracted from the vendor archive. |
 | `SRC-RAR` | `teXet_TB-176FL_firmware_v1.0_1403679383.rar` | `8678f98b1400f05d5f42f7dd85e42f17ec234f8bbfba8ad1e797a317ebab663a` | 94 696 598 | Vendor archive as supplied by the owner. |
-| `SRC-APK` | `AlReaderTexet_20140819_1409134290.apk` | `0039d18060f56b02cc2bfad9ea9dde5705afbe11120a857a9568edbf3504e5b2` | 4 742 914 | The teXet reader app (AlReader), Android build. Not yet analysed. |
+| `SRC-APK` | `AlReaderTexet_20140819_1409134290.apk` | `0039d18060f56b02cc2bfad9ea9dde5705afbe11120a857a9568edbf3504e5b2` | 4 742 914 | The teXet reader app (AlReader), Android build. Analysed 2026-11-02: `research/eink/ALREADER-EINK-STACK.md` (the Onyx EPD SDK stack, the `EINK_TEXET176` profile, the mode tables) and `research/eink/EPD-ABI-FROM-ARTIFACTS.md`. |
 | `SRC-UPD` | `teXet FW updater.exe` | see `MANIFEST.json` | 966 656 | Stock Rockchip Upgrade Tool v1.5 (Fuzhou Rockchip). Static analysis only. |
 | `SRC-MAN` | `research/factory-firmware/original/` | — | — | Extracted vendor files. Excluded from Git by design; hashes live in `MANIFEST.json`. |
 | `SRC-PH1` | `research/device/teardown/photo1-soc-nand.jpg` | `efcd1e5767d6a1f2650833f7008802b2d57d7c1d4e2abd3754f35fbf72fd5643` | 335 241 | Teardown photo 1/3 — SoC, NAND, DRAM. Metadata stripped. |

@@ -15,7 +15,10 @@ The firmware is organised into four strata. Dependencies only flow downward.
    Currently almost empty: only the PL011 UART is exercised, and only under
    QEMU.
 2. **Policy / drivers** — board-specific driver glue and scheduler policy.
-   The compositor owns policy here; drivers themselves do not exist yet.
+   The compositor owns policy here. The **E-Ink driver exists**
+   (`firmware/drivers/src/lib.rs`, `Rk29Panel`, writing the factory's own
+   fourteen register writes) and is exercised through a recording HAL; the
+   touch, Wi-Fi and NAND drivers do not exist yet.
 3. **Algorithm / domain** — framebuffers, dirty regions, schedulers,
    document IR, text layout, media API, network tiling. These crates are
    pure, host-testable functions; none of them touches MMIO.

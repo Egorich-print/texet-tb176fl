@@ -1,6 +1,22 @@
 # MISSION-002 — RK2918 Hardware Reconstruction & EPD Driver Foundation
 
-**Status:** ready to run · **Date issued:** 2026-10-30 · **Owner:** Egorich
+> ⚠️ **SUPERSEDED (2026-11-05).** This brief is kept as the mission's record,
+> not as a task list. Everything below it was overtaken by later evidence:
+>
+> * the SoC is an **RK2906**, not an RK2918 (`E-002b` — the teardown read the
+>   chip's top mark; the public RK2918 tree is the *wrong die*);
+> * the physical part **is** in hand, and has answered over USB twice — as a
+>   Rockchip LOADER (its own flash read out, `E-144`…`E-150`) and as a
+>   recovery adbd;
+> * the E-Ink register block, ioctl ABI, mode dispatch and waveform container
+>   are recovered, and the driver exists (`crates/platform-rk29`,
+>   `firmware/drivers`);
+> * its acceptance criterion "leave the tree uncommitted" no longer holds —
+>   the tree is a long way ahead of `origin`.
+>
+> For the current state, read `docs/MISSION-STATE.md`.
+
+**Status:** superseded · **Date issued:** 2026-10-30 · **Owner:** Egorich
 **Repository:** `/Volumes/Netac_SSD/ai-workstation/Projects/texet-tb176fl`
 
 This is a self-contained mission brief. A new agent can pick it up, read this
