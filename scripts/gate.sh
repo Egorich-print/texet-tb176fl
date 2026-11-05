@@ -132,6 +132,51 @@ else
     skip "QEMU boot smoke" "qemu-system-arm not installed"
 fi
 
+# The loader recovery (Q-002): the NAND controller's command set is *derived*
+# from the decrypted Rockchip USB loader, not copied from a datasheet, so the
+# derivation has to be re-checked on every gate run — the tool fails if the
+# decoded dispatch disagrees with the expected command -> access-time table,
+# and it refuses wrong input outright.
+#
+# Two things are needed and neither is in the repository: the OEM firmware
+# image (git-ignored, see .gitignore) and the `capstone` package. Where they
+# are missing the stage is skipped, loudly, and the gate then says it did not
+# verify this — a gate that skipped the interesting stage must not report that
+# everything passed.
+LOADER_IMG="research/factory-firmware/original/teXet_TB-176FL_firmware_v1.0.img"
+LOADER_PY=""
+for cand in python3 /tmp/texet-venv/bin/python3; do
+    if command -v "$cand" >/dev/null 2>&1 && "$cand" -c "import capstone" >/dev/null 2>&1; then
+        LOADER_PY="$cand"
+        break
+    fi
+done
+if [ ! -f "$LOADER_IMG" ]; then
+    skip "loader recovery (NAND command set)" "the OEM firmware image is not in the repository"
+elif [ -z "$LOADER_PY" ]; then
+    skip "loader recovery (NAND command set)" "no python3 with the capstone package"
+else
+    LOADER_OUT="$(mktemp -d)"
+    step "loader recovery (NAND command set)" \
+        "$LOADER_PY" tools/kernel-recover/recover_loader.py "$LOADER_IMG" "$LOADER_OUT"
+    rm -rf "$LOADER_OUT"
+fi
+
+# The board configuration: the RK29 SDK has no device tree, so the board's
+# own I2C clients and GPIOs are compiled into the factory kernel — they are
+# read out of it, not guessed. The tool re-measures the file -> address
+# mapping against the kernel's own symbol table and fails if the decoded
+# table disagrees with the expected one. It needs no third party package,
+# only the firmware image, which is not in the repository.
+if [ ! -f "$LOADER_IMG" ]; then
+    skip "board configuration (from the factory kernel)" "the OEM firmware image is not in the repository"
+else
+    BOARD_OUT="$(mktemp -d)"
+    step "board configuration (from the factory kernel)" \
+        python3 tools/kernel-recover/recover_board_config.py "$LOADER_IMG" "$BOARD_OUT"
+    rm -rf "$BOARD_OUT"
+fi
+
 # Desktop companion stages (frontend build + Rust check) run only where the
 # dependency set allows it — see companion_ok above.
 COMPANION="apps/desktop-companion"

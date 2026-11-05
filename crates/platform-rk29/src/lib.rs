@@ -35,6 +35,11 @@
 //!   window, the pins, and the flash table the factory driver matches a chip
 //!   against. Facts only; the controller's command set is still unverified
 //!   and therefore absent.
+//! * [`board`] — the board's own configuration, read out of the factory
+//!   kernel: the I2C clients and their addresses, the GPIOs the board
+//!   requests by name, the touch controller's family and the E-Ink
+//!   controller's control pins. The RK29 SDK has no device tree, so all of
+//!   it is compiled into the kernel.
 //! * [`mmio`] — the single module allowed to touch raw pointers.
 //! * [`backend`] — simulator and MMIO implementations of [`ebc::EbcHal`].
 
@@ -49,6 +54,7 @@ extern crate std;
 
 #[allow(unsafe_code)]
 pub mod backend;
+pub mod board;
 pub mod ebc;
 pub mod lutcodec;
 pub mod mmio;

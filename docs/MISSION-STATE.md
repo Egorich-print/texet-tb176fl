@@ -18,6 +18,36 @@ here **without re-running any research**.
 
 ## 0. Where the project stands (2026-11-05)
 
+> ### ✅ 2026-11-05 (latest) — the board's own configuration, read out of the factory kernel
+>
+> The RK29 SDK has **no device tree** — the magic `0xD00DFEED` occurs zero
+> times in the 162 MB package — so the board's wiring is *compiled into* the
+> kernel the book runs, and can be read out of it. It now is.
+>
+> * The **I2C client table** (`E-169`): `rtc_hym8563` `0x51` bus 1,
+>   **`tps65185` `0x68` bus 2**, **`cytts_touch` `0x71` bus 1**, `act8931`
+>   `0x5B` bus 1, plus an `encrypt` `0x3D` row the board init does not
+>   register. The bus numbers come from the registration sequence; three of
+>   the four addresses are the parts' own datasheet addresses.
+> * The **touch controller is a Cypress/Infineon InTouch (CYTOPS)** part
+>   (`E-170`): the kernel ships exactly one touch driver and no other.
+> * The **e-paper power chain** (`E-171`): the TPS65185 is driven by the
+>   OEM's *papyrus* driver (`papyrus_set_vcom1/vcom2/vadj/...`), and the
+>   **VCOM voltage** is picked in five levels through the OEM's own
+>   `encrypt` device. The ACT8931 is the charger.
+> * The **E-Ink control pins** (`E-172`): the panel is on the SoC's **SMC
+>   bus** with the EBC control lines multiplexed onto it — `gpio0b5` =
+>   `ebcvcom`, `gpio0b7` = `ebcgdoe`, `gpio0b6` = `ebcsdshr`,
+>   `gpio0b4`/`0b3` = `ebcborder1`/`0`, `gpio0b0..2` = `ebcsdce0..2`. The
+>   same table confirms the console from the board's side
+>   (`gpio2a5_uart1sout`). The board also requests `GPIO_WIFI_POWER`
+>   = GPIO `0xCA` and `charge led` = GPIO `0x81`.
+>
+> Tool: `tools/kernel-recover/recover_board_config.py` (self-validating, no
+> third-party dependency; a gate stage). Facts as code:
+> `crates/platform-rk29/src/board.rs`. Report:
+> `research/kernel/BOARD-CONFIG.md`.
+>
 > ### ✅ 2026-11-05 (later) — the loader, decrypted — and the NAND *command set*, read
 >
 > The command set was the one part of `Q-002` that the factory **kernel**

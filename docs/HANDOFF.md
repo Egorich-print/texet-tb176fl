@@ -181,6 +181,13 @@ expose — and therefore the controller's **command set**. Decrypt it with
 `tools/kernel-recover/recover_loader.py` (self-validating, 0.24 s) and read
 `research/kernel/LOADER-NAND-RECOVERY.md`.
 
+The **board's own configuration** is in the same kernel: the RK29 SDK has no
+device tree, so every I2C client, GPIO and power rail is compiled into the
+board file. Read it with `tools/kernel-recover/recover_board_config.py`
+(self-validating, no third-party dependency) and
+`research/kernel/BOARD-CONFIG.md`; the same facts are in code in
+`crates/platform-rk29/src/board.rs`.
+
 ### Verified state
 
 | Gate | Result |
