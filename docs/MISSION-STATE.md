@@ -9,7 +9,7 @@
 > `research/device/TEARDOWN-EVIDENCE.md`; index rows `E-002b`, `E-008b`, `E-029b`,
 > `E-090`–`E-095`.
 
-_Last updated: 2026-11-04, during the hardware-bring-up session (waveform milestone)._
+_Last updated: 2026-11-06 — latest touch work closed in commit 510af7d (CYTOPS protocol, i2c repeated-start read, tests)._
 
 This file is the handover point. A new session should be able to continue from
 here **without re-running any research**.
@@ -57,7 +57,7 @@ here **without re-running any research**.
 > `crates/platform-rk29/src/board.rs`. Report:
 > `research/kernel/BOARD-CONFIG.md`.
 >
-> ### ✅ 2026-11-05 — the factory's own E-Ink driver, compared with ours — 22 differences
+> ### ✅ 2026-11-05 — the factory's own E-Ink driver, compared with ours — 18 numbered differences (`C-1`…`C-12`, `C-17`…`C-22`)
 >
 > The EBC driver is **in the kernel** (`ebc_panel_scan_set`,
 > `ebc_win_dsp_set`, `ebc_frame_start`, `ebc_register_update`, and the
@@ -68,12 +68,12 @@ here **without re-running any research**.
 > (`0x2C`, `0x38`), and one of our registers (`0x40…0x4C`, the border
 > registers) the factory never writes at all.
 >
-> The list `C-1`…`C-22` is the specification for the next pass over
+> The list `C-1`…`C-12` plus `C-17`…`C-22` (18 items) is the specification for the next pass over
 > `crates/platform-rk29/src/{ebc,regs,mode}.rs`; the board's own panel
 > descriptor states **800 × 600 portrait** from the silicon's side.
 > Report: `research/eink/EBC-FACTORY-DRIVER.md`; evidence `E-174`.
 >
-> ### ✅ 2026-11-05 (later) — 13 of the 22 E-Ink differences closed
+> ### ✅ 2026-11-05 (later) — 13 of the 18 E-Ink differences closed
 >
 > The implementation pass is made: the driver now writes the factory's
 > **28-register sequence**, register by register — the scan block
@@ -878,3 +878,34 @@ See `docs/adr/` for the full set. The load-bearing ones:
 * `research/factory-firmware/extracted/MANIFEST.json` — every carved artefact with offset and SHA-256.
 * `research/EVIDENCE-INDEX.md` — every hardware fact with its source and confidence.
 * `docs/reports/MISSION-REPORT-001.md` — the full report for this pass.
+
+
+## 10. Trap recap / consolidated waves 1 & 2 (2026-11-06)
+
+A full second parallel research-and-fix pass (8 subcontracted fixes + 12 field
+sub-agents in waved 151ab3e; wave 2 ran 12 more) landed the following without
+touching the protected kernel/firmware artefacts:
+
+- **Evidence/raw data**: `research/unknown-aspects/` and `research/unknown-aspects-wave2/`
+  (one markdown per topic). Touch protocol, TPS65185, Micron-NAND, EBC DSP gap, heap/stack budget,
+  hardware-tests matrix, golden vectors, and so-on. Each report is self-documenting
+  with VA/file citations and `UNKNOWN` markers.
+- **Firmware deps**: `crates/platform-rk29/src/board.rs` got `EBC_PIN_SDCE[2]` and
+  `REG_EBC_DSP_RAM_BASE = EBC_BASE + 0x1000`; both are seeded only, no MMIO is
+  executed under no_std.
+- **Gate hardening**: `scripts/run-qemu-smoke.sh` honours `CARGO_TARGET_DIR`;
+  combined `gate.sh` now builds companion frontend before `cargo fmt/test`; empty
+  `dist/` detection added.
+- **Safety/docs**: every write-path opcode removed or labelled vendor-only; DRAM =
+  256 MiB, load = `0x60408000` single; destructive-verbs table collapsed to
+  `w,j,P,e,M,B,b`; UART TX/RX labels standardised.
+- **Licence & metadata**: added `license = "Apache-2.0 OR MIT"` to companion
+  `Cargo.toml` and `package.json`; created root `AGENTS.md`.
+- **Evidence index**: normalised `CONFIRMED`/`PROVISIONAL`/`NOT FOUND` to declared
+  vocabulary; appended `E-177`; sight-to-sight `C-1..C-12/C-17..C-22` count (18)
+  in EBC docs; mission header dated 2026-11-06.
+
+Gate status: **PASS** (all 16 stages) on this Mac, with `check-mission-rules.sh`
+and the QEMU smoke included.
+Everything added here is purely additive or repair-it-the-wrong-way-a-second-time;
+no flash writes were performed and no village (Березовка? no).

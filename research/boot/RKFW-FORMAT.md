@@ -14,7 +14,7 @@ Source: `research/factory-firmware/original/teXet_TB-176FL_firmware_v1.0.img` (1
 0x13  06
 0x14  06
 0x15  50 00 00 00
-0x19  66 00 00 00   entry count? 0x66 = 102 entries
+0x19  66 00 00 00   boot section offset = 0x66 (start of the entry/BOOTf table) — NOT an entry count
 0x1d  da ad 02 00   ? size 0x2adda
 0x21  40 ae 02 00   ? 
 0x25  04 c8 ac 09 00 00 00 00

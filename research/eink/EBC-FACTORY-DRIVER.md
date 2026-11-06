@@ -10,7 +10,7 @@ differ from it?
 
 **Answer.** The factory driver writes **more registers than the model knows
 about**, and **two of the values it writes differ from ours**. The
-differences are listed below as a work list (`C-1` … `C-22`), each with the
+differences are listed below as a work list (`C-1` … `C-12` plus `C-17` … `C-22`, 18 items), each with the
 factory's file offset on one side and our own `file:line` on the other.
 
 **Status: the comparison is done, and so are most of the fixes.** The list

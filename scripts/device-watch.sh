@@ -7,8 +7,9 @@
 # moment a Rockchip device appears, runs the **read-only** probes and stores
 # what they return.
 #
-# It never writes to the device. The destructive half of `rkflashtool`
-# (`w`, `j`, `P`, `e`, `M`, `B`, `b`) is never invoked.
+# It never writes to the device. The destructive set of `rkflashtool`
+# is never invoked (canonical table: docs/flashing/FLASHING-ROUTES.md —
+# `w`,`j`,`P`,`e`,`M`,`B`,`b`).
 #
 # Usage:
 #   scripts/device-watch.sh --once      # single check, no loop

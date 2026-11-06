@@ -19,7 +19,12 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 KERNEL_DIR="$ROOT/firmware/kernel"
-ELF="$ROOT/firmware/kernel/target/armv7a-none-eabihf/release/tb176fl-kernel"
+# Resolve the kernel's (own workspace) target directory through cargo
+# metadata so an externally set CARGO_TARGET_DIR (e.g. Jenkins) is honoured
+# instead of assuming firmware/kernel/target.
+TARGET_DIR="$(cd "$KERNEL_DIR" && cargo metadata --format-version 1 --no-deps 2>/dev/null \
+    | python3 -c 'import sys, json; print(json.load(sys.stdin)["target_directory"])')"
+ELF="$TARGET_DIR/armv7a-none-eabihf/release/tb176fl-kernel"
 MACHINE="realview-pb-a8"
 TIMEOUT_S="${TIMEOUT_S:-10}"
 LOG="$(mktemp -t tb176fl-qemu.XXXXXX)"

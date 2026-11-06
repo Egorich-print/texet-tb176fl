@@ -13,7 +13,7 @@ Confidence labels as in `research/EVIDENCE-INDEX.md`. Factory-kernel facts are
 |---|---|---|---|
 | DRAM physical base | `0x60000000` | `VERIFIED` | tree `rk29_iomap.h:40` (`RK29_SDRAM_PHYS`) **and** factory `RKAF BEGIN RAM`, **and** the kernel board data (kernel Image loaded at `0x60408000`, tags at `0x60088000`, initrd at `0x62000000`) |
 | ATAG/kernel/initrd addresses | `0x60000800` / `0x60408000` / `0x60800000` | `VERIFIED` | tree `arch/arm/mach-rk29/Makefile.boot`; `PARMw` ATAG/KERNEL_IMG agree; bootimg headers agree |
-| DRAM size, this board | **≥ 192 MiB; exact total `UNKNOWN` (256 MiB likely)** | `INFERRED` (strong) | see below |
+| DRAM size, this board | **256 MiB** (`VERIFIED`, E-029b/E-092: WINS `VP5TQ2G1635FFP-F9`, 2 Gbit DDR3) | `VERIFIED` | teardown `research/device/TEARDOWN-EVIDENCE.md` §2.3; closed by part number |
 
 **The 128 MiB figure is dead.** `RKAF BEGIN RAM size=128` comes from the same
 SDK template that states `rk2818sdk` and a *different* partition table — it is
@@ -28,9 +28,9 @@ template evidence, not device evidence. The decisive device-side fact:
   **≥ 192 MiB ⇒ the part is a 256 MiB density** (commercial JEDEC densities
   above 192 MiB start at 256 MiB).
 
-To close the exact size: read `/proc/iomem`/ATAG on the device
-(`BLOCKED_HARDWARE`), or decode the ATAG_MEM construction in the decrypted
-`FlashBoot` loader (`/tmp/texet-work/flashboot_loader.bin.rc4per512`).
+The exact size is closed by the part number: **256 MiB** (2 Gbit), no
+further device read is required. (`/proc/iomem` remains useful for confirming
+the region, but it cannot change this value.)
 
 Datasheet context (RK2918 V1.0 §1.1.2): DDR interface supports up to 2 ranks ×
 1 GiB addressing — so the *SoC* ceiling is unrelated to the board's part.

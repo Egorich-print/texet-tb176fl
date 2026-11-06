@@ -1,9 +1,9 @@
 # Memory map — teXet TB-176FL (RK2918)
 
 ## DDR
-- Size: ≥ 192 MiB (likely 256 MiB; exact total UNKNOWN) — the RKAF `size=128` is the SDK template's value
+- Size: 256 MiB (E-029b/E-092) — the RKAF `size=128` is the SDK template's value, not this board's
 - Base physical address: 0x60000000
-- atag_addr: 0x60000800; krnl_addr: 0x60008000
+- atag_addr: 0x60000800; krnl_addr: 0x60408000 (single authority; RKAF `krnl_addr=0x60008000` is SDK template only)
 - Source: flash param `BEGIN RAM` @ image 0x2b6c0 (VERIFIED)
 
 ## Kernel cmdline flash partitions (mtdparts=rk29xxnand)

@@ -8,8 +8,9 @@
 > device` — the tool works, there was simply nothing in MASKROM/LOADER mode.
 > `scripts/rkflashtool-watch.sh` polls for the device and then runs **read-only**
 > commands only (`v` chip version, `n` NAND info, `p` parameter block,
-> `r <part>` partition reads). The destructive half (`w`, `e`, `P`, `M`, `B`) is
-> never invoked.
+> `r <part>` partition reads). The destructive set is never invoked —
+> see the canonical table in `docs/flashing/FLASHING-ROUTES.md`
+> (`w`,`j`,`P`,`e`,`M`,`B`,`b`).
 
 A "Device Manager for macOS" for the teXet bring-up.
 

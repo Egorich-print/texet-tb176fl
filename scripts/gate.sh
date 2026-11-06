@@ -71,7 +71,9 @@ skip() {
 # containers) desktop-companion cannot compile at all, so it is excluded
 # and its stages are skipped. Where the libraries exist (macOS via the
 # system WebKit, GitHub Actions via apt) the whole workspace builds.
-companion_ok() {
+# Tooling availability (pnpm + the Tauri/WebKit system libraries). This is a
+# pre-requisite for building/compiling desktop-companion at all.
+companion_tools_ok() {
     command -v pnpm >/dev/null 2>&1 || return 1
     case "$(uname -s)" in
         Darwin) return 0 ;;
@@ -79,11 +81,30 @@ companion_ok() {
             && pkg-config --exists libsoup-3.0 2>/dev/null ;;
     esac
 }
+
+# Companion detection: companion code is only part of the workspace cargo
+# scope when its frontend artefact already exists on disk. tauri's
+# generate_context!() embeds apps/desktop-companion/dist at compile time,
+# so a missing dist/index.html makes cargo build --workspace fail on a
+# fresh checkout before the frontend is built.
+companion_ok() {
+    companion_tools_ok || return 1
+    test -f apps/desktop-companion/dist/index.html
+}
+
+# Build the companion frontend before any cargo stage that could compile the
+# companion: tauri::generate_context! embeds ../dist at compile time, so the
+# frontend must exist before cargo runs (mirrors the CI workflow order).
+COMPANION="apps/desktop-companion"
+if companion_tools_ok; then
+    step "companion frontend (pnpm build + svelte-check)" bash -c "cd '$COMPANION' && pnpm install --frozen-lockfile && pnpm build && pnpm exec svelte-check --threshold error"
+fi
+
 if companion_ok; then
     WORKSPACE_ARGS=()
 else
     WORKSPACE_ARGS=(--exclude desktop-companion)
-    skip "desktop companion (excluded from cargo scope)" "pnpm or WebKit/Tauri system libraries not found"
+    skip "desktop companion (excluded from cargo scope)" "pnpm or WebKit/Tauri system libraries not found, or no built frontend (dist/index.html)"
 fi
 
 step "cargo fmt --all --check" cargo fmt --all --check
@@ -181,7 +202,6 @@ fi
 # dependency set allows it — see companion_ok above.
 COMPANION="apps/desktop-companion"
 if [ "${#WORKSPACE_ARGS[@]}" -eq 0 ]; then
-    step "companion frontend (pnpm build + svelte-check)" bash -c "cd '$COMPANION' && pnpm install --frozen-lockfile && pnpm build && pnpm exec svelte-check --threshold error"
     step "companion Rust side (cargo check)" cargo check -p desktop-companion
 else
     skip "desktop companion" "pnpm or WebKit/Tauri system libraries not found"

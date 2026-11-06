@@ -179,6 +179,10 @@ pub const EBC_PIN_BORDER0: EbcPin = EbcPin {
 
 /// The E-Ink controller's source-drive chip-enable lines, `gpio0b0..0b2`
 /// (`ebcsdce0..2`), which also carry the SMC address lines.
+///
+/// Evidence: `research/kernel/BOARD-CONFIG.md` §5 — the GPIO mux table's
+/// address group lists `ebcsdce0/1/2` on `gpio0b0`…`gpio0b2` (alongside
+/// `ebcborder0` on `gpio0b3`).
 pub const EBC_PIN_SDCE: [EbcPin; 3] = [
     EbcPin {
         pin: "gpio0b0",
@@ -220,7 +224,7 @@ pub const EBC_PIN_GDR1: EbcPin = EbcPin {
 };
 
 /// The panel's control lines, as the kernel names them.
-pub const EBC_PINS: [EbcPin; 11] = [
+pub const EBC_PINS: [EbcPin; 12] = [
     EBC_PIN_VCOM,
     EBC_PIN_GDOE,
     EBC_PIN_SDSHR,
@@ -232,6 +236,7 @@ pub const EBC_PINS: [EbcPin; 11] = [
     EBC_PIN_GDR1,
     EBC_PIN_SDCE[0],
     EBC_PIN_SDCE[1],
+    EBC_PIN_SDCE[2],
 ];
 
 /// The width of the panel's data bus, in bits.

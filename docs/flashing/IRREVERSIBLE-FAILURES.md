@@ -10,8 +10,9 @@ avoid it.
 
 Nothing described here has been attempted on the device. The repository's
 write-side is inert: `scripts/rkflashtool-watch.sh` only ever calls
-`rkflashtool v`, `n`, `p` and `r` (read-only), and the destructive verbs
-(`w`, `j`, `P`, `e`, `M`, `B`, `b`) appear nowhere in the tree.
+`rkflashtool v`, `n`, `p` and `r` (read-only). The destructive set
+(`w`, `j`, `P`, `e`, `M`, `B`, `b`) is defined only in the canonical table
+in `FLASHING-ROUTES.md` and is never invoked.
 
 ---
 

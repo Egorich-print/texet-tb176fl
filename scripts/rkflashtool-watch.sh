@@ -2,8 +2,9 @@
 # Wait for the teXet to enter Rockchip MASKROM/LOADER mode over USB, then run
 # READ-ONLY vendor commands against it.
 #
-# Read-only by construction. The destructive half of rkflashtool (w / e / P /
-# M / B) is never invoked — this script contains no such command.
+# Read-only by construction. The destructive set of rkflashtool
+# (w,j,P,e,M,B,b) is never invoked — see the canonical table in
+# docs/flashing/FLASHING-ROUTES.md; this script contains no such command.
 #
 #   v  read chip version
 #   n  read NAND flash info

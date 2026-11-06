@@ -61,8 +61,10 @@ Output of Phase 1 feeds SOC-REGISTER-MAP.md / GPIO-PINMAP.md and E-Ink findings.
 Every step below writes to flash or wipes state. Run only after Phases 0–3 pass, with a verified
 flash dump and a known-good image at hand.
 
-- `DESTRUCTIVE / NOT VERIFIED ON DEVICE`: Enter MASKROM and run "Erase IDB" + Upgrade with the
-  stock image (the stock flashing flow). Repeat only if a factory reset is truly needed.
+- `VENDOR-ONLY — DO NOT RUN (NOT VERIFIED ON DEVICE)`: the stock flow
+  "Erase IDB" + "Upgrade" with the vendor updater (`teXet FW updater.exe`).
+  This is vendor-owned, runs only on Windows with the `rockusb` driver, and is
+  never executed by this project. Repeat only if a factory reset is truly needed.
 - `DESTRUCTIVE / NOT VERIFIED ON DEVICE`: Repartition NAND or change mtdparts.
 - `DESTRUCTIVE / NOT VERIFIED ON DEVICE`: Flash our kernel into the `kernel` partition.
 - `DESTRUCTIVE / NOT VERIFIED ON DEVICE`: Any register write to RK2918 peripherals (GPIO, I2C,
@@ -108,7 +110,7 @@ marked:
 | `rkflashtool i <offset> <nsectors> > out.bin` | read ID blocks | read-only |
 | `rkflashtool m <offset> <nbytes> > out.bin` | read SDRAM | read-only |
 | `rkflashtool l <ddr.bin>` / `L <loader.bin>` | load DDR init / USB loader (MASK ROM mode) | **enters loader mode** — needed before the reads above |
-| `rkflashtool w`, `j`, `P`, `e`, `M`, `B`, `b` | write / erase / exec / reboot | **DESTRUCTIVE** |
+| (destructive set: `w`,`j`,`P`,`e`,`M`,`B`,`b`) | write / erase / exec / reboot | **FORBIDDEN** — see canonical table in `docs/flashing/FLASHING-ROUTES.md` |
 
 ### The first commands to run on the device
 
@@ -136,11 +138,11 @@ which means entering MASK ROM (hardware) or LOADER mode and running
 loader image is already carved from the factory firmware and can be used as
 the `L` payload — see `research/boot/` for its offsets.
 
-> ⚠️ **Never run the destructive half.** `w` (write), `j` (write ID blocks),
-> `P` (write parameters), `e` (erase), `M` (write SDRAM), `B` (exec from
-> SDRAM) and `b` (reboot) modify the device. The RAM-boot path — `l`/`L`
-> followed by `m` (read SDRAM) and `B` (exec) — is itself the preferred
-> first experiment, because it never touches flash.
+> ⚠️ **Never run the destructive half.** The set is defined once, in the
+> canonical destructive-verbs table in `docs/flashing/FLASHING-ROUTES.md`
+> (`w`,`j`,`P`,`e`,`M`,`B`,`b`); all of them modify the device. The RAM-boot
+> path — `l`/`L` followed by `m` (read SDRAM) and `B` (exec) — is itself the
+> preferred first experiment, because it never touches flash.
 
 ### Status on this host (2026-11-03)
 
@@ -203,7 +205,7 @@ They are the right idea, but **no signal has ever appeared on them**:
 * 4 power cycles × 7 baud rates (115200/230400/57600/38400/9600/19200/76800),
   with markers and console commands sent — **0 bytes back**, not even the echo
   of our own marker;
-* the SoC-side pin names say the factory console is **UART1 = GPIO2a4/GPIO2a5**,
+* the SoC-side pin names say the factory console is **UART1**: TX = **GPIO2a5 (`uart1sout`)**, RX = **GPIO2a4 (`uart1sin`)**,
   and the recovery image's board init hands **UART0 and UART2 to Bluetooth**
   (BCM4329) — the pads sit in the RF corner of the board, next to `ANT`/`EARF`
   and the coax pigtail, so they may well carry the **Bluetooth** UART rather
@@ -245,6 +247,7 @@ Results land in `research/device/`. The text reports are committed as
 evidence; the raw partition dumps are not (they are large binary blobs of the
 device's flash).
 
-> The watcher **never** invokes the destructive half of `rkflashtool`
-> (`w`, `j`, `P`, `e`, `M`, `B`, `b`). Nothing is written to the device and
-> no flash operation is attempted.
+> The watcher **never** invokes the destructive set of `rkflashtool`
+> (canonical table in `docs/flashing/FLASHING-ROUTES.md`: `w`,`j`,`P`,`e`,`M`,
+> `B`,`b`). Nothing is written to the device and no flash operation is
+> attempted.

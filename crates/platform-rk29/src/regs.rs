@@ -215,6 +215,16 @@ pub const LINE_COUNT_ALL: u32 = 0xFFFF;
 /// `ebc_power_set`. Evidence: factory disassembly.
 pub const SCAN_CTRL_FLAGS: u32 = 0x6403;
 
+/// Register block `base + 0x1000 .. base + 0x2000` (4 KiB) — the
+/// **DSP RAM aperture**: the waveform / command data is copied here by the
+/// factory driver (`ebc_frame_start`, file offsets `0x19AAD4` and
+/// `0x19ABAC`). Naming only — no MMIO write is performed against it yet
+/// (ADR 0009).
+///
+/// Evidence: `research/eink/EBC-FACTORY-DRIVER.md` (rows `C-3` and the
+/// per-frame table), `research/EVIDENCE-INDEX.md` (`E-174`).
+pub const REG_EBC_DSP_RAM_BASE: u32 = EBC_BASE + 0x1000;
+
 #[cfg(test)]
 mod tests {
     use super::*;

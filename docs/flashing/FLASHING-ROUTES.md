@@ -8,8 +8,9 @@
 > device` — the tool works, there was simply nothing in MASKROM/LOADER mode.
 > `scripts/rkflashtool-watch.sh` polls for the device and then runs **read-only**
 > commands only (`v` chip version, `n` NAND info, `p` parameter block,
-> `r <part>` partition reads). The destructive half (`w`, `e`, `P`, `M`, `B`) is
-> never invoked.
+> `r <part>` partition reads). The destructive set is never invoked —
+> see the canonical destructive-verbs table in this file
+> (`w`,`j`,`P`,`e`,`M`,`B`,`b`).
 
 **Short answer: no, flashing is not SD-card-only — and on a Mac the SD card
 is in fact the *most* practical route.**
@@ -21,10 +22,13 @@ sees nothing when the book is plugged in.
 
 ---
 
-## 1. What the official manual actually says
+## 1. What the official manual actually says (VENDOR-ONLY — DO NOT RUN)
 
 Extracted from `Обновление ПО_teXet_TB-176FL.pdf` (6 pages, the vendor's own
-update guide). Translated and condensed:
+update guide). Translated and condensed. **Vendor steps below are transcribed
+for documentation only — this project does not run `teXet FW updater.exe`, does
+not install the `rockusb` driver, and does not click “Erase IDB” / “Upgrade”.**
+Vendor flashing is forbidden as a project operation (see `IRREVERSIBLE-FAILURES.md`).
 
 | Step | Instruction |
 |---|---|
@@ -88,11 +92,14 @@ not, by itself, prove the book was in the right mode.
 
 ## 3. The four routes
 
-### Route A — official USB on Windows *(documented, `VERIFIED` from the manual)*
+### Route A — official USB on Windows *(documented by the vendor — VENDOR-ONLY, DO NOT RUN in this project)*
 
 ```
-LOADER (hold button + plug in) → Erase IDB → wait for MASKROM → Update
+LOADER (hold button + plug in) → Erase IDB → wait for MASKROM → Update   [VENDOR FLOW — DO NOT RUN]
 ```
+
+> ⚠️ **DO NOT RUN.** “Erase IDB” + “Upgrade” is the vendor's full low-level
+> reflash. Recorded here as documentation only; the project never executes it.
 
 Needs the Windows tool and the `rockusb` driver. **The only route the vendor
 documents.** Also the only route with a *documented* sequence.
@@ -159,8 +166,9 @@ If the book is running Android normally, it enumerates as an ordinary ADB
 device — which macOS supports with no extra driver. From there:
 
 * `adb sideload update.zip` (needs the recovery), or
-* with root, write the partitions directly (`dd` to `/dev/block/mtd*`) or
-  push the RKFW image and hand it to the on-device service.
+* **Project-forbidden:** writing partitions directly (`dd` to `/dev/block/mtd*`)
+  is never done. The on-device route is **read-only collection only** — no
+  destructive flash of `/dev/block/mtd*`.
 
 This is the route that needs **nothing Windows-specific**, and it is also how
 the read-only facts the project wants (`/proc/iomem`, `/proc/mtd`,
@@ -242,8 +250,33 @@ update path run.
 
 ## 7. Cross-ref
 
+- UART pins (fixed): console `ttyS1` (115200n8n); TX = GPIO2a5
+  (`uart1sout`), RX = GPIO2a4 (`uart1sin`). See
+  `docs/development/HARDWARE-BRINGUP.md`.
 - `IRREVERSIBLE-FAILURES.md` — what can permanently damage this device (panel,
   flash, loader) and how the project avoids each case.
 - `RECOVERY-PLAN.md` — the recoverable paths, in order.
 - `research/factory-firmware/extracted/PARTITION-MAP.md` — the partition map
   the factory image carries, and how it differs from the device's own.
+
+---
+
+## Destructive verbs — canonical table (single source of truth)
+
+The destructive half of `rkflashtool` is **one** list, defined here. Every
+other document and script references this table instead of restating it.
+
+| Verb | Meaning | Project policy |
+|---|---|---|
+| `w` | write a flash partition | **FORBIDDEN** — never invoked |
+| `j` | write ID blocks | **FORBIDDEN** — never invoked |
+| `P` | write the parameter block | **FORBIDDEN** — never invoked |
+| `e` | erase | **FORBIDDEN** — never invoked |
+| `M` | write SDRAM | **FORBIDDEN** — never invoked |
+| `B` | exec from SDRAM | **FORBIDDEN** — never invoked |
+| `b` | reboot | **FORBIDDEN** — never invoked |
+
+Read-only verbs (permitted for collection): `l`, `v`, `n`, `p`, `r`, `i`, `m`.
+Entry helpers `l <ddr.bin>` / `L <loader.bin>` enter loader mode; treat as
+write-ish to device RAM and gate behind human approval even though they do not
+touch flash. See `docs/flashing/IRREVERSIBLE-FAILURES.md`.

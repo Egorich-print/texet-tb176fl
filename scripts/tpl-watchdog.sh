@@ -11,7 +11,8 @@
 #      (rkflashtool v / n / p / r, and ADB if it answers) and records the
 #      evidence under research/device/.
 #
-# The destructive half of rkflashtool (w, j, P, e, M, B, b) is never invoked.
+# The destructive set of rkflashtool is never invoked (canonical table:
+# docs/flashing/FLASHING-ROUTES.md — w,j,P,e,M,B,b).
 #
 # Usage: scripts/tpl-watchdog.sh
 
