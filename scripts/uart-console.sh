@@ -34,11 +34,11 @@ baud="${2:-115200}"
 port="${1:-}"
 
 if [[ -z "$port" ]]; then
-  port="$(ls /dev/cu.usbserial* /dev/cu.SLAB* /dev/cu.usbmodem* 2>/dev/null | head -1 || true)"
+  port="$(ls /dev/cu.usbserial* /dev/cu.wchusbserial* /dev/cu.SLAB* /dev/cu.usbmodem* 2>/dev/null | head -1 || true)"
   if [[ -z "$port" ]]; then
     echo "no serial port found — plug in the USB-TTL adapter, or pass a device path" >&2
     echo "candidates:" >&2
-    ls /dev/cu.* 2>/dev/null | grep -Ei 'usb|serial|modem|slab' >&2 || true
+    ls /dev/cu.* 2>/dev/null | grep -Ei 'usb|serial|modem|slab|wch' >&2 || true
     exit 1
   fi
 fi

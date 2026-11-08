@@ -320,3 +320,12 @@ It sets 115200 8N1 raw mode and writes the capture to `research/device/uart/`
 **Safety.** The reader must be on battery or its own charger while the serial
 adapter is attached, and the adapter must be **3.3 V** — feeding 5 V into
 `3.3V`/`RX` risks the SoC. Do not power the board from the adapter's VCC.
+
+**Adapter choice (2026-11-08).** The adapter must be **powered from the Mac's
+USB**, not from the book's `3.3V` pad: that rail collapses during a reboot and
+takes the adapter's receiver down exactly while the console talks — the most
+likely reason the first capture returned nothing. The CH341A/CH340/FT232RL/
+CP2102 families all work at 3.3 V logic; the level is set by the *module*, so
+measure the adapter's TX idle level before it touches the book's RX pad.
+Full wiring, level check and macOS node names:
+`research/device/UART-ADAPTER-SELECTION.md`.

@@ -36,6 +36,7 @@ def find_port() -> str | None:
     candidates = (
         sorted(Path("/dev").glob("cu.usbserial*"))
         + sorted(Path("/dev").glob("cu.SLAB*"))
+        + sorted(Path("/dev").glob("cu.wchusbserial*"))
         + sorted(Path("/dev").glob("cu.usbmodem*"))
     )
     return str(candidates[0]) if candidates else None

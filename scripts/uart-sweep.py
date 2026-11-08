@@ -54,7 +54,9 @@ IOSSIOSerialSpeed = 0x80045402
 def find_port() -> str | None:
     candidates = sorted(
         Path("/dev").glob("cu.usbserial*")
-    ) + sorted(Path("/dev").glob("cu.SLAB*")) + sorted(Path("/dev").glob("cu.usbmodem*"))
+    ) + sorted(Path("/dev").glob("cu.SLAB*"))
+    candidates += sorted(Path("/dev").glob("cu.wchusbserial*"))
+    candidates += sorted(Path("/dev").glob("cu.usbmodem*"))
     return str(candidates[0]) if candidates else None
 
 
