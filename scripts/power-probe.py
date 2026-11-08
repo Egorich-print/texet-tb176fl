@@ -50,19 +50,24 @@ IOSSIOSerialSpeed = 0x80045402
 PROMPT = b"# "
 DEFAULT_TIMEOUT = 20.0
 
-# The commands the probe types. All of them are reads.
-COMMANDS = [
-    "cat /sys/class/power_supply/battery/capacity",
-    "cat /sys/class/power_supply/battery/voltage_now",
-    "cat /sys/class/power_supply/battery/status",
-    "cat /sys/class/power_supply/battery/health",
-    "cat /sys/class/power_supply/battery/technology",
-    "cat /sys/class/power_supply/battery/voltage_max_design",
-    "cat /sys/class/power_supply/battery/voltage_min_design",
-    "cat /sys/class/backlight/rk28_bl/brightness",
-    "cat /sys/class/backlight/rk28_bl/actual_brightness",
-    "cat /proc/uptime",
-    "dmesg | busybox tail -6",
+# The values the probe reads, and the commands that read them. Every one of
+# them is a read; nothing here configures or writes anything.
+#
+# Note the last one: the **command** `uptime`, not `/proc/uptime`. The proc
+# file has two fields (up, idle); busybox's `uptime` prints a third — the
+# sleep accumulator — and that third clock is what separates "asleep" from
+# "awake but idle".
+READS = [
+    ("cat /sys/class/power_supply/battery/capacity", "capacity"),
+    ("cat /sys/class/power_supply/battery/voltage_now", "voltage_now_mv"),
+    ("cat /sys/class/power_supply/battery/status", "status"),
+    ("cat /sys/class/power_supply/battery/health", "health"),
+    ("cat /sys/class/power_supply/battery/technology", "technology"),
+    ("cat /sys/class/power_supply/battery/voltage_max_design", "voltage_max_design_mv"),
+    ("cat /sys/class/power_supply/battery/voltage_min_design", "voltage_min_design_mv"),
+    ("cat /sys/class/backlight/rk28_bl/brightness", "backlight_brightness"),
+    ("cat /sys/class/backlight/rk28_bl/actual_brightness", "backlight_actual"),
+    ("uptime", "uptime"),
 ]
 
 # The keypad's wake key (143 = KEY_WAKEUP). Typing it through the shell
@@ -162,6 +167,50 @@ def parse(values: dict[str, str], answer: str, key: str) -> None:
         values[key] = text
 
 
+def read_value(fd: int, command: str, timeout: float, tries: int = 3) -> str:
+    """Read one value, retrying an empty answer.
+
+    Right after a wake the board is busy repainting the panel (an 18-frame
+    and a 51-frame update), and a command typed into that window can come
+    back empty. Retrying is what turns "the answer was lost" into a number.
+    """
+    for _ in range(tries):
+        answer = run(fd, command, timeout)
+        if answer.strip():
+            return answer
+        time.sleep(1.5)
+    return ""
+
+
+def hold_awake(fd: int) -> bool:
+    """Keep the board awake so the values can actually be read.
+
+    A UART wake resumes the board for about a second and it then suspends
+    again, because nothing holds a wakelock — a command typed into that
+    window is lost. The keypad's wake key is what a human does: it brings
+    the reader up, the screen lights, and the application holds a wakelock
+    while it is in the foreground. So the probe presses that key first.
+    """
+    for attempt in range(4):
+        run(fd, f"sendevent /dev/input/event0 1 {WAKE_KEY} 1", 6.0)
+        run(fd, "sendevent /dev/input/event0 0 0 0", 6.0)
+        time.sleep(1.2)
+        answer = run(fd, "cat /proc/uptime", 6.0)
+        if answer.strip():
+            return True
+        if attempt == 1:
+            # Not awake: pulse the line again.
+            for _ in range(20):
+                try:
+                    os.write(fd, b"\x00" * 16 + b"\r")
+                except BlockingIOError:
+                    pass
+                time.sleep(0.4)
+                if read_until_prompt(fd, 1.0).decode("latin-1", "replace").rstrip().endswith("#"):
+                    break
+    return False
+
+
 def wake(fd: int, timeout: float, use_key: bool) -> bool:
     """Bring the shell back. Returns True when the prompt answered.
 
@@ -231,20 +280,25 @@ def main(argv: list[str]) -> int:
         # The wake prints kernel messages; make sure the shell is at a clean
         # prompt before a single value is read.
         sync(fd, args.timeout)
+        # ...and keep the board awake, or it suspends before the first answer.
+        record["held_awake"] = hold_awake(fd)
         pairs = [
-            ("capacity", "capacity"),
-            ("voltage_now_mv", "voltage_now"),
-            ("status", "status"),
-            ("health", "health"),
-            ("technology", "technology"),
-            ("voltage_max_design_mv", "voltage_max_design"),
-            ("voltage_min_design_mv", "voltage_min_design"),
-            ("backlight_brightness", "backlight_brightness"),
-            ("backlight_actual", "backlight_actual"),
+            ("cat /sys/class/power_supply/battery/capacity", "capacity"),
+            ("cat /sys/class/power_supply/battery/voltage_now", "voltage_now_mv"),
+            ("cat /sys/class/power_supply/battery/status", "status"),
+            ("cat /sys/class/power_supply/battery/health", "health"),
+            ("cat /sys/class/power_supply/battery/technology", "technology"),
+            ("cat /sys/class/power_supply/battery/voltage_max_design", "voltage_max_design_mv"),
+            ("cat /sys/class/power_supply/battery/voltage_min_design", "voltage_min_design_mv"),
+            ("cat /sys/class/backlight/rk28_bl/brightness", "backlight_brightness"),
+            ("cat /sys/class/backlight/rk28_bl/actual_brightness", "backlight_actual"),
+            # The *command* `uptime`, not /proc/uptime: /proc/uptime has two
+            # fields, while busybox's uptime prints the third clock — the
+            # sleep accumulator — that this whole experiment is about.
             ("uptime", "uptime"),
         ]
         for command, key in pairs:
-            parse(values, run(fd, command, args.timeout), key)
+            parse(values, read_value(fd, command, min(args.timeout, 10.0)), key)
         # `/proc/uptime` carries three clocks: up, idle and **sleep**. The
         # sleep counter is what says how long the board was actually in
         # suspend — the number the energy experiment is about.
@@ -252,7 +306,7 @@ def main(argv: list[str]) -> int:
         for field, key in (("up time", "uptime_up"), ("idle time", "uptime_idle"), ("sleep time", "uptime_sleep")):
             if field in uptime:
                 rest = uptime.split(field, 1)[1]
-                value = rest.split(",")[0].strip()
+                value = rest.split(",")[0].strip().lstrip(":").strip()
                 values[key] = value
         dmesg_tail = run(fd, "dmesg | busybox tail -6", args.timeout)
         record["dmesg_tail"] = dmesg_tail

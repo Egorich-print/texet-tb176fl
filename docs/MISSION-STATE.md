@@ -9,7 +9,7 @@
 > `research/device/TEARDOWN-EVIDENCE.md`; index rows `E-002b`, `E-008b`, `E-029b`,
 > `E-090`–`E-095`.
 
-_Last updated: 2026-11-08 — the **live device** wave: the console turned out to be a **root shell**; the peripheral map, the I²C bus map, the touch geometry, the MTD layout and the **waveform source** are now measured facts (`E-180`…`E-193`, `research/device/LIVE-CONSOLE-FACTS.md`)._
+_Last updated: 2026-11-08 (later) — the **energy wave**: the owner's GPU question is answered with the board's own numbers — the CPU is busy **0.28 %** of wall time while the book is awake, there is **no `/dev/mali`** at all, and the factory reader renders with MuPDF and the *software* compositor (`E-196`…`E-198`, `research/device/POWER-EXPERIMENT.md`). Earlier the same day: the **live device** wave: the console turned out to be a **root shell**; the peripheral map, the I²C bus map, the touch geometry, the MTD layout and the **waveform source** are now measured facts (`E-180`…`E-193`, `research/device/LIVE-CONSOLE-FACTS.md`)._
 
 This file is the handover point. A new session should be able to continue from
 here **without re-running any research**.
@@ -18,7 +18,34 @@ here **without re-running any research**.
 
 ## 0. Where the project stands (2026-11-05)
 
-> ### ✅ 2026-11-05 (latest) — the board's own configuration, read out of the factory kernel
+> ### ✅ 2026-11-08 (latest) — the energy wave: the GPU question, answered with the board's own numbers
+>
+> The owner asked for GPU-based rendering on the grounds that it would be more
+> economical than drawing on the CPU. Three measurements say otherwise:
+>
+> * **The CPU is idle.** `/proc/uptime` carries the idle accumulator, and on
+>   this single-core SoC `up − idle` is the CPU's total busy time: **0.28 %**
+>   of wall time while the book is awake (`E-198`). The lifetime average is
+>   1.53 % including boot.
+> * **There is no GPU.** The kernel carries a Mali driver (`galcore.0`), but
+>   `ls /dev/mali` says **no such file** — no process can open it. The reader
+>   app (`xrz.com.android`, PID 125) maps **no** GPU library and renders with
+>   **MuPDF** and the *software* compositor `libpixelflinger`. The vendor
+>   already chose the CPU path (`E-197`).
+> * **The panel cannot use a GPU.** The EBC controller scans the frame buffer
+>   into the panel by itself. A GPU could only change *who fills that buffer*,
+>   at the price of an extra full-frame copy and a second clock domain.
+>
+> The battery has **no fuel gauge**: the per cent is the SoC's own ADC read by
+> `rk29_adc_battery`, so the drain can only be read as a slope (`E-196`).
+> `scripts/frontlight-energy.py` measures that slope per front-light level;
+> `scripts/power-probe.py` takes the single points.
+>
+> **No GPUI pivot.** The *idea* of GPUI — an Entity/Context/View shape — can
+> still be had without a GPU: a `no_std` widget stack (`Guillotine`,
+> `embedded-graphics`, `heapless`).
+
+> ### ✅ 2026-11-05 — the board's own configuration, read out of the factory kernel
 >
 > The RK29 SDK has **no device tree** — the magic `0xD00DFEED` occurs zero
 > times in the 162 MB package — so the board's wiring is *compiled into* the
