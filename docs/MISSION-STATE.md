@@ -27,7 +27,7 @@ here **without re-running any research**.
 >   this single-core SoC `up − idle` is the CPU's total busy time: **0.28 %**
 >   of wall time while the book is awake (`E-198`). The lifetime average is
 >   1.53 % including boot.
-> * **There is no GPU.** The kernel carries a Mali driver (`galcore.0`), but
+> * **There is no GPU.** The kernel carries a Vivante Galcore (GC800) driver (`galcore.0`), but
 >   `ls /dev/mali` says **no such file** — no process can open it. The reader
 >   app (`xrz.com.android`, PID 125) maps **no** GPU library and renders with
 >   **MuPDF** and the *software* compositor `libpixelflinger`. The vendor

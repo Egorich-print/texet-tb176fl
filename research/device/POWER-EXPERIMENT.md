@@ -12,7 +12,7 @@ the question before the long drain points are even taken:
 
 1. **The SoC is idle 98.5 % of the time** — `/proc/uptime` gives the CPU's own
    busy time, and it is a rounding error next to the panel (§2.5).
-2. **The Mali GPU is not usable in this firmware at all** — there is no
+2. **The Vivante Galcore (GC800) GPU is not usable in this firmware at all** — there is no
    `/dev/mali`, and the factory reader renders with MuPDF and the *software*
    compositor `libpixelflinger` (§2.6).
 3. **The battery has no fuel gauge** — the capacity is derived from the SoC's
@@ -145,7 +145,7 @@ that 0.28 %, and only by adding a clock domain and a full-frame copy.
 
 ### 2.6 The GPU is not merely unused — it is not there
 
-The kernel does carry a **Mali** driver (`galcore.0`, and a `galcore daemon`
+The kernel does carry a **Vivante Galcore** driver (`galcore.0`, and a `galcore daemon`
 at PID 43), and `/system/lib/libGAL.so` is installed. But:
 
 ```text
@@ -163,7 +163,7 @@ $ busybox grep -i -E 'mali|gles|vulkan|libGL' /proc/125/maps
 82100000-82105000 rwxp … /system/lib/libGLESv2.so
 ```
 
-(the GLES libraries are linked in, but the **Mali HAL `libGAL.so` is not
+(the GLES libraries are linked in, but the **Galcore HAL `libGAL.so` is not
 mapped**, and there is no device node to open). What the reader actually
 renders with is **MuPDF** (`libmupdf.so`) and the **software** compositor
 `libpixelflinger.so`, plus `libdjvu.so` and `librm_crengine.so` for the other
