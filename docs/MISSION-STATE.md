@@ -860,7 +860,14 @@ answered twice over USB — as a Rockchip LOADER (its own flash read out:
 1. ~~Finish EPUB support~~ — **done 2026-10-31**: ZIP + inflate + OPF +
    XHTML → DocumentIR, bounded, pinned against zlib reference vectors.
 2. Real font: embed a small BDF/TTF subset, measure the size cost.
-3. E-Ink golden tests: fix renderer output so refactors cannot change it.
+3. ~~E-Ink golden tests~~ — **done 2026-11-09**: the **rasterer's** corpus
+   (`crates/eink-raster/tests/golden_corpus.rs` → `tests/golden/*.pgm`) pins
+   what the reader sees, and the **panel's** output is now pinned too
+   (`firmware/drivers/tests/panel_golden.rs` → `tests/golden/panel-sequence.txt`
+   and `panel-frame.txt`): the factory's register sequence, the packed 4 bpp
+   frame at the panel's real geometry, and the 2-bit drive codes the EBC's DSP
+   derives from it. Both sides of the E-Ink path are now frozen against a
+   refactor.
 4. Property/fuzz tests for the document parsers and the streaming protocol.
 5. Finish the desktop companion into a usable engineering console.
 6. Investigate the AlReader APK (`SRC-APK`) — it is a teXet-specific Android
@@ -904,6 +911,7 @@ See `docs/adr/` for the full set. The load-bearing ones:
 | E-Ink benchmark suite | `cargo run --release -p eink-bench -- --check` | **pass** — ten scenarios, six measurements each, over the real driver path (`apps/eink-bench`) |
 | Hardware test suite | `python3 scripts/check-hardware-tests.py` | **pass** — mission §20.5's twelve categories, all `NOT RUN — HARDWARE REQUIRED`, and the policy is machine-checked: a result needs an evidence ID, and no result may carry one (`research/device/HARDWARE-TESTS.md`) |
 | Companion frontend | `pnpm build` | pass — 121 modules |
+| **E-Ink goldens** | `cargo test -p texet-firmware-drivers --test panel_golden` | **2 passed** — the factory's 28-register sequence and the packed frame + drive codes at 600×800 are pinned; a one-bit change in a golden fails the test |
 | Companion backend | `cargo check -p desktop-companion` | pass |
 | Companion backend behaviour | `cargo test -p desktop-companion` | **9 passed, 0 failed** — the repository root, the fixtures, a page rendered at 600×800, the scheduler's decision, the interface's twelve screens, the facts against the evidence index, the milestones, the base64 vectors |
 | Companion **native shell** | `cargo tauri dev` | **launched and screenshotted** — `BACKEND: LIVE`, `TARGET: ROCKCHIP RK2906`, `HARDWARE: NOT RUN`; the preview draws a real page through the real paginator, rasteriser and scheduler (`Partial`, region `354x186+8+8`, 3 772 changed px, 65 844 driven) |
@@ -1280,3 +1288,36 @@ the owner's — this is the measurement, not the decision.
   **end** of that line, so the existing grep keeps working.
 * The gate is green in both configurations: default (fallback) and
   `--features ebc-window` (the board's build).
+
+## 17. The panel's output is pinned (2026-11-09)
+
+> ### ✅ Both sides of the E-Ink path are frozen against a refactor
+>
+> The rasterer's golden corpus pins what the reader **sees**; it says nothing
+> about what the panel is **told**. That half is pinned now.
+
+**What is pinned.**
+
+| golden | what it freezes |
+|---|---|
+| `tests/golden/panel-sequence.txt` | the **factory's** register sequence for one full refresh — 28 writes, each with its offset, its register name and its value, in the order the factory makes them |
+| `tests/golden/panel-frame.txt` | the packed 4 bpp frame the EBC reads at the panel's **real** geometry (600×800 → 120 000 words), five sampled words, the 2-bit drive codes the DSP derives from them, and a **vendor CRC-32** of each buffer — so a change anywhere in them is caught |
+
+**Why this deserves a golden.** Three things can break silently, and all three
+change what the glass receives: the order of the register writes, the pixel
+order inside a word, and the grey→code mapping. None of them breaks a build,
+and none of them shows up in the toy 4×2 frame the driver test uses — a
+mistake about the words per line only appears at the row ends.
+
+**How it was checked.**
+
+* The goldens are re-blessed with
+  `UPDATE_GOLDEN=1 cargo test -p texet-firmware-drivers --test panel_golden`.
+* The golden is **not vacuous**: changing one bit of a register value in the
+  golden makes the test fail with the full diff printed, and restoring it
+  makes the test pass again.
+* The digest inside the frame golden is the project's **own** vendor CRC-32 —
+  the same algorithm the kernel checks the waveform container with — so no
+  dependency was added and no second hash implementation was written.
+* The register values in the golden are the board's own EBC block: they
+  include `0x02580320`, the window word the kernel's boot trace prints.

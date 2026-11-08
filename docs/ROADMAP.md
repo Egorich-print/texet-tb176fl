@@ -341,6 +341,14 @@ the EPD controller.
   window's address is outside the QEMU model's memory), and a host test drives
   the real driver with the real container and checks the factory's register
   sequence.
+  **And the panel's output is pinned** (2026-11-09): the rasterer's golden
+  corpus freezes what the reader *sees*, and two new goldens freeze what the
+  panel is *told* — the factory's 28-register sequence
+  (`tests/golden/panel-sequence.txt`) and the packed 4 bpp frame with the
+  EBC's 2-bit drive codes at the panel's real geometry
+  (`tests/golden/panel-frame.txt`). The order of the writes, the pixel order
+  inside a word and the grey→code mapping can all change without breaking a
+  build; now they cannot change without breaking a test.
   The **EBC refresh sequence** is recovered as well
   (`research/eink/EBC-REFRESH-SEQUENCE.md`): the six op functions the driver
   installs, the order it calls them in (DSP control → image address → waveform

@@ -1,0 +1,23 @@
+# What the driver hands to the EBC for one full refresh.
+geometry=600x800
+phases=10
+words=120000
+source_bytes=240000
+codes_bytes=1200000
+# The frame's pattern: grey(x,y) = ((x*7) ^ (y*13)) & 0xF.
+# The source window holds the frame as 16-bit words, four 4-bit greys each.
+source[0]=0x5E70
+source[1]=0x1A3C
+source[599]=0x6D4B
+source[600]=0x1A34
+source[119999]=0x290F
+# The drive codes: one byte per source word per phase; the byte carries
+# the four 2-bit codes of that phase in the factory's pixel order.
+codes[0]=0x6C
+codes[1]=0x6C
+codes[599]=0x93
+codes[600]=0x6C
+codes[1199999]=0x93
+# A checksum of each buffer, so a change anywhere in them is caught.
+source_crc32=0x69B95910
+codes_crc32=0x372AE88B
