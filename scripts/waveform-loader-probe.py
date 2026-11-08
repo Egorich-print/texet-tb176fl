@@ -61,17 +61,36 @@ RKFLASHTOOL = "rkflashtool"
 
 # The candidate offsets: (name, sector, byte offset in the NAND).
 # block_id 0x7FE times each candidate `unit`.
+#
+# `unit` has been resolved (E-203): it is the **FTL block stride in
+# 512-byte sectors**, and it is **4096 sectors = 2 MiB (0x200000 bytes)**.
+# Three independent routes agree — the loader's own OTP scan window
+# (`OtpBlk 7fe/7ff` ⇒ 2048 FTL blocks), the capacity arithmetic, and the
+# kernel's live `totalLogicBlkRaw 1902 × 2 MiB = 3804 MiB` matching the MTD
+# span exactly. The two reads therefore land at **0xFFC00000** and
+# **0xFFE00000** — the last 4 MiB of the 4 GiB chip, a region no dump has
+# ever covered.
+#
+# The other seven candidates are kept because they cost 512 bytes each and
+# because `unit` is a *derived* value: if the live read contradicts it, the
+# fallbacks are already on disk.
 CANDIDATES = [
-    ("u512", 0x7FE, 0x000FFC00),
-    ("u2k", 0x1FF8, 0x003FF000),
-    ("u4k", 0x3FF0, 0x007FE000),      # ruled out: misc, erased
-    ("u8k", 0x7FE0, 0x00FFC000),      # ruled out: kernel, erased
-    ("u16k", 0xFFC0, 0x01FF8000),
-    ("u64k", 0x3FF00, 0x07FE0000),
-    ("u256k", 0xFFC00, 0x1FF80000),
+    ("u2m", 0x7FE000, 0xFFC00000),    # <- the resolved one: FTL block 0x7FE
+    ("u2m-b", 0x7FF000, 0xFFE00000),  # <- FTL block 0x7FF (the second read)
     ("u1m", 0x3FF000, 0x7FE00000),
-    ("u2m", 0x7FE000, 0xFFC00000),
+    ("u256k", 0xFFC00, 0x1FF80000),
+    ("u64k", 0x3FF00, 0x07FE0000),
+    ("u16k", 0xFFC0, 0x01FF8000),
+    ("u8k", 0x7FE0, 0x00FFC000),      # ruled out: kernel, erased
+    ("u4k", 0x3FF0, 0x007FE000),      # ruled out: misc, erased
+    ("u2k", 0x1FF8, 0x003FF000),
+    ("u512", 0x7FE, 0x000FFC00),
 ]
+
+# The chip tail: from the resolved first read to the end of the 4 GiB chip.
+# 0x7FE000 + 8448 sectors = 0x810000 sectors = the end of the chip.
+CHIP_TAIL_SECTOR = 0x7FE000
+CHIP_TAIL_SECTORS = 8448             # 4 MiB
 
 # The loader/IDB area: never read before, and it holds the Rockchip
 # IDB/SysData pair plus the parameter block.
@@ -163,22 +182,27 @@ def main(argv: list[str]) -> int:
         print(json.dumps(entry), flush=True)
 
     if not args.skip_loader_area:
-        entry = {"name": "loader-area", "sector": LOADER_AREA_SECTOR,
-                 "sectors": LOADER_AREA_SECTORS}
+        entry = {"name": "chip-tail", "sector": CHIP_TAIL_SECTOR,
+                 "sectors": CHIP_TAIL_SECTORS}
         try:
-            blob = run_read(LOADER_AREA_SECTOR, LOADER_AREA_SECTORS)
-            path = args.out / "probe-loader-area.bin"
+            blob = run_read(CHIP_TAIL_SECTOR, CHIP_TAIL_SECTORS)
+            path = args.out / "probe-chip-tail.bin"
             path.write_bytes(blob)
             entry.update(describe(blob))
             entry["file"] = str(path.relative_to(REPO))
-            # The loader area is big; look for the tag anywhere in it.
+            # The tail is big; look for the tag anywhere in it.
             for tag in (b"Einks", b"OED"):
                 at = blob.find(tag)
                 if at >= 0:
                     entry.setdefault("tags", {})[tag.decode()] = at
+            # The loader prints the first u32 of FTL block 0x7FE as
+            # `wav = %x`; 9714 = 0x25F2 is the live value.
+            first = struct.unpack_from("<I", blob, 0)[0] if len(blob) >= 4 else None
+            entry["first_u32"] = first
+            entry["matches_live_wav_value"] = first == 9714
         except (RuntimeError, subprocess.SubprocessError) as exc:
             entry["error"] = str(exc)
-        report["loader_area"] = entry
+        report["chip_tail"] = entry
         print(json.dumps(entry), flush=True)
 
     hits = [p for p in report["probes"] if p.get("ok")]

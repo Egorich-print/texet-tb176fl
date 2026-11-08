@@ -158,6 +158,20 @@ loader's `unit` (§7), which is a runtime value.
 
 ## 7. Where the container must be
 
+> **✅ Resolved 2026-11-08 (`E-203`).** `unit` is the **FTL block stride in
+> 512-byte sectors**, and it is **4096 sectors = 2 MiB (0x200000 bytes)**.
+> Three independent routes agree — the loader's own 20-block OTP scan window
+> (`OtpBlk 7fe/7ff` ⇒ 2048 FTL blocks), the capacity arithmetic, and the
+> kernel's live `totalLogicBlkRaw 1902 × 2 MiB = 3804 MiB` matching the MTD
+> span exactly. **The two reads therefore land at `0xFFC00000` and
+> `0xFFE00000` — the last 4 MiB of the 4 GiB chip**, outside the MTD layout
+> and never read by any dump we hold.
+>
+> A new caveat: the loader *finds* those blocks by scanning for a first u16
+> of **`0xFAxx`** — the Rockchip **FTL "system area" / ID-Block** marker — so
+> the pair may be **IDB metadata** rather than the waveform. The
+> discriminator is the tag at `+0x1C`.
+
 The loader's *only* use of `WAV_ADDR` is two 512-byte reads at
 **`block_id × unit`**, `block_id ∈ {0x7FE, 0x7FF}` (`E-194`, `VERIFIED` at
 instruction level). The live loader prints the first word of the first read
@@ -167,15 +181,15 @@ as **`wav = 9714` = `0x25F2`** — and `9714 ≤ 0x40000` is exactly a container
 
 | `unit` | header offset | sector | lands in | held? | state |
 |---|---|---|---|---|---|
-| `0x200` (512 B) | `0x000FFC00` | `0x7FE` | loader/IDB area | no | open |
-| `0x800` (2 KiB) | `0x003FF000` | `0x1FF8` | loader/IDB area | no | open |
+| `0x200` (512 B) | `0x000FFC00` | `0x7FE` | loader/IDB area | no | excluded by `E-203` |
+| `0x800` (2 KiB) | `0x003FF000` | `0x1FF8` | loader/IDB area | no | excluded by `E-203` |
 | `0x1000` (4 KiB) | `0x007FE000` | `0x3FF0` | **misc** | yes | **RULED OUT** |
 | `0x2000` (8 KiB) | `0x00FFC000` | `0x7FE0` | **kernel** | yes | **RULED OUT** |
-| `0x4000` (16 KiB) | `0x01FF8000` | `0xFFC0` | **boot** (2nd half) | no | open |
-| `0x10000` (64 KiB) | `0x07FE0000` | `0x3FF00` | **backup** | no | open |
-| `0x40000` (256 KiB) | `0x1FF80000` | `0xFFC00` | **userdata** | no | open |
-| `0x100000` (1 MiB) | `0x7FE00000` | `0x3FF000` | **user** | no | open |
-| `0x200000` (2 MiB) | `0xFFC00000` | `0x7FE000` | chip tail | no | open |
+| `0x4000` (16 KiB) | `0x01FF8000` | `0xFFC0` | **boot** (2nd half) | no | excluded by `E-203` |
+| `0x10000` (64 KiB) | `0x07FE0000` | `0x3FF00` | **backup** | no | excluded by `E-203` |
+| `0x40000` (256 KiB) | `0x1FF80000` | `0xFFC00` | **userdata** | no | excluded by `E-203` |
+| `0x100000` (1 MiB) | `0x7FE00000` | `0x3FF000` | **user** | no | excluded by `E-203` |
+| **`0x200000` (2 MiB)** | **`0xFFC00000`** | **`0x7FE000`** | **chip tail** | **no** | **← THE ONE (`E-203`)** |
 
 The two ruled-out rows are erased NAND on disk:
 
@@ -203,16 +217,26 @@ In **LOADER/MASKROM** mode with `rkflashtool v6.1`. Every command below is
 `r` (read) — the verbs `w j P e M B b` stay forbidden.
 
 **Step 1 — seven one-sector probes (3.5 KiB of traffic).** Check the first
-u32 for `0x000025F2` and `+0x1C` for `Einks`/`OED`:
+u32 for `0x000025F2` and `+0x1C` for `Einks`/`OED`. With `unit` resolved
+(`E-203`), the **first two are the ones that matter** — the rest are
+fallbacks that cost 512 bytes each:
 
 ```bash
-rkflashtool r    2046 1 > /tmp/probe-u512.bin     # sector 0x0007FE   -> byte 0x000FFC00
-rkflashtool r    8184 1 > /tmp/probe-u2k.bin      # sector 0x001FF8   -> byte 0x003FF000
-rkflashtool r   65472 1 > /tmp/probe-u16k.bin     # sector 0x00FFC0   -> byte 0x01FF8000
-rkflashtool r  261888 1 > /tmp/probe-u64k.bin     # sector 0x03FF00   -> byte 0x07FE0000
-rkflashtool r 1048320 1 > /tmp/probe-u256k.bin    # sector 0x0FFC00   -> byte 0x1FF80000
-rkflashtool r 4194304 1 > /tmp/probe-u1m.bin      # sector 0x3FF000  -> byte 0x7FE00000
-rkflashtool r 8380160 1 > /tmp/probe-u2m.bin      # sector 0x7FE000  -> byte 0xFFC00000
+rkflashtool r 8380160 1 > /tmp/probe-u2m.bin      # sector 0x7FE000 -> byte 0xFFC00000  <- THE ONE
+rkflashtool r 8384512 1 > /tmp/probe-u2m-b.bin    # sector 0x7FF000 -> byte 0xFFE00000  <- the 2nd read
+rkflashtool r 4194304 1 > /tmp/probe-u1m.bin      # sector 0x3FF000 -> byte 0x7FE00000
+rkflashtool r 1048320 1 > /tmp/probe-u256k.bin    # sector 0x0FFC00 -> byte 0x1FF80000
+rkflashtool r  261888 1 > /tmp/probe-u64k.bin     # sector 0x03FF00 -> byte 0x07FE0000
+rkflashtool r   65472 1 > /tmp/probe-u16k.bin     # sector 0x00FFC0 -> byte 0x01FF8000
+rkflashtool r    8184 1 > /tmp/probe-u2k.bin      # sector 0x001FF8 -> byte 0x003FF000
+rkflashtool r    2046 1 > /tmp/probe-u512.bin     # sector 0x0007FE -> byte 0x000FFC00
+```
+
+**Step 1b — the 4 MiB chip tail** (subsumes every probe above, and is the
+region the kernel cannot see):
+
+```bash
+rkflashtool r 8380160 8448 > /tmp/chip-tail.bin    # sectors 0x7FE000..0x810000 = the chip's last 4 MiB
 ```
 
 **Step 2 — the loader/IDB area (4 MiB, never read).**
