@@ -107,35 +107,39 @@ def read_raw(sector: int, sectors: int) -> bytes:
     return proc.stdout
 
 
-def kernel_rule(blob: bytes) -> dict:
-    """The kernel's own rule, applied to one candidate container."""
+def kernel_rule(data: bytes, start: int = 0) -> dict:
+    """The kernel's own rule, applied to the candidate container at `start`.
+
+    The buffer is **not** sliced per candidate — a multi-megabyte buffer with
+    many tag hits would otherwise copy the whole thing over and over.
+    """
     out: dict = {"ok": False, "why": ""}
-    if len(blob) < 0x24:
+    if len(data) - start < 0x24:
         out["why"] = "too short"
         return out
-    size = struct.unpack_from("<I", blob, 0)[0]
+    size = struct.unpack_from("<I", data, start)[0]
     out["size_field"] = size
-    out["magic_at_8"] = blob[8:13].decode("ascii", "replace")
-    out["magic_at_1c"] = blob[0x1C:0x24].decode("ascii", "replace")
+    out["magic_at_8"] = data[start + 8:start + 13].decode("ascii", "replace")
+    out["magic_at_1c"] = data[start + TAG_OFFSET:start + TAG_OFFSET + 8].decode("ascii", "replace")
     if size > MAX_SIZE:
         out["why"] = f"size field {size:#x} exceeds the kernel limit {MAX_SIZE:#x}"
         return out
     if size < 0x24:
         out["why"] = f"size field {size:#x} is smaller than the header"
         return out
-    tag = blob[TAG_OFFSET:]
+    tag = data[start + TAG_OFFSET:start + TAG_OFFSET + 5]
     if tag[:5] != b"Einks" and tag[:3] != b"OED":
         out["why"] = f"no 'Einks'/'OED' at +{TAG_OFFSET:#x}"
         return out
     out["kind"] = "Einks" if tag[:5] == b"Einks" else "OED"
-    checksum = 100 * blob[13] + 10 * blob[15] + blob[17]
+    checksum = 100 * data[start + 13] + 10 * data[start + 15] + data[start + 17]
     out["header_checksum"] = checksum
     out["header_checksum_ok"] = checksum == HEADER_CHECKSUM
-    if len(blob) < size + 4:
+    if len(data) - start < size + 4:
         out["why"] = f"blob is shorter than size+4 ({size + 4} needed)"
         return out
-    stored = struct.unpack_from("<I", blob, size)[0]
-    computed = crc32_vendor(blob[:size])
+    stored = struct.unpack_from("<I", data, start + size)[0]
+    computed = crc32_vendor(data[start:start + size])
     out["crc_stored"] = f"{stored:#010x}"
     out["crc_computed"] = f"{computed:#010x}"
     out["crc_ok"] = stored == computed
@@ -150,11 +154,9 @@ def scan(buf: bytes, first_sector: int) -> dict:
     candidates: list[dict] = []
     fingerprint: list[dict] = []
     for offset in range(0, max(0, len(buf) - 0x24), 512):
-        blob = buf[offset:]
-        word = struct.unpack_from("<I", blob, 0)[0]
-        if word == WAV_WORD:
+        if struct.unpack_from("<I", buf, offset)[0] == WAV_WORD:
             entry = {"sector": first_sector + offset // 512,
-                     "verdict": kernel_rule(blob)}
+                     "verdict": kernel_rule(buf, offset)}
             fingerprint.append(entry)
             if entry["verdict"].get("kind") or entry["verdict"]["ok"]:
                 candidates.append(entry)
@@ -163,7 +165,7 @@ def scan(buf: bytes, first_sector: int) -> dict:
         while at >= 0:
             start = at - TAG_OFFSET
             if start >= 0:
-                verdict = kernel_rule(buf[start:])
+                verdict = kernel_rule(buf, start)
                 if verdict.get("kind"):
                     candidates.append({"sector": first_sector + start // 512,
                                        "verdict": verdict})

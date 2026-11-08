@@ -67,12 +67,18 @@ PROBES: list[tuple[str, list[str]]] = [
 
 def wait_for_loader(seconds: float) -> bool:
     """A loader that *answers* is a loader that works — not one that merely
-    claims the interface."""
+    claims the interface.
+
+    `rkflashtool` prints its progress and its answers on **stderr**; stdout
+    carries only the payload of a read. Looking for the answer on stdout
+    therefore never succeeds — a bug this script had until it was measured.
+    """
     deadline = time.time() + seconds
     while time.time() < deadline:
         try:
             probe = subprocess.run([RKFLASHTOOL, "v"], capture_output=True, timeout=25)
-            if probe.returncode == 0 and b"chip version" in probe.stdout:
+            answer = probe.stdout + probe.stderr
+            if probe.returncode == 0 and b"chip version" in answer:
                 return True
         except (OSError, subprocess.SubprocessError):
             pass
@@ -95,16 +101,13 @@ def run(argv: list[str], timeout: float) -> dict:
         entry["error"] = str(exc)
         return entry
     out = proc.stdout
+    stderr = proc.stderr.decode("latin-1", "replace")
     entry["rc"] = proc.returncode
     entry["seconds"] = round(time.time() - started, 1)
-    entry["bytes"] = len(out)
-    entry["sha256"] = hashlib.sha256(out).hexdigest()
-    entry["first_bytes"] = out[:32].hex()
-    stderr = proc.stderr.decode("latin-1", "replace")
-    entry["stderr_tail"] = stderr.strip().splitlines()[-1:] if stderr.strip() else []
-    # The tool prints its progress on stderr; keep the informative lines.
-    entry["stderr_info"] = [line.strip() for line in stderr.splitlines()
-                            if "info:" in line][-4:]
+    entry["stdout_bytes"] = len(out)
+    entry["stdout_sha256"] = hashlib.sha256(out).hexdigest()
+    entry["stdout_first_bytes"] = out[:32].hex()
+    entry["stderr"] = stderr.strip().splitlines()[-6:]
     return entry
 
 

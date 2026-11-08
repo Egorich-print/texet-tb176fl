@@ -1,0 +1,10 @@
+{
+  "dump": "/tmp/tb176/user-full.bin",
+  "bytes": 1848819712,
+  "sha256": "3f8795940064e5e87f77ec3b582117831f3ab52ad611fc19992af3287f2b3eff",
+  "chip_base_byte": 1233125376,
+  "chip_end_byte": 3081945088,
+  "candidates": [],
+  "fingerprint_hits": [],
+  "verdict": "no container under the kernel's rule"
+}

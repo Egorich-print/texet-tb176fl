@@ -1112,3 +1112,42 @@ rule (size at `+0`, tag at `+0x1C`, vendor CRC at `+size`, header checksum —
 container: the 120 raw `OED` hits are all unaligned coincidences inside the
 reader's own files, and **no** 512-byte-aligned word equals the loader's
 `wav = 9714` (`0x25F2`).
+
+---
+
+## 13. The container is found (2026-11-09)
+
+> ### ✅ This board's **own** waveform container is located — in the loader's SDRAM
+>
+> `rkflashtool m 0x6be00000 512` — the loader reading its own memory at the
+> very `WAV_ADDR` the parameter block names — returns the **container's
+> header**: size field **`0x9714` = 9714**, the magic **`rkf:`**, the version
+> `v1.0.108/16/13`, and the vendor tag **`Einks` at `+0x1C`**. That is the
+> *same* size the loader prints as **`wav = 9714`**, so the loader's print is
+> the first u32 of the bytes it has just staged — and they are **this
+> board's**. The loader's ID-block read (`i 8380416 32`) returns the **same
+> header** from the NAND side, at sector `0x7FE000` = byte `0xFFC00000` —
+> exactly the offset `E-203` resolved. Full detail:
+> **`research/device/LOADER-CONTAINER-FIND.md`**; evidence row **`E-208`**.
+
+**Three routes now name the same place:** the loader's address arithmetic
+(`block_id × unit`), the loader's print (`OtpBlk 7fe 7ff`), and **the data
+itself**.
+
+**A second trap, measured.** The raw-offset read `rkflashtool r <offset> <n>`
+**repeats the previous read's bytes** outside the FTL's map: in one run
+`r 8192` → the `misc` partition's zeros, `r 16384` → the `kernel` partition's
+`0,1,2,3,…` pattern (both byte-identical to the stored dumps), and then
+`r 8380416` and `r 8384512` → **the same kernel bytes again**. The same
+command *first* on a fresh loader returns **0 bytes** — nothing to repeat.
+⇒ what looks like a successful raw read of the OTP block is a **stale
+buffer**; the ways that really reach the container are `i` and `m`.
+
+**Two tool bugs found and fixed** (both cost time): `rkflashtool` prints its
+answers on **stderr**, not stdout — a readiness check that looked at stdout
+never succeeded; and `m` accepts only a **512-byte** read (1024 and 2048-byte
+reads hung the loader).
+
+**Still open:** the full 9714 bytes, the **panel code at `+0x2C`** (the one
+fact that would settle this board's panel identity, `Q-003`) and the decoded
+records with their phase counts — which is what the firmware actually needs.
