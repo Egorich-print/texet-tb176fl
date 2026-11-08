@@ -17,11 +17,12 @@ pair), and the source byte address is `block_id × unit`, where `unit` is a
 runtime field of the NAND chip descriptor. So the loader seeds the 1 MiB
 `ebc buf` window with **1 KiB** taken from two adjacent blocks of the NAND's
 OTP/SysData area — **not** with a complete E-Ink LUT container (the kernel's
-own limit for that container is `0x40000` bytes). The absolute NAND offset
-cannot be fixed from the image: `unit` is a `.bss` value filled in by the
-NAND probe at run time (§6).
-
----
+own limit for that container is `0x40000` bytes). The first of those 512-byte
+reads is the container's **header**: the word the loader prints, `0x25f2` =
+9714, is the container's **size field** (`u32` at +0), so only 512 of the
+container's 9714 bytes reach the window. The absolute NAND offset cannot be
+fixed from the image: `unit` is a `.bss` value filled in by the NAND probe at
+run time (§6).
 
 ## 1. Artefact
 
@@ -231,12 +232,11 @@ candidate regions (`0x3ff000`, `0x1ff8000`) checked against the container rule
 `crates/platform-rk29/src/waveform.rs`).
 
 > **Correction to a repository script (not fixed here — out of scope).**
-> `scripts/scan-flash-waveform.py` sets `SIZE_OFFSET = 0x18` (line 55) and
-> reads the size from there, although its own `start = index - 8` puts
-> `header[0]` at the container's first byte — the size is at **+0**, not
-> `+0x18`. The `OED` hit that script reported in `boot`/`recovery` was in any
-> case the ASCII string `COOKIE_ECHOED` (`E-149`; bytes at
-> `part-boot-head.bin` `0x49760c`).
+> `scripts/scan-flash-waveform.py` sets `SIZE_OFFSET = 0x18` (line 55) and reads
+> the size from there, although its own `start = index - 8` puts `header[0]` at
+> the container's first byte — the size is at **+0**, not `+0x18`. The `OED`
+> hit that script reported in `boot`/`recovery` was in any case the ASCII
+> string `COOKIE_ECHOED` (`E-149`; bytes at `part-boot-head.bin` `0x49760c`).
 
 ## 7. The other log lines
 
@@ -248,18 +248,34 @@ candidate regions (`0x3ff000`, `0x1ff8000`) checked against the container rule
 
 ## 8. Does the loader deliver the waveform? (Q5)
 
-**No — not the waveform itself.** Within the loader's code the whole use of
-`WAV_ADDR` is the handler of §2: parse → print → **two 512-byte reads** into
-the window → print the first word of the first read. That is **1 KiB** in a
-1 MiB window whose LUT container may be up to `0x40000` bytes, and the
-container's own magic (`'rkf:v'` at +8, `'Einks'`/`'OED'` at +0x1c, size at
-+0x18) is **not** checked by the loader anywhere in this path. The loader
-*seeds* the `ebc buf` window with the two `OtpBlk` units; the LUT itself is not
-delivered by this code. Whether the kernel then fills the rest of the window
-from NAND (its own driver function is literally named `epd_lut_from_nand_init`,
-`E-149`) or expects the loader to have filled it (`E-118`) is **outside this
-pass** — the loader side is settled here, the kernel side is not re-litigated
-here.
+**Not the whole waveform — and not the container's body.** Within the
+loader's code the whole use of `WAV_ADDR` is the handler of §2: parse → print
+→ **two 512-byte reads** into the window → print the first word of the first
+read. That is **1 KiB** in a 1 MiB window whose LUT container may be up to
+`0x40000` bytes, and the container's own rules (size `u32` at **+0**, magic
+`'rkf:v'` at +8, vendor tag `'Einks'`/`'OED'` at +0x1C) are **not** checked by
+the loader anywhere in this path. On the reading of §3, what the loader puts
+at `wav_addr` is the container's **header** — the word it prints is the size
+field (`0x25f2` = 9714). The body (weights at +0x6D0, CRC-32 at +size) is
+not in the window.
+
+**Kernel side (CORROBORATED — established independently of this report;
+`E-190`, `research/device/LIVE-CONSOLE-FACTS.md` §6.3).** The factory
+kernel's `rk29_ebc_probe` ioremaps the **`ebc buf`** resource
+(`0x6BE00000`), asks `get_lut_position()` — a four-instruction stub at
+`0xC05A5500` that **returns 1** — and therefore calls
+**`epd_lut_from_nand_init(ebc->ebc_buf)`**, never `epd_lut_from_spi_init`
+(dead on this board). `epd_lut_from_nand_init` only *analyses* the buffer
+(`epd_lut_analying`, `0xC05A0E30`); it does not read the flash itself.
+
+**The two sides agree, and what is left open is on the loader side.** The
+loader seeds the window with 1 KiB taken from the two `OtpBlk` units; the
+kernel's own NAND path is the only candidate for the container that is really
+read, and the SPI-flash hypothesis is dead (`E-190`). This report adds, on the
+loader side, *where those 1 KiB come from* and that `WAV_ADDR` is a
+destination address rather than a size. **Still UNKNOWN:** the absolute NAND
+offset of the two source blocks (§6), and with it whether the two `OtpBlk`
+units hold the container's first 512 bytes or only its size field.
 
 ## Open questions
 
@@ -267,11 +283,14 @@ here.
    absolute NAND offset of the two reads — and hence the partition — is
    **UNKNOWN**. Settled by: a loader memory dump, or `rkflashtool r` of
    `0x3ff000` / `0x1ff8000` / `0xffc00000` checked against the container rule.
-2. **What is `0x25f2` (`wav = 9714`)?** The loader never interprets it. If it
-   is the first word of a real container, the container's own layout (size at
-   +0x18) would put the size at `wav_addr+0x18`; if the loader read a
-   *header* starting at `wav_addr` the size would be at +0 — the two readings
-   disagree, and only the source offset (Q1) decides it.
+2. **What is `0x25f2` (`wav = 9714`)?** The loader never interprets the word;
+   the kernel's rule does: a container carries its **size as a `u32` at +0**,
+   and 9714 ≤ `0x40000` is consistent with exactly that. So the loader's
+   first read is the container's **header** — but only **512 of the 9714
+   bytes** reach the window, so the body (weights at +0x6D0, CRC-32 at
+   +size) is still missing. Whether the source block holds the whole
+   container and the loader copies only its head, or the block holds only the
+   header, is **UNKNOWN** and follows from Q1.
 3. **Is `0x6be40000` the second read's destination by design?** The two
    source units are adjacent but land 256 KiB apart; nothing in the loader
    explains the fixed `+0x40000`.
