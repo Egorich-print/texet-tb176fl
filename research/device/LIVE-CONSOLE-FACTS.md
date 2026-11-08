@@ -384,13 +384,33 @@ the tag agree.
 ### 6.5 What is *still* open
 
 The kernel tells us **where the waveform is parsed**, not **where the loader
-fetched it from**. `wav = 9714` and `OtpBlk 7fe/7ff` in the boot log are the
-loader talking about its own source, and the obvious hypothesis — the
-container is on NAND but stored *encrypted* (the loader's own blobs in the
-factory image are RC4-encrypted, `rc4_key = [124,78,3,4,85,5]`) — fits the
-fact that the plain-text scan of the whole flash found nothing (`E-150`).
-That step is the remaining piece and it needs the loader's waveform-reading
-code.
+fetched it from** — and the loader side has now been read too
+(`research/kernel/WAVEFORM-SOURCE.md`, `E-194`):
+
+* the loader's parameter block carries **`WAV_ADDR=0x6be00000`**, and the
+  handler **guards** it (the address must lie in the `0x60000000`–`0x7FFFFFFF`
+  SDRAM window — so it is a **RAM address**, not a size or a flag);
+* it then performs **exactly two 512-byte reads** out of the NAND — one into
+  `wav_addr`, one into `wav_addr + 0x40000` — with the source address
+  **`block_id × unit`**, the block ids being **`0x7FE` / `0x7FF`** (the pair
+  printed as `OtpBlk 7fe 7ff`);
+* `wav = 9714` is simply the **first u32 of the bytes it read** (`0x25F2`),
+  which the loader never interprets;
+* the loader's `mtdparts=` parsing is **not** on this path at all.
+
+**⇒ the loader delivers 1 KiB, not the container.** The container's size field
+may be up to `0x40000` bytes, so the kernel's own NAND path
+(`epd_lut_from_nand_init`) is the only remaining candidate for it. What is
+still unknown is the **absolute NAND offset** of the two reads — it depends on
+`unit`, a `u16` in the loader's *runtime* NAND descriptor — and with it the
+partition the OTP pair lives in. Candidates span the loader/parameter area,
+the tails before **misc**/**kernel**/**boot**/**recovery**, the **backup** and
+**cache** partitions, and the last 4 MiB of the chip.
+
+**How to settle it:** an `rkflashtool r` (read-only) of the candidate regions
+checked against the container rule (`'rkf:v'` at +8, `'Einks'`/`'OED'` at
++0x1C, size at +0 ≤ `0x40000`; `scripts/scan-flash-waveform.py`), or a dump of
+the loader's memory at `0x602b3780` while it runs.
 
 ---
 

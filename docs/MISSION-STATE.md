@@ -960,10 +960,14 @@ instruction level. `rk29_ebc_probe` ioremaps the **`ebc buf`** resource
   checksum `100·b[13] + 10·b[15] + b[17] == 5429` — **this project's own
   `waveform.rs` is confirmed against the factory kernel's instructions**
   (`E-191`);
-* **still open**: *where the loader fetched it from*. The loader prints
-  `wav = 9714` and `OtpBlk 7fe/7ff`; the obvious hypothesis is an
-  **encrypted** copy on NAND (the loader's own blobs in the factory image are
-  RC4-encrypted), which would explain the plain-text scan's negative result.
+* **the loader side is settled too** (`E-194`): its whole use of `WAV_ADDR`
+  is **two 512-byte reads** out of the NAND's OTP/SysData block pair
+  (`0x7fe`/`0x7ff`) into the window, and `wav = 9714` is just the **first u32
+  of the bytes it read** — the loader never interprets it. So the loader
+  delivers **1 KiB, not the container**, and the **kernel's own NAND path is
+  the only candidate** for the container. The absolute NAND offset (and so
+  the partition) is still `UNKNOWN` — it depends on the loader's runtime
+  `unit` field; `rkflashtool r` of the candidate regions would settle it.
 
 **Two contradictions corrected.** `E-146`'s "24-bit ECC" → **18** (the running
 kernel's own print beats the loader's table), and `E-150`'s "5 840 MiB in
