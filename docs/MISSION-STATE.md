@@ -819,7 +819,11 @@ answered twice over USB — as a Rockchip LOADER (its own flash read out:
   parsed out of RAM at `0x6BE00000`*, the address the bootloader prints as
   `wav_addr` (`E-190`): **the panel module is no longer needed** for it. What
   is left is *where the loader fetched it from* — most likely an encrypted
-  copy on NAND;
+  copy on NAND; **⚠️ corrected 2026-11-08 (`E-202`): the *kernel* does not
+  fetch it either — `epd_lut_from_nand_init` is a pure RAM parser with no
+  flash access at all, so the container must be staged by the *loader*. A
+  rule-exact scan of every artefact we hold finds **no** container (`E-199`),
+  and the live test is now one command: `dd if=/dev/mem` over the window**;
 * Panel refresh modes and their real timings. *Partly answered*: the update is
   delivered as **51 frames** in "lut mode" and the repaint ioctl is `0x7000`
   (`E-189`); the per-mode timings still need a logic analyser;

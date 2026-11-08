@@ -308,6 +308,18 @@ def main(argv: list[str]) -> int:
                 rest = uptime.split(field, 1)[1]
                 value = rest.split(",")[0].strip().lstrip(":").strip()
                 values[key] = value
+        # The CPU's own busy time: `/proc/uptime` carries `up` and `idle` in
+        # centiseconds, and on this single-core SoC `up - idle` is the total
+        # CPU busy time. A probe pair therefore brackets the work done.
+        proc_uptime = run(fd, "cat /proc/uptime", min(args.timeout, 8.0))
+        fields = proc_uptime.split()
+        if len(fields) >= 2:
+            try:
+                values["up_cs"] = int(float(fields[0]) * 100)
+                values["idle_cs"] = int(float(fields[1]) * 100)
+                values["cpu_busy_cs"] = values["up_cs"] - values["idle_cs"]
+            except ValueError:
+                pass
         dmesg_tail = run(fd, "dmesg | busybox tail -6", args.timeout)
         record["dmesg_tail"] = dmesg_tail
         record["suspend_seen_in_dmesg"] = "suspend" in dmesg_tail.lower()
