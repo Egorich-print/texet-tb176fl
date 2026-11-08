@@ -1014,6 +1014,13 @@ instruction level. `rk29_ebc_probe` ioremaps the **`ebc buf`** resource
   area" / ID-Block** magic — so the pair may be **IDB metadata** rather than
   the waveform, and `wav = 9714` may be an IDB word rather than a container
   size. **The discriminator is the tag at `+0x1C`.**
+  **⚠️ And the raw-offset read form does not work with this loader
+  (`E-206`):** `rkflashtool r <offset> <nsectors>` returned no flash content
+  for every offset tried (`0x0000`, `0x2000`, `0x4000`, `0x8000`, `0x7FDF00`,
+  `0x7FE000`) while the *partition-name* form returned the partition
+  correctly. The tail must therefore be reached **through a partition that
+  covers it** — the loader's `user` is `-@0x0024c000` ("the rest of the
+  device"), so whether it reaches `0xFFC00000` is the open question.
 
 **Two contradictions corrected.** `E-146`'s "24-bit ECC" → **18** (the running
 kernel's own print beats the loader's table), and `E-150`'s "5 840 MiB in
@@ -1034,3 +1041,47 @@ now writes a separate **raw** capture beside the annotated one, and
 `uart-console-{reconstruct,deshuffle,poke,exec,session}.py` rebuild clean
 bytes, split the **two UART writers** (`earlycon0` + `ttyS1`, which duplicate
 every `printk`), send one command or a batch, and write a transcript.
+
+---
+
+## 12. The loader, hands-free (2026-11-08)
+
+> ### ✅ The Rockchip LOADER is now one command away — no power cycle, no hands
+>
+> `reboot bootloader`, typed at the root shell on the UART console, puts the
+> book into USB-boot mode. The mechanism was read at the instruction level
+> in the factory kernel and then **executed live**: the board's own console
+> printed the whole chain (`sys_reboot->459->cmd=a1b2c3d4 args=bootloader` →
+> `kernel_restart->324->cmd=bootloader` → `Restarting system with command
+> 'bootloader'.` → `arch_reset->34->mode=`), then the loader's own banner
+> (`wav_addr = 6be00000`, `OtpBlk 7fe 7ff`, `wav = 9714`, `Start RockUsb...`,
+> `UsbConnected`), and the Mac saw the Rockchip device. Full detail:
+> **`research/device/LOADER-ENTRY.md`**; evidence rows **`E-205`**, **`E-206`**.
+
+**How it works** (`rk29_arch_reset`, `0xC0441F80`): the reboot syscall takes
+a **string** (`SYSCALL_DEFINE4(reboot, …, char __user *cmd_str)`), and the
+kernel compares it with **`"loader"`**, **`"bootloader"`**, **`"recovery"`**
+and **`"charge"`**. For the loader branch it writes
+**`0xFEF031CC ← 0x1888AAFF`** (the boot-reason register) and
+**`0xFED000DC ← 6`** (the **CRU boot-mode register** — the field the ROM
+reads to boot from USB), then resets the SoC. `reboot recovery` and
+`reboot charge` are the same door with different constants.
+
+**What the loader answered** — every value identical to the 2026-11-04
+capture (`E-145`, `E-146`, `E-148`): `chip version: 290X-2010.10.01-V100`;
+Flash ID `2c 68 04 4a a9`, Micron, 4096 MB, block 1024 KB, page 4 KB, ECC 24,
+access 30 ns; the device's own 631-byte parameter block; `r boot` → 16 MiB
+with the `ANDROID!` header; `r misc` → 4 MiB of zeros; `r user` → streams.
+
+**Two things that did not work** (`E-206`): the **raw-offset** read
+(`r <offset> <nsectors>`) returns no flash content with this loader, so the
+chip tail can only be reached **through a partition**; and **an interrupted
+large read wedges the loader** — after a killed `r user` it answered only `v`,
+and the only recovery was a power cycle of the book. So a loader read is
+started **once**, with a generous timeout, and never killed.
+
+**Why it matters.** Every question that only the loader can answer — the
+chip's last 4 MiB, the OTP pair `0x7FE`/`0x7FF` (`E-203`), the parameter
+block, the partition heads — is now reachable **unattended**. The one
+remaining physical step of this project (hold the key, plug the USB) is
+gone.

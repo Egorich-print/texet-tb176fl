@@ -208,14 +208,20 @@
       "id": "H-012",
       "category": "usb-fel",
       "title": "the loader",
-      "status": "NOT RUN — HARDWARE REQUIRED",
+      "status": "PASS",
       "probes": "Whether the Rockchip loader accepts this board and what it can read from the flash.",
-      "how": "HOLD the 'enter main menu' key and plug USB directly into the Mac (no hub) to reach the maskrom/loader (VID 0x2207); then rkdeveloptool/rkflashtool in read-only mode — 'v' (version), 'n' (NAND info), 'p' (partition), 'r' (read). NEVER 'w' (write), 'e' (erase), 'P' (partition write) or 'M'/'B' (upgrade/boot). See docs/flashing/IRREVERSIBLE-FAILURES.md.",
+      "how": "EITHER type 'reboot bootloader' at the root shell on the UART console — the kernel writes the CRU boot-mode register and resets the SoC into USB-boot mode, no hands needed (E-205) — OR hold the 'enter main menu' key and plug USB directly into the Mac (no hub) to reach the maskrom/loader (VID 0x2207). Then rkflashtool in read-only mode — 'v' (version), 'n' (NAND info), 'p' (partition), 'r' (read). NEVER 'w' (write), 'e' (erase), 'P' (partition write) or 'M'/'B' (upgrade/boot). See docs/flashing/IRREVERSIBLE-FAILURES.md. Never interrupt a loader read: an interrupted large read wedges the loader (E-206).",
       "settles": [
         "Q-001"
       ],
-      "related_evidence": [],
-      "evidence": []
+      "related_evidence": [
+        "E-205",
+        "E-206"
+      ],
+      "evidence": [
+        "E-205",
+        "E-206"
+      ]
     }
   ]
 }

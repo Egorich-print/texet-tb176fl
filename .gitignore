@@ -45,6 +45,11 @@ research/device/rkflashtool/kernel-from-device.bin
 # per read. The table they carry is distilled into
 # research/device/rkflashtool/loader-partition-table.md.
 research/device/rkflashtool/part-*.err
+# The live loader sessions (one directory per date): the raw dumps are large
+# binaries of the device's flash and are not committed; the text reports
+# beside them (chip version, NAND info) are the evidence.
+research/device/rkflashtool/live-*/*.bin
+research/device/rkflashtool/live-*/*.err
 # Process noise.
 research/device/watcher.out
 research/device/watch.log

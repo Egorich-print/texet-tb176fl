@@ -1,0 +1,20 @@
+The raw-offset read form, 2026-11-08 (E-206)
+===========================================
+
+Command:
+    rkflashtool r 8380160 8448      # sector 0x7FDF00, 8448 sectors = 4.125 MiB
+
+The tool asked the loader for 4 325 376 bytes and got them — but they are
+NOT flash content from that region.  Every 64 KiB of the dump is the same
+631-byte parameter block ("PARM" + "FIRMWARE_VER:1.0.1" + ...), repeated.
+The dump is 4 325 376 bytes, sha256
+49f6357a99ba46a3eef59ebed455dd40bb005f0a07e30a627e9b4e88fa0f984a.
+
+The same command with a partition NAME works:
+
+    rkflashtool r boot   -> 16 777 216 bytes, starting with the ANDROID! header
+    rkflashtool r misc   ->  4 194 304 bytes of zeros
+
+=> the raw-offset path does not return flash content with this loader; the
+   chip's tail can only be reached through a partition that covers it.
+   The raw dump itself is NOT committed (4.3 MiB of a device's flash).

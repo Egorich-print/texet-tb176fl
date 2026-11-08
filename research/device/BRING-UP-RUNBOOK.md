@@ -55,6 +55,20 @@ serial (`0123456789ABCDEF`), so they will not touch the tablet.
 
 ## 0.1 TL;DR
 
+**Route A0 — no hands at all (2026-11-08, `E-205`).** If the book is awake
+and the root shell is reachable on the UART console, one command does it:
+
+```sh
+reboot bootloader
+```
+
+The kernel reads the *string*, writes the CRU boot-mode register and resets
+the SoC into USB-boot mode; the Mac then sees the Rockchip device and
+`rkflashtool` answers. Full mechanism and the live trace:
+`research/device/LOADER-ENTRY.md`.
+
+**Route A — the physical one, when the book is not reachable from a shell.**
+
 1. **Turn the book fully off** (hold the power button until the screen dies).
 2. **Hold the "enter main menu" button.**
 3. **Without letting go, plug the micro-USB into the Mac** (directly, no hub).
@@ -70,6 +84,16 @@ If that does not enumerate, fall back to route B below.
 This is the mode the vendor's own flashing tool uses, and it is the **only**
 route that can read the whole NAND: chip version, NAND geometry, the device's
 own parameter block and every partition. No time window, no root, no writes.
+
+> **Route A0 is now preferred** (2026-11-08, `E-205`): if the book is awake
+> and the root shell is reachable, `reboot bootloader` enters this mode
+> without a hand — see `research/device/LOADER-ENTRY.md`. The steps below
+> remain the way in when the book is *not* reachable from a shell.
+>
+> **One trap** (`E-206`): the loader **wedges** if a large read is
+> interrupted. Start a loader read once, give it a timeout far larger than
+> the transfer needs, and never kill it — the only recovery from a wedged
+> loader is a power cycle of the book.
 
 | step | what you do | what you see on the Mac |
 |---|---|---|
