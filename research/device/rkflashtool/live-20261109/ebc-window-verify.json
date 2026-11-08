@@ -1,0 +1,378 @@
+{
+  "at": "2026-11-09T02:02:13+0300",
+  "base": "0x6be00000",
+  "container": {
+    "path": "research/eink/artifacts/waveform-tb176fl-board.rkf",
+    "bytes": 38680,
+    "size_field": 38676,
+    "sha256": "e9c3b97d4eb1a9694d1fdf06ce850c4b556842d83d6119893b3f8e971d8ddea7"
+  },
+  "reads": [
+    {
+      "argv": [
+        "rkflashtool",
+        "m",
+        "0x6be00000",
+        "512"
+      ],
+      "rc": 0,
+      "seconds": 0.03,
+      "bytes": 512,
+      "sha256": "e1fb57bc23b34f5721311af17408865477bbf3c212330596179c416268e31b8f",
+      "stderr": [
+        "",
+        "rkflashtool: info: reading memory at offset 0x6be00000 size 200... Done!"
+      ],
+      "offset": "0x0",
+      "addr": "0x6be00000",
+      "matches_container_at_0": true,
+      "compared_at_0": 512,
+      "matches_container_at_copy": false,
+      "compared_at_copy": 0,
+      "matches_idb_block": true,
+      "compared_at_idb": 512,
+      "explained": true,
+      "non_ff_bytes": 512
+    },
+    {
+      "argv": [
+        "rkflashtool",
+        "m",
+        "0x6be00200",
+        "512"
+      ],
+      "rc": 0,
+      "seconds": 0.03,
+      "bytes": 512,
+      "sha256": "4ba94fc7724539b0f18a71235f8b119cbf99f9b6805a60e36277761b71b62634",
+      "stderr": [
+        "",
+        "rkflashtool: info: reading memory at offset 0x6be00200 size 200... Done!"
+      ],
+      "offset": "0x200",
+      "addr": "0x6be00200",
+      "matches_container_at_0": true,
+      "compared_at_0": 512,
+      "matches_container_at_copy": false,
+      "compared_at_copy": 0,
+      "matches_idb_block": true,
+      "compared_at_idb": 512,
+      "explained": true,
+      "non_ff_bytes": 512
+    },
+    {
+      "argv": [
+        "rkflashtool",
+        "m",
+        "0x6be00400",
+        "512"
+      ],
+      "rc": 0,
+      "seconds": 0.03,
+      "bytes": 512,
+      "sha256": "669c4e5c8b6e4adb067153124aa5195b4ccd0cd3688f63240893f986737cfc6a",
+      "stderr": [
+        "",
+        "rkflashtool: info: reading memory at offset 0x6be00400 size 200... Done!"
+      ],
+      "offset": "0x400",
+      "addr": "0x6be00400",
+      "matches_container_at_0": true,
+      "compared_at_0": 512,
+      "matches_container_at_copy": false,
+      "compared_at_copy": 0,
+      "matches_idb_block": true,
+      "compared_at_idb": 512,
+      "explained": true,
+      "non_ff_bytes": 512
+    },
+    {
+      "argv": [
+        "rkflashtool",
+        "m",
+        "0x6be02000",
+        "512"
+      ],
+      "rc": 0,
+      "seconds": 0.03,
+      "bytes": 512,
+      "sha256": "dd60a6076bf36da83517d77d9bd94951aebf3db7aee97e1c29e46f3d68af20bd",
+      "stderr": [
+        "",
+        "rkflashtool: info: reading memory at offset 0x6be02000 size 200... Done!"
+      ],
+      "offset": "0x2000",
+      "addr": "0x6be02000",
+      "matches_container_at_0": true,
+      "compared_at_0": 512,
+      "matches_container_at_copy": false,
+      "compared_at_copy": 0,
+      "matches_idb_block": true,
+      "compared_at_idb": 512,
+      "explained": true,
+      "non_ff_bytes": 484
+    },
+    {
+      "argv": [
+        "rkflashtool",
+        "m",
+        "0x6be08000",
+        "512"
+      ],
+      "rc": 0,
+      "seconds": 0.03,
+      "bytes": 512,
+      "sha256": "f62144ad4d1df24dc62eb195d6a4d3468a8717da1912565f2c88eca89e041b15",
+      "stderr": [
+        "",
+        "rkflashtool: info: reading memory at offset 0x6be08000 size 200... Done!"
+      ],
+      "offset": "0x8000",
+      "addr": "0x6be08000",
+      "matches_container_at_0": true,
+      "compared_at_0": 512,
+      "matches_container_at_copy": false,
+      "compared_at_copy": 0,
+      "matches_idb_block": true,
+      "compared_at_idb": 512,
+      "explained": true,
+      "non_ff_bytes": 465
+    },
+    {
+      "argv": [
+        "rkflashtool",
+        "m",
+        "0x6be09000",
+        "512"
+      ],
+      "rc": 0,
+      "seconds": 0.03,
+      "bytes": 512,
+      "sha256": "1f85ed6548a879f0938229048a92a063c4d39b1dc826e443963c5fe94339fea5",
+      "stderr": [
+        "",
+        "rkflashtool: info: reading memory at offset 0x6be09000 size 200... Done!"
+      ],
+      "offset": "0x9000",
+      "addr": "0x6be09000",
+      "matches_container_at_0": true,
+      "compared_at_0": 512,
+      "matches_container_at_copy": false,
+      "compared_at_copy": 0,
+      "matches_idb_block": true,
+      "compared_at_idb": 512,
+      "explained": true,
+      "non_ff_bytes": 65
+    },
+    {
+      "argv": [
+        "rkflashtool",
+        "m",
+        "0x6be09600",
+        "512"
+      ],
+      "rc": 0,
+      "seconds": 0.03,
+      "bytes": 512,
+      "sha256": "3633106a10b47271a740f8ce3fc2f0f14c1a9fc0a9289df3a0fabc53545e4413",
+      "stderr": [
+        "",
+        "rkflashtool: info: reading memory at offset 0x6be09600 size 200... Done!"
+      ],
+      "offset": "0x9600",
+      "addr": "0x6be09600",
+      "matches_container_at_0": true,
+      "compared_at_0": 280,
+      "matches_container_at_copy": false,
+      "compared_at_copy": 0,
+      "matches_idb_block": true,
+      "compared_at_idb": 512,
+      "explained": true,
+      "non_ff_bytes": 245
+    },
+    {
+      "argv": [
+        "rkflashtool",
+        "m",
+        "0x6be09800",
+        "512"
+      ],
+      "rc": 0,
+      "seconds": 0.03,
+      "bytes": 512,
+      "sha256": "22bf4d4711171ea0b66b262afe401e08768b5525ad0234a5ac188bc5837841c3",
+      "stderr": [
+        "",
+        "rkflashtool: info: reading memory at offset 0x6be09800 size 200... Done!"
+      ],
+      "offset": "0x9800",
+      "addr": "0x6be09800",
+      "matches_container_at_0": false,
+      "compared_at_0": 0,
+      "matches_container_at_copy": false,
+      "compared_at_copy": 0,
+      "matches_idb_block": true,
+      "compared_at_idb": 512,
+      "explained": true,
+      "non_ff_bytes": 512
+    },
+    {
+      "argv": [
+        "rkflashtool",
+        "m",
+        "0x6be0a000",
+        "512"
+      ],
+      "rc": 0,
+      "seconds": 0.03,
+      "bytes": 512,
+      "sha256": "9f56cda75fefeab90f6fa5d5ddc9601544b121732c5ecccab32e631060453a5d",
+      "stderr": [
+        "",
+        "rkflashtool: info: reading memory at offset 0x6be0a000 size 200... Done!"
+      ],
+      "offset": "0xa000",
+      "addr": "0x6be0a000",
+      "matches_container_at_0": false,
+      "compared_at_0": 0,
+      "matches_container_at_copy": false,
+      "compared_at_copy": 0,
+      "matches_idb_block": true,
+      "compared_at_idb": 512,
+      "explained": true,
+      "non_ff_bytes": 0
+    },
+    {
+      "argv": [
+        "rkflashtool",
+        "m",
+        "0x6be40000",
+        "512"
+      ],
+      "rc": 0,
+      "seconds": 0.03,
+      "bytes": 512,
+      "sha256": "e1fb57bc23b34f5721311af17408865477bbf3c212330596179c416268e31b8f",
+      "stderr": [
+        "",
+        "rkflashtool: info: reading memory at offset 0x6be40000 size 200... Done!"
+      ],
+      "offset": "0x40000",
+      "addr": "0x6be40000",
+      "matches_container_at_0": false,
+      "compared_at_0": 0,
+      "matches_container_at_copy": true,
+      "compared_at_copy": 512,
+      "matches_idb_block": true,
+      "compared_at_idb": 512,
+      "explained": true,
+      "non_ff_bytes": 512
+    },
+    {
+      "argv": [
+        "rkflashtool",
+        "m",
+        "0x6be40200",
+        "512"
+      ],
+      "rc": 0,
+      "seconds": 0.03,
+      "bytes": 512,
+      "sha256": "4ba94fc7724539b0f18a71235f8b119cbf99f9b6805a60e36277761b71b62634",
+      "stderr": [
+        "",
+        "rkflashtool: info: reading memory at offset 0x6be40200 size 200... Done!"
+      ],
+      "offset": "0x40200",
+      "addr": "0x6be40200",
+      "matches_container_at_0": false,
+      "compared_at_0": 0,
+      "matches_container_at_copy": true,
+      "compared_at_copy": 512,
+      "matches_idb_block": true,
+      "compared_at_idb": 512,
+      "explained": true,
+      "non_ff_bytes": 512
+    },
+    {
+      "argv": [
+        "rkflashtool",
+        "m",
+        "0x6be48000",
+        "512"
+      ],
+      "rc": 0,
+      "seconds": 0.03,
+      "bytes": 512,
+      "sha256": "f62144ad4d1df24dc62eb195d6a4d3468a8717da1912565f2c88eca89e041b15",
+      "stderr": [
+        "",
+        "rkflashtool: info: reading memory at offset 0x6be48000 size 200... Done!"
+      ],
+      "offset": "0x48000",
+      "addr": "0x6be48000",
+      "matches_container_at_0": false,
+      "compared_at_0": 0,
+      "matches_container_at_copy": true,
+      "compared_at_copy": 512,
+      "matches_idb_block": true,
+      "compared_at_idb": 512,
+      "explained": true,
+      "non_ff_bytes": 465
+    },
+    {
+      "argv": [
+        "rkflashtool",
+        "m",
+        "0x6be49600",
+        "512"
+      ],
+      "rc": 0,
+      "seconds": 0.03,
+      "bytes": 512,
+      "sha256": "3633106a10b47271a740f8ce3fc2f0f14c1a9fc0a9289df3a0fabc53545e4413",
+      "stderr": [
+        "",
+        "rkflashtool: info: reading memory at offset 0x6be49600 size 200... Done!"
+      ],
+      "offset": "0x49600",
+      "addr": "0x6be49600",
+      "matches_container_at_0": false,
+      "compared_at_0": 0,
+      "matches_container_at_copy": true,
+      "compared_at_copy": 280,
+      "matches_idb_block": true,
+      "compared_at_idb": 512,
+      "explained": true,
+      "non_ff_bytes": 245
+    },
+    {
+      "argv": [
+        "rkflashtool",
+        "m",
+        "0x6be49800",
+        "512"
+      ],
+      "rc": 0,
+      "seconds": 0.03,
+      "bytes": 512,
+      "sha256": "22bf4d4711171ea0b66b262afe401e08768b5525ad0234a5ac188bc5837841c3",
+      "stderr": [
+        "",
+        "rkflashtool: info: reading memory at offset 0x6be49800 size 200... Done!"
+      ],
+      "offset": "0x49800",
+      "addr": "0x6be49800",
+      "matches_container_at_0": false,
+      "compared_at_0": 0,
+      "matches_container_at_copy": false,
+      "compared_at_copy": 0,
+      "matches_idb_block": true,
+      "compared_at_idb": 512,
+      "explained": true,
+      "non_ff_bytes": 512
+    }
+  ],
+  "all_blocks_match": true,
+  "copy_offset": "0x40000"
+}

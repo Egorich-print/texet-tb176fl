@@ -324,14 +324,22 @@ the EPD controller.
   `vendor_phase_counts(temp)` feeds `Compositor::set_phase_counts`, so a partial
   refresh at 22 °C is planned as the **54** phases the panel really runs, not
   the structural guess of 2.
+  **The waveform is now this board's own** (2026-11-09, `E-209`): the
+  container was recovered from the device's NAND (38 680 bytes, the kernel's
+  own CRC-32 verified), it names the panel (`ED060SCET1`, 600×800), and its
+  phase counts replaced the reference file's in the code. **And it is already
+  in RAM at run time** (`E-210`): the loader stages the complete container into
+  the EBC window at `0x6BE00000` — twice — so a kernel booted by the same
+  loader can parse the waveform **in place**, with no NAND reader and no
+  vendor blob in the repository (`research/kernel/EBC-WINDOW-RUNTIME.md`).
   The **EBC refresh sequence** is recovered as well
   (`research/eink/EBC-REFRESH-SEQUENCE.md`): the six op functions the driver
   installs, the order it calls them in (DSP control → image address → waveform
   table), and every register each one writes. Still open: the **physical**
   half of the model — what a phase does to the glass — which needs the panel
-  controller (`Q-003`), the last hop from the phase table to the panel bus,
-  and the device's own copy of the waveform, to confirm the reference blob is
-  this board's file. The **driver** that ties it together now exists
+  module, the last hop from the phase table to the panel bus. (The panel's
+  *identity* is settled: `ED060SCET1`; the device's own copy of the waveform
+  is recovered and in RAM at run time — `E-209`, `E-210`.) The **driver** that ties it together now exists
   (`firmware/drivers`): it repacks the frame into the EBC's 4 bpp ×
   4-per-word format, programs the recovered register sequence, and refuses a
   mode whose waveform it does not have.

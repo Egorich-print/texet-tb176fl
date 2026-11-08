@@ -1203,3 +1203,41 @@ as the kernel is concerned: `/proc/iomem` shows `60000000-6bdfffff : System
 RAM` and, separately, `6be00000-6befffff : ebc buf`. `/dev/mem` cannot serve
 that address — the read stalls on the bus — so the container came from the NAND
 side, through the loader.
+
+---
+
+## 15. The window holds the whole waveform at run time — twice (2026-11-09)
+
+> ### ✅ `E-202`'s open conflict is closed — and the bare-metal OS gets the waveform for free
+>
+> The loader hands the kernel a window that **already contains this board's
+> complete waveform container** — and a second, identical copy 256 KiB higher.
+> Measured by reading the loader's own SDRAM (`rkflashtool m`, 512 bytes per
+> read) and comparing it **byte for byte** with the container recovered from
+> the NAND: 14 blocks, all matching. Evidence row **`E-210`**; full detail in
+> **`research/kernel/EBC-WINDOW-RUNTIME.md`**.
+
+**What that settles.**
+
+* The kernel's CRC over the container's 38 676 bytes really does pass at run
+  time — which is why the live boot prints **no** `=========lut error==========`.
+  `E-194`'s "two 512-byte reads" described the *staging* steps, not the
+  placement: those reads land exactly at the starts of the two copies.
+* The FTL blocks `0x7FE` and `0x7FF` hold **identical** content — the
+  OTP/SysData pair is a primary + backup copy, which is why the loader prints
+  `OtpBlk 7fe 7ff` twice and stages the pair at `+0` and `+0x40000`.
+* The window's **RKFW resource slots** are in place: `+0x84800` and `+0xE3800`
+  hold data that is *not* from the ID block (`E-096`'s `poweroff.rkl` /
+  `lowpower.rkl`); `+0x25800` (`poweron.rkl`) is erased on this board.
+
+**What it changes for the firmware.**
+
+**A kernel booted by the factory loader finds the whole waveform already in
+RAM at `0x6BE00000`** — so the project's own `no_std` parser
+(`WaveformBlob::parse`) can parse it **in place**. The E-Ink path then needs
+**no NAND reader, no FTL and no vendor blob in the repository**: the waveform
+stays on the device, where the vendor put it.
+
+That makes "keep the factory loader, replace the kernel" a clean route for the
+E-Ink half of the system. The choice of the overall boot architecture stays
+the owner's — this is the measurement, not the decision.

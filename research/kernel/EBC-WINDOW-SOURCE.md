@@ -106,7 +106,7 @@ the parse.
 **The loader stages exactly 1 KiB into the 1 MiB window: 512 B at `+0` and
 512 B at `+0x40000`.**
 
-## 4. The open conflict, stated plainly
+## 4. The open conflict, stated plainly — **closed 2026-11-09 (`E-210`)**
 
 * The loader stages **1 KiB**; the container's size field (the kernel's own
   rule: `u32` at `+0`) is **`0x9714` = 38 676** (the value the loader prints
@@ -124,6 +124,15 @@ the parse.
   already places `poweron.rkl` at `0x6be25800`, `poweroff.rkl` at `0x6be84800`
   and `lowpower.rkl` at `0x6bee3800` **in the same window** — or **(b)**
   `research/kernel/WAVEFORM-SOURCE.md` has not yet found that route.
+
+**✅ ANSWERED 2026-11-09 (`E-210`):** the window **does** hold the complete
+container at run time — measured by reading the loader's own SDRAM and
+comparing it byte for byte with the container recovered from the NAND
+(`E-209`): **two identical copies**, at `0x6BE00000` and `0x6BE40000`, each
+holding the container's 38 676 bytes plus the IDB metadata that follows it, and
+the RKFW resource slots at `+0x84800` / `+0xE3800` are there too. Full detail
+and the runnable check: **`research/kernel/EBC-WINDOW-RUNTIME.md`**
+(`scripts/loader-window-verify.py`).
 
 ## 5. The live experiment that settles it
 
@@ -157,10 +166,13 @@ dmesg | busybox tail -40
 
 ## 6. Unknowns / risks
 
-* The **absolute NAND offset** of the loader's two reads is still unknown
-  (`unit` is a runtime value) — unchanged from `E-194`, and narrowed by
-  `E-199` to seven candidates.
-* What fills the window with a **complete** container is still open (§4).
+* ~~The **absolute NAND offset** of the loader's two reads~~ — **resolved**
+  (`E-203`): the FTL block stride is 2 MiB, so the pair sits at byte
+  `0xFFC00000` / `0xFFE00000` (sector `0x7FE000` / `0x7FF000`), and the
+  container was read out of exactly there (`E-209`).
+* ~~What fills the window with a **complete** container~~ — **resolved**
+  (`E-210`): the loader stages the whole block pair, **twice**, at `+0` and
+  `+0x40000`; see §4 and `research/kernel/EBC-WINDOW-RUNTIME.md`.
 * `ebc_io_init` (`0xc0448064`), which prints `rk29_ebc io mux set ok!`, has
   no direct `BL` caller — it belongs to the board IO-init function-pointer
   family (`rk29_lcd_io_init`, `spi_io_*`, `ebc_vcom_power_*`), so its
