@@ -32,6 +32,10 @@ research/device/part-*.bin
 research/device/probes/part-*.bin
 research/device/rkflashtool/part-*.bin
 research/device/rkflashtool/waveform-*.bin
+# The one-sector probes of the candidate waveform offsets: raw bytes off the
+# device's flash. The verdicts live in research/device/rkflashtool/
+# waveform-probe-report.json, which IS committed.
+research/device/rkflashtool/probe-*.bin
 research/device/rkflashtool/parameter-block.bin
 # The kernel carved out of the device's own flash: the same bytes as the
 # update image's kernel, which is already in the repository. The hash is
