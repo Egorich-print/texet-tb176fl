@@ -349,6 +349,14 @@ the EPD controller.
   (`tests/golden/panel-frame.txt`). The order of the writes, the pixel order
   inside a word and the grey→code mapping can all change without breaking a
   build; now they cannot change without breaking a test.
+  **And the window path is executed, not just compiled** (2026-11-09,
+  `E-212`): the QEMU model now boots the kernel that reads the EBC window,
+  with **this board's real container** preloaded into it, and the trace reads
+  `waveform=container` — the panel is driven with the panel's own phase
+  tables and the factory's 28 writes, unchanged. The one `unsafe` read in the
+  kernel therefore has a test, and the whole "waveform → panel" chain is
+  exercised on a real ARMv7-A core with the real bytes. The board's own
+  window address (`0x6BE00000`) stays `E-210`'s measurement.
   The **EBC refresh sequence** is recovered as well
   (`research/eink/EBC-REFRESH-SEQUENCE.md`): the six op functions the driver
   installs, the order it calls them in (DSP control → image address → waveform

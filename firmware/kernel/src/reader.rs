@@ -130,10 +130,10 @@ fn count_ink(frame: &Frame) -> u32 {
     let mut count = 0u32;
     for y in 0..dims.height {
         for x in 0..dims.width {
-            if let Some(tone) = frame.get(texet_common::Point::new(x, y)) {
-                if !tone.is_white() {
-                    count += 1;
-                }
+            if let Some(tone) = frame.get(texet_common::Point::new(x, y))
+                && !tone.is_white()
+            {
+                count += 1;
             }
         }
     }

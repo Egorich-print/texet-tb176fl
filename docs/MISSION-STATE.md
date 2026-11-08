@@ -906,6 +906,7 @@ See `docs/adr/` for the full set. The load-bearing ones:
 | Kernel build | `cd firmware/kernel && cargo build --release --target armv7a-none-eabihf` | pass, 80 024-byte ARM ELF |
 | Firmware portability | `scripts/check-firmware-portability.sh` | **PASS** — all firmware crates (incl. `texet-platform-rk29`) + kernel build `no_std` for ARMv7-A |
 | QEMU smoke | `scripts/run-qemu-smoke.sh` | **PASS**, 12/12 milestones in order |
+| **QEMU smoke — the EBC window** | the same script, second boot | **PASS** — this board's **real** container preloaded into the model's window: `waveform=container`, the factory's 28 writes, 1 200 000 drive codes (`E-212`) |
 | Simulator CLI | `cargo run -p simulator-cli -- tests/fixtures/sample.md --ascii` | renders |
 | Firmware extract | `tools/firmware-extract/extract_firmware.py` | 2 kernels, 2 ramdisks, 2 cpio, 232 ELF |
 | E-Ink benchmark suite | `cargo run --release -p eink-bench -- --check` | **pass** — ten scenarios, six measurements each, over the real driver path (`apps/eink-bench`) |
@@ -1321,3 +1322,40 @@ mistake about the words per line only appears at the row ends.
   dependency was added and no second hash implementation was written.
 * The register values in the golden are the board's own EBC block: they
   include `0x02580320`, the window word the kernel's boot trace prints.
+
+## 18. The window path is executed, not just compiled (2026-11-09)
+
+> ### ✅ The one `unsafe` read in the kernel now has a test — with the board's **real** container
+>
+> Evidence row **`E-212`**.
+
+**The gap.** `read_window_container()` — the only `unsafe` read in the kernel —
+had never been executed by anything. The board's window address `0x6BE00000`
+is outside the memory the QEMU model has (its RAM starts at zero), so reading
+it there was a data abort, not a waveform: the `ebc-window` feature could be
+compiled but not run.
+
+**What was done.**
+
+* The kernel now picks the window's base by build: the **board's**
+  `0x6BE00000` (`E-210`) without the `qemu` feature, and a **stand-in** at
+  `0x0400_0000` — above the kernel's 16 MiB heap, inside the model's 128 MiB —
+  with it. The code path is the same; only the address differs.
+* `scripts/run-qemu-smoke.sh` grew a second boot: it preloads **this board's
+  actual container** into the stand-in (QEMU's generic loader) and boots the
+  kernel that reads the window.
+* The trace then reads **`waveform=container`**, the panel is driven with the
+  board's **own** phase tables (10 phases at 22 °C), and the register
+  sequence is the factory's 28 writes — unchanged.
+
+**What it proves, and what it does not.** It proves the read, the size bound,
+the parse and the whole "waveform → panel" chain work in a real bare-metal
+process on a real ARMv7-A core **with the real bytes**. It does **not** prove
+that the board's window holds the same bytes at kernel time: that is
+`E-210`'s measurement, taken on the loader's SDRAM, and it stays `INFERRED`
+for a running kernel.
+
+**The skip is loud.** The container is a third-party binary and is **not
+committed** (its SHA-256 and the fetch command are in
+`research/eink/artifacts/README.md`), so on a machine without it the stage
+prints a SKIP line instead of passing silently.

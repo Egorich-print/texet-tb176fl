@@ -35,6 +35,12 @@ default = []
 # that is actually executed and verified in CI — `scripts/run-qemu-smoke.sh`
 # runs `-M realview-pb-a8`. (Do not use `versatileab`: it is an ARM926EJ-S,
 # an ARMv5 core, and the kernel is ARMv7-A.)
+#
+# It also selects the **model's stand-in** for the EBC window: the model's
+# RAM starts at zero, so the board's `0x6BE00000` is not addressable there
+# and the window becomes `0x0400_0000` (see the `ebc-window` feature). The
+# smoke test puts this board's real container there, so the code path is the
+# board's — only the address differs.
 qemu = []
 # The physical teXet board. Enabling this compiles the RK29 platform code.
 #
@@ -55,10 +61,14 @@ qemu = []
 # A kernel built with this feature therefore needs **no NAND reader** to get
 # the waveform.
 #
-# It is **off by default** because the address is outside the memory the
-# QEMU verification model has (`-m 128`): reading it there is a data abort,
-# not a waveform. On the board the DDR is initialised by the loader and the
-# window is there.
+# It is **off by default**: the window's address belongs to the board, and a
+# build that reads it must be built *for* the board. On the board the DDR is
+# initialised by the loader and the window is there.
+#
+# With the `qemu` feature it becomes the model's stand-in (`0x0400_0000`),
+# which is where `scripts/run-qemu-smoke.sh` puts this board's **real**
+# container — so the whole path (read → parse → drive the panel with the
+# panel's own phase tables) is executed in CI, and the unsafe read has a test.
 ebc-window = []
 
 # A legacy name: the board carries a Rockchip **RK2906** (E-002b), not an

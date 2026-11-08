@@ -53,15 +53,24 @@ use texet_kernel::uart::Rk2918Uart;
 
 // --- The EBC window: where the loader leaves the waveform ------------------
 
-/// The EBC window's physical base — where the loader stages this board's
-/// waveform container before it hands over to the kernel (`E-210`).
+/// The EBC window's base — where the loader stages this board's waveform
+/// container before it hands over to the kernel (`E-210`).
 ///
-/// The board's resource table names the range `ebc buf`
+/// **On the board** it is the physical address the loader fills: the board's
+/// own resource table names the range `ebc buf`
 /// (`0x6BE00000`–`0x6BEFFFFF`), and the loader has already put the **whole**
 /// container there by the time any kernel runs — twice (`0x6BE00000` and
 /// `0x6BE40000`). A kernel therefore needs **no NAND reader** to get the
 /// waveform: it reads it out of the window.
-#[cfg(feature = "ebc-window")]
+///
+/// **In the QEMU model** there is no loader, and the model's RAM starts at
+/// zero, so `0x6BE00000` is not addressable at all. The window is therefore
+/// a **stand-in** at `0x0400_0000` — above the kernel's 16 MiB heap, inside
+/// the model's 128 MiB — and the smoke test puts *this board's real
+/// container* there. The code path is the same; only the address differs.
+#[cfg(all(feature = "ebc-window", feature = "qemu"))]
+const EBC_WINDOW_BASE: usize = 0x0400_0000;
+#[cfg(all(feature = "ebc-window", not(feature = "qemu")))]
 const EBC_WINDOW_BASE: usize = 0x6BE0_0000;
 
 /// Reads the container the loader staged in the EBC window.
@@ -72,8 +81,9 @@ const EBC_WINDOW_BASE: usize = 0x6BE0_0000;
 ///
 /// # Safety
 ///
-/// The caller must be running **on the board**, where the loader has
-/// initialised DDR and staged the container. On the host this would read
+/// The caller must be running where the window **is**: on the board, where
+/// the loader has initialised DDR and staged the container, or in the QEMU
+/// model, where the smoke test has preloaded it. On the host this would read
 /// unmapped memory — which is why the call lives in the binary, not in the
 /// library.
 #[cfg(feature = "ebc-window")]
@@ -161,8 +171,15 @@ vec_handler!(Vector15, 15);
 ///
 /// The report is deliberately allocation-free: an exception can arrive when the
 /// heap is exhausted, and a panic inside a panic handler is not a diagnosis.
+///
+/// # Safety
+///
+/// The caller is the **CPU**: `frame` must point at the exception frame the
+/// processor pushed on the stack — at least 16 words, and valid to read. No
+/// Rust code calls this; the vector table branches to it
+/// (`firmware/kernel/src/vectors.rs`).
 #[unsafe(no_mangle)]
-pub extern "C" fn exception_entry(frame: *const u32, slot: u32) -> ! {
+pub unsafe extern "C" fn exception_entry(frame: *const u32, slot: u32) -> ! {
     LAST_EXCEPTION.store(slot, Ordering::Relaxed);
     // Word 14 is the return address — for a fault, the address of the
     // instruction that faulted.
@@ -290,7 +307,7 @@ pub extern "C" fn rust_boot_main() -> ! {
     //    milestone says the allocator works rather than that one exists.
     {
         let mut probe: Vec<u8> = Vec::with_capacity(4096);
-        probe.extend(core::iter::repeat(0xA5u8).take(4096));
+        probe.extend(core::iter::repeat_n(0xA5u8, 4096));
         let sum: u32 = probe.iter().map(|b| u32::from(*b)).sum();
         let ok = sum == 0xA5 * 4096 && probe.len() == 4096;
         boot.mark(

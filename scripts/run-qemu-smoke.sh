@@ -8,7 +8,10 @@
 # The test asserts that:
 #   1. the kernel links and produces an ARM ELF,
 #   2. it boots and prints every boot milestone in order,
-#   3. the run ends with the TB176FL_BOOT_OK sentinel.
+#   3. the run ends with the TB176FL_BOOT_OK sentinel,
+#   4. and — when this board's own waveform container is on this machine —
+#      the kernel that reads the **EBC window** boots with it, and the panel
+#      is then driven with the board's **own** phase tables.
 #
 # What this does NOT prove: anything about the real teXet panel, the touch
 # controller, Wi-Fi or the NAND flash. Those remain HARDWARE REQUIRED.
@@ -178,3 +181,81 @@ echo "    ($SEQ)"
 echo "==> PASS: the reader parsed a book, paginated it and drew it on the panel."
 echo "    ($READER_LINE)"
 echo "    (qemu-verified only. Hardware behaviour is still NOT RUN — HARDWARE REQUIRED.)"
+
+# --- the board's own container, in the model's memory ------------------------
+#
+# The loader stages this board's **complete** waveform container into the EBC
+# window before it hands over to the kernel (`E-210`), so a kernel needs no
+# NAND reader to get the panel's own waveform. That path is the one thing the
+# first boot above cannot check: the container is a third-party binary and is
+# **not committed** — its SHA-256 and the fetch command live in
+# `research/eink/artifacts/README.md`.
+#
+# When the artefact IS on this machine, the smoke runs a second boot with the
+# container preloaded into the model's memory at the window's stand-in address
+# (`0x0400_0000` — the model's RAM starts at zero, so the board's
+# `0x6BE00000` is not addressable there) and checks that the panel is then
+# driven with the board's **own** phase tables. The bytes are the real ones;
+# only the address is a stand-in.
+CONTAINER="$ROOT/research/eink/artifacts/waveform-tb176fl-board.rkf"
+WINDOW_STAND_IN="0x04000000"
+LOG_WINDOW="$(mktemp -t tb176fl-qemu-window.XXXXXX)"
+
+if [ ! -f "$CONTAINER" ]; then
+    echo "==> SKIP: this board's waveform container is not on this machine."
+    echo "    The EBC-window path stays unexercised; the fetch command is in"
+    echo "    research/eink/artifacts/README.md."
+    rm -f "$LOG_WINDOW"
+else
+    echo "==> Building the kernel that reads the EBC window (ebc-window + qemu)"
+    ( cd "$KERNEL_DIR" && cargo build --release --target armv7a-none-eabihf --features ebc-window,qemu )
+    echo "==> Running on QEMU ($MACHINE) with the container in the window"
+    set +e
+    timeout "$TIMEOUT_S" qemu-system-arm \
+        -M "$MACHINE" \
+        -m 128 \
+        -nographic \
+        -kernel "$ELF" \
+        -device loader,file="$CONTAINER",addr="$WINDOW_STAND_IN",force-raw=on \
+        > "$LOG_WINDOW" 2>&1
+    WINDOW_STATUS=$?
+    set -e
+    cat "$LOG_WINDOW"
+
+    if [ "$WINDOW_STATUS" -ne 0 ] && [ "$WINDOW_STATUS" -ne 124 ]; then
+        echo "FAIL: qemu exited with status $WINDOW_STATUS on the window boot" >&2
+        rm -f "$LOG_WINDOW"
+        exit 1
+    fi
+    if ! grep -q "TB176FL_BOOT_OK" "$LOG_WINDOW"; then
+        echo "FAIL: the window boot did not reach TB176FL_BOOT_OK" >&2
+        rm -f "$LOG_WINDOW"
+        exit 1
+    fi
+    # The whole point of this boot: the panel was driven with the **board's
+    # own** waveform, read out of the window the loader stages it in.
+    if ! grep -q "waveform=container" "$LOG_WINDOW"; then
+        echo "FAIL: the panel was not driven with the container from the window" >&2
+        grep -o "panel: .*" "$LOG_WINDOW" >&2 || true
+        rm -f "$LOG_WINDOW"
+        exit 1
+    fi
+    # ...and with it, the factory's register sequence is still the factory's.
+    WINDOW_SEQ="$(grep -o 'panel: [0-9]* writes seq=[a-zA-Z]* offs=[0-9a-f,]*' "$LOG_WINDOW" | head -1 || true)"
+    if ! printf '%s' "$WINDOW_SEQ" | grep -q "offs=$EXPECTED_SEQ"; then
+        echo "FAIL: the window boot wrote the wrong registers: $WINDOW_SEQ" >&2
+        rm -f "$LOG_WINDOW"
+        exit 1
+    fi
+    if ! grep -q "codes=1200000/" "$LOG_WINDOW"; then
+        echo "FAIL: the window boot produced no drive codes" >&2
+        rm -f "$LOG_WINDOW"
+        exit 1
+    fi
+    echo "==> PASS: the kernel read the EBC window and drove the panel with the"
+    echo "    board's own waveform container."
+    echo "    ($WINDOW_SEQ)"
+    echo "    (the container is real; the window's address is a stand-in for the"
+    echo "     model. The board's own address is 0x6BE00000 — E-210.)"
+    rm -f "$LOG_WINDOW"
+fi

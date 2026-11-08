@@ -32,3 +32,15 @@ fi
 
 echo "==> kernel unit tests (host: ${HOST})"
 cargo test --lib --target "$HOST"
+
+# The kernel is its **own workspace**, so the root `cargo clippy --workspace`
+# never sees it — and a lint in the *product* code went unnoticed for exactly
+# that reason (the `collapsible_if` in `reader.rs` and three findings in the
+# binary). The repository's policy is zero warnings, so the kernel is checked
+# here: the library on the host, and the bare-metal binary for ARMv7-A — in
+# both configurations, because the EBC-window feature is a different code path.
+echo "==> kernel clippy (host library + bare-metal binary)"
+cargo clippy --lib --target "$HOST" -- -D warnings
+cargo clippy --bin tb176fl-kernel --target armv7a-none-eabihf -- -D warnings
+cargo clippy --bin tb176fl-kernel --target armv7a-none-eabihf \
+    --features ebc-window,qemu -- -D warnings
