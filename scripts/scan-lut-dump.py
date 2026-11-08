@@ -112,7 +112,7 @@ def main(argv: list[str]) -> int:
     candidates: list[dict] = []
     fingerprint: list[dict] = []
     for offset in range(0, max(0, len(data) - 0x24), 512):
-        if struct.unpack_from("<I", data, offset)[0] == 0x25F2:
+        if struct.unpack_from("<I", data, offset)[0] == 0x9714:
             fingerprint.append({"byte": base + offset, "sector": (base + offset) // 512,
                                 "verdict": kernel_rule(data, offset)})
     for tag in (b"Einks", b"OED"):

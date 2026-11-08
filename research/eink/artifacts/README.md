@@ -43,3 +43,60 @@ when the artefact is absent, and runs when it is present.
 What it does **not** prove: that this is *this board's* file. It is the RK2906
 reference packet's waveform; the device's own NAND copy is still to be read
 (`scripts/rkflashtool-nand-hunt.py`, read-only, in Rockchip LOADER mode).
+
+## `waveform-tb176fl-board.rkf` (not committed) — **this board's own**
+
+| | |
+|---|---|
+| What | **This reader's own** E-Ink waveform container — the one the loader stages into the EBC window at `0x6BE00000` and the kernel parses at run time. Recovered from the device's NAND on 2026-11-09 (`E-209`). It is **not** the OEM packet below: it declares the panel **`ED060SCET1`** (800×600), not `ED060XC5` (1024×758) |
+| Size | 38 680 bytes (`0x9718` = **38 676** payload + 4 bytes of trailing CRC-32) |
+| SHA-256 | `e9c3b97d4eb1a9694d1fdf06ce850c4b556842d83d6119893b3f8e971d8ddea7` |
+| Source | the device itself, read-only — see below |
+| Licence | **vendor data** — not redistributed, like the file above |
+| Panel code (`+0x2C`) | `V220_C200_60_WN8231_ED060SCET1_B` |
+| Container version (`+0x0C`) | `v1.0.108/16/13` |
+
+Re-read it from the book with the loader (read-only verbs only — the
+destructive ones stay forbidden):
+
+```bash
+# 1. enter the loader from the running board, with no hands
+python3 scripts/uart-console-exec.py "reboot bootloader" --listen 45
+
+# 2. read the ID block: 96 raw NAND pages = 528 bytes each (512 data + 16 spare)
+python3 scripts/loader-container-pull.py --wait 60 --mem-chunks 0 --idb-pages 96 \
+        --out research/device/rkflashtool/live-$(date +%Y%m%d)
+
+# 3. cut the container: strip the 16-byte spare area of every page, keep
+#    size_field + 4 bytes (the payload plus its trailing CRC-32)
+python3 - <<'EOF'
+import struct
+raw = open('research/device/rkflashtool/live-YYYYMMDD/idb-datastream.bin','rb').read()
+size = struct.unpack_from('<I', raw, 0)[0]
+open('research/eink/artifacts/waveform-tb176fl-board.rkf','wb').write(raw[:size+4])
+EOF
+shasum -a 256 research/eink/artifacts/waveform-tb176fl-board.rkf
+# e9c3b97d4eb1a9694d1fdf06ce850c4b556842d83d6119893b3f8e971d8ddea7
+```
+
+The file is git-ignored; `crates/platform-rk29`'s real-blob tests **skip
+themselves** when the artefact is absent and run when it is present.
+
+## What was measured from **this** container (2026-11-09)
+
+* It **passes the kernel's own validation** — size field `0x9714` (≤ the
+  kernel's `0x40000` limit), `rkf:v` at `+8`, `Einks` at `+0x1C`, the header
+  checksum 5429, and the trailing CRC-32 (`0x054AB46B`) computed with the
+  kernel's own algorithm.
+* The **layout proof**: the *raw* 528-byte-stride page stream **fails** that
+  CRC, while the stream with each page's 16-byte spare area stripped
+  **passes** it — so the payload lives in the pages' 512-byte data areas.
+* **69 of the 70 records decode** with the recovered codec
+  (`tools/kernel-recover/decode_waveform.py`): 5 mode paths × 14 temperature
+  bands, boundaries 3, 6, 9, …, 43 °C. The de-obfuscated weight table sums to
+  **76 743** (the OEM packet's is 138 096).
+* **The `Mode3` path is empty on this board** — its 14 records are a zeroed
+  region and every band declares 0 phases, so the mode that reads it
+  (`EPD_PART_GLD16`, mode 10) has no waveform here.
+* **The phase counts are now this panel's** — they replaced the OEM packet's
+  in `crates/platform-rk29/src/waveform.rs` → `VENDOR_PHASE_COUNTS`.

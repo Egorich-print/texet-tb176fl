@@ -394,8 +394,8 @@ fetched it from** — and the loader side has now been read too
   `wav_addr`, one into `wav_addr + 0x40000` — with the source address
   **`block_id × unit`**, the block ids being **`0x7FE` / `0x7FF`** (the pair
   printed as `OtpBlk 7fe 7ff`);
-* `wav = 9714` is simply the **first u32 of the bytes it read** (`0x25F2`),
-  which the loader never interprets;
+* `wav = 9714` is simply the **first u32 of the bytes it read** (`0x9714` —
+  the print is hex, so 38 676 bytes), which the loader never interprets;
 * the loader's `mtdparts=` parsing is **not** on this path at all.
 
 **⇒ the loader delivers 1 KiB, not the container.** The container's size field

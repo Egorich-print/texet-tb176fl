@@ -109,9 +109,10 @@ the parse.
 ## 4. The open conflict, stated plainly
 
 * The loader stages **1 KiB**; the container's size field (the kernel's own
-  rule: `u32` at `+0`) is **9714** (`0x25F2` — the value the loader prints as
-  `wav = 9714`). A CRC over 9714 bytes cannot match a window holding 512 valid
-  bytes ⇒ the probe should print `=========lut error==========`.
+  rule: `u32` at `+0`) is **`0x9714` = 38 676** (the value the loader prints
+  as `wav = 9714` — **hex**). A CRC over 38 676 bytes cannot match a window
+  holding 512 valid bytes ⇒ the probe should print
+  `=========lut error==========`.
 * But the live boot capture (`research/device/uart/live/boot-20261108-deshuffled.log`,
   32 KB, covering 0 → 16 s) shows **no** such line, and it is an
   **unconditional** `printk` at the same level as `rk29_ebc io mux set ok!`,
@@ -132,9 +133,17 @@ source block.** Read-only, and the board has a root shell:
 ```bash
 # the window itself — 4 KiB at 0x6BE00000 (skip = 0x6BE00000 / 4096 = 27616)
 dd if=/dev/mem bs=4096 skip=27616 count=1 | hexdump -v
-# check: +0x00 = 25 f2 00 00 (9714), +0x08 = "rkf:v", +0x1C = "Einks"/"OED"
+# check: +0x00 = 14 97 00 00 (0x9714 = 38 676), +0x08 = "rkf:v",
+#        +0x1C = "Einks"/"OED", +0x2C = the panel code
 #        +0x6D0 = the 256 weights
 ```
+
+**⚠️ Measured 2026-11-09: `/dev/mem` cannot serve that address at all.**
+`/proc/iomem` on the running board reads `60000000-6bdfffff : System RAM`
+and then, *separately*, **`6be00000-6befffff : ebc buf`** — the window is a
+resource region of its own, not RAM, and a read of it stalls on the bus
+instead of returning an error. ⇒ the container had to be recovered from the
+**NAND side**, through the loader's `i` door, and it was (`E-209`).
 
 If `/dev/mem` refuses the address (it sits just past the kernel's
 `System RAM` window `0x60000000`–`0x6BDFFFFF`), the driver already has a

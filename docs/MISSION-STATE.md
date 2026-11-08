@@ -1111,7 +1111,8 @@ rule (size at `+0`, tag at `+0x1C`, vendor CRC at `+size`, header checksum —
 **without** the `rkf:v` magic the kernel does not check), contains **no**
 container: the 120 raw `OED` hits are all unaligned coincidences inside the
 reader's own files, and **no** 512-byte-aligned word equals the loader's
-`wav = 9714` (`0x25F2`).
+`wav = 9714` (`0x9714` — hex, 38 676 bytes; the original scan hunted the
+wrong word and was re-run with the right one, `E-209`).
 
 ---
 
@@ -1148,6 +1149,57 @@ answers on **stderr**, not stdout — a readiness check that looked at stdout
 never succeeded; and `m` accepts only a **512-byte** read (1024 and 2048-byte
 reads hung the loader).
 
-**Still open:** the full 9714 bytes, the **panel code at `+0x2C`** (the one
-fact that would settle this board's panel identity, `Q-003`) and the decoded
-records with their phase counts — which is what the firmware actually needs.
+**Still open here — closed in §14:** the full container, the **panel code at
+`+0x2C`** (the one fact that would settle this board's panel identity,
+`Q-003`) and the decoded records with their phase counts — which is what the
+firmware actually needs.
+
+---
+
+## 14. The container is recovered — and the panel is named (2026-11-09)
+
+> ### ✅ This board's own E-Ink waveform container is RECOVERED — and it says which panel it is
+>
+> **38 680 bytes** (`0x9714` payload + 4 bytes of CRC-32), SHA-256
+> `e9c3b97d4eb1a9694d1fdf06ce850c4b556842d83d6119893b3f8e971d8ddea7`, and the
+> kernel's own CRC agrees: stored `0x054AB46B` = computed `0x054AB46B`.
+>
+> **The panel code at `+0x2C` is `V220_C200_60_WN8231_ED060SCET1_B`** — the
+> **`ED060SCET1`**, a **800×600** SCE panel of the V220 **C200** family. That
+> settles `Q-003`: the board's panel is *not* the OEM reference's
+> `ED060XC5` (1024×758). Full detail:
+> **`research/device/LOADER-CONTAINER-FIND.md` §6**; evidence row **`E-209`**.
+
+**How.** One read of the loader's ID-block door: `rkflashtool i 8380416 96` →
+96 raw NAND pages (528 bytes each: 512 data + 16 spare) → strip the spare area
+per page → the first 38 680 bytes of the 49 152-byte data stream are the
+container. **The CRC is the proof of the layout**: the raw 528-byte-stride
+stream *fails* it, the de-interleaved stream passes it.
+
+**What it changed in the firmware plan.**
+
+* `crates/platform-rk29/src/waveform.rs` → `VENDOR_PHASE_COUNTS` now holds
+  **this panel's** numbers (the OEM reference's table is gone from the code):
+  Mode1 `119,111,110,120,96,143,157,157,153,101,81,73,73,73`,
+  Mode2 `119,85,76,76,68,62,57,54,51,51,59,68,68,68`,
+  Mode4 `49,42,38,38,29,25,22,22,22,18,17,15,15,15`,
+  Default `22,20,18,18,15,12,10,10,10,10,10,10,10,10`.
+* **`Mode3` is empty on this board** — its 14 records are a zeroed region, every
+  band declaring **0 phases**. The mode that reads it (`EPD_PART_GLD16`,
+  mode 10) has **no waveform here**; the compositor must not select it.
+* The container decodes with the project's own codec: 69 of 70 records decode,
+  the weight table de-obfuscates to a sum of 76 743 (the OEM reference's is
+  138 096).
+
+**A correction that touched three earlier rows.** The loader prints the word
+with `%x`, so `wav = 9714` is the **hex** `0x9714` = **38 676 bytes**, not the
+decimal 9714 — which is why `E-194`, `E-207` and `E-208` said "9714 bytes".
+The fingerprint hunt in `E-207` looked for the wrong word (`0x25F2`); the same
+1.85 GB dump was **re-scanned** with the right one: still 0 candidates, 0
+fingerprint hits.
+
+**Why the running board was not the way in.** The EBC window is not RAM as far
+as the kernel is concerned: `/proc/iomem` shows `60000000-6bdfffff : System
+RAM` and, separately, `6be00000-6befffff : ebc buf`. `/dev/mem` cannot serve
+that address — the read stalls on the bus — so the container came from the NAND
+side, through the loader.

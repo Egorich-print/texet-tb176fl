@@ -175,7 +175,7 @@ loader's `unit` (§7), which is a runtime value.
 The loader's *only* use of `WAV_ADDR` is two 512-byte reads at
 **`block_id × unit`**, `block_id ∈ {0x7FE, 0x7FF}` (`E-194`, `VERIFIED` at
 instruction level). The live loader prints the first word of the first read
-as **`wav = 9714` = `0x25F2`** — and `9714 ≤ 0x40000` is exactly a container
+as **`wav = 9714` = `0x9714`** (hex — 38 676 bytes) — and `0x9714 ≤ 0x40000` is exactly a container
 **size field** at `+0`. ⇒ **the container's header sits at NAND offset
 `0x7FE × unit`** (`INFERRED`).
 

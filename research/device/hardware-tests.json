@@ -222,6 +222,24 @@
         "E-205",
         "E-206"
       ]
+    },
+    {
+      "id": "H-013",
+      "category": "display",
+      "title": "the panel's own waveform container",
+      "status": "PASS",
+      "probes": "Whether this board's own E-Ink waveform container can be read out of the device, and which panel it names.",
+      "how": "Enter the Rockchip loader with 'reboot bootloader' at the root shell on the UART console (E-205), then read the ID block with the read-only 'i' door: rkflashtool i 8380416 96 — 96 raw NAND pages of 528 bytes each (512 data + 16 spare). Strip the spare area of every page; the first size_field+4 bytes are the container. Verify it with the kernel's own rule (size at +0 <= 0x40000, tag Einks/OED at +0x1C, trailing vendor CRC-32) and read the panel code at +0x2C. NEVER write to the flash, and never read more than 512 bytes with 'm' — a larger read hangs the loader (E-208). See docs/flashing/IRREVERSIBLE-FAILURES.md.",
+      "settles": [
+        "Q-003"
+      ],
+      "related_evidence": [
+        "E-208",
+        "E-209"
+      ],
+      "evidence": [
+        "E-209"
+      ]
     }
   ]
 }

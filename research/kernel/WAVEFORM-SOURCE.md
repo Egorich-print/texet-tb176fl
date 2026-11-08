@@ -18,9 +18,10 @@ runtime field of the NAND chip descriptor. So the loader seeds the 1 MiB
 `ebc buf` window with **1 KiB** taken from two adjacent blocks of the NAND's
 OTP/SysData area — **not** with a complete E-Ink LUT container (the kernel's
 own limit for that container is `0x40000` bytes). The first of those 512-byte
-reads is the container's **header**: the word the loader prints, `0x25f2` =
-9714, is the container's **size field** (`u32` at +0), so only 512 of the
-container's 9714 bytes reach the window. The absolute NAND offset cannot be
+reads is the container's **header**: the word the loader prints, `0x9714` =
+**38 676** (the print is `%x`, so the digits are hex — corrected 2026-11-09
+by `E-209`), is the container's **size field** (`u32` at +0), so only 512 of
+the container's 38 676 bytes reach the window. The absolute NAND offset cannot be
 fixed from the image: `unit` is a `.bss` value filled in by the NAND probe at
 run time (§6).
 
@@ -92,11 +93,12 @@ Consequences (**VERIFIED**):
 
 `0x16240` loads the **first 32-bit word of the 512 bytes just read into
 `wav_addr`**. It is therefore *content*, not a parameter field: the live value
-`wav = 9714` is `0x25f2`, the first word of the data the loader fetched. The
+`wav = 9714` is `0x9714` (hex — 38 676 bytes), the first word of the data
+the loader fetched. The
 parameter block's own fields (`KERNEL_IMG=0x60408000`, `ATAG=0x60000800`,
 `initrd=0x62000000`, `WAV_ADDR=0x6be00000`,
 `research/factory-firmware/extracted/parameter.txt`) contain no
-`9714`/`0x25f2`, so the value cannot be a mis-parsed parameter.
+`9714`/`0x9714`, so the value cannot be a mis-parsed parameter.
 
 **What the container's own layout says (CORROBORATED, kernel side).** The
 vendor container the kernel's `epd_lut_analying` (`0xC05A0E30`) accepts has a
@@ -107,7 +109,7 @@ vendor container the kernel's `epd_lut_analying` (`0xC05A0E30`) accepts has a
 `TAG_OFFSET = 0x1C`, `WEIGHTS_OFFSET = 0x6D0`, and `parse()` reads the size
 from `blob[0..4]`; `tools/kernel-recover/verify_lut_paths.py`).
 
-Read that way, `0x25f2` = 9714 ≤ `0x40000` is **exactly the container's size
+Read that way, `0x9714` = 38 676 ≤ `0x40000` is **exactly the container's size
 field** — so the loader's first 512-byte read is the **header of the LUT
 container**, and the loader's `wav = %x` is a dump of that size field. (The
 loader itself never interprets the word; this reading comes from the kernel's
@@ -263,7 +265,7 @@ read. That is **1 KiB** in a 1 MiB window whose LUT container may be up to
 `'rkf:v'` at +8, vendor tag `'Einks'`/`'OED'` at +0x1C) are **not** checked by
 the loader anywhere in this path. On the reading of §3, what the loader puts
 at `wav_addr` is the container's **header** — the word it prints is the size
-field (`0x25f2` = 9714). The body (weights at +0x6D0, CRC-32 at +size) is
+field (`0x9714` = 38 676). The body (weights at +0x6D0, CRC-32 at +size) is
 not in the window.
 
 **Kernel side (CORROBORATED — established independently of this report;
@@ -290,10 +292,10 @@ units hold the container's first 512 bytes or only its size field.
    absolute NAND offset of the two reads — and hence the partition — is
    **UNKNOWN**. Settled by: a loader memory dump, or `rkflashtool r` of
    `0x3ff000` / `0x1ff8000` / `0xffc00000` checked against the container rule.
-2. **What is `0x25f2` (`wav = 9714`)?** The loader never interprets the word;
+2. **What is `0x9714` (`wav = 9714`)?** The loader never interprets the word;
    the kernel's rule does: a container carries its **size as a `u32` at +0**,
-   and 9714 ≤ `0x40000` is consistent with exactly that. So the loader's
-   first read is the container's **header** — but only **512 of the 9714
+   and 38 676 ≤ `0x40000` is consistent with exactly that. So the loader's
+   first read is the container's **header** — but only **512 of the 38 676
    bytes** reach the window, so the body (weights at +0x6D0, CRC-32 at
    +size) is still missing. Whether the source block holds the whole
    container and the loader copies only its head, or the block holds only the

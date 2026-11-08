@@ -196,10 +196,10 @@ def main(argv: list[str]) -> int:
                 if at >= 0:
                     entry.setdefault("tags", {})[tag.decode()] = at
             # The loader prints the first u32 of FTL block 0x7FE as
-            # `wav = %x`; 9714 = 0x25F2 is the live value.
+            # `wav = %x` prints HEX: "9714" is 0x9714 = 38 676 bytes.
             first = struct.unpack_from("<I", blob, 0)[0] if len(blob) >= 4 else None
             entry["first_u32"] = first
-            entry["matches_live_wav_value"] = first == 9714
+            entry["matches_live_wav_value"] = first == 0x9714
         except (RuntimeError, subprocess.SubprocessError) as exc:
             entry["error"] = str(exc)
         report["chip_tail"] = entry

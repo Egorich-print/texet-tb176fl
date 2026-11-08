@@ -47,18 +47,19 @@ pub const TEMPERATURE_BANDS: [i32; 13] = [3, 6, 9, 12, 15, 18, 21, 24, 27, 30, 3
 /// path and one column per temperature band (14 bands, see
 /// [`TEMPERATURE_BANDS`]).
 ///
-/// Measured from the RK2906 OEM data packet's `waveform.rkf` — the phase
-/// count is the `u8` every record carries at its own offset
-/// (`ldrb r6, [r3, r2]` @`0xC05A0960`), and the driver scales it by 64 into
-/// the final LUT buffer (`lsl r6, r6, #6` @`0xC05A0998`). The rows follow the
-/// driver's mode paths — `Mode1` (temp table `0x91`), `Mode2` (`0xD1`),
-/// `Mode3` (`0x151`), `Mode4` (`0x191`) and the default path (`0x111`) — and
-/// **which mode reads which row is the driver's business**, pinned by
-/// [`ModePath::for_mode_id`] (replayed under Unicorn). **The row labels below
-/// are the paths, not the mode families**: `EPD_FULL_GC16` (mode 2) reads the
-/// *default* row, while `EPD_PART_GC16` (mode 7) reads the *Mode2* row. An
-/// earlier reading of this table mistook the copy index for the mode id and
-/// mislabelled every row (corrected 2026-11-04 in
+/// Measured from **this board's own** container — the one the loader stages
+/// into the EBC window at `0x6BE00000`, recovered from the device's NAND on
+/// 2026-11-09 (`E-209`). The phase count is the `u8` every record carries at
+/// its own offset (`ldrb r6, [r3, r2]` @`0xC05A0960`), and the driver scales
+/// it by 64 into the final LUT buffer (`lsl r6, r6, #6` @`0xC05A0998`). The
+/// rows follow the driver's mode paths — `Mode1` (temp table `0x91`), `Mode2`
+/// (`0xD1`), `Mode3` (`0x151`), `Mode4` (`0x191`) and the default path
+/// (`0x111`) — and **which mode reads which row is the driver's business**,
+/// pinned by [`ModePath::for_mode_id`] (replayed under Unicorn). **The row
+/// labels below are the paths, not the mode families**: `EPD_FULL_GC16` (mode
+/// 2) reads the *default* row, while `EPD_PART_GC16` (mode 7) reads the
+/// *Mode2* row. An earlier reading of this table mistook the copy index for
+/// the mode id and mislabelled every row (corrected 2026-11-04 in
 /// `research/eink/EPD-ABI-AND-MODES.md` §7.2, and again on 2026-11-08 after
 /// the live-device review found the stale labels still in the code).
 ///
@@ -84,32 +85,61 @@ pub const TEMPERATURE_BANDS: [i32; 13] = [3, 6, 9, 12, 15, 18, 21, 24, 27, 30, 3
 /// meaningful inside one family (see `docs/KNOWN-LIMITATIONS.md` and
 /// `E-193`).
 ///
-/// **Whose panel?** The reference file these numbers come from declares the
-/// panel **`ED060XC5`** — a **1024×758** "Pearl" panel on the **V220** FPL
-/// platform (`E-204`). **This board's panel is 800×600** (`E-043b`), so the
-/// numbers below describe a *different* panel's waveform tables. They are
-/// the best measured numbers we have, and they are pinned to the file they
-/// came from — but they are **not** this board's panel timings.
+/// **Whose panel?** These numbers come from **this board's own** container —
+/// the one the loader stages into the EBC window — recovered from the
+/// device's NAND on 2026-11-09 (`E-209`). Its panel code is
+/// **`V220_C200_60_WN8231_ED060SCET1_B`** (`PANEL_CODE` below), i.e. the
+/// **`ED060SCET1`** panel of the V220 **C200** family — the 800×600 "Pearl"
+/// panel this reader actually has (`E-043b`). The older numbers, taken from
+/// Rockchip's RK2906 OEM packet (`ED060XC5`, **1024×758**, `E-204`), described
+/// a *different* panel and were replaced by these on 2026-11-09.
 ///
 /// What they buy: the ghosting model can no longer guess. The tables hold
-/// between **10** and **145** phases, and the count *changes with the panel
+/// between **10** and **157** phases, and the count *changes with the panel
 /// temperature*, which no structural model could express. Which mode reads
 /// which table is [`ModePath::for_mode_id`]'s business; the numbers above
-/// are the RK2906 reference file's.
+/// are **this board's own container's**.
 pub const VENDOR_PHASE_COUNTS: [[u8; 14]; 5] = [
     // Mode1 — temp table 0x91 — read by mode 5 (EPD_FULL_GLD16)
-    [101, 91, 79, 79, 79, 145, 125, 125, 101, 85, 81, 75, 75, 75],
+    [
+        119, 111, 110, 120, 96, 143, 157, 157, 153, 101, 81, 73, 73, 73,
+    ],
     // Mode2 — temp table 0xD1 — read by modes 0 (EPD_AUTO), 1 (EPD_OVERLAY),
     //        3 (EPD_FULL_GL16), 4 (EPD_FULL_GLR16), 7 (EPD_PART_GC16),
     //        8 (EPD_PART_GL16), 9 (EPD_PART_GLR16), 11 (EPD_PART_GCC16)
-    [119, 85, 76, 76, 67, 62, 56, 54, 51, 51, 59, 68, 68, 68],
+    [119, 85, 76, 76, 68, 62, 57, 54, 51, 51, 59, 68, 68, 68],
     // Mode3 — temp table 0x151 — read by mode 10 (EPD_PART_GLD16)
-    [119, 85, 76, 76, 67, 62, 56, 54, 51, 51, 59, 68, 68, 68],
+    // ⚠️ EMPTY in this board's container: the path's records are a zeroed
+    // region, so every band declares 0 phases (E-209). The OEM reference
+    // file had a full Mode3 row here; this panel ships none.
+    [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
     // Mode4 — temp table 0x191 — read by mode 6 (EPD_FULL_GCC16)
-    [49, 42, 38, 38, 29, 25, 22, 22, 22, 20, 19, 18, 18, 18],
+    [49, 42, 38, 38, 29, 25, 22, 22, 22, 18, 17, 15, 15, 15],
     // Default — temp table 0x111 — read by modes 2 (EPD_FULL_GC16) and 12 (EPD_A2)
     [22, 20, 18, 18, 15, 12, 10, 10, 10, 10, 10, 10, 10, 10],
 ];
+
+/// The panel code this board's own container carries at header offset `+0x2C`
+/// — the ASCII string the vendor writes there, `V220_C200_60_WN8231_ED060SCET1_B`
+/// (`E-209`).
+///
+/// `V220` — the FPL platform; `C200` — the controller variant; `60` — the
+/// vendor's own field; `WN8231` — the waveform set; **`ED060SCET1`** — the
+/// panel itself (6.0", SCE controller, `T1` revision); `B` — a trailing
+/// variant byte. The container ends the string with `0x1F`.
+pub const PANEL_CODE: &str = "V220_C200_60_WN8231_ED060SCET1_B";
+
+/// The panel model out of [`PANEL_CODE`] — `ED060SCET1`, a **800×600** SCE
+/// panel, the "Pearl" family this reader carries (`E-043b`, `E-209`).
+pub const PANEL_MODEL: &str = "ED060SCET1";
+
+/// The payload length this board's container declares at `+0` — `0x9714`
+/// bytes. The loader prints it as `wav = 9714` **in hex** (`E-194`); the
+/// decimal value is 38 676, plus four bytes of trailing CRC-32.
+pub const BOARD_CONTAINER_SIZE: usize = 0x9714;
+
+/// The container's own version string, at `+0x0C`: `v1.0.108/16/13`.
+pub const BOARD_CONTAINER_VERSION: &str = "v1.0.108/16/13";
 
 /// The band index for a panel temperature, exactly as the driver computes it
 /// (`epd_lut_data_get` @`0xC05A091C`): the number of boundaries that are
@@ -829,22 +859,38 @@ mod tests {
         assert_eq!(ModePath::Default.temp_base(), 0x111);
     }
 
-    /// The real vendor waveform blob pins the container layout.
+    /// This board's **own** container, recovered from the device's NAND on
+    /// 2026-11-09 (`E-209`).
     ///
-    /// The artefact is the RK2906 OEM packet's `waveform.rkf`
-    /// (`https://github.com/jerry2012/rk2906_tools`, SHA-256
-    /// `310a80a4c57766d812757ecb16f590e47779321b71e2ab66f8e38bdc8dafa877`).
-    /// It is **not committed** — third-party licence — so the test reads it
-    /// from `research/eink/artifacts/waveform-rk2906-oem.rkf` (or the path in
-    /// `TEXET_WAVEFORM_BLOB`) and skips when it is absent.
-    fn real_blob() -> Option<Vec<u8>> {
-        let fallback = concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/../../research/eink/artifacts/waveform-rk2906-oem.rkf"
-        );
-        let path = std::env::var("TEXET_WAVEFORM_BLOB")
-            .unwrap_or_else(|_| std::string::ToString::to_string(fallback));
+    /// It is **not committed** — it is a vendor blob — so the test reads it
+    /// from `research/eink/artifacts/waveform-tb176fl-board.rkf` (or the path
+    /// in `TEXET_WAVEFORM_BLOB`) and skips when it is absent.
+    fn board_blob() -> Option<Vec<u8>> {
+        let path = std::env::var("TEXET_WAVEFORM_BLOB").unwrap_or_else(|_| {
+            std::string::ToString::to_string(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/../../research/eink/artifacts/waveform-tb176fl-board.rkf"
+            ))
+        });
         std::fs::read(path).ok()
+    }
+
+    /// Rockchip's RK2906 **OEM packet** reference file — a *different* panel
+    /// (`ED060XC5`, 1024×758; `E-204`), kept as the codec's second example.
+    fn oem_blob() -> Option<Vec<u8>> {
+        let path = std::env::var("TEXET_WAVEFORM_OEM_BLOB").unwrap_or_else(|_| {
+            std::string::ToString::to_string(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/../../research/eink/artifacts/waveform-rk2906-oem.rkf"
+            ))
+        });
+        std::fs::read(path).ok()
+    }
+
+    /// Whatever real container is at hand: this board's first, the OEM
+    /// reference second.
+    fn real_blob() -> Option<Vec<u8>> {
+        board_blob().or_else(oem_blob)
     }
 
     #[test]
@@ -853,14 +899,11 @@ mod tests {
             eprintln!("skipped: the vendor waveform artefact is not present");
             return;
         };
-        assert_eq!(blob.len(), 0x11334);
         assert_eq!(&blob[MAGIC_OFFSET..MAGIC_OFFSET + 5], b"rkf:v");
         assert_eq!(magic(&blob), Some(Magic::Einks));
         // the size field is the payload length; the CRC-32 follows the payload
-        assert_eq!(
-            u32::from_le_bytes([blob[0], blob[1], blob[2], blob[3]]),
-            0x11330
-        );
+        let size = u32::from_le_bytes([blob[0], blob[1], blob[2], blob[3]]) as usize;
+        assert_eq!(blob.len(), size + 4);
 
         // every mode path carries the same 13 temperature boundaries
         let expected = [3u8, 6, 9, 12, 15, 18, 21, 24, 27, 30, 33, 38, 43];
@@ -869,14 +912,6 @@ mod tests {
             assert_eq!(view.temp_bands(), Some(&expected[..]), "mode {id}");
         }
 
-        // the first record of the Mode1 table sits at 0xAD0 and declares 101
-        // phases; mode 5 is the one the driver sends there
-        let view = ModeView::for_mode_id(&blob, 5);
-        let rec = view.record_for_temp(0).unwrap();
-        assert_eq!(rec.offset, 0xAD0);
-        assert_eq!(rec.size, 101);
-        assert_eq!(rec.decoded_len(), 26);
-
         // the weights de-obfuscate into sane frequencies
         let (weights, tag) = weights(&blob).unwrap();
         assert_eq!(tag, Magic::Einks);
@@ -884,10 +919,78 @@ mod tests {
         assert!(weights.iter().sum::<u32>() > 1000);
     }
 
+    /// **This board's own** container: its identity, its size, and the one
+    /// thing it says that no other artefact says — the panel code.
+    #[test]
+    fn the_board_container_names_this_boards_panel() {
+        let Some(blob) = board_blob() else {
+            eprintln!("skipped: this board's waveform artefact is not present");
+            return;
+        };
+        assert_eq!(blob.len(), BOARD_CONTAINER_SIZE + 4);
+        assert_eq!(
+            u32::from_le_bytes([blob[0], blob[1], blob[2], blob[3]]) as usize,
+            BOARD_CONTAINER_SIZE
+        );
+        // the panel code, ASCII at +0x2C, terminated by 0x1F
+        let raw = &blob[0x2C..0x2C + PANEL_CODE.len()];
+        assert_eq!(raw, PANEL_CODE.as_bytes());
+        assert_eq!(blob[0x2C + PANEL_CODE.len()], 0x1F);
+        // the version string at +0x0C
+        let version = &blob[0x0C..0x0C + BOARD_CONTAINER_VERSION.len()];
+        assert_eq!(version, BOARD_CONTAINER_VERSION.as_bytes());
+        // the kernel's own validation accepts it
+        assert!(WaveformBlob::parse(&blob).is_some());
+    }
+
+    /// The board's container has **no** `Mode3` waveform: the path's records
+    /// are a zeroed region, so the mode that reads it (`EPD_PART_GLD16`)
+    /// would find no phases at all.
+    #[test]
+    fn the_board_container_has_no_mode3_waveform() {
+        let Some(blob) = board_blob() else {
+            eprintln!("skipped: this board's waveform artefact is not present");
+            return;
+        };
+        for temp in 0..=49i32 {
+            let view = ModeView::for_mode_id(&blob, 10);
+            let rec = view
+                .record_for_temp(temp)
+                .expect("the record offset exists");
+            assert_eq!(rec.size, 0, "mode 10 at {temp} °C must be empty");
+            assert_eq!(vendor_phase_count(10, temp), Some(0));
+        }
+        // the other paths are populated
+        let view = ModeView::for_mode_id(&blob, 5);
+        assert!(view.record_for_temp(0).unwrap().size > 0);
+    }
+
+    /// The RK2906 OEM reference file — a *different* panel — still pins the
+    /// layout the codec was written against.
+    #[test]
+    fn the_oem_reference_blob_matches_the_recovered_layout() {
+        let Some(blob) = oem_blob() else {
+            eprintln!("skipped: the RK2906 OEM reference artefact is not present");
+            return;
+        };
+        assert_eq!(blob.len(), 0x11334);
+        assert_eq!(
+            u32::from_le_bytes([blob[0], blob[1], blob[2], blob[3]]),
+            0x11330
+        );
+        // the first record of the Mode1 table sits at 0xAD0 and declares 101
+        // phases; mode 5 is the one the driver sends there
+        let view = ModeView::for_mode_id(&blob, 5);
+        let rec = view.record_for_temp(0).unwrap();
+        assert_eq!(rec.offset, 0xAD0);
+        assert_eq!(rec.size, 101);
+        assert_eq!(rec.decoded_len(), 26);
+    }
+
     #[test]
     fn the_real_blob_decodes_with_the_vendor_codec() {
-        let Some(blob) = real_blob() else {
-            eprintln!("skipped: the vendor waveform artefact is not present");
+        let Some(blob) = board_blob() else {
+            eprintln!("skipped: this board's waveform artefact is not present");
             return;
         };
         let (weights, _) = weights(&blob).unwrap();
@@ -902,7 +1005,8 @@ mod tests {
             &mut out,
         )
         .expect("the record decodes with the recovered codec");
-        assert_eq!(out.len(), 26);
+        // mode 5 at 0 °C: 119 phases -> (119 + 3) / 4 = 30 decoded bytes
+        assert_eq!(out.len(), 30);
     }
 
     /// The host-side pixel transformation, checked against a hand-computed
@@ -1010,21 +1114,24 @@ mod tests {
     /// The container parser, checked against the real vendor blob.
     #[test]
     fn the_container_parses_into_phase_tables() {
-        let Some(blob) = real_blob() else {
-            eprintln!("skipped: the vendor waveform artefact is not present");
+        let Some(blob) = board_blob() else {
+            eprintln!("skipped: this board's waveform artefact is not present");
             return;
         };
-        // the CRC of the reference file, computed by the kernel's own rules
-        assert_eq!(crc32_vendor(&blob[..0x11330]), 0xC907_F383);
+        // the CRC of this board's container, computed by the kernel's own rules
+        assert_eq!(crc32_vendor(&blob[..BOARD_CONTAINER_SIZE]), 0x054A_B46B);
 
         let parsed = WaveformBlob::parse(&blob).expect("the blob passes the kernel's checks");
         // The mode → table mapping is the driver's: mode 1 reads the Mode2
         // table (119 phases at 0 °C), mode 2 reads the default table (10
-        // phases at 43 °C) and mode 5 reads the Mode1 table (101 phases at
+        // phases at 43 °C) and mode 5 reads the Mode1 table (119 phases at
         // 0 °C).
         assert_eq!(parsed.phase_table(1, 0).unwrap().len(), 119 * 64);
         assert_eq!(parsed.phase_table(2, 43).unwrap().len(), 10 * 64);
-        assert_eq!(parsed.phase_table(5, 0).unwrap().len(), 101 * 64);
+        assert_eq!(parsed.phase_table(5, 0).unwrap().len(), 119 * 64);
+        // mode 10 (EPD_PART_GLD16) reads the Mode3 table, which this board's
+        // container leaves empty: there is no phase table at all.
+        assert!(parsed.phase_table(10, 0).is_none());
         // a corrupted blob is refused
         let mut broken = blob.clone();
         broken[0x30] ^= 0xFF;
@@ -1033,8 +1140,8 @@ mod tests {
 
     #[test]
     fn the_vendor_phase_table_matches_the_real_blob() {
-        let Some(blob) = real_blob() else {
-            eprintln!("skipped: the vendor waveform artefact is not present");
+        let Some(blob) = board_blob() else {
+            eprintln!("skipped: this board's waveform artefact is not present");
             return;
         };
         // Every mode id, every temperature: the hardcoded table must equal
@@ -1080,8 +1187,8 @@ mod tests {
 
     #[test]
     fn the_real_blob_expands_into_a_phase_table() {
-        let Some(blob) = real_blob() else {
-            eprintln!("skipped: the vendor waveform artefact is not present");
+        let Some(blob) = oem_blob() else {
+            eprintln!("skipped: the RK2906 OEM reference artefact is not present");
             return;
         };
         let (weights, _) = weights(&blob).unwrap();
@@ -1135,6 +1242,55 @@ mod tests {
                 );
             }
         }
+        // every grey level's 16 phase-words in a group are identical, and the
+        // word carries the same 2-bit value in all sixteen lanes
+        for level in 0..16 {
+            let first = word_at(0, level, 0);
+            for phase in 0..16 {
+                assert_eq!(
+                    word_at(0, level, phase),
+                    first,
+                    "level {level} phase {phase}"
+                );
+            }
+            let v = first & 3;
+            assert_eq!(
+                first,
+                v.wrapping_mul(0x5555_5555),
+                "level {level}: all sixteen lanes must carry the same 2-bit value"
+            );
+        }
+    }
+
+    /// **This board's** container expands into a phase table with the same
+    /// shape as the reference file's — the codec is the codec, only the
+    /// numbers are this panel's.
+    #[test]
+    fn the_board_container_expands_into_a_phase_table() {
+        let Some(blob) = board_blob() else {
+            eprintln!("skipped: this board's waveform artefact is not present");
+            return;
+        };
+        let (weights, _) = weights(&blob).unwrap();
+        let tree = crate::lutcodec::build_tree(&weights);
+        // mode 5 at 20 °C falls into band 6 (boundaries 3,6,…,18) → 157 phases
+        let view = ModeView::for_mode_id(&blob, 5);
+        let rec = view.record_for_temp(20).unwrap();
+        assert_eq!(rec.phase_count(), 157);
+        let mut intermediate = Vec::new();
+        crate::lutcodec::decode(
+            rec.stream(&blob).unwrap(),
+            &tree,
+            rec.decoded_len(),
+            &mut intermediate,
+        )
+        .expect("the record decodes");
+        let table = expand_rst(&intermediate, rec.phase_count()).unwrap();
+        assert_eq!(table.len(), 157 * 64);
+        let word_at = |group: usize, level: usize, phase: usize| -> u32 {
+            let off = group * 1024 + level * 64 + phase * 4;
+            u32::from_le_bytes([table[off], table[off + 1], table[off + 2], table[off + 3]])
+        };
         // every grey level's 16 phase-words in a group are identical, and the
         // word carries the same 2-bit value in all sixteen lanes
         for level in 0..16 {

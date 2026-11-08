@@ -4,9 +4,9 @@
 Why
 ---
 The loader stages only **1 KiB** into the window (`E-194`), yet the kernel's
-own parser needs a **complete** container there — the size field says 9714
-bytes (`E-208`) — and the live boot shows **no** `=========lut error==========`
-line.  Whatever fills the window must therefore be visible **at run time**.
+own parser needs a **complete** container there — the size field says
+**0x9714 = 38 676** bytes (`E-208`, `E-209`) — and the live boot shows **no**
+`=========lut error==========` line.  Whatever fills the window must therefore be visible **at run time**.
 
 The board's UART console is a **root shell** (`scripts/uart-console-exec.py`),
 and `/dev/mem` maps the physical DRAM linearly, so the window can be read
@@ -56,6 +56,9 @@ HEADER_CHECKSUM = 5429
 PANEL_CODE_OFFSET = 0x2C
 PANEL_CODE_LENGTH = 0x30
 
+# The root shell's prompt — the end marker of every command.
+PROMPT = b"#"
+
 HEX_TOKEN = re.compile(r"^[0-9a-fA-F]{2}$")
 B64_LINE = re.compile(r"^[A-Za-z0-9+/]+={0,2}$")
 
@@ -87,7 +90,12 @@ def open_port(port: str, baud: int) -> int:
     return fd
 
 
-def read_until(fd: int, deadline: float) -> bytes:
+def read_until(fd: int, deadline: float, stop: bytes | None = None) -> bytes:
+    """Read until the console's prompt comes back (or the deadline passes).
+
+    Waiting the whole timeout on every command would turn a five-chunk dump
+    into minutes of nothing; the root shell's prompt is the real end marker.
+    """
     buf = bytearray()
     while time.time() < deadline:
         r, _, _ = select.select([fd], [], [], 0.3)
@@ -99,6 +107,8 @@ def read_until(fd: int, deadline: float) -> bytes:
             continue
         if chunk:
             buf.extend(chunk)
+            if stop is not None and buf.rstrip().endswith(stop):
+                break
     return bytes(buf)
 
 
@@ -175,7 +185,7 @@ def main(argv: list[str]) -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--base", type=lambda v: int(v, 0), default=0x6BE00000)
     ap.add_argument("--size", type=int, default=9728,
-                    help="how many bytes to read (9714 container + slack)")
+                    help="how many bytes to read (38 676-byte container + slack)")
     ap.add_argument("--chunk", type=int, default=2048,
                     help="bytes per command (one command per chunk)")
     ap.add_argument("--port", default=None)
@@ -198,7 +208,7 @@ def main(argv: list[str]) -> int:
 
     # --- probe: is there a shell, and which encoder does it have? ----------
     os.write(fd, b"echo __OK__\n")
-    probe = read_until(fd, time.time() + 12).decode("latin-1", "replace")
+    probe = read_until(fd, time.time() + 12, PROMPT).decode("latin-1", "replace")
     if "__OK__" not in probe:
         print("the console did not answer — the board is not in Android, or the "
               "shell is not listening", file=sys.stderr)
@@ -206,15 +216,26 @@ def main(argv: list[str]) -> int:
         os.close(fd)
         return 1
 
-    encoders = ["base64", "od -An -v -tx1"]
-    for enc in encoders:
-        os.write(fd, f"command -v {enc.split()[0]} >/dev/null 2>&1 && echo __ENC_{enc.split()[0]}__\n".encode())
-        reply = read_until(fd, time.time() + 12).decode("latin-1", "replace")
-        if f"__ENC_{enc.split()[0]}__" in reply:
-            encoder = enc
+    # Probe the encoders by *running* them: `command -v` claims success for
+    # applets this shell does not have.
+    encoder = None
+    for candidate, probe in (
+        ("base64", "base64"),
+        ("/system/bin/busybox base64", "/system/bin/busybox base64"),
+        ("od -An -v -tx1", "od -An -v -tx1"),
+        ("/system/bin/busybox od -An -v -tx1", "/system/bin/busybox od -An -v -tx1"),
+    ):
+        os.write(fd, f"echo TEST | {probe}\n".encode())
+        reply = read_until(fd, time.time() + 12, PROMPT).decode("latin-1", "replace")
+        if "VEVTVA==" in reply:
+            encoder = candidate
             break
-    else:
-        print("neither base64 nor od is available", file=sys.stderr)
+        if "54 45 53 54" in reply:
+            encoder = candidate
+            break
+    if encoder is None:
+        print("no usable text encoder on the board "
+              "(tried base64 and od, plain and through busybox)", file=sys.stderr)
         os.close(fd)
         return 1
     print(f"encoder: {encoder}")
@@ -227,7 +248,7 @@ def main(argv: list[str]) -> int:
         cmd = (f"dd if=/dev/mem bs=512 skip={skip} count={count} 2>/dev/null | "
                f"{encoder}; echo __END__\n")
         os.write(fd, cmd.encode("latin-1"))
-        raw = read_until(fd, time.time() + args.listen).decode("latin-1", "replace")
+        raw = read_until(fd, time.time() + args.listen, PROMPT).decode("latin-1", "replace")
         data = parse_b64_lines(raw) if encoder == "base64" else parse_hex_lines(raw)
         chunks.append({"offset": hex(args.base + offset), "count": count,
                        "bytes": len(data), "sha256": hashlib.sha256(data).hexdigest()})

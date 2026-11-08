@@ -124,6 +124,17 @@ blob, which decodes completely: path 1 runs 101…75 phases, paths 2 and 3
 is the *duration* of a phase: the counts are real, the milliseconds are
 not.
 
+*Updated 2026-11-09 (`E-209`):* those numbers came from the **OEM reference
+file — a panel of the wrong geometry (the 1024-pixel-wide family)**, not this
+board's. **This board's own container was
+recovered** (38 680 bytes, CRC `0x054AB46B` verified) and it names the panel
+`ED060SCET1` (600×800 portrait). Its phase counts **replaced** the OEM's in
+`crates/platform-rk29/src/waveform.rs` → `VENDOR_PHASE_COUNTS`: path 1 runs
+119…73 phases, path 2 119…51, path 4 49…15, the default path 22…10 — and
+**path 3 is empty** (every band declares 0 phases), so the mode that reads it
+(`EPD_PART_GLD16`) has no waveform on this board at all. The placeholder that
+remains is still the *duration* of a phase.
+
 *Updated 2026-11-08 (`E-193`):* **the phase count must not be compared across
 waveform families.** The driver's dispatch puts the compositor's *full*
 refresh (`EPD_FULL_GC16`, mode 2) on the **default** table (22 phases at 3 °C,

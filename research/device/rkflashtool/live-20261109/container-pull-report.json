@@ -1,0 +1,53 @@
+{
+  "at": "2026-11-09T01:34:52+0300",
+  "base": 1809842176,
+  "reads": [],
+  "idb": {
+    "argv": [
+      "rkflashtool",
+      "i",
+      "8380416",
+      "96"
+    ],
+    "rc": 0,
+    "seconds": 0.05,
+    "bytes": 50688,
+    "sha256": "56e2ff674d6d85d05b054eaac3d958c93b85a8f3208ac74c18d17940f388d3cf",
+    "stderr": [
+      "",
+      "rkflashtool: info: reading IDB flash memory at offset 0x007fe000",
+      "rkflashtool: info: reading IDB flash memory at offset 0x007fe020",
+      "rkflashtool: info: reading IDB flash memory at offset 0x007fe040... Done!"
+    ],
+    "offset": "0x7fe000",
+    "pages": 96
+  },
+  "idb_datastream_bytes": 49152,
+  "idb_rule_raw": {
+    "ok": false,
+    "why": "the trailing CRC-32 does not match",
+    "size_field": 38676,
+    "magic_at_8": "rkf:v",
+    "magic_at_1c": "Einks\u0000\u0000\u0000",
+    "kind": "Einks",
+    "header_checksum": 5429,
+    "header_checksum_ok": true,
+    "crc_stored": "0xffffffff",
+    "crc_computed": "0xe037b202",
+    "crc_ok": false
+  },
+  "idb_rule_plain": {
+    "ok": true,
+    "why": "size, tag and the trailing CRC-32 agree with the kernel",
+    "size_field": 38676,
+    "magic_at_8": "rkf:v",
+    "magic_at_1c": "Einks\u0000\u0000\u0000",
+    "kind": "Einks",
+    "header_checksum": 5429,
+    "header_checksum_ok": true,
+    "crc_stored": "0x054ab46b",
+    "crc_computed": "0x054ab46b",
+    "crc_ok": true
+  },
+  "idb_panel_code": "V220_C200_60_WN8231_ED060SCET1_B................"
+}

@@ -207,7 +207,7 @@ rkflashtool: info: chip version: 290X-2010.10.01-V100
 The loader's own `OtpBlk 7fe 7ff` and `wav = 9714` reproduce the values
 already in the boot logs (`research/device/uart/live/console-watch-20261108-160627-clean.log`
 lines 49–51) and confirm `E-203`'s block pair and `E-194`'s reading of the
-`wav` word (the **first u32 of the bytes the loader read** = `0x25F2`).
+`wav` word (the **first u32 of the bytes the loader read** = `0x9714`, hex — 38 676 bytes).
 
 ---
 

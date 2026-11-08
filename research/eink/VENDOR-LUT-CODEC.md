@@ -633,15 +633,19 @@ it reads one word past the end of the decoded buffer. `expand_rst` therefore
 zero-pads the missing bytes rather than refusing; the vendor's encoder made
 sure the high bytes of that last group are unused.
 
-### What this does *not* settle
+### What this does *not* settle — **closed 2026-11-09**
 
 The blob is the **RK2906 reference packet's** waveform, not this device's own
-NAND copy. Its panel code (`V220_C105_60_WN5E21_ED060XC5_CTC`) is not yet
-tied to this board's panel (600×800, portrait; VERIFIED from `set_epd_info`),
-so
-"this is the file in *this* reader" remains `INFERRED`. Reading the device's
-own copy — read-only, in Rockchip LOADER mode — is what closes it
-(`scripts/rkflashtool-nand-hunt.py`).
+NAND copy. Its panel code (`V220_C105_60_WN5E21_ED060XC5_CTC`) is not tied
+to this board's panel (600×800, portrait; VERIFIED from `set_epd_info`).
+
+**⚠️ Answered 2026-11-09 (`E-209`):** the device's own copy **was** read —
+read-only, through the Rockchip loader's ID-block door (`rkflashtool i
+8380416 96`) — and it is a **different container**: 38 680 bytes, CRC
+`0x054AB46B` verified, panel code **`V220_C200_60_WN8231_ED060SCET1_B`**, i.e.
+the 800×600 `ED060SCET1`. Its own phase counts now sit in
+`crates/platform-rk29/src/waveform.rs`; the reference file's numbers were the
+wrong panel's and have been replaced.
 
 ### 11a. The final expansion, verified against the kernel (2026-11-04)
 

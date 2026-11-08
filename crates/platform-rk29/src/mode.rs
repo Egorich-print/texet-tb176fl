@@ -141,6 +141,12 @@ impl ModeId {
     /// The vendor name of this mode, from Rockchip's `panel_refresh_mode`
     /// enum (`ebc-dev/ebc_dev.h`). `CORROBORATED` by the vendor ABI — see the
     /// module docs — not read from this device.
+    ///
+    /// ⚠️ **Mode 10 (`EPD_PART_GLD16`) has no waveform on this board**: it
+    /// reads the container's `Mode3` table, and this board's own container
+    /// leaves that path **empty** — every band declares 0 phases (`E-209`).
+    /// The mode is therefore *not* selectable here, whatever the vendor ABI
+    /// says about it.
     pub const fn vendor_name(self) -> &'static str {
         match self.0 {
             0 => "EPD_AUTO",

@@ -61,6 +61,14 @@ PANEL_CODE_LENGTH = 0x30
 EXPECTED_SIZE = 9714
 
 
+def rel_to_repo(path: Path) -> str:
+    """A path relative to the repo when it is inside it, absolute otherwise."""
+    try:
+        return str(path.resolve().relative_to(REPO))
+    except ValueError:
+        return str(path)
+
+
 def run(argv: list[str], timeout: float) -> dict:
     """One rkflashtool invocation.  The payload is on stdout, the answers on
     stderr — a readiness check that looks at stdout never succeeds."""
@@ -202,7 +210,7 @@ def main(argv: list[str]) -> int:
         report_path.write_text(json.dumps(report, indent=2, ensure_ascii=False) + "\n")
         print(json.dumps({k: v for k, v in report.items() if k != "reads"}, indent=2,
                          ensure_ascii=False))
-        print(f"\n=== report: {report_path.relative_to(REPO)}")
+        print(f"\n=== report: {rel_to_repo(report_path)}")
         return 0
 
     # --- the loader's own SDRAM -------------------------------------------
@@ -233,7 +241,7 @@ def main(argv: list[str]) -> int:
     report_path.write_text(json.dumps(report, indent=2, ensure_ascii=False) + "\n")
     print(json.dumps({k: v for k, v in report.items() if k != "reads"}, indent=2,
                      ensure_ascii=False))
-    print(f"\n=== report: {report_path.relative_to(REPO)}")
+    print(f"\n=== report: {rel_to_repo(report_path)}")
     return 0
 
 

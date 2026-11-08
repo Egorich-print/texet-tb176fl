@@ -32,9 +32,10 @@ the size field at `+0` (≤ `0x40000`), the vendor tag `Einks`/`OED` at
 required — the kernel does not check it either (`E-202`).
 
 The **fingerprint** is checked too: the loader prints `wav = 9714` — the
-**first u32 of the bytes it read** from block `0x7FE` (`E-194`). So a
-512-byte-aligned word `0x000025F2` at the block start is the expected
-signature of the container's header.
+**first u32 of the bytes it read** from block `0x7FE` (`E-194`). The print
+is `%x`, so that is the **hexadecimal** word `0x00009714` = **38 676 bytes**,
+not the decimal 9714. So a 512-byte-aligned word `0x00009714` at the block
+start is the expected signature of the container's header.
 
 Usage
 -----
@@ -74,8 +75,8 @@ CHIP_SECTORS = 0x800000
 # FTL block 0x7FE at the resolved 2 MiB stride = sector 0x7FE000 (E-203).
 OTP_FIRST_SECTOR = 0x7FE000
 OTP_SECOND_SECTOR = 0x7FF000
-# The value the loader prints as `wav = 9714` = 0x25F2.
-WAV_WORD = 0x25F2
+# The value the loader prints as `wav = 9714` — hex, so 0x9714 = 38 676 bytes.
+WAV_WORD = 0x9714
 
 
 def wait_for_loader(seconds: float) -> bool:

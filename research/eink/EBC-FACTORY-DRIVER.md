@@ -195,8 +195,11 @@ into the frame buffer.
 
 * **What the DSP does.** Its registers and its RAM aperture are mapped; what
   it computes is not in the kernel.
-* **The panel's part number.** The controller is the board's own EBC, but the
-  panel behind it is still unnamed (Q-003).
+* **The panel's part number.** The controller is the board's own EBC. The
+  panel behind it is **named** now: this board's own waveform container was
+  recovered on 2026-11-09 and its panel code reads
+  **`V220_C200_60_WN8231_ED060SCET1_B`** — the **`ED060SCET1`** (`E-209`).
+  What is still unknown is the panel's *timing*, not its identity.
 * **The waveform container.** Still absent from the package; the factory's
   copy lives in the DSP aperture, not in the update image.
 

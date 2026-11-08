@@ -48,7 +48,7 @@ Decoded with the kernel's own layout (`crates/platform-rk29/src/waveform.rs`):
 
 | offset | bytes | meaning |
 |---|---|---|
-| `+0x00` | `14 97 00 00` | **size field = `0x9714` = 9714** — the kernel's own limit is `0x40000` ✓ |
+| `+0x00` | `14 97 00 00` | **size field = `0x9714` = 38 676** — the kernel's own limit is `0x40000` ✓ |
 | `+0x04` | `d0 0a 00 00` | `0x0AD0` = 2768 |
 | `+0x08` | `rkf:` | the file magic |
 | `+0x0C` | `v1.0` | version |
@@ -59,9 +59,14 @@ Decoded with the kernel's own layout (`crates/platform-rk29/src/waveform.rs`):
 
 **This is the container the kernel parses at runtime** — the same `rkf:v`
 magic and the same `Einks` tag the project's own parser expects, and the
-same size field `0x25F2 = 9714` the loader prints as **`wav = 9714`**
-(`E-194`): the loader's `wav = %x` print is the first u32 of the bytes it
-has just staged, and it is **this board's own** size.
+same size field `0x9714` the loader prints as **`wav = 9714`** (`E-194`):
+the loader's `wav = %x` print is the first u32 of the bytes it has just
+staged, and it is **this board's own** size.
+
+⚠️ **The print is hexadecimal.** `wav = 9714` is `0x9714` = **38 676 bytes**,
+not the decimal 9714 — the reading this note originally carried, and the
+reading `E-194`, `E-207` and `E-208` carried until the container was
+recovered in full (`E-209`).
 
 ---
 
@@ -114,11 +119,10 @@ container are `i` (the ID-block path) and `m` (the loader's own SDRAM).
 * The **full** 9714-byte container. The `m` read returns 512 bytes (the
   header); the `i` read returns the OTP block, from which the container
   must be cut.
-* The **panel code** at `+0x2C` — the reference container's is
-  `V220_C105_60_WN5E21_ED060XC5_CTC`; this one should name the board's
-  **800×600 V220E** panel (`ED060SC7`/`SCE`/`SCF`/`SCG`, `E-204`). **That
-  string is the single fact that would settle this board's panel identity**
-  (`Q-003`).
+* ~~The **panel code** at `+0x2C`~~ — **resolved 2026-11-09, §6**: it is
+  **`V220_C200_60_WN8231_ED060SCET1_B`**, the board's **800×600**
+  `ED060SCET1` (an `SCE` panel, one of the four candidates `E-204` named).
+  `Q-003` is settled.
 * The **records** — the mode paths and the temperature bands — decoded with
   the repository's own codec (`tools/kernel-recover/decode_waveform.py`),
   and the **phase counts** for this panel, which is what the firmware
@@ -131,3 +135,59 @@ container are `i` (the ID-block path) and `m` (the loader's own SDRAM).
 hung, and the loader then stopped answering until the book was power-cycled.
 So the container must be pulled with `i` (or with repeated 512-byte `m`
 reads), in **short** transfers, and never interrupted.
+
+---
+
+## 6. The container is recovered (2026-11-09, `E-209`)
+
+**One read of the ID-block door, and the container is whole.** `rkflashtool i
+8380416 96` returns 96 raw NAND pages — **528 bytes each** (512 bytes of data
+area + 16 bytes of spare area) — and the payload lives in the **data** parts.
+Stripping the spare area from every page gives a 49 152-byte data stream whose
+first **38 680 bytes** are the container:
+
+| | |
+|---|---|
+| Size | 38 680 bytes = **38 676** payload + 4 bytes of trailing CRC-32 |
+| SHA-256 | `e9c3b97d4eb1a9694d1fdf06ce850c4b556842d83d6119893b3f8e971d8ddea7` |
+| Kernel's CRC-32 | stored `0x054AB46B` = computed `0x054AB46B` ✓ |
+| Header checksum | `100·b[13]+10·b[15]+b[17] == 5429` ✓ |
+| Panel code (`+0x2C`) | **`V220_C200_60_WN8231_ED060SCET1_B`** |
+| Version (`+0x0C`) | `v1.0.108/16/13` |
+
+**The proof that the spare area must be stripped** is the CRC itself: the
+*raw* 528-byte-stride stream fails it (it reads `0xFFFFFFFF` at `+size`),
+while the de-interleaved stream passes it.
+
+**The panel code settles `Q-003`.** `ED060SCET1` is the 6.0" SCE panel of the
+V220 **C200** family — the 800×600 "Pearl" panel this reader carries, not the
+1024×758 `ED060XC5` of the OEM reference (`E-204`).
+
+**The container decodes with this project's own codec**
+(`tools/kernel-recover/decode_waveform.py`): 69 of the 70 records decode, the
+weight table de-obfuscates to a sum of 76 743 — and **the `Mode3` path is
+empty**: its 14 records are a zeroed region, every band declaring **0 phases**.
+The mode that reads it (`EPD_PART_GLD16`, mode 10) therefore has **no waveform
+on this board**.
+
+The phase counts that `crates/platform-rk29/src/waveform.rs` carries as
+`VENDOR_PHASE_COUNTS` are now **this panel's** numbers, not the OEM
+reference's.
+
+### 6.1 Why the runtime view was not the way in
+
+The EBC window is **not** part of the kernel's RAM. `/proc/iomem` on the
+running board shows:
+
+```
+60000000-6bdfffff : System RAM
+6be00000-6befffff : ebc buf
+6bf00000-6c7fffff : win1 buf
+```
+
+`0x6BE00000` is a **separate resource region**, one megabyte, sitting right
+after System RAM. `/dev/mem` cannot serve it — the read stalls on the bus
+instead of returning an error — so the container had to come from the NAND
+side, through the loader's `i` door. (The loader's own DDR init says the chip
+has **256 MB**; the kernel manages 190 MB of it and hands the rest to these
+resource windows.)
