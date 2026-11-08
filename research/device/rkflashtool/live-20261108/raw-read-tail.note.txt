@@ -1,5 +1,5 @@
-The raw-offset read form, 2026-11-08 (E-206)
-===========================================
+The raw-offset read form, 2026-11-08 (E-206, corrected)
+==========================================================
 
 Command:
     rkflashtool r 8380160 8448      # sector 0x7FDF00, 8448 sectors = 4.125 MiB
@@ -10,11 +10,20 @@ NOT flash content from that region.  Every 64 KiB of the dump is the same
 The dump is 4 325 376 bytes, sha256
 49f6357a99ba46a3eef59ebed455dd40bb005f0a07e30a627e9b4e88fa0f984a.
 
-The same command with a partition NAME works:
+**This run was spoiled by interface contention** — a second rkflashtool
+process (the USB watcher) held the device, so the responses were mixed up.
+The same command re-run with nothing else running is the one that matters.
 
-    rkflashtool r boot   -> 16 777 216 bytes, starting with the ANDROID! header
-    rkflashtool r misc   ->  4 194 304 bytes of zeros
+What the raw-offset path really does, proved by CONTENT and not by exit
+codes:
 
-=> the raw-offset path does not return flash content with this loader; the
-   chip's tail can only be reached through a partition that covers it.
-   The raw dump itself is NOT committed (4.3 MiB of a device's flash).
+    rkflashtool r 8192 32   -> 16 KiB of zeros
+        == research/device/rkflashtool/part-misc-head.bin   (the misc partition)
+    rkflashtool r 16384 32  -> 16 KiB of the counter pattern 0,1,2,3,...
+        == research/device/rkflashtool/part-kernel-head.bin (the kernel partition)
+    rkflashtool r 8380416 32 -> 0 bytes, with a clean "interface claimed"
+        => the OTP block 0x7FE is OUTSIDE the loader's FTL map
+
+So the raw path WORKS; the OTP pair simply is not in it.
+
+The raw dump itself is NOT committed (4.3 MiB of a device's flash).

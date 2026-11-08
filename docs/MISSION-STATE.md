@@ -1085,3 +1085,30 @@ chip's last 4 MiB, the OTP pair `0x7FE`/`0x7FF` (`E-203`), the parameter
 block, the partition heads — is now reachable **unattended**. The one
 remaining physical step of this project (hold the key, plug the USB) is
 gone.
+
+**Correction to the same wave (`E-206`): the raw-offset read DOES work.** The
+first reading of it ("the raw path is broken") was **interface contention**:
+two `rkflashtool` processes were fighting for the device, and the loser's
+stderr said so (`libusb: fatal: cannot claim interface`). Proved by **content**:
+a raw read at sector `0x2000` returns exactly the `misc` partition's bytes and
+one at `0x4000` exactly the `kernel` partition's bytes (the `0,1,2,3,…` counter
+pattern that `part-kernel-head.bin` really starts with). **But the OTP block is
+outside the loader's FTL map**: a *clean* raw read at sector `0x7FE000` returns
+0 bytes on a healthy loader — exactly as `E-203` says (the FTL covers 1902 of
+2048 blocks; `0x7FE`/`0x7FF` are the reserved system area the loader reaches
+through its own `FtlSetSysProtAddr` path). **⇒ the chip's last 4 MiB cannot be
+read by offset**; the ways left are the host's ID-block read (`rkflashtool i`),
+the loader's SDRAM read (`rkflashtool m`, aimed at `0x6BE00000`, where the
+loader has just put the container's header), or the `user` partition.
+
+**Two more measured facts.** (a) **A long transfer stalls**: `r user` streamed
+**1 848 819 712 bytes** (chip `0x49800000`–`0xB7B2C000`) and then the device
+stopped sending; the host waited forever in `do_sync_bulk_transfer` and killing
+it left the loader answering only `v` — again only a power cycle recovers.
+**⇒ read in short chunks, never interrupt.** (b) **A negative result** (`E-207`):
+the first 1.85 GB of the `user` partition, scanned with the **kernel's own**
+rule (size at `+0`, tag at `+0x1C`, vendor CRC at `+size`, header checksum —
+**without** the `rkf:v` magic the kernel does not check), contains **no**
+container: the 120 raw `OED` hits are all unaligned coincidences inside the
+reader's own files, and **no** 512-byte-aligned word equals the loader's
+`wav = 9714` (`0x25F2`).

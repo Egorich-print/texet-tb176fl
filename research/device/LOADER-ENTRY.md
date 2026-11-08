@@ -226,35 +226,46 @@ The mission rules (§19.1) forbid the destructive verbs `w j P e M B b`; only
 | `rkflashtool p` | the parameter block, 631 bytes |
 | `rkflashtool n` | the NAND geometry |
 
-**Not working — the raw-offset form.** `rkflashtool r <offset> <nsectors>`
-does **not** return flash content with this loader: the offsets tried were
-`0x0000` (0 bytes), `0x2000` (16 KiB of zeros), `0x4000` (16 KiB of a
-`0,1,2,3,…` counter pattern), `0x8000` (0 bytes), `0x7FDF00` (16 KiB of the
-**parameter block**) and `0x7FE000` (0 bytes). The same command with a
-**partition name** returns the partition correctly, so the tool's protocol
-works and the *offset* path does not.
+**The raw-offset form works — it was mis-read as broken.** `rkflashtool r
+<offset> <nsectors>` returns **real flash content**, and the proof is
+*content*, not exit codes: a raw read at sector `0x2000` returns exactly
+the `misc` partition's bytes (zeros) and one at `0x4000` returns exactly
+the `kernel` partition's bytes — the `0,1,2,3,…` counter pattern that
+`research/device/rkflashtool/part-kernel-head.bin` really begins with. The
+"0 bytes" results that first suggested otherwise were **two processes
+fighting for the USB interface** (`libusb: fatal: cannot claim interface`
+in their stderr), not a broken path.
 
-**⇒ the chip's last 4 MiB — the OTP pair `0x7FE`/`0x7FF`, i.e. byte
-`0xFFC00000`/`0xFFE00000`, `E-203` — can only be reached through a
-partition that covers it.** The MTD layout does not (`user` ends at
-`0x0EDC00000`, `E-201`); the *loader's* `user` partition is
-`-@0x0024c000` ("the rest of the device") and the loader knows the chip is
-4096 MB, so whether the loader's `user` reaches the tail is exactly what the
-next run must settle.
+**But the OTP block is outside the loader's FTL map.** A *clean* raw read at
+sector `0x7FE000` — the resolved OTP block (`E-203`) — returns **0 bytes**
+on a healthy loader: its stderr shows a clean `interface claimed`, and the
+loader had answered `v` with the chip version seconds earlier. That is
+consistent with `E-203`: the FTL covers 1902 of the chip's 2048 blocks, and
+the pair `0x7FE`/`0x7FF` is the **reserved system area** the loader reaches
+through its own `FtlSetSysProtAddr` path — not through the host's read.
+
+**⇒ the chip's last 4 MiB cannot be read by offset.** The remaining ways in
+are the host's *ID-block* read (`rkflashtool i`), the loader's own SDRAM
+read (`rkflashtool m`, aimed at `0x6BE00000` — where the loader has just
+placed the container's header), or the `user` partition, which the MTD line
+ends with `-@0x0024c000` ("the rest of the device").
 
 ### 3.1 The trap that cost this session
 
-**The loader wedges if a large read is interrupted.** A `r user` (4.2 GB)
-killed by `timeout` left the loader answering only `v`; every subsequent
-data read returned 0 bytes, and the only recovery was a **power cycle of the
-book** (the owner). So:
+**A long transfer stalls, and an interrupted one wedges the loader.** A
+`r user` streamed **1 848 819 712 bytes** (chip `0x49800000`–`0xB7B2C000`)
+and then the device simply stopped sending; the host waited forever inside
+`do_sync_bulk_transfer` (0 % CPU, `libusb` with no timeout), and killing
+the process left the loader answering only `v`. The only recovery is a
+**power cycle of the book** — and from that state `reboot bootloader` is
+*not* available, because no Android is running any more.
 
-* read the tail **once**, to a file, with a timeout far larger than the
-  transfer needs;
+So:
+
+* read in **short chunks**, each its own `rkflashtool r` invocation, so no
+  single transfer is long enough to stall;
 * **never** interrupt a loader read;
-* and if the loader stops answering, the book must be power-cycled — from
-  that state `reboot bootloader` is *not* available, because there is no
-  Android running any more.
+* and if the loader stops answering, the book must be power-cycled.
 
 ---
 
