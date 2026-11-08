@@ -84,6 +84,13 @@ pub const TEMPERATURE_BANDS: [i32; 13] = [3, 6, 9, 12, 15, 18, 21, 24, 27, 30, 3
 /// meaningful inside one family (see `docs/KNOWN-LIMITATIONS.md` and
 /// `E-193`).
 ///
+/// **Whose panel?** The reference file these numbers come from declares the
+/// panel **`ED060XC5`** — a **1024×758** "Pearl" panel on the **V220** FPL
+/// platform (`E-204`). **This board's panel is 800×600** (`E-043b`), so the
+/// numbers below describe a *different* panel's waveform tables. They are
+/// the best measured numbers we have, and they are pinned to the file they
+/// came from — but they are **not** this board's panel timings.
+///
 /// What they buy: the ghosting model can no longer guess. The tables hold
 /// between **10** and **145** phases, and the count *changes with the panel
 /// temperature*, which no structural model could express. Which mode reads

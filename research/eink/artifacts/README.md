@@ -8,7 +8,7 @@ is covered by the project's `Apache-2.0 OR MIT` licence.
 
 | | |
 |---|---|
-| What | Rockchip's RK2906 OEM data packet waveform — the E-Ink LUT container the bootloader copies to DRAM at `0x6be00000` |
+| What | Rockchip's RK2906 **OEM data packet** waveform — an E-Ink LUT container of the kind the bootloader copies to DRAM at `0x6be00000`. **⚠️ It is not this board's waveform (`E-204`):** the container declares the panel **`ED060XC5`**, a **1024×758** "Pearl" panel on the V220 FPL platform, while this board's panel is **800×600** (the V220E 800×600 "Pearl" family). Everything measured from it therefore describes a *different* panel |
 | Size | 70 452 bytes (`0x11334`) |
 | SHA-256 | `310a80a4c57766d812757ecb16f590e47779321b71e2ab66f8e38bdc8dafa877` |
 | Source | `https://github.com/jerry2012/rk2906_tools` → `OemDataPacket/waveform.rkf` (fetched 2026-11-04) |
