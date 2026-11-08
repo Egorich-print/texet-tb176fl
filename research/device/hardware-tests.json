@@ -175,12 +175,16 @@
       "id": "H-010",
       "category": "suspend-resume",
       "title": "sleep and wake",
-      "status": "NOT RUN — HARDWARE REQUIRED",
+      "status": "PARTIAL",
       "probes": "Whether the board suspends at all, what state it resumes in, and whether the E-Ink panel survives a suspend.",
       "how": "Read the suspend paths in /sys/power and the driver's logs; suspend with the panel idle; time the resume. The E-Ink safe state (mission §19.2) is the thing that must hold across it.",
       "settles": [],
       "related_evidence": [],
-      "evidence": []
+      "evidence": [
+        "E-195",
+        "E-192"
+      ],
+      "result": "PARTIAL 2026-11-08. The suspend chain was observed live: with USB attached the E-Ink driver refuses the deep-suspend transition and the board stays in idle ('usb is connect, can't enter 0123456' every 60 s); with the cable out it walks on -> standby, powers the panel down (papyrus_hw_send_powerdown), and repaints on wake (18-frame and 51-frame 'lut mode' updates). /proc/uptime carries a 'sleep time' accumulator. Still open: whether the panel survives a suspend/resume cycle without artefacts, and the measured drain per state (research/device/POWER-EXPERIMENT.md)."
     },
     {
       "id": "H-011",
