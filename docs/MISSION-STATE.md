@@ -995,10 +995,25 @@ instruction level. `rk29_ebc_probe` ioremaps the **`ebc buf`** resource
   is **two 512-byte reads** out of the NAND's OTP/SysData block pair
   (`0x7fe`/`0x7ff`) into the window, and `wav = 9714` is just the **first u32
   of the bytes it read** — the loader never interprets it. So the loader
-  delivers **1 KiB, not the container**, and the **kernel's own NAND path is
-  the only candidate** for the container. The absolute NAND offset (and so
-  the partition) is still `UNKNOWN` — it depends on the loader's runtime
-  `unit` field; `rkflashtool r` of the candidate regions would settle it.
+  delivers **1 KiB, not the container**, and ~~the **kernel's own NAND path
+  is the only candidate** for the container~~ — **⚠️ `REJECTED` (`E-202`):
+  the kernel reads *nothing*.** `epd_lut_from_nand_init` is a pure RAM
+  parser; the aligned address `0x6BE00000` occurs **once** in the whole
+  kernel image (as a resource record, not code); no `mtd_read`/`rknand_read`
+  has a caller in the E-Ink region; and `epd.rk29board.so` is a *userspace*
+  library with no `read`/`lseek`/`mmap`. **The container must be staged by
+  the loader.** The absolute NAND offset **is now resolved** (`E-203`):
+  `unit` = the **FTL block stride = 2 MiB**, so the two reads land at
+  **`0xFFC00000`** and **`0xFFE00000`** — the **last 4 MiB of the 4 GiB
+  chip**, outside the MTD layout, which no dump has ever covered. **The next
+  read is one command** — `rkflashtool r 8380160 1` (sector `0x7FE000`) plus
+  `rkflashtool r 8380160 8448` for the whole 4 MiB tail; the tool
+  `scripts/waveform-loader-probe.py` does both and applies the kernel's own
+  validator. **Note the new caveat (`E-203`):** the loader *finds* those two
+  blocks by scanning for a `0xFAxx` marker — the Rockchip **FTL "system
+  area" / ID-Block** magic — so the pair may be **IDB metadata** rather than
+  the waveform, and `wav = 9714` may be an IDB word rather than a container
+  size. **The discriminator is the tag at `+0x1C`.**
 
 **Two contradictions corrected.** `E-146`'s "24-bit ECC" → **18** (the running
 kernel's own print beats the loader's table), and `E-150`'s "5 840 MiB in
