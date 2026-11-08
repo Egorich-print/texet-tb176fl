@@ -231,12 +231,19 @@ candidate regions (`0x3ff000`, `0x1ff8000`) checked against the container rule
 +0x1C — `tools/kernel-recover/verify_lut_paths.py`,
 `crates/platform-rk29/src/waveform.rs`).
 
-> **Correction to a repository script (not fixed here — out of scope).**
-> `scripts/scan-flash-waveform.py` sets `SIZE_OFFSET = 0x18` (line 55) and reads
-> the size from there, although its own `start = index - 8` puts `header[0]` at
-> the container's first byte — the size is at **+0**, not `+0x18`. The `OED`
-> hit that script reported in `boot`/`recovery` was in any case the ASCII
-> string `COOKIE_ECHOED` (`E-149`; bytes at `part-boot-head.bin` `0x49760c`).
+> **Correction to a repository script — fixed 2026-11-08.**
+> `scripts/scan-flash-waveform.py` set `SIZE_OFFSET = 0x18` and read the size
+> from there, although its own `start = index - 8` puts `header[0]` at the
+> container's first byte — the size is at **+0**, not `+0x18`, and the kernel
+> reads it there (`epd_lut_analying`, `0xC05A0E30`). The script now reads
+> **+0**, matching `crates/platform-rk29/src/waveform.rs`. The negative result
+> did **not** hinge on the bug: re-running the corrected rule over every dump
+> on file (`part-{misc,kernel,boot,recovery,system,user}-head.bin`, both
+> `waveform-*.bin` captures, the parameter block and the device kernel) finds
+> **no `rkf:v` at all**. The `OED` hit that script reported in `boot`/`recovery`
+> was in any case the ASCII string `COOKIE_ECHOED` (`E-149`; bytes at
+> `part-boot-head.bin` `0x49760c`). A **full** re-scan with the device is
+> still worth a run, now that the rule is the kernel's own.
 
 ## 7. The other log lines
 

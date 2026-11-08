@@ -52,7 +52,16 @@ CHUNK_SECTORS = 2048
 # A chunk that has not finished in this many seconds is abandoned.
 CHUNK_TIMEOUT = 30.0
 # The size field's offset inside the container.
-SIZE_OFFSET = 0x18
+#
+# **+0, not +0x18.** The factory kernel's own `epd_lut_analying`
+# (`0xC05A0E30`) reads it with `ldr r3, [r0]` — a **u32 at +0** — and
+# rejects the blob when it exceeds 0x40000; the CRC then sits at `+size`.
+# An earlier version of this script read the size at +0x18, which is a field
+# the kernel never looks at: for the reference container that offset holds
+# the tail of the header's date string, so the rule happened to pass by luck
+# and could just as easily have rejected a real container. Same rule as
+# `crates/platform-rk29/src/waveform.rs` (`size = blob[0..4]`).
+SIZE_OFFSET = 0x00
 
 
 def parameter_block_text() -> str:
