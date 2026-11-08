@@ -81,7 +81,28 @@ adapter's **TX** pin with a multimeter (idle = high):
 | Measured TX idle | Action |
 |---|---|
 | ≈ 3.3 V | connect directly |
-| ≈ 5 V | put a divider in the TX→RX line (e.g. 4.7 kΩ series / 10 kΩ to GND → 5 V × 10/14.7 ≈ 3.4 V), or use a level shifter |
+| ≈ 5 V | **mandatory divider** in the TX→RX line — see below — or a level shifter |
+
+The divider that works on any 5 V-logic adapter:
+
+```text
+  adapter TX ──┬── 1 kΩ ──┬── book RX pad
+               │          │
+               └── 2 kΩ ──┴── GND
+```
+
+`5 V × 2/(1+2) = 3.33 V` at the board's input, and the CH340's CMOS output
+drives the 3 kΩ load easily at 115200. Equivalent values are fine (4.7 kΩ
+series / 10 kΩ to GND gives 3.4 V).
+
+**A CH341A board with no 3.3 V option always needs this divider**: with the
+chip at 5 V its TX idles at 5 V, so the 5 V reaches the book's RX pad through
+the TX wire — not through VCC. Leaving VCC unconnected is *not* enough.
+
+Do **not** feed the book's `3.3V` pad from the adapter's `3V3` pin to "make it
+3.3 V": that re-creates the brown-out (the adapter dies when the book's rail
+collapses at reboot) and back-feeds the board's rail. The divider is the fix;
+the 3V3 pin stays unconnected.
 
 The board's TX (3.3 V) into the adapter's RX is always fine — the CH340's
 input threshold is 2.0 V maximum (`VIL`), so 3.3 V is read correctly.
