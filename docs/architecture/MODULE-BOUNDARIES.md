@@ -45,6 +45,12 @@ must never depend on Tauri, Svelte or host crates.
 
 * No MMIO in algorithm crates. MMIO registers are described only in
   firmware and driver leaves, behind feature gates.
+* The **kernel** may read one *physical memory window* — the EBC window at
+  `0x6BE00000`, where the loader has already staged this board's waveform
+  container before the kernel runs (`E-210`) — and only behind the
+  `ebc-window` feature. It is **not** MMIO: no register is touched, and the
+  bytes are the loader's, not the kernel's. The driver leaves still own every
+  register write.
 * `PanelBackend` is the only route from compositor to panel hardware. Nothing
   above the compositor calls a panel directly.
 * `DecoderBackend` is the only route from media to a codec. Nothing above

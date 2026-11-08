@@ -22,6 +22,21 @@
 //! is programmed with are the real ones. The simulator path runs at the same
 //! geometry: a smaller frame would clip the interface and the refresh plan
 //! would be about a panel that does not exist.
+//!
+//! # The waveform: the panel's own, out of the EBC window
+//!
+//! The loader stages this board's **complete** waveform container into the
+//! EBC window at `0x6BE00000` before it hands over to the kernel (`E-210`) —
+//! twice, 256 KiB apart. A kernel therefore needs **no NAND reader** to get
+//! the waveform: it reads the window and parses the container with the
+//! project's own `no_std` parser.
+//!
+//! [`drive_panel_with`] takes that parsed container when there is one and
+//! falls back to the synthetic table otherwise (the vendor blob itself is not
+//! committed — its provenance and SHA-256 are). The physical read itself
+//! lives in the boot binary behind the `ebc-window` feature, because the
+//! window's address is outside the memory the QEMU model has.
+use alloc::boxed::Box;
 use alloc::vec::Vec;
 
 use texet_common::{Dimensions, Rect};
@@ -30,8 +45,10 @@ use texet_eink_core::{Frame, PixelFormat, RefreshIntent, RefreshMode};
 use texet_eink_simulator::{SimulatedPanel, vendor_phase_counts};
 use texet_reader_app::ReaderApp;
 use texet_firmware_drivers::{CodeBuffer, RecordingHal, Rk29Panel, SyntheticWaveform, Window};
+use texet_firmware_drivers::WaveformSource;
 use texet_platform_rk29::ebc::{FRAME_START_FLAG, WinDsp, image_address_is_usable};
 use texet_platform_rk29::regs;
+use texet_platform_rk29::waveform::{self, WaveformBlob};
 
 /// What the display milestone produced, so the boot trace can report it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -77,6 +94,10 @@ pub struct PanelProbe {
     /// is the number of scan lines (800) and the high half the pixels per
     /// line (600).
     pub window_word: u32,
+    /// Whether the panel was driven with the **panel's own** waveform — the
+    /// container the loader staged in the EBC window (`E-210`) — rather than
+    /// the synthetic fallback table.
+    pub real_waveform: bool,
 }
 
 /// The panel's geometry, as the factory driver has it: **600 wide, 800
@@ -149,6 +170,32 @@ fn draw_reader(frame: &mut Frame, reader: &ReaderApp) {
 /// what is verified here is the *sequence*, not the waveform content. On the
 /// board the parsed container out of the waveform window is the source.
 pub fn drive_panel(reader: &ReaderApp, temperature_c: i32) -> PanelProbe {
+    drive_panel_with(reader, temperature_c, None)
+}
+
+/// The waveform the loader staged in the **EBC window**, if it is there.
+///
+/// The loader puts this board's **complete** container into the window at
+/// `0x6BE00000` before it hands over to the kernel (`E-210`), so on the board
+/// the kernel needs **no NAND reader**: it copies the bytes out of the window
+/// and hands them to the parser. The host has no window, so the bytes are
+/// passed in — the same bytes, the same parser.
+pub fn waveform_from_window(window: &[u8]) -> Option<WaveformBlob> {
+    waveform::parse_window(window)
+}
+
+/// Drives one refresh through the **real** panel driver, with the panel's own
+/// waveform when one was handed in.
+///
+/// With `waveform = None` the driver falls back to the synthetic phase table
+/// (the vendor container is a third-party binary and is not committed); with
+/// the **real** container — parsed out of the EBC window on the board — the
+/// driver drives the panel with the panel's own phase tables.
+pub fn drive_panel_with(
+    reader: &ReaderApp,
+    temperature_c: i32,
+    waveform: Option<WaveformBlob>,
+) -> PanelProbe {
     let dims = Dimensions::new(PANEL_WIDTH, PANEL_HEIGHT);
     let counts = vendor_phase_counts(temperature_c);
     let phases = usize::from(counts.full.max(1));
@@ -178,9 +225,17 @@ pub fn drive_panel(reader: &ReaderApp, temperature_c: i32) -> PanelProbe {
     // The compositor drives the panel directly here — not the simulator. The
     // backend *is* the driver, so `refresh()` plans the update and programs
     // the EBC in one step, exactly as it will on the board.
+    // The waveform source: the panel's **own** container when the loader
+    // staged one in the EBC window (`E-210`), and the synthetic table
+    // otherwise. Both are the same trait, so the driver does not care.
+    let real_waveform = waveform.is_some();
+    let source: Box<dyn WaveformSource> = match waveform {
+        Some(blob) => Box::new(blob),
+        None => Box::new(SyntheticWaveform::new(phases)),
+    };
     let panel = Rk29Panel::new(
         RecordingHal::new(),
-        SyntheticWaveform::new(phases),
+        source,
         WinDsp::tb176fl(),
         image_address,
     );
@@ -226,6 +281,7 @@ pub fn drive_panel(reader: &ReaderApp, temperature_c: i32) -> PanelProbe {
             code_bytes: 0,
             phases: 0,
             window_word: 0,
+            real_waveform: false,
         };
     }
 
@@ -247,6 +303,7 @@ pub fn drive_panel(reader: &ReaderApp, temperature_c: i32) -> PanelProbe {
         code_bytes: code_buffer.len() as u32,
         phases: phases as u32,
         window_word: WinDsp::tb176fl().registers()[2].1,
+        real_waveform,
     }
 }
 
@@ -353,6 +410,35 @@ mod tests {
         );
         // The factory never clears the border registers.
         assert!(!offsets.contains(&0x40));
+    }
+
+    /// The panel's **own** waveform drives the driver: the container the
+    /// loader staged in the EBC window, parsed by the same parser the board
+    /// uses, is enough to drive the panel — no NAND reader, no blob in the
+    /// repository (`E-209`, `E-210`).
+    #[test]
+    fn the_boards_own_container_drives_the_panel() {
+        let path = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../research/eink/artifacts/waveform-tb176fl-board.rkf"
+        );
+        let Ok(bytes) = std::fs::read(path) else {
+            eprintln!("skipped: this board's waveform artefact is not present");
+            return;
+        };
+        let waveform =
+            waveform_from_window(&bytes).expect("the window's bytes are the container");
+        let (app, _) = reader::build(panel_geometry()).expect("the reader must build");
+        let probe = drive_panel_with(&app, 22, Some(waveform));
+        assert!(probe.real_waveform, "the panel was not driven with its own waveform");
+        assert!(
+            probe.sequence_ok,
+            "the register sequence is not the factory's: {:?}",
+            probe.writes
+        );
+        // The full refresh reads the default path's table: 10 phases at 22 °C.
+        assert_eq!(probe.phases, 10);
+        assert_eq!(probe.code_bytes, (600 * 800 / 4) as u32 * 10);
     }
 
     /// The panel is programmed with the panel's **own** geometry.

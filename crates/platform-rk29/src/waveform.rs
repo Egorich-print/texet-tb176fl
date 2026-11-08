@@ -36,6 +36,10 @@ pub const TAG_OFFSET: usize = 0x1C;
 /// Where the 256 u32 weights sit in the blob (the de-XOR loop @`0xC05A0F2C`).
 pub const WEIGHTS_OFFSET: usize = 0x6D0;
 
+/// The largest payload the kernel accepts (`epd_lut_analying` rejects a size
+/// field above `0x40000`).
+pub const MAX_SIZE: usize = 0x4_0000;
+
 /// The temperature boundaries the vendor waveform uses, in °C.
 ///
 /// The driver clamps the panel temperature to `0..=49` (`epd_lut_data_get`
@@ -140,6 +144,20 @@ pub const BOARD_CONTAINER_SIZE: usize = 0x9714;
 
 /// The container's own version string, at `+0x0C`: `v1.0.108/16/13`.
 pub const BOARD_CONTAINER_VERSION: &str = "v1.0.108/16/13";
+
+/// The **EBC window's** physical base — where the loader stages the container
+/// before it hands over to the kernel (`E-210`).
+///
+/// The board's resource table names this range `ebc buf`
+/// (`0x6BE00000`–`0x6BEFFFFF`), the factory kernel ioremaps it, and the
+/// loader has already put this board's **complete** container there by the
+/// time any kernel runs — twice (`0x6BE00000` and `0x6BE40000`). A kernel
+/// booted by this loader therefore needs **no NAND reader at all**: it parses
+/// the container in place.
+pub const EBC_WINDOW_BASE: usize = 0x6BE0_0000;
+
+/// The second copy of the container in the window, 256 KiB higher (`E-210`).
+pub const EBC_WINDOW_COPY: usize = EBC_WINDOW_BASE + 0x4_0000;
 
 /// The band index for a panel temperature, exactly as the driver computes it
 /// (`epd_lut_data_get` @`0xC05A091C`): the number of boundaries that are
@@ -279,6 +297,24 @@ pub struct WaveformBlob {
     tables: Vec<[Option<Vec<u8>>; 14]>,
 }
 
+/// Parse the container out of the bytes at the **EBC window's** base.
+///
+/// The bytes are the window's own: the loader has already staged this board's
+/// container there (`E-210`), so a kernel only has to copy them somewhere
+/// readable and hand them over. The size field at `+0` bounds the copy, and
+/// the kernel's own checks ([`WaveformBlob::parse`]) decide whether the
+/// container is usable.
+pub fn parse_window(window: &[u8]) -> Option<WaveformBlob> {
+    if window.len() < 4 {
+        return None;
+    }
+    let size = u32::from_le_bytes([window[0], window[1], window[2], window[3]]) as usize;
+    if size > MAX_SIZE || size + 4 > window.len() {
+        return None;
+    }
+    WaveformBlob::parse(&window[..size + 4])
+}
+
 impl WaveformBlob {
     /// The number of temperature bands the container holds.
     pub const BANDS: usize = 14;
@@ -296,7 +332,7 @@ impl WaveformBlob {
             return None;
         }
         let size = u32::from_le_bytes([blob[0], blob[1], blob[2], blob[3]]) as usize;
-        if size > 0x40000 || size + 4 > blob.len() {
+        if size > MAX_SIZE || size + 4 > blob.len() {
             return None;
         }
         if blob.get(MAGIC_OFFSET..MAGIC_OFFSET + 5) != Some(b"rkf:v") {
@@ -941,6 +977,25 @@ mod tests {
         assert_eq!(version, BOARD_CONTAINER_VERSION.as_bytes());
         // the kernel's own validation accepts it
         assert!(WaveformBlob::parse(&blob).is_some());
+    }
+
+    /// The bytes at the **EBC window's** base *are* the container: the loader
+    /// stages it there before it hands over to the kernel (`E-210`), so a
+    /// kernel parses the waveform in place — no NAND reader, no FTL.
+    #[test]
+    fn the_window_bytes_are_the_container() {
+        let Some(blob) = board_blob() else {
+            eprintln!("skipped: this board's waveform artefact is not present");
+            return;
+        };
+        let parsed = parse_window(&blob).expect("the window bytes parse as a container");
+        // mode 5 at 20 °C: the board's own table — 157 phases
+        assert_eq!(parsed.phase_table(5, 20).unwrap().len(), 157 * 64);
+        // mode 10 reads the empty Mode3 path — there is no waveform there
+        assert!(parsed.phase_table(10, 0).is_none());
+        // a window that is not a container is refused
+        assert!(parse_window(&[]).is_none());
+        assert!(parse_window(b"not a container").is_none());
     }
 
     /// The board's container has **no** `Mode3` waveform: the path's records

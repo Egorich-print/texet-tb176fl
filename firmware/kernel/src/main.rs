@@ -51,6 +51,45 @@ use texet_kernel::uart::Pl011Uart;
 #[cfg(feature = "rk2918")]
 use texet_kernel::uart::Rk2918Uart;
 
+// --- The EBC window: where the loader leaves the waveform ------------------
+
+/// The EBC window's physical base — where the loader stages this board's
+/// waveform container before it hands over to the kernel (`E-210`).
+///
+/// The board's resource table names the range `ebc buf`
+/// (`0x6BE00000`–`0x6BEFFFFF`), and the loader has already put the **whole**
+/// container there by the time any kernel runs — twice (`0x6BE00000` and
+/// `0x6BE40000`). A kernel therefore needs **no NAND reader** to get the
+/// waveform: it reads it out of the window.
+#[cfg(feature = "ebc-window")]
+const EBC_WINDOW_BASE: usize = 0x6BE0_0000;
+
+/// Reads the container the loader staged in the EBC window.
+///
+/// The MMU is off, so the physical address is the address to read. The size
+/// field at the base bounds the copy; the parser then decides whether the
+/// container is usable (`E-209`, `E-210`).
+///
+/// # Safety
+///
+/// The caller must be running **on the board**, where the loader has
+/// initialised DDR and staged the container. On the host this would read
+/// unmapped memory — which is why the call lives in the binary, not in the
+/// library.
+#[cfg(feature = "ebc-window")]
+unsafe fn read_window_container() -> Option<Vec<u8>> {
+    let base = EBC_WINDOW_BASE as *const u8;
+    let header = unsafe { core::slice::from_raw_parts(base, 4) };
+    let size = u32::from_le_bytes([header[0], header[1], header[2], header[3]]) as usize;
+    // The kernel's own limit (`epd_lut_analying`), and the window's size.
+    if size > 0x4_0000 || size + 4 > 0x10_0000 {
+        return None;
+    }
+    let mut bytes = Vec::with_capacity(size + 4);
+    bytes.extend_from_slice(unsafe { core::slice::from_raw_parts(base, size + 4) });
+    Some(bytes)
+}
+
 // --- Linker-provided symbols ------------------------------------------------
 
 unsafe extern "C" {
@@ -301,7 +340,20 @@ pub extern "C" fn rust_boot_main() -> ! {
     // driver, at the panel's real geometry, with the EBC mocked by a HAL that
     // records the register writes. The sequence is printed so it can be
     // compared with the factory's (`research/eink/EBC-REFRESH-SEQUENCE.md`).
-    let panel = display::drive_panel(&app, 22);
+    // The waveform: the loader staged this board's container in the EBC
+    // window before it handed over (`E-210`), so the panel can be driven with
+    // the panel's **own** phase tables — no NAND reader, no blob in the
+    // repository.
+    #[cfg(feature = "ebc-window")]
+    let window_bytes = unsafe { read_window_container() };
+    // Without the feature the window is not read at all: its address is
+    // outside the QEMU model's memory, and there is nothing to read there.
+    #[cfg(not(feature = "ebc-window"))]
+    let window_bytes: Option<Vec<u8>> = None;
+    let waveform = window_bytes
+        .as_deref()
+        .and_then(display::waveform_from_window);
+    let panel = display::drive_panel_with(&app, 22, waveform);
     {
         let mut console = make_console_raw();
         let mut w = UartWriter::new(&mut console);
@@ -320,6 +372,13 @@ pub extern "C" fn rust_boot_main() -> ! {
             buf[1] = b"0123456789abcdef"[v as usize & 0xF];
             let _ = w.write_str(core::str::from_utf8(&buf).unwrap_or("??"));
         }
+        // Which waveform the panel was driven with: the panel's own container
+        // (parsed out of the EBC window on the board) or the synthetic fallback.
+        let _ = w.write_str(if panel.real_waveform {
+            " waveform=container"
+        } else {
+            " waveform=synthetic"
+        });
         let _ = w.write_str("\n");
     }
     {

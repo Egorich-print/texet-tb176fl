@@ -332,6 +332,15 @@ the EPD controller.
   the EBC window at `0x6BE00000` — twice — so a kernel booted by the same
   loader can parse the waveform **in place**, with no NAND reader and no
   vendor blob in the repository (`research/kernel/EBC-WINDOW-RUNTIME.md`).
+  **And the kernel now takes it from there** (2026-11-09):
+  `crates/platform-rk29::waveform::parse_window()` parses the container out of
+  the window's bytes, `firmware/drivers` accepts a boxed waveform source, and
+  `drive_panel_with()` drives the panel with the panel's **own** phase tables
+  when the container is there — the synthetic table otherwise. The physical
+  read sits in the boot binary behind the new `ebc-window` feature (the
+  window's address is outside the QEMU model's memory), and a host test drives
+  the real driver with the real container and checks the factory's register
+  sequence.
   The **EBC refresh sequence** is recovered as well
   (`research/eink/EBC-REFRESH-SEQUENCE.md`): the six op functions the driver
   installs, the order it calls them in (DSP control → image address → waveform

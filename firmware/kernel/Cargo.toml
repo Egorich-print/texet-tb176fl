@@ -47,6 +47,20 @@ qemu = []
 # the UART0 base below is not even the console port.
 # See docs/hardware/HARDWARE-UNKNOWNS.md. Nothing in this feature may be used
 # to drive real hardware until the addresses are confirmed on the device.
+# Read the waveform container **out of the EBC window** the loader staged it
+# in (`E-210`).
+#
+# The window is physical memory at `0x6BE00000` — an address the loader has
+# already filled with this board's complete container before it hands over.
+# A kernel built with this feature therefore needs **no NAND reader** to get
+# the waveform.
+#
+# It is **off by default** because the address is outside the memory the
+# QEMU verification model has (`-m 128`): reading it there is a data abort,
+# not a waveform. On the board the DDR is initialised by the loader and the
+# window is there.
+ebc-window = []
+
 # A legacy name: the board carries a Rockchip **RK2906** (E-002b), not an
 # RK2918. The flag selects the provisional RK29xx board path, whose
 # peripheral addresses come from the public RK2918 tree and are therefore

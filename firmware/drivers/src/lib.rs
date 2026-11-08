@@ -69,6 +69,17 @@ impl WaveformSource for texet_platform_rk29::waveform::WaveformBlob {
     }
 }
 
+/// A boxed waveform source is a waveform source.
+///
+/// The driver takes its waveform by a generic parameter, so the kernel can
+/// hand it either the **real** container parsed out of the EBC window or the
+/// synthetic table it falls back to — whichever exists at the time.
+impl WaveformSource for alloc::boxed::Box<dyn WaveformSource> {
+    fn phase_table(&self, mode_id: u8, temp_c: i32) -> Option<&[u8]> {
+        (**self).phase_table(mode_id, temp_c)
+    }
+}
+
 /// Where the packed frame goes — the **source window**.
 ///
 /// On the real device this is the EBC's framebuffer window: the board data

@@ -1241,3 +1241,42 @@ stays on the device, where the vendor put it.
 That makes "keep the factory loader, replace the kernel" a clean route for the
 E-Ink half of the system. The choice of the overall boot architecture stays
 the owner's — this is the measurement, not the decision.
+
+## 16. The kernel takes the waveform out of the window (2026-11-09)
+
+> ### ✅ The panel is driven with the panel's own phase tables — the synthetic table is now only a fallback
+>
+> The firmware no longer *synthesises* the waveform: it reads the container the
+> loader staged in the EBC window, parses it with the project's own `no_std`
+> parser and drives the panel with the phase tables **that container holds**.
+> Evidence row **`E-211`**.
+
+**What was built.**
+
+* `crates/platform-rk29::waveform::parse_window()` — parses a container out of
+  the window's bytes: the size field at `+0` bounds the copy (the kernel's own
+  limit, `0x40000`), and the parser then decides whether the container is
+  usable (tag, header checksum, vendor CRC).
+* `firmware/drivers` — the driver takes a **boxed** `WaveformSource`, so the
+  real container and the synthetic table are the same thing at the call site.
+* `drive_panel_with(reader, temperature, Option<WaveformBlob>)` — drives the
+  **real** `Rk29Panel` path with the panel's own waveform when there is one.
+* The **physical** read sits in the boot binary behind the new `ebc-window`
+  feature, **off by default**: the window is at `0x6BE00000`, outside the
+  memory the QEMU verification model has (`-m 128`), so reading it there
+  would be a data abort, not a waveform. The QEMU smoke therefore keeps the
+  fallback and prints `waveform=synthetic`; on the board the same line reads
+  `waveform=container`.
+
+**How it was checked.**
+
+* A host test drives the real driver with the **real** container of this board
+  (`research/eink/artifacts/waveform-tb176fl-board.rkf` — outside git, with its
+  SHA-256 in the provenance file) and checks that the factory's register
+  sequence comes out unchanged; the panel's own table at 22 °C gives
+  **10 phases**.
+* The QEMU smoke still boots all 12 milestones and the panel line still reads
+  `panel: 28 writes seq=factory …` — the marker `waveform=` was added at the
+  **end** of that line, so the existing grep keeps working.
+* The gate is green in both configurations: default (fallback) and
+  `--features ebc-window` (the board's build).
