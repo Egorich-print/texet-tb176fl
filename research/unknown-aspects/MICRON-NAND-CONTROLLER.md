@@ -16,7 +16,7 @@ file-backed. All offsets below are file offsets in the *decrypted* blob
 **Status.** `VERIFIED` for the disassembly facts quoted here; `INFERRED` for
 whether the *fitted* board takes them. Source of truth for the *board*: the
 loader's live report (Flash ID `2c 68 04 4a a9`, 4 GB, 4 KB pages,
-1 MB blocks, 24-bit ECC, `E-146`).
+1 MB blocks, 24-bit ECC (*corrected 2026-11-08 to **18-bit** by the live kernel, `E-187`*), `E-146`).
 
 ---
 

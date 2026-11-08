@@ -70,7 +70,7 @@ Still required: `/proc/iomem` cross-checked against ATAG and part.
 ## H-004 — Storage (NAND)
 
 - Part Micron 4 GB x8 MLC, TSOP-48, `29F32G08CBACA`, package `WP` (E-008b).
-- LOADER geometry: 4096 MB, 4 KB page, 1024 KB block, 24-bit ECC (E-146).
+- LOADER geometry: 4096 MB, 4 KB page, 1024 KB block, 24-bit ECC (E-146) — *corrected 2026-11-08 to **18-bit** by the live kernel, `E-187`*.
 - Partition layout from device `mtdparts=` (E-147).
 - `rknand_base.c` v4.40 20120824, 44-entry table, Micron `0x2C` (E-161).
 - Waveform not in NAND (E-150).

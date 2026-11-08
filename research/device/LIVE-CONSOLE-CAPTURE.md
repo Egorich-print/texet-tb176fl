@@ -1,5 +1,11 @@
 # The live console — captured (2026-11-08)
 
+> **Continued 2026-11-08:** the console turned out to be a **root shell**, not
+> just a log, and the full live inventory — `/proc/iomem`, the I²C map, the
+> touch geometry, the framebuffer, the MTD layout, the E-Ink HAL and the
+> **waveform source** — is in **`research/device/LIVE-CONSOLE-FACTS.md`**
+> (`E-180` … `E-193`). This page keeps the boot-log capture itself.
+
 **Status: the console route is OPEN.** The factory boot log was captured from
 the live book over the four UART test pads, at 115200 8N1, with a CH341A
 USB-TTL adapter. This is the first *live* device evidence in the project:

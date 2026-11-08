@@ -121,15 +121,23 @@ def main(argv: list[str]) -> int:
     signal.signal(signal.SIGTERM, _stop)
 
     OUT.mkdir(parents=True, exist_ok=True)
-    log_path = OUT / f"console-watch-{time.strftime('%Y%m%d-%H%M%S')}.log"
+    stamp = time.strftime("%Y%m%d-%H%M%S")
+    # Two files: the RAW stream (the console bytes, untouched — this is the
+    # evidence) and the ANNOTATED log (the same bytes plus the watcher's own
+    # notes).  Writing the notes into the data stream interleaves them with
+    # the console text and destroys the lines, which is what the first
+    # capture did to the kernel banner.
+    raw_path = OUT / f"console-watch-{stamp}.raw"
+    log_path = OUT / f"console-watch-{stamp}.log"
     log = log_path.open("ab", buffering=0)
+    raw = raw_path.open("ab", buffering=0)
 
     def note(msg: str) -> None:
         line = f"[{time.strftime('%H:%M:%S')}] {msg}"
         log.write(line.encode() + b"\n")
         print(line, flush=True)
 
-    note(f"watching the console at {args.baud} baud -> {log_path}")
+    note(f"watching the console at {args.baud} baud -> {raw_path} (raw) / {log_path} (annotated)")
     deadline = time.time() + args.seconds if args.seconds else None
     fd = None
     port = args.port
@@ -175,8 +183,8 @@ def main(argv: list[str]) -> int:
                 continue
             if chunk:
                 total += len(chunk)
+                raw.write(chunk)
                 log.write(chunk)
-                stamp = time.strftime("%H:%M:%S")
                 sys.stdout.write(chunk.decode("latin-1"))
                 sys.stdout.flush()
                 note(f"{len(chunk)} bytes (total {total})")
@@ -189,7 +197,9 @@ def main(argv: list[str]) -> int:
         os.close(fd)
     note(f"stopped, {total} bytes in total")
     log.close()
-    print(f"\nlog: {log_path}")
+    raw.close()
+    print(f"\nraw: {raw_path}")
+    print(f"log: {log_path}")
     return 0 if total else 1
 
 

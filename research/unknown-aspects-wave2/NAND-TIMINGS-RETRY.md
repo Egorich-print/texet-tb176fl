@@ -341,7 +341,7 @@ byte-pair walk with a 4-unit step.
 ## 7. The board caveat: device id `0x68` vs the static tables
 
 The fitted flash reports `2c 68 04 4a a9` (Micron, 4 GB, 4 KB page, 1 MB block,
-24-bit ECC — `E-146`). Manufacturer byte `0x2C` selects the Micron vendor
+24-bit ECC — *corrected 2026-11-08 to **18-bit** by the live kernel, `E-187`* — `E-146`). Manufacturer byte `0x2C` selects the Micron vendor
 branch (index 4), so the part is Micron. But the retry generator's id gate
 accepts only `0x64 / 0x84 / 0x88` and the fitted id is `0x68`.
 

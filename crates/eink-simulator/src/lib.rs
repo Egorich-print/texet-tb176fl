@@ -77,8 +77,13 @@ impl Default for GhostingModel {
 /// The panel's **real** phase counts at a given panel temperature.
 ///
 /// The vendor waveform carries the phase count in every record, so the count
-/// is a fact about the panel - and it depends on the temperature (a full
-/// refresh runs 119 phases at 3 °C and 68 at 43 °C on the GC16 family).
+/// is a fact about the panel - and it depends on the temperature. **Mind the
+/// family**: the compositor's full refresh (`EPD_FULL_GC16`, mode 2) reads the
+/// default waveform table (22 phases at 3 °C, 10 at 22 °C) while its partial
+/// refresh (`EPD_PART_GC16`, mode 7) reads the `0xD1` table (119 phases at
+/// 3 °C, 54 at 22 °C) - so a *bigger* phase count does **not** mean a
+/// cleaner update across families, and the residual model below must not be
+/// compared across them (see `docs/KNOWN-LIMITATIONS.md`, `E-193`).
 /// Feeding these into the panel state replaces the structural estimate
 /// (16/2/1) that the ghosting model used to guess with.
 ///

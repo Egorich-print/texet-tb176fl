@@ -116,7 +116,7 @@ NAND controller facts (Q-002, E-146/E-148):
 - Driver: `rknand_base.c version: 4.40 20120824`; family `rk29xxnand`; unit 512-byte sector (`rknand_read/write/erase` near `0xC05EBCBC` etc, `>>9`).
 - MMIO window `0x10500000`, 16 KiB, confirmed by board's iomem list (was tree-only).
 - Pin map from kernel strings: data `GPIO4B0..B7` (`flashdata8..15`); CS `GPIO0D2..D7` (`flashcsn1..6`) + `GPIO1A0` (`flashcs7_mddrtq`); `GPIO0A5` (`flashdqs`).
-- Fitted part: Micron 4 GB x8 MLC (`29F32G08CBACA`, E-096b), 4 KiB pages, 1 MiB blocks, 24-bit ECC (E-146); `nand-chip-table.tsv` entry `0xDA` ("NAND 256 MiB 3.3 V 8-bit", runtime-detected). Total usable capacity / bad-block handling UNKNOWN (Q-001).
+- Fitted part: Micron 4 GB x8 MLC (`29F32G08CBACA`, E-096b), 4 KiB pages, 1 MiB blocks, 24-bit ECC (E-146; *corrected 2026-11-08 to **18-bit** by the live kernel, `E-187`*); `nand-chip-table.tsv` entry `0xDA` ("NAND 256 MiB 3.3 V 8-bit", runtime-detected). Total usable capacity / bad-block handling UNKNOWN (Q-001).
 - Manufacturer id `0x2C` = Micron in `nand-manuf-table.tsv`.
 
 Open items: command-level sequences not exported (INFERRED public tree only); `backup` duplication needs live `/proc/mtd`+UART.

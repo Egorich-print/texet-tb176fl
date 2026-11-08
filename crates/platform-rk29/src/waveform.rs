@@ -51,9 +51,16 @@ pub const TEMPERATURE_BANDS: [i32; 13] = [3, 6, 9, 12, 15, 18, 21, 24, 27, 30, 3
 /// count is the `u8` every record carries at its own offset
 /// (`ldrb r6, [r3, r2]` @`0xC05A0960`), and the driver scales it by 64 into
 /// the final LUT buffer (`lsl r6, r6, #6` @`0xC05A0998`). The rows follow the
-/// driver's mode paths: `Mode1` (`EPD_OVERLAY`), `Mode2`, `Mode3`, `Mode4`
-/// and the default path shared by `EPD_AUTO`, the five `EPD_PART_*` modes
-/// and `EPD_A2`.
+/// driver's mode paths — `Mode1` (temp table `0x91`), `Mode2` (`0xD1`),
+/// `Mode3` (`0x151`), `Mode4` (`0x191`) and the default path (`0x111`) — and
+/// **which mode reads which row is the driver's business**, pinned by
+/// [`ModePath::for_mode_id`] (replayed under Unicorn). **The row labels below
+/// are the paths, not the mode families**: `EPD_FULL_GC16` (mode 2) reads the
+/// *default* row, while `EPD_PART_GC16` (mode 7) reads the *Mode2* row. An
+/// earlier reading of this table mistook the copy index for the mode id and
+/// mislabelled every row (corrected 2026-11-04 in
+/// `research/eink/EPD-ABI-AND-MODES.md` §7.2, and again on 2026-11-08 after
+/// the live-device review found the stale labels still in the code).
 ///
 /// These are hardware *facts* (how many phases the panel is driven through),
 /// not vendor code — the same class of data as the register map. The
@@ -69,21 +76,31 @@ pub const TEMPERATURE_BANDS: [i32; 13] = [3, 6, 9, 12, 15, 18, 21, 24, 27, 30, 3
 /// file's** — this reader's own waveform may hold different waveforms in the
 /// same tables.
 ///
+/// ⚠️ **The phase count is not a proxy for "how aggressive the waveform is".**
+/// It is comparable *within* one row, and the rows are different vendor
+/// waveform families with different structure — `EPD_FULL_GC16` runs 10
+/// phases at 22 °C while `EPD_PART_GC16` runs 54. Any model that turns
+/// "phases" into a residue by a single monotone law is therefore only
+/// meaningful inside one family (see `docs/KNOWN-LIMITATIONS.md` and
+/// `E-193`).
+///
 /// What they buy: the ghosting model can no longer guess. The tables hold
 /// between **10** and **145** phases, and the count *changes with the panel
 /// temperature*, which no structural model could express. Which mode reads
 /// which table is [`ModePath::for_mode_id`]'s business; the numbers above
 /// are the RK2906 reference file's.
 pub const VENDOR_PHASE_COUNTS: [[u8; 14]; 5] = [
-    // Mode1 — EPD_OVERLAY
+    // Mode1 — temp table 0x91 — read by mode 5 (EPD_FULL_GLD16)
     [101, 91, 79, 79, 79, 145, 125, 125, 101, 85, 81, 75, 75, 75],
-    // Mode2 — EPD_FULL_GC16 / EPD_FULL_GLD16
+    // Mode2 — temp table 0xD1 — read by modes 0 (EPD_AUTO), 1 (EPD_OVERLAY),
+    //        3 (EPD_FULL_GL16), 4 (EPD_FULL_GLR16), 7 (EPD_PART_GC16),
+    //        8 (EPD_PART_GL16), 9 (EPD_PART_GLR16), 11 (EPD_PART_GCC16)
     [119, 85, 76, 76, 67, 62, 56, 54, 51, 51, 59, 68, 68, 68],
-    // Mode3 — EPD_FULL_GL16
+    // Mode3 — temp table 0x151 — read by mode 10 (EPD_PART_GLD16)
     [119, 85, 76, 76, 67, 62, 56, 54, 51, 51, 59, 68, 68, 68],
-    // Mode4 — EPD_FULL_GLR16 / EPD_FULL_GCC16
+    // Mode4 — temp table 0x191 — read by mode 6 (EPD_FULL_GCC16)
     [49, 42, 38, 38, 29, 25, 22, 22, 22, 20, 19, 18, 18, 18],
-    // Default — EPD_AUTO, the five EPD_PART_* modes and EPD_A2
+    // Default — temp table 0x111 — read by modes 2 (EPD_FULL_GC16) and 12 (EPD_A2)
     [22, 20, 18, 18, 15, 12, 10, 10, 10, 10, 10, 10, 10, 10],
 ];
 
@@ -128,10 +145,16 @@ pub const fn seed_pair(magic: Magic) -> (u32, u32) {
 /// The compositor's three-mode vocabulary maps onto the **GC16** family
 /// (`EPD_FULL_GC16`, mode 2) for a full refresh and `EPD_PART_GC16` (mode 7)
 /// for a partial one, with `EPD_A2` (mode 12) for the fast monochrome pass.
-/// The other families are *not* equivalent in cost — the GLR16/GCC16 full
-/// waveforms run 49 phases where GC16 runs 119 — so the exact family remains
-/// the HAL's choice at run time; this is the representative the compositor
-/// plans with.
+///
+/// **The two GC16 modes read different waveform tables**, so they are not
+/// comparable by phase count: `EPD_FULL_GC16` reads the default path
+/// (temp table `0x111` — 22 phases at 3 °C, 10 at 22 °C) while
+/// `EPD_PART_GC16` reads the `0xD1` path (119 phases at 3 °C, 54 at 22 °C).
+/// The phase count is a property of the vendor's *waveform table*, not a
+/// measure of how clean an update is — see the warning on
+/// [`VENDOR_PHASE_COUNTS`] and `E-193`. The other families are not
+/// equivalent in cost either, so the exact family remains the HAL's choice at
+/// run time; this is the representative the compositor plans with.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct VendorPhaseCounts {
     /// Phases a full refresh runs.

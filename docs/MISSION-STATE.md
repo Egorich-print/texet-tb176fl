@@ -4,12 +4,12 @@
 > RK2906** — `VERIFIED`, from the chip's top mark `Rockchip RK2906 APSB284 1347` —
 > **not** an RK2918. RK2906 and RK2918 are different dies, so every address mined
 > from the public RK2918 tree is *RK2918-flavoured* and unconfirmed for this board.
-> The NAND is a **Micron 4 GB x8 MLC TSOP-48**, the DRAM is **256 MiB**, and the
+> The NAND is a **Micron 4 GB x8 MLC TSOP-48**, the DRAM part is **256 MiB** (the kernel's own window is **190 MiB** — `E-182`), and the
 > board carries `TX/RX/3.3V/GND` serial-console pads. Full evidence:
 > `research/device/TEARDOWN-EVIDENCE.md`; index rows `E-002b`, `E-008b`, `E-029b`,
 > `E-090`–`E-095`.
 
-_Last updated: 2026-11-06 — latest touch work closed in commit 510af7d (CYTOPS protocol, i2c repeated-start read, tests)._
+_Last updated: 2026-11-08 — the **live device** wave: the console turned out to be a **root shell**; the peripheral map, the I²C bus map, the touch geometry, the MTD layout and the **waveform source** are now measured facts (`E-180`…`E-193`, `research/device/LIVE-CONSOLE-FACTS.md`)._
 
 This file is the handover point. A new session should be able to continue from
 here **without re-running any research**.
@@ -782,23 +782,31 @@ answered twice over USB — as a Rockchip LOADER (its own flash read out:
 `E-144`…`E-150`) and as a recovery adbd (`/proc` windows). What is still
 `HARDWARE REQUIRED` is the *other* half of the list:
 
-* the **RK2906** peripheral base addresses — no driver can be written safely
-  against the RK2918 tree, which is the wrong die. *Partly answered 2026-11-05
-  from the firmware itself*: the board's own I2C clients and GPIOs are read
-  out of the factory kernel (`E-169`, `E-172`), so the map no longer has to
-  come from the wrong die;
+* ~~the **RK2906** peripheral base addresses~~ — **CLOSED 2026-11-08**: read
+  live from `/proc/iomem` through the root console (`E-181`), together with the
+  RAM windows (`E-182`) and the CPU id (`E-183`, a **Cortex-A8 r3p2**);
 * E-Ink controller type, register map, waveform/LUT format. *The controller is
   the board's own **EBC** at `0x10114000`/IRQ 47, on a **16-bit SMC bus**
-  whose 28 pins the kernel's GPIO mux table names* (`E-172`) — the waveform
-  itself is still missing;
-* Panel refresh modes and their real timings.
+  whose 28 pins the kernel's GPIO mux table names* (`E-172`) — and the **LUT
+  format is now decoded at the instruction level** (`E-191`). *The waveform is
+  parsed out of RAM at `0x6BE00000`*, the address the bootloader prints as
+  `wav_addr` (`E-190`): **the panel module is no longer needed** for it. What
+  is left is *where the loader fetched it from* — most likely an encrypted
+  copy on NAND;
+* Panel refresh modes and their real timings. *Partly answered*: the update is
+  delivered as **51 frames** in "lut mode" and the repaint ioctl is `0x7000`
+  (`E-189`); the per-mode timings still need a logic analyser;
 * Frontlight PWM channel, touch controller geometry, battery/charger detail.
   *The **touch controller is a Cypress/Infineon InTouch (CYTOPS)** part at
-  `0x71` on I2C bus 1 (`E-170`), the **charger/PMIC is the ACT8931** and the
-  **panel's power/VCOM chain is the TPS65185** (`E-171`); the front light's
-  PWM channel and the touch panel's geometry are runtime properties and stay
-  `HARDWARE REQUIRED`*;
-* NAND size and the true size of the `user` partition.
+  `0x71` on **`i2c-2`** (`E-170`, corrected by `E-184`) and its geometry is
+  measured — **800 × 600 landscape, slot-less** (`E-185`); the **charger/PMIC
+  is the ACT8931** and the **panel's power/VCOM chain is the TPS65185 r1p2**
+  (`E-171`, `E-184`); the battery reads 4171 mV / 94 % (`E-192`)*. The front
+  light's PWM channel and the capacity in mAh stay `HARDWARE REQUIRED`;
+* ~~NAND size and the true size of the `user` partition~~ — **CLOSED
+  2026-11-08**: the layout in force is read live from `/proc/mtd` (`user` =
+  **2628 MiB**, the ten partitions cover 3800 MiB) and the kernel's own NAND
+  probe gives `EccBits = 18` (`E-187`, `E-188`).
 
 **Non-hardware blockers (resolvable in software).**
 
@@ -909,3 +917,70 @@ Gate status: **PASS** (all 16 stages) on this Mac, with `check-mission-rules.sh`
 and the QEMU smoke included.
 Everything added here is purely additive or repair-it-the-wrong-way-a-second-time;
 no flash writes were performed and no village (Березовка? no).
+
+---
+
+## 11. The live-device wave (2026-11-08)
+
+> ### ✅ The console is a **root shell** — and the waveform's home is settled
+>
+> A CH341A on `/dev/cu.wchusbserial10` (115200 8N1, powered from the **Mac's
+> USB**) reached `ttyS1`; one `CR` returns `# `, and `id` returns
+> **`uid=0(root) gid=0(root)`**. Everything below was read live, read-only.
+> Full detail: **`research/device/LIVE-CONSOLE-FACTS.md`**; evidence rows
+> **`E-180`…`E-193`**.
+
+**What the device said**
+
+| | |
+|---|---|
+| `/proc/iomem` | every peripheral window — EBC `0x10114000`, LCDC `0x1010C000`, NAND `0x10500000`, UART1 `0x20060000`, I²C 0–3, SPI 0/1, DMA, ADC, USB (`E-181`) |
+| RAM | `60000000-6bdfffff` = **exactly 190 MiB**; `ebc buf` `0x6BE00000`, `win1 buf` `0x6BF00000`, `gpu_mem` `0x70000000` (`E-182`) |
+| CPU | `CPU part 0xc08`, variant 3, revision 2 → **Cortex-A8 r3p2** — the `[413fc082]` banner was the *bootloader*, not the SoC (`E-183`) |
+| I²C | `0-0051` (RTC), `1-0068` + `1-003d`, **`2-0071` (touch)**, `3-005b`; the touch is on **i2c-2**, not "bus 1" (`E-184`) |
+| Touch | **800 × 600 landscape, slot-less protocol A** (`E-185`) |
+| Framebuffer | fb0 `800,1200` virtual, mode `U:800x600p-0`, 32 bpp (`E-186`) |
+| NAND | `EccBits = 18` (not 24), `ATime 32 ns`, `totalLogicBlkRaw 1902` (`E-187`) |
+| Partitions | `user` = **2628 MiB**; the ten partitions cover **3800 MiB** (`E-188`) |
+| E-Ink HAL | `/dev/ebc`, `ebc_dbg` printk mask, repaint **ioctl `0x7000`**, **51 frames** in "lut mode", display buffer `0x6B000000` (`E-189`) |
+| Power | 4171 mV, 94 %, charging; **USB connected ⇒ no full suspend** (`E-192`) |
+
+**The waveform — the big one.** The factory kernel was disassembled at the
+instruction level. `rk29_ebc_probe` ioremaps the **`ebc buf`** resource
+(`0x6BE00000`), asks `get_lut_position()` — a four-instruction stub that
+**returns 1** — and therefore calls `epd_lut_from_nand_init(ebc->ebc_buf)`,
+**never** `epd_lut_from_spi_init`. So:
+
+* the **LUT is parsed out of RAM at `0x6BE00000`**, the very address the
+  bootloader prints as `wav_addr = 6be00000` (`E-190`);
+* ⇒ **`E-150`/`E-162`'s "the waveform is on a SPI flash on the panel module"
+  is `REJECTED`** — the panel module is **no longer required**;
+* both loaders are decoded: `size ≤ 0x40000`, CRC-32 at `+size`, the tag
+  `Einks`/`OED` at `+0x1C`, 256 XOR weights at `+0x6D0`, and the header
+  checksum `100·b[13] + 10·b[15] + b[17] == 5429` — **this project's own
+  `waveform.rs` is confirmed against the factory kernel's instructions**
+  (`E-191`);
+* **still open**: *where the loader fetched it from*. The loader prints
+  `wav = 9714` and `OtpBlk 7fe/7ff`; the obvious hypothesis is an
+  **encrypted** copy on NAND (the loader's own blobs in the factory image are
+  RC4-encrypted), which would explain the plain-text scan's negative result.
+
+**Two contradictions corrected.** `E-146`'s "24-bit ECC" → **18** (the running
+kernel's own print beats the loader's table), and `E-150`'s "5 840 MiB in
+`user`" → **2628 MiB** (the scan script had assumed a 4096 MB flash). The
+scan's *negative* result stands; the inference built on it does not.
+
+**One defect found by the simulator review.** The two GC16 modes read
+*different* vendor waveform tables, so the phase count is **not** an
+aggressiveness scale: a full refresh drives 10 phases at 22 °C and a partial
+one 54. The model therefore claims a full refresh leaves *more* residue. The
+data is measured and the dispatch verified — the **row labels were stale**
+(copy index mistaken for the mode id) and are corrected; the residual law is
+now documented as valid only *within* a waveform family (`E-193`,
+`docs/KNOWN-LIMITATIONS.md` §4).
+
+**Tooling added** (all read-only by construction): `uart-console-watch.py`
+now writes a separate **raw** capture beside the annotated one, and
+`uart-console-{reconstruct,deshuffle,poke,exec,session}.py` rebuild clean
+bytes, split the **two UART writers** (`earlycon0` + `ttyS1`, which duplicate
+every `printk`), send one command or a batch, and write a transcript.

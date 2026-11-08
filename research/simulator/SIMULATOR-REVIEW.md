@@ -1,0 +1,363 @@
+# The TB-176FL E-Ink simulator, reviewed against the measured device
+
+**Scope:** `crates/eink-simulator/`, `apps/simulator-cli/` and their dependencies,
+judged against the facts measured live on the real book on 2026-11-08 (panel
+600×800 portrait; fb0 `U:800x600p-0` virtual 800×1200 @32 bpp; CYTOPS touch
+space 800×600 landscape; `epd.rk29board.so` on `/dev/graphics/fb0`, ioctls
+0x6004/0x6005/0x6006; EBC window 0x10114000; OEM container `rkf:v`; 13 vendor
+modes; the factory's 28-register refresh sequence).
+
+---
+
+## Verdict
+
+The simulator is **good at what it is actually for**: a deterministic host-side
+model of the *panel*, not of the framebuffer. It gets the panel geometry right
+(600×800 portrait), it runs the real `texet-eink-core` scheduler and the real
+compositor rather than a mock, and it is unusually honest in its own docs about
+the ghosting curve being "structural, not physical"
+(`crates/eink-simulator/src/lib.rs:9-24`, `docs/KNOWN-LIMITATIONS.md:105-126`).
+Its **biggest blind spot** is that the ghosting model is *write-only*: the
+residual image never reaches the scheduler, which diffs against a residue-free
+`PanelState` (`crates/eink-core/src/lib.rs:947`, `:1055`), so the panel model
+cannot influence a single refresh decision the CLI reports — and the phase
+counts it does feed in are **inverted**, so the simulator claims a full
+page-turn leaves 2.5× more ghosting than a scrolling partial update. Second
+blind spot: the landscape framebuffer → portrait panel quarter-turn is **nowhere**
+in the model; the only rotation in the tree is in the touch crate
+(`crates/platform-rk29/src/touch.rs:129-134`), marked `UNKNOWN` as to direction.
+Trustworthy as a *layout and scheduler* preview; **not** trustworthy as a model
+of what the glass looks like or of what a refresh costs.
+
+---
+
+## 1. Geometry: the panel is portrait 600×800 — but the rotation is absent
+
+**The panel is modelled correctly.** `apps/simulator-cli/src/main.rs:68-70` sets
+the default `width: 600, height: 800` (*"The panel's real geometry (E-043b):
+600x800 - portrait."*), `:195` builds `Dimensions::new(width, height)` from it,
+and `crates/eink-simulator/src/lib.rs:123-132` / `:155-164` take and write those
+dimensions verbatim (measured PGM header: `P5\n600 800\n255\n`).
+`--width`/`--height` (`apps/simulator-cli/src/main.rs:109-120`) override it —
+measured `--width 800 --height 600` → `page size   : 800x600`. Matches the
+hardware: `crates/platform-rk29/src/ebc.rs:41-42`
+(`PanelGeometry::TB176FL = 600×800`), kernel panel path
+`firmware/kernel/src/display.rs:82-95`.
+
+**The rotation between the landscape framebuffer and the portrait panel is not
+represented anywhere in the model.** The measured device exposes fb0 as
+`U:800x600p-0`, virtual 800×1200, 32 bpp — landscape — but the simulator never
+models a framebuffer at all; it composes straight into panel space. A search for
+rotation across `crates/eink-simulator`, `crates/eink-core`,
+`crates/eink-compositor`, `crates/eink-raster` and `crates/common` returns
+**zero** hits. The only rotation in the tree is `TouchPoint::to_panel`
+(`crates/platform-rk29/src/touch.rs:125-134`), mapping the CYTOPS landscape
+800×600 space (`touch.rs:52-55`) onto the portrait panel — direction explicitly
+`UNKNOWN` (`touch.rs:89-103`). The simulator's own golden scene is
+**landscape-shaped**: 64×48 (`crates/eink-simulator/tests/golden_frames.rs:55`)
+is 4:3, the *framebuffer's* aspect, not the panel's 3:4.
+
+**Where the rotation would have to live.** At the seam between the composed
+surface and the panel — inside `PanelBackend::refresh`
+(`crates/eink-simulator/src/lib.rs:190-219`) or one layer above: either the
+simulator gains a second, landscape "framebuffer" surface and a quarter-turn
+step before the panel model, or the model stays in panel space (as now) and the
+*host* owns the rotation — but then the simulator must say so, because
+`tb176fl-sim --pgm` is a **panel-space** image, 90° off from what an Android
+userspace app sees through fb0. This does **not** affect the repo's own firmware
+path: the kernel drives the EBC directly in panel coordinates
+(`firmware/kernel/src/display.rs:181-190`), never through fb0. The rotation
+matters only for the Android/legacy path the simulator does not cover.
+
+---
+
+## 2. The ghosting model vs the recovered waveform structure
+
+**Structurally it tracks the waveform; numerically it is calibrated on legacy
+guesses, and the phase counts it consumes are inverted.** The shape is derived,
+not invented: the factory driver decomposes every waveform record into
+`phases × 16 grey levels` (see `crates/platform-rk29/src/waveform.rs`), and the
+model makes the residue fall with the phase count — `residue = floor + span /
+phases` (`crates/eink-simulator/src/lib.rs:57-60`).
+
+1. **The two constants are hand-tuned legacy values, not measurements.**
+   `floor = 0.02`, `span = 0.53` (`crates/eink-simulator/src/lib.rs:68-75`); the
+   pinning test says it — *"the two points the previous hand-tuned model
+   carried"* (`crates/eink-simulator/src/lib.rs:346-355`).
+
+2. **The phase counts are inverted, so the model says the wrong thing about
+   full vs partial.** `vendor_phase_counts`
+   (`crates/eink-simulator/src/lib.rs:90-97`) → `compositor_phase_counts`
+   (`crates/platform-rk29/src/waveform.rs:147-153`) maps full→mode 2
+   (`EPD_FULL_GC16`), partial→mode 7 (`EPD_PART_GC16`), fast_mono→mode 12
+   (`EPD_A2`). `ModePath::for_mode_id`
+   (`crates/platform-rk29/src/waveform.rs:542-551`) sends **mode 2 to the Default
+   row (4)** and **mode 7 to the Mode2 row (1)** — while the table's own row
+   labels say row 1 is *"Mode2 — EPD_FULL_GC16"* (119…51 phases) and row 4 is
+   the *"Default — EPD_AUTO, the five `EPD_PART_*` modes and `EPD_A2`"*
+   (22…10 phases) (`crates/platform-rk29/src/waveform.rs:77-88`). Measured:
+
+   | intent | mode | phases @20 °C | model residue |
+   |---|---|---|---|
+   | `--intent full` | Full | **10** | 0.02+0.53/10 = **0.0730** |
+   | `--intent fast` | Partial | **56** | 0.02+0.53/56 = **0.0295** |
+   | `--intent interactive` | FastMono | **10** | 0.0730 |
+
+   A full refresh is modelled as leaving **2.5× more** residual than a partial
+   one — backwards, and it is the model's headline output.
+
+3. **The crate's own doc example is contradicted by the crate's own behaviour.**
+   `crates/eink-simulator/src/lib.rs:80-82` says *"a full refresh runs 119 phases
+   at 3 °C and 68 at 43 °C on the GC16 family"* and calls them *"the panel's
+   **real** phase counts"*. Measured: `--intent full --temp 0` → **22** phases;
+   `--intent full --temp 45` → **10**. (119 and 68 are what the *Partial* plan
+   gets.) "Real" also overstates: the platform crate itself says these are *"the
+   RK2906 **reference file's**"* numbers and that *"this reader's own waveform
+   may hold different waveforms in the same tables"*
+   (`crates/platform-rk29/src/waveform.rs:64-70`, `:76`) — consistent with the
+   device facts: this panel's waveform is not in the NAND, and the factory kernel
+   carries both `epd_lut_from_nand_init` and `epd_lut_from_spi_init`, so which
+   waveform this reader ends up with is unresolved.
+
+**The golden frames do not cover this.**
+`crates/eink-simulator/tests/golden_frames.rs:42` builds every plan with
+`MechanismProfile::for_refresh_mode(mode)` — the **structural** estimate
+(16/2/1, `crates/eink-core/src/lib.rs:481-502`), not the vendor counts — so the
+pinned hashes (`golden_frames.rs:98-100`) pin a model the CLI never uses.
+
+---
+
+## 3. Hardware behaviour the simulator does not model
+
+| Hardware fact | Modelled? | Evidence |
+|---|---|---|
+| Waveform phases | **Count only.** The phase *table* is never applied; the model blends in grey space. The real chain is frame → `apply_phase_lut` → drive codes → EBC. | `crates/eink-simulator/src/lib.rs:231-242`; `crates/platform-rk29/src/waveform.rs:320` |
+| 16 grey levels | **Partly.** `Gray4` / 0..15 matches the waveform's 16 levels, but the blend axis is linear grey, not the vendor's level table. | `crates/eink-core/src/lib.rs:474` |
+| Partial vs full | **Label only.** The same `mix_tone` runs for every mode: a differential update does not drive unchanged pixels, and `FastMono` (`EPD_A2`) is a **two-level** update that cannot show grey — the simulator's FastMono still produces 16-level grey. | `crates/eink-simulator/src/lib.rs:195-209` |
+| 28-register sequence | **Not here — correctly so.** Modelled in `crates/platform-rk29/src/ebc.rs` and `firmware/drivers/src/lib.rs:485-515`, asserted in `firmware/drivers/tests/panel_refresh.rs:144-184`. But `tb176fl-sim` gives no hint that a register sequence exists. | as cited |
+| Residual after N partials | **Not modelled.** The scheduler counts partials (`crates/eink-core/src/lib.rs:1049-1052`) and forces a full refresh at 12 (`:868`), but the simulator's residue *converges* instead of accumulating: `mix_tone(current, target, residue)` is an exponential relaxation, so repeated partials drive the tone **toward** the target rather than piling ghosting on. | `crates/eink-simulator/src/lib.rs:231-242` |
+| Backlight / frontlight | **Not modelled at all.** The device has `/sys/class/leds/lcd-backlight/brightness`; the simulator models reflected state only. | `docs/HANDOFF.md:76`; `docs/hardware/HARDWARE-INVENTORY.md:36` |
+
+**The structural gap that matters most:** the scheduler's diff is computed
+against `PanelState.pixels`, which `commit` sets to the **desired** image
+(`crates/eink-core/src/lib.rs:1043-1056`), and `plan` diffs against that
+(`crates/eink-core/src/lib.rs:947`). The `SimulatedPanel`'s ghosted buffer is
+never read by the scheduler. So `changed_pixels`, `region` and the mode choice
+are computed as if the glass were perfect: the ghosting model is **write-only**,
+changing the PGM and the `RefreshRecord.panel_tone` and nothing else.
+
+---
+
+## 4. Is the simulator honest about what it does not model?
+
+**Mostly yes — the docs are better than the CLI.** Honest: the module doc
+(`crates/eink-simulator/src/lib.rs:9-24`) — *"The ghosting model is structural,
+not physical … The numbers must still not be quoted as panel characteristics."*;
+`docs/KNOWN-LIMITATIONS.md:105-126` §4 — *"The ghosting model is artificial"*,
+*"Its timings … are placeholders … not measurements."*;
+`crates/eink-core/src/lib.rs:18-23` — *"No behaviour here has been validated
+against the real teXet panel."*; the CLI labels the cost `(model)`
+(`apps/simulator-cli/src/main.rs:295`) and the phases `(vendor count at N °C)`
+(`:296-299`).
+
+**Misleading — what a `tb176fl-sim` user would be wrong about:**
+
+1. **"vendor count" / "the panel's real phase counts"** reads as a fact about
+   *this* book; it is a reference-file table lookup
+   (`crates/platform-rk29/src/waveform.rs:64-76`), and this reader's own waveform
+   is unresolved. "vendor" should read "reference-file".
+2. **The Full/Partial inversion** (§2) — the one number a reader would act on is
+   wrong in direction.
+3. **The PGM is panel-space.** A user comparing `tb176fl-sim --pgm` with what the
+   book shows through fb0 sees a 90° difference, with nothing in the output to
+   say so.
+4. **`estimated time` is a constant**, not a function of phases, region or
+   temperature: `full_refresh_ms: 1200`, `partial_refresh_ms: 180`,
+   `fast_refresh_ms: 90` (`crates/eink-core/src/lib.rs:871-873`), returned
+   verbatim (`:1019-1023`). The same 180 ms is reported whether the plan is 10
+   phases or 119.
+5. **The waveform is always assumed present.** `WaveformAvailability::ALL` is the
+   default (`crates/eink-core/src/lib.rs:599-603`, `:875`) — *"the *model* panel …
+   has all three by construction"*. The CLI will happily plan a FastMono refresh
+   the real device may not be able to drive.
+6. **`--help` is broken as the first argument.**
+   `apps/simulator-cli/src/main.rs:81-84` takes `argv[1]` as the file path before
+   the flag loop at `:85`, so `tb176fl-sim --help` tries to *read a file named
+   `--help`*.
+7. **The preview's layout is not the device's layout.** The CLI uses `margin: 8`
+   (`apps/simulator-cli/src/main.rs:202`) while the device's reader default is
+   `margin: 24` (`crates/text-layout/src/settings.rs:92`). The comment at
+   `main.rs:197-199` admits the divergence is deliberate — but `pages: N` and
+   `region:` are then not the device's numbers.
+8. **A 480 KB allocation per refresh.** `RefreshRecord.panel_tone` clones the
+   whole panel (`crates/eink-simulator/src/lib.rs:216`); at 600×800 that is
+   480 000 bytes *per record*. On-device the kernel calls this
+   (`firmware/kernel/src/display.rs:114`) and the allocator is a **bump allocator
+   that never frees** (`firmware/kernel/src/heap.rs:95-99`) inside a 16 MiB heap
+   (`heap.rs:34`). Once per boot it survives; in a loop it does not.
+
+---
+
+## 5. Does the CLI output reflect the real refresh cost model?
+
+**The plan fields are real; the cost is a placeholder.** `refresh mode`,
+`waveform`, `region`, `changed pixels`, `driven pixels`, `escalated`
+(`apps/simulator-cli/src/main.rs:290-300`) all come from the **actual**
+`RefreshScheduler::plan` running against the real compositor
+(`apps/simulator-cli/src/main.rs:268-287`) — trustworthy *as scheduler
+decisions*. `driven pixels : 113600` against `changed pixels : 13188` is the
+honest bounding-box figure and matches the hardware, which programs the EBC
+with a single x/y/w/h window (`crates/platform-rk29/src/ebc.rs:317-333`).
+`estimated time` is **not** a cost model: one of three hard-coded policy
+constants, identical for every region size, temperature and phase count.
+
+| Hard-coded value | Where | Status |
+|---|---|---|
+| `full_refresh_ms: 1200`, `partial_refresh_ms: 180`, `fast_refresh_ms: 90` | `crates/eink-core/src/lib.rs:871-873` | placeholders (documented) — should be phase count × a measured per-phase time |
+| `max_partials_before_full: 12` | `crates/eink-core/src/lib.rs:868` | unmeasured — should come from the panel's ghosting tolerance |
+| `max_residual_age_ms: 30_000` | `crates/eink-core/src/lib.rs:869` | **dead in the CLI**: `Compositor::tick` (`crates/eink-compositor/src/lib.rs:241-243`) is never called, so `clock_ms` stays 0, `residual_age` stays 0, and the age escalation (`crates/eink-core/src/lib.rs:951-954`) can never fire |
+| `partial_update_pixel_threshold: 120_000` | `crates/eink-core/src/lib.rs:870` | 25 % of a 480 000-pixel panel; unmeasured |
+| `floor: 0.02`, `span: 0.53` | `crates/eink-simulator/src/lib.rs:68-75` | the two legacy hand-tuned points (`lib.rs:346-355`) |
+| `margin: 8, leading: 4` | `apps/simulator-cli/src/main.rs:202-203` | the preview's own, not the device's (`crates/text-layout/src/settings.rs:92`) |
+| `--temp` default 20 | `apps/simulator-cli/src/main.rs:72` | a guess; the device's panel temperature comes from the TPS65185 (`crates/platform-rk29/src/ebc.rs`) |
+
+---
+
+## 6. Build and run — actual output
+
+Package names: the simulator is **`texet-eink-simulator`**; the CLI package is
+**`simulator-cli`** (binary `tb176fl-sim`, `apps/simulator-cli/Cargo.toml:10-12`).
+
+```
+$ cargo build -p texet-eink-simulator
+   Compiling texet-eink-simulator v0.1.0 (/Volumes/Netac_SSD/ai-workstation/Projects/texet-tb176fl/crates/eink-simulator)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 4.50s
+
+$ cargo run -p texet-simulator-cli -- --help
+error: package(s) `texet-simulator-cli` not found in workspace `/Volumes/Netac_SSD/ai-workstation/Projects/texet-tb176fl`
+
+$ cargo run -q -p simulator-cli -- --help
+tb176fl-sim: cannot read --help: No such file or directory (os error 2)
+EXIT=2
+```
+
+The help text *does* print — but only when a file argument precedes it:
+
+```
+$ cargo run -q -p simulator-cli -- /nonexistent.txt --help
+tb176fl-sim <file> [--format txt|md|json|csv|epub|fb2|docx|png] [--page N] [--pgm out.pgm] [--ascii] [--size NAME] [--width W] [--height H] [--intent fast|interactive|quality|full] [--temp C] [--search TEXT]
+
+     The format is taken from the file's extension when --format is not given.
+```
+
+```
+$ cargo test -p texet-eink-simulator
+running 5 tests
+test tests::ghosting_model_is_pinned ... ok
+test tests::full_refresh_clears_ghosting ... ok
+test tests::pgm_has_valid_header ... ok
+test tests::partial_refresh_leaves_residue ... ok
+test tests::the_real_phase_counts_change_the_residue ... ok
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+running 2 tests
+test golden_cycle_end_state_is_contracted ... ok
+test golden_frames_pin_every_mechanism ... ok
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+running 1 test
+test crates/eink-simulator/src/lib.rs - vendor_phase_counts (line 85) ... ignored
+test result: ok. 0 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.00s
+```
+
+All 7 tests pass. Note `the_real_phase_counts_change_the_residue`
+(`crates/eink-simulator/src/lib.rs:282-318`) only asserts *cold > warm* — it
+never checks the absolute count or the full-vs-partial ordering, which is why the
+inversion in §2 is not caught.
+
+```
+$ cargo run -q -p simulator-cli -- tests/fixtures/sample.txt
+file        : tests/fixtures/sample.txt
+format      : PlainText
+page size   : 600x800
+text size   : NORMAL (2x)
+pages       : 1
+--- page 1 of 1 ---
+refresh mode   : Partial
+waveform       : Partial
+region         : 568x200+8+12
+changed pixels : 13188
+driven pixels  : 113600
+estimated time : 180 ms (model)
+phases         : 56 (vendor count at 20 °C)
+escalated      : false
+```
+
+The mode/temperature sweep (same file, only `--intent`/`--temp` changed) —
+`refresh mode` / `phases` lines, verbatim:
+
+```
+--intent full           Full     phases : 10 (vendor count at 20 °C)
+--intent full --temp 0  Full     phases : 22 (vendor count at 0 °C)
+--intent full --temp 45 Full     phases : 10 (vendor count at 45 °C)
+--temp 0                Partial  phases : 119 (vendor count at 0 °C)
+--temp 45               Partial  phases : 68 (vendor count at 45 °C)
+--intent interactive    FastMono phases : 10 (vendor count at 20 °C)
+--width 800 --height 600         page size : 800x600, region : 756x200+8+12, phases : 56
+```
+
+PGM output (600×800 portrait, 480 015 bytes), header bytes
+`50 35 0a 36 30 30 20 38 30 30 0a 32 35 35 0a` = `P5\n600 800\n255\n`.
+
+---
+
+## Prioritised improvements
+
+**P1 — correctness**
+
+1. **Fix the mode→phase-row mapping** so `EPD_FULL_GC16` (mode 2) reads the GC16
+   row (119…51) and `EPD_PART_GC16` (mode 7) the partial row (22…10):
+   `crates/platform-rk29/src/waveform.rs:147-153` + the row labels at `:77-88`,
+   cross-checked against `ModePath::for_mode_id` (`:542-551`). Until settled, a
+   full refresh must not be planned with fewer phases than a partial one.
+   *(Affects the simulator, `apps/eink-bench`, and the on-device plan at
+   `firmware/kernel/src/display.rs:106`.)*
+2. **Make the ghosting model reach the scheduler** — give `PanelState` the
+   residual the panel actually shows (or have the scheduler diff against the
+   backend's `SimulatedPanel` tone) so `changed_pixels`, `region` and the
+   partial→full escalation respond to accumulated ghosting. Today it is
+   write-only (`crates/eink-core/src/lib.rs:947`, `:1055`).
+3. **Fix `--help`**: check for the flag before consuming `argv[1]` as the path
+   (`apps/simulator-cli/src/main.rs:81-84`).
+
+**P2 — honesty**
+
+4. **Relabel the phase count.** "vendor count" → "reference-file count"; drop
+   "the panel's **real** phase counts" (`crates/eink-simulator/src/lib.rs:77-83`)
+   — the table is the RK2906 reference file's, and this reader's waveform is
+   unresolved (`crates/platform-rk29/src/waveform.rs:64-76`).
+5. **Fix the doc example** at `crates/eink-simulator/src/lib.rs:80-82`, which the
+   crate's own behaviour contradicts (Full@0 °C = 22, not 119).
+6. **State the PGM's space** — "panel-space image; the device's fb0 is landscape
+   800×600, so a userspace preview is a quarter-turn away."
+7. **Say what the simulator does not model** in the crate doc and the CLI
+   output: no waveform table, no differential-drive semantics, no two-level
+   FastMono, no register sequence, no frontlight, no accumulation.
+
+**P3 — fidelity**
+
+8. **Make the residual accumulate** across partials instead of relaxing toward
+   the target (`crates/eink-simulator/src/lib.rs:231-242`), and tie
+   `max_partials_before_full` to it.
+9. **Model FastMono as two-level** (`EPD_A2`): the simulator must not show grey
+   in a mode the hardware cannot.
+10. **Extend the golden frames** to cover the vendor counts, the full/partial
+    ordering and the accumulation; today they pin only the structural model
+    (`crates/eink-simulator/tests/golden_frames.rs:42`).
+11. **Drive the compositor clock** in the CLI so the residual-age escalation is
+    reachable, or drop that policy knob.
+12. **Stop cloning the whole panel per refresh record**
+    (`crates/eink-simulator/src/lib.rs:216`) — 480 KB per record on a
+    never-freeing 16 MiB bump heap (`firmware/kernel/src/heap.rs:95-99`).
+13. **Add a rotation model** at the fb→panel seam (§1) — in the simulator or as
+    an explicit, documented host responsibility — reusing
+    `TouchPoint::to_panel`'s geometry (`crates/platform-rk29/src/touch.rs:129-134`)
+    so the two cannot disagree about the panel's axes.

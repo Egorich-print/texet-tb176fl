@@ -124,6 +124,21 @@ blob, which decodes completely: path 1 runs 101…75 phases, paths 2 and 3
 is the *duration* of a phase: the counts are real, the milliseconds are
 not.
 
+*Updated 2026-11-08 (`E-193`):* **the phase count must not be compared across
+waveform families.** The driver's dispatch puts the compositor's *full*
+refresh (`EPD_FULL_GC16`, mode 2) on the **default** table (22 phases at 3 °C,
+10 at 22 °C) and its *partial* refresh (`EPD_PART_GC16`, mode 7) on the `0xD1`
+table (119 at 3 °C, 54 at 22 °C) — so the model as written claims a full
+refresh leaves **more** residual than a partial one. The numbers are measured
+and the dispatch is verified; what is wrong is the *comparison*: the phase
+count is a property of a vendor waveform table, not an aggressiveness scale,
+and `residue = floor + span / phases` is only meaningful **within one
+family**. The simulator's ghosting figures are therefore usable for
+"does this refresh clear the residue" inside a family, and **not** for
+comparing a full update with a partial one across families. The stale row
+labels that produced the confusion (the copy index mistaken for the mode id)
+were corrected in `crates/platform-rk29/src/waveform.rs`.
+
 ---
 
 ## 5. Document format coverage

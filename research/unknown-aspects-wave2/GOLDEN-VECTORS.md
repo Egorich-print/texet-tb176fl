@@ -40,7 +40,7 @@ General rules (inherited from `crates/eink-raster/tests/common/mod.rs`):
 
 ---
 
-## 2. Touch vectors (CYTOPS, I2C bus 1, address `0x71`)
+## 2. Touch vectors (CYTOPS, **`i2c-2`**, address `0x71`)
 
 Rule source: `research/hardware/TOUCH-PROTOCOL.md`, `crates/platform-rk29/src/touch.rs`.
 

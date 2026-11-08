@@ -66,7 +66,7 @@ Unknown `0x00`.
 The device id **`0xDA`** — the id of the Micron family the teardown read off
 the package (`29F32G08CBACA`, `MT29F32G08ABADBWPR`) — appears in a
 *runtime-detected* entry, which agrees with the loader's live report of the
-fitted chip (4 KB pages, 1 MiB blocks, 24-bit ECC).
+fitted chip (4 KB pages, 1 MiB blocks, 24-bit ECC — *corrected 2026-11-08: the running kernel's own print says `EccBits = 18`, `E-187`*).
 
 The tables are reproduced by
 `tools/kernel-recover/recover_factory_kernel.py` (it writes
@@ -106,7 +106,7 @@ is what the fitted x8 part needs.
   are evidence about the *loader*, not about the *board*.
 * **Live geometry — `VERIFIED` (2026-11-04), not `UNKNOWN`.** The loader's own
   report (`rkflashtool n`) gives: Flash ID `2c 68 04 4a a9` (Micron),
-  **4096 MB**, **page size 4 KB, block size 1024 KB, 24-bit ECC**, access time
+  **4096 MB**, **page size 4 KB, block size 1024 KB, 24-bit ECC** (*corrected 2026-11-08 to **18-bit** by the running kernel, `E-187`*), access time
   30 (`E-146`). The partition layout in force is `E-147`.
 
 ## The command set (VERIFIED at the controller level, 2026-11-05)

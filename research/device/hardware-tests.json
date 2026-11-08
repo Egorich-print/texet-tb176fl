@@ -1,144 +1,217 @@
 {
-	"suite": "teXet TB-176FL — hardware tests",
-	"policy": "A hardware test that has not run on the physical device is NOT RUN — HARDWARE REQUIRED. It never claims a result, and a result without an evidence ID is not a result. The twelve categories are the ones mission §20.5 names.",
-	"status_vocabulary": [
-		"NOT RUN — HARDWARE REQUIRED",
-		"PASS",
-		"FAIL",
-		"PARTIAL"
-	],
-	"tests": [
-		{
-			"id": "H-001",
-			"category": "uart",
-			"title": "the console",
-			"status": "NOT RUN — HARDWARE REQUIRED",
-			"probes": "The console's real parameters, and whether the board's TX/RX/3.3V/GND pads carry a usable console at all.",
-			"how": "Plug a 3.3 V USB-TTL adapter into the console pads (E-091). 115200 8N1, no flow control. Capture the whole boot: the kernel's banner, the ATAG block (which carries the DRAM size and the kernel load address), and dmesg.",
-			"settles": ["Q-001", "Q-002"],
-			"related_evidence": ["E-091"],
-			"evidence": []
-		},
-		{
-			"id": "H-002",
-			"category": "timer",
-			"title": "the clocks",
-			"status": "NOT RUN — HARDWARE REQUIRED",
-			"probes": "The real clock frequencies: the CPU, the bus and the peripheral clocks. Everything timed on the device depends on them.",
-			"how": "Read /sys/devices/system/clocks and /proc/cpuinfo on the device; time a known interval (a sleep of a known length, a busy loop) against the monotonic clock. Compare with the RK2906 TRM.",
-			"settles": [],
-			"related_evidence": [],
-			"evidence": []
-		},
-		{
-			"id": "H-003",
-			"category": "ram",
-			"title": "the memory map",
-			"status": "NOT RUN — HARDWARE REQUIRED",
-			"probes": "The DRAM's real size and base, and the peripheral base addresses as the running kernel sees them.",
-			"how": "/proc/iomem on the device, cross-checked against the ATAG's memory node and the part number (E-092). The RK2918-tree map (E-048) is RK2918-flavoured and must be re-derived for RK2906.",
-			"settles": ["Q-002"],
-			"related_evidence": ["E-029b", "E-092", "E-048", "E-002b"],
-			"evidence": []
-		},
-		{
-			"id": "H-004",
-			"category": "storage",
-			"title": "the NAND",
-			"status": "NOT RUN — HARDWARE REQUIRED",
-			"probes": "The NAND's geometry (page size, OOB size, block count), the MTD partition layout actually in force, and which partition the recovery image lives in.",
-			"how": "/proc/mtd and dmesg over the console. READ ONLY — no writes to the flash. The size is already known (4 GB, E-008b); the geometry and the layout are not.",
-			"settles": ["Q-001"],
-			"related_evidence": ["E-008b"],
-			"evidence": []
-		},
-		{
-			"id": "H-005",
-			"category": "wifi",
-			"title": "the radio",
-			"status": "NOT RUN — HARDWARE REQUIRED",
-			"probes": "Whether the RTL8188EUS enumerates, associates, and what the radio's regulatory domain and driver are.",
-			"how": "The module is on the board (E-045, verified by marking). Insert the card, bring up wlan0, and read the driver's logs. The router never answers this book's DHCP requests, so association must be proven with a captured beacon and an AP that answers — not assumed.",
-			"settles": [],
-			"related_evidence": ["E-045"],
-			"evidence": []
-		},
-		{
-			"id": "H-006",
-			"category": "touch",
-			"title": "the digitiser",
-			"status": "NOT RUN — HARDWARE REQUIRED",
-			"probes": "The touch controller's real part number, its resolution, and its report rate.",
-			"how": "Read the input driver on the device (/proc/bus/input/devices) and the controller's own id; the flex's marking is illegible (E-094).",
-			"settles": ["Q-006"],
-			"related_evidence": ["E-094", "E-046"],
-			"evidence": []
-		},
-		{
-			"id": "H-007",
-			"category": "display",
-			"title": "the panel",
-			"status": "NOT RUN — HARDWARE REQUIRED",
-			"probes": "The panel's part number, the controller's type, its register map, and the refresh modes and timings it really implements.",
-			"how": "The E-Ink controller is on the panel module, not on the main board (E-095), so the module has to be opened; or the EPDC driver carved out of the device's /system; or SPI/I2C traffic captured while the panel updates. The timings need a logic analyser on the control lines.",
-			"settles": ["Q-003", "Q-004"],
-			"related_evidence": ["E-095", "E-141", "E-142"],
-			"evidence": []
-		},
-		{
-			"id": "H-008",
-			"category": "frontlight",
-			"title": "the frontlight",
-			"status": "NOT RUN — HARDWARE REQUIRED",
-			"probes": "The frontlight's PWM channel, its brightness levels and its wiring.",
-			"how": "Read the sysfs backlight driver on the device, then step the brightness in small increments and observe — never drive it directly.",
-			"settles": ["Q-005"],
-			"related_evidence": [],
-			"evidence": []
-		},
-		{
-			"id": "H-009",
-			"category": "vpu",
-			"title": "the video engine",
-			"status": "NOT RUN — HARDWARE REQUIRED",
-			"probes": "Which codec the VPU actually decodes, and whether the Vivante GC800's video path is usable for H.264.",
-			"how": "The VPU's register block and its interrupt behaviour, read from the running device; then a decode of a known stream with the driver, timed.",
-			"settles": [],
-			"related_evidence": ["E-002b"],
-			"evidence": []
-		},
-		{
-			"id": "H-010",
-			"category": "suspend-resume",
-			"title": "sleep and wake",
-			"status": "NOT RUN — HARDWARE REQUIRED",
-			"probes": "Whether the board suspends at all, what state it resumes in, and whether the E-Ink panel survives a suspend.",
-			"how": "Read the suspend paths in /sys/power and the driver's logs; suspend with the panel idle; time the resume. The E-Ink safe state (mission §19.2) is the thing that must hold across it.",
-			"settles": [],
-			"related_evidence": [],
-			"evidence": []
-		},
-		{
-			"id": "H-011",
-			"category": "battery",
-			"title": "the power",
-			"status": "NOT RUN — HARDWARE REQUIRED",
-			"probes": "The battery's real capacity, the charger's behaviour, and the power rails' voltages.",
-			"how": "Read /sys/class/power_supply on the device. The TPS65185 E-Ink power IC is on the board (E-047); the rails themselves need a meter.",
-			"settles": ["Q-007"],
-			"related_evidence": ["E-047"],
-			"evidence": []
-		},
-		{
-			"id": "H-012",
-			"category": "usb-fel",
-			"title": "the loader",
-			"status": "NOT RUN — HARDWARE REQUIRED",
-			"probes": "Whether the Rockchip loader accepts this board and what it can read from the flash.",
-			"how": "HOLD the 'enter main menu' key and plug USB directly into the Mac (no hub) to reach the maskrom/loader (VID 0x2207); then rkdeveloptool/rkflashtool in read-only mode — 'v' (version), 'n' (NAND info), 'p' (partition), 'r' (read). NEVER 'w' (write), 'e' (erase), 'P' (partition write) or 'M'/'B' (upgrade/boot). See docs/flashing/IRREVERSIBLE-FAILURES.md.",
-			"settles": ["Q-001"],
-			"related_evidence": [],
-			"evidence": []
-		}
-	]
+  "suite": "teXet TB-176FL — hardware tests",
+  "policy": "A hardware test that has not run on the physical device is NOT RUN — HARDWARE REQUIRED. It never claims a result, and a result without an evidence ID is not a result. The twelve categories are the ones mission §20.5 names.",
+  "status_vocabulary": [
+    "NOT RUN — HARDWARE REQUIRED",
+    "PASS",
+    "FAIL",
+    "PARTIAL"
+  ],
+  "tests": [
+    {
+      "id": "H-001",
+      "category": "uart",
+      "title": "the console",
+      "status": "PASS",
+      "probes": "The console's real parameters, and whether the board's TX/RX/3.3V/GND pads carry a usable console at all.",
+      "how": "Plug a 3.3 V USB-TTL adapter into the console pads (E-091). 115200 8N1, no flow control. Capture the whole boot: the kernel's banner, the ATAG block (which carries the DRAM size and the kernel load address), and dmesg.",
+      "settles": [
+        "Q-001",
+        "Q-002"
+      ],
+      "related_evidence": [
+        "E-091"
+      ],
+      "evidence": [
+        "E-178",
+        "E-179",
+        "E-180"
+      ],
+      "result": "PASSED 2026-11-08. The console pads carry a working console: a WCH CH341A on /dev/cu.wchusbserial10 at 115200 8N1 captured the whole boot, and the console is a ROOT SHELL (a single CR returns '# ', `id` returns uid=0(root)). The two UART writers (earlycon0 + ttyS1) duplicate every printk, so captures must be de-shuffled first."
+    },
+    {
+      "id": "H-002",
+      "category": "timer",
+      "title": "the clocks",
+      "status": "NOT RUN — HARDWARE REQUIRED",
+      "probes": "The real clock frequencies: the CPU, the bus and the peripheral clocks. Everything timed on the device depends on them.",
+      "how": "Read /sys/devices/system/clocks and /proc/cpuinfo on the device; time a known interval (a sleep of a known length, a busy loop) against the monotonic clock. Compare with the RK2906 TRM.",
+      "settles": [],
+      "related_evidence": [],
+      "evidence": []
+    },
+    {
+      "id": "H-003",
+      "category": "ram",
+      "title": "the memory map",
+      "status": "PASS",
+      "probes": "The DRAM's real size and base, and the peripheral base addresses as the running kernel sees them.",
+      "how": "/proc/iomem on the device, cross-checked against the ATAG's memory node and the part number (E-092). The RK2918-tree map (E-048) is RK2918-flavoured and must be re-derived for RK2906.",
+      "settles": [
+        "Q-002"
+      ],
+      "related_evidence": [
+        "E-029b",
+        "E-092",
+        "E-048",
+        "E-002b"
+      ],
+      "evidence": [
+        "E-181",
+        "E-182",
+        "E-183"
+      ],
+      "result": "PASSED 2026-11-08. /proc/iomem read live through the root console: every peripheral window, the 190 MiB System RAM (0x60000000-0x6BDFFFFF), ebc buf 0x6BE00000, win1 buf 0x6BF00000, gpu_mem 0x70000000. /proc/cpuinfo gives CPU part 0xc08 = Cortex-A8 r3p2."
+    },
+    {
+      "id": "H-004",
+      "category": "storage",
+      "title": "the NAND",
+      "status": "PASS",
+      "probes": "The NAND's geometry (page size, OOB size, block count), the MTD partition layout actually in force, and which partition the recovery image lives in.",
+      "how": "/proc/mtd and dmesg over the console. READ ONLY — no writes to the flash. The size is already known (4 GB, E-008b); the geometry and the layout are not.",
+      "settles": [
+        "Q-001"
+      ],
+      "related_evidence": [
+        "E-008b"
+      ],
+      "evidence": [
+        "E-187",
+        "E-188",
+        "E-146"
+      ],
+      "result": "PASSED 2026-11-08. /proc/mtd gives the layout in force (user = 0xA4400000 = 2628 MiB; the ten partitions cover 3800 MiB) and dmesg gives the chip itself (No.1 FLASH INFO:2c 68 4 4a a9, EccBits = 18, ATime 32 ns, FTL INFO:Ve1902, totalLogicBlkRaw 1902, startBlk 156). READ ONLY — nothing was written to the flash."
+    },
+    {
+      "id": "H-005",
+      "category": "wifi",
+      "title": "the radio",
+      "status": "NOT RUN — HARDWARE REQUIRED",
+      "probes": "Whether the RTL8188EUS enumerates, associates, and what the radio's regulatory domain and driver are.",
+      "how": "The module is on the board (E-045, verified by marking). Insert the card, bring up wlan0, and read the driver's logs. The router never answers this book's DHCP requests, so association must be proven with a captured beacon and an AP that answers — not assumed.",
+      "settles": [],
+      "related_evidence": [
+        "E-045"
+      ],
+      "evidence": []
+    },
+    {
+      "id": "H-006",
+      "category": "touch",
+      "title": "the digitiser",
+      "status": "PARTIAL",
+      "probes": "The touch controller's real part number, its resolution, and its report rate.",
+      "how": "Read the input driver on the device (/proc/bus/input/devices) and the controller's own id; the flex's marking is illegible (E-094).",
+      "settles": [
+        "Q-006"
+      ],
+      "related_evidence": [
+        "E-094",
+        "E-046"
+      ],
+      "evidence": [
+        "E-184",
+        "E-185",
+        "E-170"
+      ],
+      "result": "PARTIAL 2026-11-08. The digitiser is a CYTOPS part on i2c-2 at 0x71 (2-0071) and its coordinate space is now measured: ABS_MT_POSITION_X max 800, ABS_MT_POSITION_Y max 600, slot-less protocol A, no ABS_MT_SLOT. Still open: the chip's part number and the report rate."
+    },
+    {
+      "id": "H-007",
+      "category": "display",
+      "title": "the panel",
+      "status": "PARTIAL",
+      "probes": "The panel's part number, the controller's type, its register map, and the refresh modes and timings it really implements.",
+      "how": "The E-Ink controller is on the panel module, not on the main board (E-095), so the module has to be opened; or the EPDC driver carved out of the device's /system; or SPI/I2C traffic captured while the panel updates. The timings need a logic analyser on the control lines.",
+      "settles": [
+        "Q-003",
+        "Q-004"
+      ],
+      "related_evidence": [
+        "E-095",
+        "E-141",
+        "E-142"
+      ],
+      "evidence": [
+        "E-172",
+        "E-189",
+        "E-190",
+        "E-191"
+      ],
+      "result": "PARTIAL 2026-11-08. The controller is the board's own EBC (0x10114000, IRQ 47) on an SMC bus; the HAL is live (/dev/ebc, ebc_dbg printk mask, repaint ioctl 0x7000, 51-frame 'lut mode' updates, display buffer at 0x6B000000); the waveform container format is decoded at instruction level; and the LUT is parsed from RAM at 0x6BE00000 (the loader's wav_addr), so the panel module is NOT needed for the waveform. Still open: the panel's part number, the refresh-mode timings, and where the loader fetched the waveform from."
+    },
+    {
+      "id": "H-008",
+      "category": "frontlight",
+      "title": "the frontlight",
+      "status": "PARTIAL",
+      "probes": "The frontlight's PWM channel, its brightness levels and its wiring.",
+      "how": "Read the sysfs backlight driver on the device, then step the brightness in small increments and observe — never drive it directly.",
+      "settles": [
+        "Q-005"
+      ],
+      "related_evidence": [],
+      "evidence": [
+        "E-192",
+        "E-175"
+      ],
+      "result": "PARTIAL 2026-11-08. The sysfs backlight reads max_brightness 255, brightness 130, actual_brightness 129, and the driver shares GPIO 186 (RK29_PIN5_PD2) with the panel power line. Still open: the PWM channel's live configuration and the brightness curve."
+    },
+    {
+      "id": "H-009",
+      "category": "vpu",
+      "title": "the video engine",
+      "status": "NOT RUN — HARDWARE REQUIRED",
+      "probes": "Which codec the VPU actually decodes, and whether the Vivante GC800's video path is usable for H.264.",
+      "how": "The VPU's register block and its interrupt behaviour, read from the running device; then a decode of a known stream with the driver, timed.",
+      "settles": [],
+      "related_evidence": [
+        "E-002b"
+      ],
+      "evidence": []
+    },
+    {
+      "id": "H-010",
+      "category": "suspend-resume",
+      "title": "sleep and wake",
+      "status": "NOT RUN — HARDWARE REQUIRED",
+      "probes": "Whether the board suspends at all, what state it resumes in, and whether the E-Ink panel survives a suspend.",
+      "how": "Read the suspend paths in /sys/power and the driver's logs; suspend with the panel idle; time the resume. The E-Ink safe state (mission §19.2) is the thing that must hold across it.",
+      "settles": [],
+      "related_evidence": [],
+      "evidence": []
+    },
+    {
+      "id": "H-011",
+      "category": "battery",
+      "title": "the power",
+      "status": "PARTIAL",
+      "probes": "The battery's real capacity, the charger's behaviour, and the power rails' voltages.",
+      "how": "Read /sys/class/power_supply on the device. The TPS65185 E-Ink power IC is on the board (E-047); the rails themselves need a meter.",
+      "settles": [
+        "Q-007"
+      ],
+      "related_evidence": [
+        "E-047"
+      ],
+      "evidence": [
+        "E-192"
+      ],
+      "result": "PARTIAL 2026-11-08. /sys/class/power_supply reads 4171 mV, 94 %, Li-ion, STATUS=Charging, design 4200/3550 mV; the kernel confirms isConnectedUsb==1 and refuses full suspend while USB is connected. Still open: the capacity in mAh and the charger curve at the cell level."
+    },
+    {
+      "id": "H-012",
+      "category": "usb-fel",
+      "title": "the loader",
+      "status": "NOT RUN — HARDWARE REQUIRED",
+      "probes": "Whether the Rockchip loader accepts this board and what it can read from the flash.",
+      "how": "HOLD the 'enter main menu' key and plug USB directly into the Mac (no hub) to reach the maskrom/loader (VID 0x2207); then rkdeveloptool/rkflashtool in read-only mode — 'v' (version), 'n' (NAND info), 'p' (partition), 'r' (read). NEVER 'w' (write), 'e' (erase), 'P' (partition write) or 'M'/'B' (upgrade/boot). See docs/flashing/IRREVERSIBLE-FAILURES.md.",
+      "settles": [
+        "Q-001"
+      ],
+      "related_evidence": [],
+      "evidence": []
+    }
+  ]
 }

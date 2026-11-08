@@ -92,7 +92,7 @@ and **no** other: there is no `ft5x`, `cst`, `sitronix`, `goodix`, `ilitek`,
 matches nothing; the `ctp_` hits are netfilter's `nf_conntrack_sctp_*`).
 
 So the touch controller is a **Cypress / Infineon InTouch (CYTOPS)**
-controller, on **I2C bus 1 at address `0x71`**.
+controller, on **`i2c-2` at address `0x71`** — *corrected 2026-11-08: the live `/sys/bus/i2c/devices` lists the touch as `2-0071`; the static table's "bus" column is the **registration order**, not the kernel's `i2c-N` (`E-184`)*.
 
 Its *part number* is still open, and the reason is worth stating: the
 CYTOPS driver reads the chip's identity from the controller at probe time

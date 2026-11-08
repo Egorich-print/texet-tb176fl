@@ -507,9 +507,9 @@ SDMMC1 write protect GPIO1_C[1] (shared with uart0_rts_n)
 
 ```
 TPS65185 at I2C bus 2, address 0x68   (E-Ink rails, papyrus driver)
-ACT8931 at I2C bus 1, address 0x5B   (main PMIC / charger)
-HYM8563 at I2C bus 1, address 0x51   (RTC)
-CYTTSP/Infineon InTouch at I2C bus 1, address 0x71   (touch)
+ACT8931 at I2C bus 3, address 0x5B   (main PMIC / charger)
+HYM8563 at I2C bus 0, address 0x51   (RTC)
+CYTTSP/Infineon InTouch at I2C bus 2, address 0x71   (touch)
 ```
 
 The VCOM voltage on this board is handled through the OEM's `encrypt` device

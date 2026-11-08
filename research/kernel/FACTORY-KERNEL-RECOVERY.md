@@ -170,7 +170,7 @@ The table also carries the device id **`0xDA`** — the id of the Micron part
 family the teardown read off the package (`29F32G08CBACA`, `E-096b`) — in the
 entry labelled `NAND 256MiB 3,3V 8-bit`, which is one of the
 **runtime-detected** ones. The *fitted* chip's live geometry is already
-settled by the loader's own report (4 KB pages, 1 MiB blocks, 24-bit ECC,
+settled by the loader's own report (4 KB pages, 1 MiB blocks, 24-bit ECC — *corrected 2026-11-08 to **18-bit** by the running kernel's own print, `E-187`*,
 `E-146`), and the table agrees: a part in that group is detected, not assumed.
 
 ### 4.4 What is still open about the NAND

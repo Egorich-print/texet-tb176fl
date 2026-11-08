@@ -78,10 +78,17 @@ impl Default for Options {
 fn parse_args() -> Result<Options, String> {
     let mut o = Options::default();
     let mut args = std::env::args().skip(1);
-    let Some(path) = args.next() else {
+    // `--help` has to be recognised *before* the positional file name: the
+    // usage is `tb176fl-sim <file> [options]`, so a bare `tb176fl-sim --help`
+    // used to be swallowed as the file path and die with "cannot read --help".
+    let Some(first) = args.next() else {
         return Err("missing <file>".into());
     };
-    o.path = path;
+    if first == "-h" || first == "--help" {
+        print_usage();
+        std::process::exit(0);
+    }
+    o.path = first;
     while let Some(a) = args.next() {
         match a.as_str() {
             "--format" => {
@@ -133,19 +140,24 @@ fn parse_args() -> Result<Options, String> {
                 };
             }
             "-h" | "--help" => {
-                println!(
-                    "tb176fl-sim <file> [--format txt|md|json|csv|epub|fb2|docx|png] \
-                     [--page N] [--pgm out.pgm] [--ascii] [--size NAME] [--width W] \
-                     [--height H] [--intent fast|interactive|quality|full] [--temp C] \
-                     [--search TEXT]\n\n     The format is taken from the file's extension when \
-                     --format is not given."
-                );
+                print_usage();
                 std::process::exit(0);
             }
             other => return Err(format!("unknown argument: {other}")),
         }
     }
     Ok(o)
+}
+
+/// The one-line usage the CLI prints for `-h` / `--help`.
+fn print_usage() {
+    println!(
+        "tb176fl-sim <file> [--format txt|md|json|csv|epub|fb2|docx|png] \
+         [--page N] [--pgm out.pgm] [--ascii] [--size NAME] [--width W] \
+         [--height H] [--intent fast|interactive|quality|full] [--temp C] \
+         [--search TEXT]\n\n     The format is taken from the file's extension when \
+         --format is not given."
+    );
 }
 
 /// Detects the format from the file extension when it was not given.
