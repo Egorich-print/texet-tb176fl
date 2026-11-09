@@ -108,10 +108,14 @@ shasum -a 256 kernel-part.bin
 rkflashtool w kernel < our-kernel-image.bin
 ```
 
-* The payload must be in the **container format the loader expects** — that
-  format is still being established (`research/boot/flash-path/`); the
-  factory image's own header, its checksums and whether the vendor tool
-  writes the container verbatim are the open questions.
+* The payload must be in the **container format the loader expects** — the
+  device's own `boot` partition holds an `"ANDROID!"` container whose header
+  names `kernel_addr = 0x60408000`, `ramdisk_addr = 0x62000000`,
+  `tags_addr = 0x60088000` and `page_size = 0x4000`, with the **raw ARM
+  kernel** at offset `0x4000` and the gzip/cpio ramdisk at `0x51c000`
+  (`E-228`). `scripts/make-boot-image.py` builds such a container from this
+  project's flat board image and can print any container's header
+  (`--verify`); it only writes a file on the host.
 * `w` stops at end-of-file, so a short image leaves the tail of the
   partition as it was.
 * The tool **never checks the device's status byte** (`E-226`): "… Done!"
