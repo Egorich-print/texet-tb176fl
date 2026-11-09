@@ -445,6 +445,11 @@ pub fn parse_inline(text: &str) -> Vec<Span> {
     let mut pending = String::new();
     let chars: Vec<char> = text.chars().collect();
     let mut i = 0usize;
+    // The two delimiters the link syntax needs. Each one remembers where it
+    // was last looked for, so a run of unmatched brackets costs one scan
+    // rather than one per bracket.
+    let mut close_bracket = CloseFinder::new(']');
+    let mut close_paren = CloseFinder::new(')');
 
     macro_rules! flush_plain {
         () => {
@@ -527,10 +532,10 @@ pub fn parse_inline(text: &str) -> Vec<Span> {
         }
         // [text](href)
         if chars[i] == '['
-            && let Some(close) = find_char(&chars, i + 1, ']')
+            && let Some(close) = close_bracket.find(&chars, i + 1)
             && close + 1 < chars.len()
             && chars[close + 1] == '('
-            && let Some(paren) = find_char(&chars, close + 2, ')')
+            && let Some(paren) = close_paren.find(&chars, close + 2)
         {
             let label: String = chars[i + 1..close].iter().collect();
             let href: String = chars[close + 2..paren].iter().collect();
@@ -557,6 +562,60 @@ pub fn parse_inline(text: &str) -> Vec<Span> {
 
 fn find_char(chars: &[char], from: usize, target: char) -> Option<usize> {
     (from..chars.len()).find(|&idx| chars[idx] == target)
+}
+
+/// Finds a closing delimiter without scanning the same ground twice.
+///
+/// Two facts make a repeated forward scan unnecessary, and both are worth
+/// remembering:
+///
+/// * a search that finds **nothing** proves that the delimiter does not occur
+///   after the position the search started at — so every later search would
+///   fail as well;
+/// * a search that finds the delimiter at `k` answers every later search that
+///   starts at or before `k` with the same `k`, because there is nothing
+///   between the earlier start and `k`.
+///
+/// Without that, a run of unmatched brackets costs one forward scan each and
+/// the parse becomes **quadratic**: 16 KiB of `[` took a second on the host,
+/// and the reader has a Cortex-A8.
+///
+/// The delimiter is part of the finder, so a finder can never be reused for a
+/// different one — that would make its memory answer the wrong question.
+struct CloseFinder {
+    target: char,
+    /// The position the last search started at, and what it found there.
+    last: Option<(usize, Option<usize>)>,
+}
+
+impl CloseFinder {
+    fn new(target: char) -> Self {
+        Self { target, last: None }
+    }
+
+    /// The next `target` at or after `from`, if there is one.
+    fn find(&mut self, chars: &[char], from: usize) -> Option<usize> {
+        if let Some((searched_from, found)) = self.last
+            && from >= searched_from
+        {
+            return match found {
+                // The same delimiter is still ahead of us.
+                Some(k) if k >= from => Some(k),
+                // There is none after `searched_from`, so there is none
+                // after `from` either.
+                None => None,
+                // The delimiter is behind us; look again from here.
+                Some(_) => self.scan(chars, from),
+            };
+        }
+        self.scan(chars, from)
+    }
+
+    fn scan(&mut self, chars: &[char], from: usize) -> Option<usize> {
+        let found = (from..chars.len()).find(|&idx| chars[idx] == self.target);
+        self.last = Some((from, found));
+        found
+    }
 }
 
 fn find_seq(chars: &[char], from: usize, seq: &str) -> Option<usize> {

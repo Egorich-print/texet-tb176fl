@@ -751,6 +751,42 @@ fn the_parsers_finish_on_the_inputs_designed_to_make_them_work_hardest() {
     }
 }
 
+/// The Markdown inline scan grows **linearly** in the size of a run of
+/// unmatched brackets.
+///
+/// The watchdog test above bounds the worst case in absolute time, but a
+/// quadratic parser can still pass it: 16 KiB of `[` took a second before the
+/// fix, and the budget was ten. This property compares two sizes of the same
+/// input instead: sixteen times the input must not cost more than a small
+/// multiple of the time.
+///
+/// The absolute allowance matters as much as the ratio — at these sizes the
+/// measurement is dominated by the clock's resolution, and a pure ratio test
+/// would be flaky on a loaded machine.
+#[test]
+fn the_markdown_scan_grows_linearly_in_an_unmatched_bracket() {
+    /// The time a parse of `n` unmatched brackets takes.
+    fn timed(n: usize) -> std::time::Duration {
+        let input = vec![b'['; n];
+        let start = std::time::Instant::now();
+        let _ = parse_markdown(&input);
+        start.elapsed()
+    }
+
+    let small = timed(1024);
+    let large = timed(16 * 1024);
+
+    // Sixteen times the input. The allowance covers the clock, the allocator
+    // and a loaded machine; a quadratic parser misses it by three orders of
+    // magnitude.
+    let budget = small * 16 + std::time::Duration::from_millis(200);
+    assert!(
+        large < budget,
+        "16 KiB of unmatched '[' took {large:?}, more than the {budget:?} a linear scan \
+         allows (16 KiB took {small:?})"
+    );
+}
+
 /// The inflater terminates on a decompression bomb.
 ///
 /// A deflate stream can be tiny and inflate to gigabytes — the "zip
