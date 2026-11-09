@@ -53,9 +53,10 @@
 //!   the `ATAG_MEM` body (`start`, `length`) — the layout is the loader's
 //!   own, read off its binary (`E-224`).
 //! * **Not settled** — whether this loader ever puts an `ATAG_MEM` in the
-//!   list at all: the writer that was read builds **only** `ATAG_CORE` and
-//!   the `ATAG_NONE` terminator (`E-224`), so the RAM size may still have to
-//!   come from the window the kernel was compiled for.
+//!   list at all: the writer that was read builds `ATAG_CORE`,
+//!   `ATAG_CMDLINE` and the `ATAG_NONE` terminator, and **no `ATAG_MEM`**
+//!   (`E-224`, `E-227`), so the RAM size may still have to come from the
+//!   window the kernel was compiled for.
 
 use core::fmt::Write;
 
@@ -305,6 +306,30 @@ impl<'a> BootInfo<'a> {
             },
         }
     }
+}
+
+/// The address of the ATAG block the loader handed over in `r2`, if the
+/// kernel may read there.
+///
+/// The loader's flash path puts the **parameter block's** `ATAG:` value into
+/// `r2` and uses it verbatim (`E-227`) — the register, not a constant
+/// compiled into this kernel, is where the truth is. But `r2` is a register:
+/// it can hold anything, and reading an arbitrary address on bare metal is a
+/// data abort. So the address is accepted only when it is **inside the RAM
+/// the kernel may touch** and **aligned** the way a tag list must be.
+///
+/// # Arguments
+///
+/// * `r2` — the value the loader handed over.
+/// * `ram_base`, `ram_end` — the RAM window the kernel may read in.
+pub fn handover_atag_address(r2: u32, ram_base: u32, ram_end: u32) -> Option<u32> {
+    if r2 == 0 || !r2.is_multiple_of(TAG_ALIGNMENT as u32) {
+        return None;
+    }
+    if r2 < ram_base || r2 >= ram_end {
+        return None;
+    }
+    Some(r2)
 }
 
 /// Parses an ATAG list.
@@ -734,5 +759,27 @@ mod tests {
             out.contains("source=fallback reason=malformed:tag-size"),
             "{out}"
         );
+    }
+
+    /// The address the loader hands over in `r2` is accepted only when it is
+    /// a plausible RAM address: aligned, non-zero, inside the window the
+    /// kernel may read. Anything else is refused, and the kernel falls back
+    /// to the address it was compiled for.
+    #[test]
+    fn the_handover_address_is_only_taken_when_it_is_readable() {
+        let ram_base = 0x6000_0000u32;
+        let ram_end = 0x6BE0_0000u32;
+
+        // The device's own value: the parameter block names 0x60000800.
+        assert_eq!(
+            handover_atag_address(0x6000_0800, ram_base, ram_end),
+            Some(0x6000_0800)
+        );
+
+        // Zero, an unaligned address, and one outside the RAM: refused.
+        assert_eq!(handover_atag_address(0, ram_base, ram_end), None);
+        assert_eq!(handover_atag_address(0x6000_0802, ram_base, ram_end), None);
+        assert_eq!(handover_atag_address(0x5FFF_FFFF, ram_base, ram_end), None);
+        assert_eq!(handover_atag_address(0x6BE0_0000, ram_base, ram_end), None);
     }
 }

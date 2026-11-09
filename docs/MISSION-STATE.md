@@ -1526,3 +1526,87 @@ registers.
 `KERNEL_IMG = 0x60408000` — the same address — but it loads the factory
 kernel from NAND over it first. Whether a RAM-resident image can survive
 that is `UNKNOWN`, and it is the next question, not a solved one.
+
+---
+
+## 21. The console speaks — and the flash path is the live route (2026-11-09, later)
+
+Three things settled in one afternoon, and together they replace the dead
+RAM-boot route with a working one.
+
+### 21.1 The console capture works on the real adapter (`E-225`)
+
+The zero-byte capture of §20 was the loader staying in control, not a broken
+tool. A power cycle with `scripts/uart-capture.py` recording
+`/dev/cu.wchusbserial10` produced **21 331 raw bytes** — the whole chain —
+stored as `research/boot/live/factory-boot-20261109.txt`:
+
+```text
+Loader DDR Init Version 2.06
+DDR3 / bus width=16 col=10 bank=8 row=14 CS=1 / size=256MB
+unsigned!
+SecureBoot En = 0
+Boot ver: 2013-03-08#2.37
+wav_addr = 6be00000
+OtpBlk 7fe 7ff
+wav = 9714
+start_linux=====159310
+ 837315 Starting kernel...@0x60408000
+[    0.000000] Linux version 2.6.32.27 (songhongyang@xrz123-OptiPlex-780) ...
+[    0.000000] Machine: RK29board
+```
+
+* the loader prints on **ttyS1** — the port `console=ttyS1,115200n8n` names
+  and the port whose register map was read out of the loader's code (`E-223`).
+  `docs/development/HARDWARE-BRINGUP.md` called those pads unproven; that is
+  now retired;
+* **`SecureBoot En = 0` and `unsigned!`** — the chain carries **no signature**.
+  Whatever the loader checks is structural at most;
+* the flash path is the loader's ordinary life: it stages the waveform at
+  `wav_addr` and jumps to `0x60408000` — **the only way into a kernel on this
+  board, and it goes through NAND**.
+
+### 21.2 The tool speaks sectors, and it knows the partition names (`E-226`)
+
+`RKFT_BLOCKSIZE` is `0x4000` and `RKFT_OFF_INCR` is `BLOCKSIZE >> 9` = **32**,
+so **the flash verbs count 512-byte sectors on both axes**; `r`/`w`/`e` also
+accept a **partition name** and resolve it against the device's own parameter
+block; `w` takes its payload on **stdin**; and the tool **never checks the
+device's status byte** — it prints "… Done!" either way.
+
+Two traps, both paid for on the device: byte offsets make the device clamp to
+sector 0 and repeat the first block (a 4 GiB file of the parameter block, now
+deleted), and killing a read mid-transfer **wedges the loader** — the only
+recovery is a power cycle (`E-206`).
+
+### 21.3 What the device's own flash holds
+
+The flash was already dumped on 2026-11-04 (`research/device/rkflashtool/`),
+and the dumps answer the question the RAM boot could not:
+
+| partition | content |
+|---|---|
+| `boot` (16 MiB) | **an Android boot image**: `"ANDROID!"` header, `kernel_size=0x517828`, **`kernel_addr=0x60408000`**, `ramdisk_size=0xa35c0`, **`ramdisk_addr=0x62000000`**, `tags_addr=0x60088000`, `page_size=0x4000`; the **raw ARM kernel** sits at offset `0x4000`, the **gzip→cpio ramdisk** at `0x51c000` |
+| `recovery` (16 MiB) | the same `"ANDROID!"` header |
+| `kernel` (8 MiB) | **no image at all** — four 8 KiB blocks with data (at `0x0`, `0x200000`, `0x400000`, `0x600000`), each the same table of u32 `0,1,2,…,2047`; the rest is `0xFF` |
+
+**⇒ the route is concrete:** put an `"ANDROID!"` container carrying *our*
+kernel at `kernel_addr = 0x60408000` into the partition the loader reads, and
+the board boots our firmware through the loader's own flash path. Our image
+is already linked for that address and already carries its vector table
+(`firmware/kernel/linker/board.ld`).
+
+**What still has to be settled before a single byte is written** — the loader's
+own code decides it, and two agents are on it:
+* **which partition the loader opens** (`boot`, `recovery` or the `kernel`
+  partition's index table) and in what order;
+* **what it validates** — sizes against the partition, a checksum, a page
+  alignment rule — and what it does with `second_addr` and `tags_addr`;
+* **the handover** (`r0`/`r1`/`r2`) the flash path delivers, and the ATAG
+  list it builds.
+
+The procedure — backup, write, verify, restore — is written down in
+`docs/flashing/RECOVERY-PLAN.md`; `scripts/nand-partition-backup.py` takes the
+backup. **A flash write is a destructive operation and needs the owner's
+explicit approval; the project's rules forbid it by default.**
+

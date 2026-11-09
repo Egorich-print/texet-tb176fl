@@ -118,12 +118,31 @@ unsafe fn read_window_container() -> Option<Vec<u8>> {
 /// clear of the EBC window's stand-in (`0x0400_0000`) and of the container
 /// the smoke test preloads there. The code path is the same; only the
 /// address differs.
+///
+/// **This address is the fallback, not the authority.** The loader hands the
+/// ATAG address over in `r2` — the parameter block's own `ATAG:` value, used
+/// verbatim (`E-227`) — and the kernel prefers that whenever it is a
+/// plausible RAM address (see [`bootinfo::handover_atag_address`]).
 #[cfg(all(feature = "atag-block", feature = "qemu"))]
 const ATAG_BLOCK_BASE: usize = 0x0408_0000;
 #[cfg(all(feature = "atag-block", not(feature = "qemu")))]
 const ATAG_BLOCK_BASE: usize = 0x6000_0800;
 
-/// Reads the ATAG block the bootloader left at [`ATAG_BLOCK_BASE`].
+/// The RAM window the kernel may read an ATAG block in.
+///
+/// **On the board**: the board's System RAM, `0x6000_0000 .. 0x6BE0_0000`
+/// — the top is where the EBC waveform window begins (`E-181`, `E-182`).
+/// **In the QEMU model**: the model's own 128 MiB.
+#[cfg(all(feature = "atag-block", feature = "qemu"))]
+const ATAG_RAM_BASE: u32 = 0x0000_0000;
+#[cfg(all(feature = "atag-block", feature = "qemu"))]
+const ATAG_RAM_END: u32 = 0x0800_0000;
+#[cfg(all(feature = "atag-block", not(feature = "qemu")))]
+const ATAG_RAM_BASE: u32 = 0x6000_0000;
+#[cfg(all(feature = "atag-block", not(feature = "qemu")))]
+const ATAG_RAM_END: u32 = 0x6BE0_0000;
+
+/// Reads the ATAG block the bootloader left at `base`.
 ///
 /// The block states no length of its own — it is a list, terminated by
 /// `ATAG_NONE` — so the kernel reads a **fixed window** and lets the parser
@@ -134,16 +153,49 @@ const ATAG_BLOCK_BASE: usize = 0x6000_0800;
 /// The caller must be running where the window **is**: on the board, where
 /// the loader has initialised the DDR and built the block, or in the QEMU
 /// model, where the window is inside the model's RAM. The read is bounded by
-/// [`bootinfo::ATAG_BLOCK_MAX`] and the address is the board's own
-/// (`E-022`), so it stays inside the DDR the loader has set up. On the host
-/// this would read unmapped memory — which is why the call lives in the
-/// binary, not in the library.
+/// [`bootinfo::ATAG_BLOCK_MAX`] and the address is one this kernel may read
+/// (the handover's, or the compiled-in one), so it stays inside the DDR the
+/// loader has set up. On the host this would read unmapped memory — which is
+/// why the call lives in the binary, not in the library.
 #[cfg(feature = "atag-block")]
-unsafe fn read_atag_block() -> Vec<u8> {
-    let base = ATAG_BLOCK_BASE as *const u8;
+unsafe fn read_atag_block(base: usize) -> Vec<u8> {
     let mut bytes = Vec::with_capacity(bootinfo::ATAG_BLOCK_MAX);
-    bytes.extend_from_slice(unsafe { core::slice::from_raw_parts(base, bootinfo::ATAG_BLOCK_MAX) });
+    bytes.extend_from_slice(unsafe {
+        core::slice::from_raw_parts(base as *const u8, bootinfo::ATAG_BLOCK_MAX)
+    });
     bytes
+}
+
+/// Reads the ATAG block and turns it into boot information.
+///
+/// The loader's flash path hands the address over in `r2` (`E-227`); that
+/// address wins when it is readable **and** the block there really is a tag
+/// list. Otherwise the compiled-in address is used — the compiled-in address
+/// is what the device's own parameter block names, so on this board the two
+/// are the same value and the fallback is never a downgrade.
+///
+/// The block is kept next to the information because [`bootinfo::BootInfo`]
+/// borrows it: it keeps the command line, and the block has to outlive it.
+/// That is why this cannot be a function returning both — the information
+/// would borrow a buffer the function had to give away.
+#[cfg(feature = "atag-block")]
+fn read_boot_info(r2: u32, block: &mut Vec<u8>) -> bootinfo::BootInfo<'_> {
+    let handover = bootinfo::handover_atag_address(r2, ATAG_RAM_BASE, ATAG_RAM_END);
+    if let Some(address) = handover
+        && address as usize != ATAG_BLOCK_BASE
+    {
+        let candidate = unsafe { read_atag_block(address as usize) };
+        // A block that parses and is not empty is a list; anything else
+        // at that address is not, and the compiled-in address is tried.
+        if let Ok(list) = bootinfo::parse_atags(&candidate)
+            && !list.is_empty()
+        {
+            *block = candidate;
+            return bootinfo::BootInfo::from_block(address, block.as_slice());
+        }
+    }
+    *block = unsafe { read_atag_block(ATAG_BLOCK_BASE) };
+    bootinfo::BootInfo::from_block(ATAG_BLOCK_BASE as u32, block.as_slice())
 }
 
 // --- Linker-provided symbols ------------------------------------------------
@@ -392,9 +444,9 @@ pub extern "C" fn rust_boot_main(r0: u32, r1: u32, r2: u32) -> ! {
     // hang the boot.
     {
         #[cfg(feature = "atag-block")]
-        let block = unsafe { read_atag_block() };
+        let mut block = Vec::new();
         #[cfg(feature = "atag-block")]
-        let info = bootinfo::BootInfo::from_block(ATAG_BLOCK_BASE as u32, &block);
+        let info = read_boot_info(r2, &mut block);
         // Without the feature the block is not read at all: the address is
         // the board's, and nothing on the model is there.
         #[cfg(not(feature = "atag-block"))]

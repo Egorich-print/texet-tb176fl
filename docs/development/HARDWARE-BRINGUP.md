@@ -265,9 +265,9 @@ product `teXet` — so `rkflashtool v` answers `cannot open device` even while
 
 | route | works on this book? | why |
 |---|---|---|
-| `rkflashtool v` / `n` / `p` / `r` | **no** | the book never presents VID 0x2207 |
+| `rkflashtool v` / `n` / `p` / `r` | **yes, in LOADER mode** | the Rockchip LOADER interface (VID `0x2207`) is what `rkflashtool` talks to; it is *not* the same thing as the Android/recovery gadget below |
 | `adb shell` in recovery | **yes** | the recovery adbd is a full userspace |
-| USB-serial console pads | unproven | see below |
+| USB-serial console pads | **yes — VERIFIED 2026-11-09** | the live factory boot log (`research/boot/live/factory-boot-20261109.txt`), `E-225` |
 
 To use `rkflashtool` one would have to get the book into true MASKROM (the
 vendor manual's "Erase IDB" step), which is a destructive operation and out of
@@ -293,8 +293,26 @@ scripts/uart-console.sh            # optional: capture the UART pads at 115200
 
 ### UART pads: what is known and what is not
 
+> **2026-11-09 — the pads ARE the console (`E-225`).** The section below is
+> kept as the record of how it looked before the pads were wired to a CH341A
+> and a capture was actually run. A power cycle with
+> `scripts/uart-capture.py` recording `/dev/cu.wchusbserial10` returned
+> **21 331 bytes**: the DDR-init blob, the loader's banner
+> (`wav_addr = 6be00000`, `start_linux=====159310`,
+> `837315 Starting kernel...@0x60408000`), the factory kernel's banner
+> (`Linux version 2.6.32.27`, `Machine: RK29board`) and Android's own
+> `init:` lines. The log is stored as
+> `research/boot/live/factory-boot-20261109.txt`. The loader prints on
+> **ttyS1** — the port `console=ttyS1,115200n8n` names and the port whose
+> register map was read out of the loader's own code (`E-223`). The pads are
+> the console, and the "maybe Bluetooth UART" worry below is retired.
+> The earlier "0 bytes back" runs failed for a mundane reason: nothing was
+> driving the adapter's RX, or the adapter was not attached to the pads at
+> all.
+
 The board carries four gold test pads silkscreened `TX`, `RX`, `3.3V`, `GND`.
 They are the right idea, but **no signal has ever appeared on them**:
+
 
 * 4 power cycles × 7 baud rates (115200/230400/57600/38400/9600/19200/76800),
   with markers and console commands sent — **0 bytes back**, not even the echo

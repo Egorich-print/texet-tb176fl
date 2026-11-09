@@ -1,0 +1,397 @@
+.
+Loader DDR Init Version 2.06.
+RSLR=0x0 RDGR=0x5A.
+DDR3.
+bus width=16 col=10 bank=8 row=14 CS=1.
+size=256MB.
+OUT.
+BUILD=====9.
+F:32 1061 2 1 24.
+GetRemapTbl flag = 0.
+OK! 80215.
+unsigned!.
+SecureBootEn = 0.
+Boot ver: 2013-03-08#2.37.
+wav_addr = 6be00000.
+OtpBlk 7fe 7ff.
+OtpBlk 7fe 7ff.
+wav = 9714.
+start_linux=====159310.
+ 837315 Starting kernel...@0x60408000.
+.
+[    0.000000] Initializing cgroup subsys cpu.
+.[    0.000000] Linux version 2.6.32.27 (songhongyang@xrz123-OptiPlex-780) (gcc version 4.4.0 (GCC) ) #1870 PREEMPT Thu Jan 23 10:16:11 CST 2014.
+.[    0.000000] CPU: ARMv7 Processor [413fc082] revision 2 (ARMv7), cr=10c53c7f.
+.[    0.000000] CPU: VIPT nonaliasing data cache, VIPT nonaliasing instruction cache.
+.[    0.000000] Machine: RK29board.
+.[    0.000000] Memory policy: ECC disabled, Data cache writeback.
+.[    0.000000] bootconsole [earlycon0] enabled.
+.[    0.000000] CPU SRAM: copied sram code from c091d000 to fef00000 - fef02600.
+.[    0.000000] CPU SRAM: copied sram data from c091f600 to fef03000 - fef03228.
+.[    0.000000] Clocking rate (apll/dpll/cpll/gpll/core/aclk_cpu/hclk_cpu/pclk_cpu/aclk_periph/hclk_periph/pclk_periph): 300/135/300/288/300/150/75/37/144/72/36 MHz (20110909).
+.[    0.000000] DDR DEBUG: version 2.03  20120519 .
+.[    0.000000] DDR DEBUG: DDR3 Device.
+.[    0.000000] DDR DEBUG: 1 CS, ROW=14, Bank=8, COL=10, Total Capability=256MB.
+.[    0.000000] DDR DEBUG: init success!!! freq=330MHz.
+.[    0.000000] DDR DEBUG: CSR:0x0, RSLR0:0x9, RSLR1:0x0, RDGR0:0x50, RDGR1:0x55.
+.[    0.000000] Built 1 zonelists in Zone order, mobility grouping on.  Total pages: 48260.
+.[    0.000000] Kernel command line: console=ttyS1,115200n8n androidboot.console=ttyS1 init=/init initrd=0x62000000,0x0E0000 mtdparts=rk29xxnand:0x00002000@0x00002000(misc),0x00004000@0x00004000(kernel),0x00008000@0x00008000(boot),0x00008000@0x00010000(recovery),0x00078000@0x00018000(backup),0x0003a000@0x00090000(cache),0x00100000@0x000ca000(userdata),0x00002000@0x001ca000(kpanic),0x00080000@0x001cc000(system),-@0x0024c000(user) bootver=2013-03-08#2.37 firmware_ver=1.0.1.
+.[    0.000000] PID hash table entries: 1024 (order: 0, 4096 bytes).
+.[    0.000000] Dentry cache hash table entries: 32768 (order: 5, 131072 bytes).
+.[    0.000000] Inode-cache hash table entries: 16384 (order: 4, 65536 bytes).
+.[    0.000000] Memory: 190MB = 190MB total.
+.[    0.000000] Memory: 177408KB available (4664K code, 9301K data, 160K init, 0K highmem).
+.[    0.000000] Hierarchical RCU implementation..
+.[    0.000000] NR_IRQS:388.
+.[    0.000000] rk29_gpio_irq_setup: 324 gpio irqs in 7 banks.
+.[    0.000000] sched_clock: 32 bits at 36MHz, resolution 27ns, wraps every 119304ms.
+.[    0.000000] Console: colour dummy device 80x30.
+.[    0.005465] Calibrating delay loop (skipped) preset value.. 299.83 BogoMIPS (lpj=1499184).
+.[    0.015258] Mount-cache hash table entries: 512.
+.[    0.021150] Initializing cgroup subsys debug.
+.[    0.025989] Initializing cgroup subsys cpuacct.
+.[    0.030972] Initializing cgroup subsys freezer.
+.[    0.036001] CPU: Testing write buffer coherency: ok.
+.[    0.042560] devtmpfs: initialized.
+.[    0.055466] shy wakelocks_init ii=2,,.
+.[    0.059789] regulator: core version 0.5.
+.[    0.064851] NET: Registered protocol family 16.
+.[    0.069903] last_log: 0xcb860000 0xc09204d8.
+.[    0.076134] i2c_add_driver   i2c_add_driver() .
+.[    0.081302] --0104 shy   machine_rk29_board_init : .
+.[    0.089072] --shy 8188 wifi  RK29_PIN6_PB2 init  1--.
+.[    0.095658] rk29xx_spim: driver initialized, fifo_len=32,bus_num=0.
+.[    0.103042] rk29xx_spim: driver initialized, fifo_len=32,bus_num=1.
+.[    0.147502] bio: create slab <bio-0> at 0.
+.[    0.154101] SCSI subsystem initialized.
+.[    0.158742] usbcore: registered new interface driver usbfs.
+.[    0.165077] usbcore: registered new interface driver hub.
+.[    0.171241] usbcore: registered new device driver usb.
+.[    0.177589] rk29_i2c rk29_i2c.0: i2c-0: RK29 I2C adapter.
+.[    0.184095] rk29_i2c rk29_i2c.1: i2c-1: RK29 I2C adapter.
+.[    0.190507] rk29_i2c rk29_i2c.2: i2c-2: RK29 I2C adapter.
+.[    0.196879] rk29_i2c rk29_i2c.3: i2c-3: RK29 I2C adapter.
+.[    0.203159] rk29-adc rk29-adc: rk29 adc: driver initialized.
+.[    0.226577] rk29_adc_battery_load_capacity: open file /data/bat_last_capacity.dat failed.
+.[    0.235621] .
+.[    0.235629] nIRQ=1.
+.[    0.241315] i2c_add_driver   i2c_add_driver() .
+.[    0.246418] shy act8931_i2c_probe,767.
+.[    0.250544] shy act8931_i2c_probe..isLowBatteryAndnoUsb==0...
+.[    0.257073] regulator: ACT_LDO1: 600 <--> 3900 mV normal standby.
+.[    0.263994] regulator: ACT_LDO2: 600 <--> 3900 mV normal standby.
+.[    0.270873] regulator: ACT_LDO3: 600 <--> 3900 mV normal standby.
+.[    0.278848] regulator: ACT_LDO4: 600 <--> 3900 mV normal standby.
+.[    0.285802] regulator: ACT_DCDC1: 600 <--> 3900 mV normal standby.
+.[    0.292822] regulator: ACT_DCDC2: 600 <--> 3900 mV normal standby.
+.[    0.299802] regulator: ACT_DCDC3: 600 <--> 3900 mV normal standby.
+.[    0.306672] shy 1224 act8931_set_init.
+.[    0.334802] batlow_irq_config syslev=0x0.
+.[    0.339349] Switching to clocksource timer3.
+.[    0.446490] Console: switching to colour frame buffer device 100x37.
+.[    0.512518]  rk29fb_probe ok.
+.[    0.518016] NET: Registered protocol family 2.
+.[    0.523228] IP route cache hash table entries: 2048 (order: 1, 8192 bytes).
+.[    0.531833] TCP established hash table entries: 8192 (order: 4, 65536 bytes).
+.[    0.540073] TCP bind hash table entries: 8192 (order: 3, 32768 bytes).
+.[    0.547481] TCP: Hash tables configured (established 8192 bind 8192).
+.[    0.554592] TCP reno registered.
+.[    0.558510] NET: Registered protocol family 1.
+.[    0.563521] >>>>>> rk29_backlight_io_init   .
+.[    0.563535]  RK29 Backlight Driver Initialized..
+.[    0.628133] Unpacking initramfs....
+.[    0.735304] Freeing initrd memory: 896K.
+.[    0.740279] Loaded driver for PL330 DMAC-0 rk29-pl330.
+.[    0.746017] 	DBUFF-32x8bytes Num_Chans-6 Num_Peri-8 Num_Events-3.
+.[    0.753018] Loaded driver for PL330 DMAC-1 rk29-pl330.
+.[    0.758723] 	DBUFF-64x8bytes Num_Chans-7 Num_Peri-20 Num_Events-4.
+.[    0.767218] vpu_mem: 62 initialized.
+.[    0.771313] vpu: power on.
+.[    0.794483] VPU_SERVICE: HW ID = 0x67311148.
+.[    0.799186] VPU_SERVICE: Compatible HW found at 0x10104200.
+.[    0.805374] VPU_SERVICE: HW ID = 0x82701110.
+.[    0.810076] VPU_SERVICE: Compatible HW found at 0x10104000.
+.[    0.816795] vpu: power off...done.
+.[    0.840644] VPU_SERVICE: init success.
+.[    0.844922] ret=0x0.
+.[    0.857043] ashmem: initialized.
+.[    0.863123] fuse init (API version 7.13).
+.[    0.875214] alg: No test for stdrng (krng).
+.[    0.879924] io scheduler noop registered.
+.[    0.884691] io scheduler cfq registered (default).
+.[    0.890519] Registered character driver.
+.[    0.895005] rk29_ebc io mux set ok!.
+.[    1.105156] papyrus: detected device with ID=65 (TPS65185r1p2).
+.[    2.425241] rk29_serial.1: ttyS1 at MMIO 0x20060000 (irq = 67) is a rk29_serial.1.
+.[    2.433803] rk29_serial rk29_serial.1: baud:115200.
+.[    2.439444] serial.1 timeout:1000000.
+.[    2.443600] console [ttyS1] enabled, bootconsole disabled.
+[    2.443600] console [ttyS1] enabled, bootconsole disabled.
+.[    2.456091] rk29_serial rk29_serial.1: membase 0xcc02e000.
+[    2.476257] loop: module loaded.
+[    2.479671] pmem: 1 init.
+[    2.491602] Android kernel panic handler initialized (bind=kpanic).
+[    2.503982] Rockchip WiFi SYS interface (V1.00) ... .
+[    2.509020] Initializing USB Mass Storage driver....
+[    2.513957] usbcore: registered new interface driver usb-storage.
+[    2.519979] USB Mass Storage support registered..
+[    2.524714] usbcore: registered new interface driver usbserial.
+[    2.530574] USB Serial support registered for generic.
+[    2.535671] usbcore: registered new interface driver usbserial_generic.
+[    2.542190] usbserial: USB Serial Driver core.
+[    2.756913] usb20_otg usb20_otg: DWC OTG Controller.
+[    2.761798] usb20_otg usb20_otg: new USB bus registered, assigned bus number 1.
+[    2.769051] usb20_otg usb20_otg: irq 48, io mem 0x00000000.
+[    2.774612] usb usb1: New USB device found, idVendor=1d6b, idProduct=0002.
+[    2.781393] usb usb1: New USB device strings: Mfr=3, Product=2, SerialNumber=1.
+[    2.788620] usb usb1: Product: DWC OTG Controller.
+[    2.793319] usb usb1: Manufacturer: Linux 2.6.32.27 dwc_otg_hcd.
+[    2.799242] usb usb1: SerialNumber: usb20_otg.
+[    2.803868] usb usb1: configuration #1 chosen from 1 choice.
+[    2.809566] hub 1-0:1.0: USB hub found.
+[    2.813362] hub 1-0:1.0: 1 port detected.
+[    3.027882] usb20_host usb20_host: DWC OTG Controller.
+[    3.032943] usb20_host usb20_host: new USB bus registered, assigned bus number 2.
+[    3.040357] usb20_host usb20_host: irq 49, io mem 0x00000000.
+[    3.046072] usb usb2: New USB device found, idVendor=1d6b, idProduct=0002.
+[    3.052853] usb usb2: New USB device strings: Mfr=3, Product=2, SerialNumber=1.
+[    3.060079] usb usb2: Product: DWC OTG Controller.
+[    3.064787] usb usb2: Manufacturer: Linux 2.6.32.27 host20_hcd.
+[    3.070613] usb usb2: SerialNumber: usb20_host.
+[    3.075247] usb usb2: configuration #1 chosen from 1 choice.
+[    3.080897] hub 2-0:1.0: USB hub found.
+[    3.084699] hub 2-0:1.0: 1 port detected.
+[    3.088815] android init.
+[    3.091379] android_probe pdata: c08e730c.
+[    3.095432] android_bind.
+[    3.097962] android_bind_config.
+[    3.101181] android_usb gadget: android_usb ready.
+[    3.105920] f_adb init.
+[    3.108276] android_register_function adb.
+[    3.112279] f_mass_storage init.
+[    3.115427] android_register_function usb_mass_storage.
+[    3.120559] mass_storage_bind_config.
+[    3.124210] fsg_probe pdata: c08e6e00.
+[    3.128344] android_usb gadget: Number of LUNs=2.
+[    3.132968] adb_bind_config.
+[    3.136044] shy keys onClick...
+[    3.139117] shy keys onClick...
+[    3.142323] input: rk29-keypad as /devices/platform/rk29-keypad/input/input0.
+[    3.149541] shy  inferpoint_ts_init.
+[    3.153026] i2c_add_driver   i2c_add_driver() .
+[    3.804251] !!!! cyttsp_touch_i2c_hw_reset: finish.
+[    3.810472] input: cytts_touch as /devices/platform/rk29_i2c.2/i2c-2/2-0071/input/input1.
+[    3.818855] cpufreq_interactive_input_connect: connect to cytts_touch.
+[    3.828396] i2c_add_driver   i2c_add_driver() .
+[    3.834776] using rtc device, rtc_hym8563, for alarms.
+[    3.839826] rtc_hym8563 0-0051: rtc core: registered rtc_hym8563 as rtc0.
+[    3.854329] i2c_add_driver   i2c_add_driver() .
+[    3.858897] shy encrypt Ic error!!!!!!!!!!.
+[    3.863090] device-mapper: uevent: version 1.0.3.
+[    3.868164] device-mapper: ioctl: 4.15.0-ioctl (2009-04-01) initialised: dm-devel@redhat.com.
+[    3.937224] rk29_sdmmc_change_clk_div..1661..  newDiv=80, newCLK=300Khz====xbw[sd_mmc]=====.
+[    3.950764] .Line3347..The End of SDMMC-probe Ver.2.13 The last modify date is 2011-10-19,modifyed by XBW. ===xbw[sd_mmc]===.
+[    3.950774] .
+[    3.963921] logger: created 64K log 'log_main'.
+[    3.968474] logger: created 64K log 'log_events'.
+[    3.973164] logger: created 1K log 'log_radio'.
+[    3.977699] logger: created 64K log 'log_system'.
+[    3.982426] ---- gpu regbase: 0xcc0f8000 ---- .
+[    4.015721] Advanced Linux Sound Architecture Driver Version 1.0.21..
+[    4.022283] ALSA device list:.
+[    4.025272]   No soundcards found..
+[    4.028755] Netfilter messages via NETLINK v0.30..
+[    4.033523] nf_conntrack version 0.5.0 (2789 buckets, 11156 max).
+[    4.039743] CONFIG_NF_CT_ACCT is deprecated and will be removed soon. Please use.
+[    4.047149] nf_conntrack.acct=1 kernel parameter, acct=1 nf_conntrack module option or.
+[    4.055068] sysctl net.netfilter.nf_conntrack_acct=1 to enable it..
+[    4.061357] ctnetlink v0.93: registering with nfnetlink..
+[    4.066826] xt_time: kernel timezone is -0000.
+[    4.071360] ip_tables: (C) 2000-2006 Netfilter Core Team.
+[    4.076759] arp_tables: (C) 2002 David S. Miller.
+[    4.081424] TCP cubic registered.
+[    4.084957] NET: Registered protocol family 10.
+[    4.089978] IPv6 over IPv4 tunneling driver.
+[    4.094608] NET: Registered protocol family 17.
+[    4.099069] ThumbEE CPU extension supported..
+[    4.103378] VFP support v0.3: implementor 41 architecture 3 part 30 variant c rev 3.
+[    4.114394] rtc_hym8563 0-0051: setting system clock to 2012-12-07 13:00:25 UTC (1354885225).
+[    4.122910] Freeing init memory: 160K.
+[    4.127108] rk29_serial rk29_serial.1: baud:115200.
+[    4.131898] serial.1 timeout:1000000.
+[    4.169997] rk29_serial rk29_serial.1: baud:115200.
+[    4.174872] serial.1 timeout:1000000.
+[    4.178906] init: cannot open '/initlogo.rle'.
+[    4.284240] rk29xxnand_ko: module license '' taints kernel..
+[    4.289818] Disabling lock debugging due to kernel taint.
+[    4.299623] gp_rknand_info = : 0xcba276c0.
+[    4.303994] FlashCopyProgBuf1=0xc1166000.
+[    4.308112] ATime: 40 ns AHB: 140 timming: 1081.
+[    4.312662] No.1 FLASH INFO:2c 68 4 4a a9.
+[    4.317294] ATime: 32 ns AHB: 140 timming: 1061.
+[    4.322135] ATime: 32 ns AHB: 140 timming: 1061.
+[    4.326769] randomizer = 2 , EccBits = 18 pSpec->pReadRetrial = 0.
+[    4.358278] GetRemapTbl...done.
+[    6.139530] FTL INFO:Version = 438,Date = 20130225.
+[    6.144340] totalLogicBlkRaw  = 1902.
+[    6.147940] gBootMedia = 1 gSdmmcFwPartOffset =0!.
+[    6.152640] rknand_buffer.c version: 4.38 20121130!.
+[    6.157785] 10 cmdlinepart partitions found on MTD device rk29xxnand.
+[    6.164184] Creating 10 MTD partitions on "rk29xxnand":.
+[    6.169412] 0x000000400000-0x000000800000 : "misc".
+[    6.175503] 0x000000800000-0x000001000000 : "kernel".
+[    6.181250] 0x000001000000-0x000002000000 : "boot".
+[    6.187645] 0x000002000000-0x000003000000 : "recovery".
+[    6.193925] 0x000003000000-0x000012000000 : "backup".
+[    6.200059] 0x000012000000-0x000019400000 : "cache".
+[    6.205838] 0x000019400000-0x000039400000 : "userdata".
+[    6.212726] 0x000039400000-0x000039800000 : "kpanic".
+[    6.218633] apanic: Bound to mtd partition 'kpanic'.
+[    6.223509] apanic: No panic data available.
+[    6.227851] 0x000039800000-0x000049800000 : "system".
+[    6.234054] 0x000049800000-0x0000edc00000 : "user".
+[    6.245344] startBlk = 156  sysProtAddr = 155 .
+[    6.250238] init: ext_check(/dev/block/mtdblock8):.
+[    6.264183] init: e2fsck 1.41.14 (22-Dec-2010).
+[    6.268628] init: superblock offset = 0.
+[    6.285561] init: system: clean, 500/576 files, 141940/141961 blocks.
+[    6.291961] init: /sbin/e2fsck terminated by exit(0).
+[    6.296961] init: filesystem '/dev/block/mtdblock8' had no errors.
+[    6.304180] EXT3-fs: mounted filesystem with ordered data mode..
+[    6.310171] init: ext_check(/dev/block/mtdblock6):.
+[    6.314980] kjournald starting.  Commit interval 5 seconds.
+[    6.324160] init: e2fsck 1.41.14 (22-Dec-2010).
+[    6.328611] init: superblock offset = 0.
+[    6.340358] init: superblock offset = 0.
+[    6.348764] init: /dev/block/mtdblock6: recovering journal.
+[    6.524213] init: superblock offset = 0.
+[    6.528067] init: superblock offset = 0.
+[    6.542895] init: /dev/block/mtdblock6: clean, 384/32768 files, 16611/131072 blocks.
+[    6.550645] init: /sbin/e2fsck terminated by exit(0).
+[    6.555638] init: filesystem '/dev/block/mtdblock6' had no errors.
+[    6.562428] EXT3 FS on mtdblock6, .
+[    6.565699] kjournald starting.  Commit interval 5 seconds.
+[    6.571365] internal journal.
+[    6.574267] EXT3-fs: mounted filesystem with ordered data mode..
+[    6.580269] init: ext_check(/dev/block/mtdblock5):.
+[    6.594169] init: e2fsck 1.41.14 (22-Dec-2010).
+[    6.598629] init: superblock offset = 0.
+[    6.614130] init: /dev/block/mtdblock5: recovering journal.
+[    6.624144] init: superblock offset = 0.
+[    6.643093] init: /dev/block/mtdblock5: clean, 13/29760 files, 9427/118784 blocks.
+[    6.650644] init: /sbin/e2fsck terminated by exit(0).
+[    6.655636] init: filesystem '/dev/block/mtdblock5' had no errors.
+[    6.662190] EXT3 FS on mtdblock5, .
+[    6.665451] kjournald starting.  Commit interval 5 seconds.
+[    6.671117] internal journal.
+[    6.674001] EXT3-fs: mounted filesystem with ordered data mode..
+[    6.697667] rk29_serial rk29_serial.1: baud:115200.
+[    6.702459] serial.1 timeout:1000000.
+[    6.712762] init: cannot find '/system/bin/flash_image', disabling 'flash_recovery'.
+[    6.728558] init: cannot find '/system/bin/akmd8975', disabling 'akmd'.
+[    6.744163] init: cannot find '/system/bin/hdmi_init', disabling 'hdmi'.
+[    6.754067] warning: `adbd' uses 32-bit capabilities (legacy support in use).
+[    6.766594] enabling adb.
+[    6.769422] adb_open.
+# [    7.158513] .332.. MMC0 receive the message sd-No-Media from VOLD.====xbw[sd_mmc]====.
+[    7.166428] .357.. MMC0 receive the message No-Media from VOLD. waitTimes=0 ====xbw[sd_mmc]====.
+[   15.555387] =======================================================.
+[   15.612005] ==== Launching Wi-Fi driver! (Powered by Rockchip) ====.
+[   15.630473] =======================================================.
+[   15.660022] Realtek 8188EU USB WiFi driver (Powered by Rockchip,Ver 3.31_test) init..
+[   15.675026] Request GPIO for WIFI POWER error!.
+[   15.703027] request_suspend_state: (mem -> on) at (2012-12-07 13:00:37.088622483 UTC).
+[   16.134523] usb 2-1: new high speed USB device using usb20_host and address 2.
+[   16.354881] usb 2-1: New USB device found, idVendor=0bda, idProduct=8179.
+[   16.361594] usb 2-1: New USB device strings: Mfr=1, Product=2, SerialNumber=3.
+[   16.383665] usb 2-1: Product: 802.11n NIC.
+[   16.391865] usb 2-1: Manufacturer: Realtek.
+[   16.399685] usb 2-1: SerialNumber: 00E04C0001.
+[   16.412727] usb 2-1: configuration #1 chosen from 1 choice.
+[   16.799054] bFWReady == _FALSE call reset 8051....
+[   16.861732] usbcore: registered new interface driver rtl8188eu.
+[   17.755007] ==> rtl8188e_iol_efuse_patch .
+[   18.141205] ADDRCONF(NETDEV_UP): wlan0: link is not ready.
+[   19.157375] RTL871X: set bssid:00:00:00:00:00:00.
+[   19.288653] android_usb gadget: high speed config #1: android.
+[   19.288789] set_msc_connect_flag status = 1 20101216.
+[   19.288795] shy 1219 do_set_config .
+[   22.140180] RTL871X: nolinked power save enter.
+[   22.731801] vpu_mem: request for physical address of vpu_mem region from process 126..
+[   22.798000] vpu: power on.
+[   27.265205] request_suspend_state: (on -> idle) at (2012-12-07 13:00:48.650697179 UTC).
+[   27.273247] shy request_suspend_state. ... on --idle::::RK29_PIN5_PD2==1..isRtcIRQWakeUp==0...
+[   27.282441] cytts_touch 2-0071: cytts_touch_suspend_early!.
+[   27.289499] shy Cytts  cytts_touch_ts_suspend...
+[   27.294326] shy Cytts   cytts_touch_ts_suspend. idle return....
+[   27.300333] ====> shy  rk29_bl_suspend  enter: RK29_PIN5_PD2 == 1 .
+[   27.574155] delayed vpu: power off...done.
+[   33.264430] request_suspend_state: (idle -> on) at (2012-12-07 13:00:54.650030236 UTC).
+[   33.422709] shy  rk29_bl_resume,  isConnectedUsb==1,,isIrqWake==0...
+[   33.534338] >>>>>> rk29_backlight_pwm_resume enter RK29_PIN5_PD2==1...isIrqWake==0..
+[   33.934245] >>>>>> rk29_backlight_pwm_resume 22.  RK29_PIN5_PD2==1.....
+[   33.940855] ====> shy rk29_bl_resume standby-->on rtc :  RK29_PIN5_PD2 == 1 .
+[   33.948236] cytts_touch 2-0071: cytts_touch_resume_early!.
+[   33.953790] shy cytts_touch_ts_resume...
+[   41.264794] request_suspend_state: (on -> idle) at (2012-12-07 13:01:02.650294319 UTC).
+[   41.272838] shy request_suspend_state. ... on --idle::::RK29_PIN5_PD2==1..isRtcIRQWakeUp==0...
+[   41.282023] cytts_touch 2-0071: cytts_touch_suspend_early!.
+[   41.289083] shy Cytts  cytts_touch_ts_suspend...
+[   41.293767] shy Cytts   cytts_touch_ts_suspend. idle return....
+[   41.299905] ====> shy  rk29_bl_suspend  enter: RK29_PIN5_PD2 == 1 .
+[   51.573413] adb_release.
+[   51.577349] adb_open.
+[   53.585871] adb_release.
+[   53.589013] adb_open.
+[   55.598782] adb_release.
+[   55.601887] adb_open.
+[   57.610998] adb_release.
+[   57.614366] adb_open.
+[   59.618211] adb_release.
+[   59.621279] adb_open.
+[   61.629601] adb_release.
+[   61.632802] adb_open.
+[   63.637279] adb_release.
+[   63.640478] adb_open.
+[   65.646292] adb_release.
+[   65.649367] adb_open.
+[   67.658156] adb_release.
+[   67.661353] adb_open.
+[   69.665344] adb_release.
+[   69.668540] adb_open.
+[   71.673121] adb_release.
+[   71.676349] adb_open.
+[   73.685055] adb_release.
+[   73.688240] adb_open.
+[   75.697169] adb_release.
+[   75.700291] adb_open.
+[   77.704598] adb_release.
+[   77.707719] adb_open.
+[   80.717433] adb_open.
+[   81.025588] ==> rtl8188e_iol_efuse_patch .
+[   81.304594] RTL871X: nolinked power save leave.
+[   81.719932] adb_open.
+[   82.722420] adb_open.
+[   83.724924] adb_open.
+[   84.727540] adb_open.
+[   85.304264] RTL871X: nolinked power save enter.
+[   85.730152] adb_open.
+[   86.732757] adb_open.
+[   87.735490] adb_open.
+[   88.738071] adb_open.
+[   89.740646] adb_open.
+[   90.743227] adb_open.
+[   91.745951] adb_open.
+[   92.748528] adb_open.
+[   93.751108] adb_open.
+[   94.753689] adb_open.
+[   95.756411] adb_open.
+[   96.758991] adb_open.
+[   97.761571] adb_open.
+[   98.764434] adb_open.
+[   99.767123] adb_open.
+[  100.769726] adb_open.
+[  101.772318] adb_open.
+[  102.775058] adb_open.
+[  103.777738] adb_open.
+[  104.780421] adb_open.

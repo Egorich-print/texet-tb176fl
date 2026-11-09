@@ -338,6 +338,97 @@ survive that is **UNKNOWN**, and it is the next question, not a solved one.
 
 ---
 
+## 10. Later the same day: the console speaks, and the flash path is the live one
+
+### 10.1 The capture works on the real adapter
+
+The zero-byte console of §9.3 was the loader staying in control, not a broken
+tool. A power cycle with `scripts/uart-capture.py` recording produced **21 331
+raw bytes** — the whole chain, loader and kernel — now stored as
+`research/boot/live/factory-boot-20261109.txt` (`E-225`):
+
+```text
+Loader DDR Init Version 2.06
+RSLR=0x0 RDGR=0x5A
+DDR3
+bus width=16 col=10 bank=8 row=14 CS=1
+size=256MB
+...
+unsigned!
+SecureBoot En = 0
+Boot ver: 2013-03-08#2.37
+wav_addr = 6be00000
+OtpBlk 7fe 7ff
+wav = 9714
+start_linux=====159310
+ 837315 Starting kernel...@0x60408000
+
+[    0.000000] Linux version 2.6.32.27 (songhongyang@xrz123-OptiPlex-780) ...
+[    0.000000] Machine: RK29board
+```
+
+Three things fall out of it:
+
+* the loader prints on **ttyS1** — the very port `console=ttyS1,115200n8n`
+  names and the very port whose register map was read out of the loader's code
+  (`E-223`). The pads that `docs/development/HARDWARE-BRINGUP.md` still calls
+  unproven are the console;
+* **`SecureBoot En = 0`** and **`unsigned!`** — the chain is **not**
+  signature-checked. Whatever the loader validates is structural at most, so a
+  replacement kernel needs no key and no certificate;
+* the flash path is the loader's own ordinary life: it stages the waveform at
+  `wav_addr = 6be00000` and jumps to `0x60408000`. **That jump is the only
+  working way into a kernel on this board** — and it is reached by *reading the
+  kernel out of NAND*.
+
+### 10.2 The tool speaks sectors, and it knows the partition names
+
+`rkflashtool`'s flash verbs were read out of the tool's own source
+(`E-226`): `RKFT_BLOCKSIZE` is `0x4000` and `RKFT_OFF_INCR` is
+`RKFT_BLOCKSIZE >> 9` = **32**, so **both the offset and the size are counted
+in 512-byte sectors**. The `r` / `w` / `e` verbs also accept a **partition
+name** as their single argument, resolved against the device's own parameter
+block; `w` takes its payload on **stdin** and writes it in 16 KiB blocks.
+
+Two traps, both paid for on the device:
+
+* passing **byte** offsets — as this project first did — makes the device
+  clamp to sector 0 and repeat the first block. A 4 GiB file of the parameter
+  block was the result, and it is now deleted;
+* killing `rkflashtool` mid-transfer **wedges the loader's USB stack**
+  (`E-206`). After that even `rkflashtool v` stops answering and the book
+  needs a power cycle. Rule: start a read once, give it a timeout far larger
+  than the transfer needs, and never kill it.
+
+### 10.3 Where that leaves the route
+
+The RAM boot of §9 is dead: the exec verb is a stub and the loader's own entry
+into a kernel sits behind the flash path. The flash path is not dead — it is
+the board's normal way to start. It reads the kernel out of the NAND partition
+`kernel` (8 MiB at byte `0x800000`) into `0x60408000` and jumps. **Putting
+our own kernel where the factory kernel sits is therefore the route that
+actually boots on this hardware** — at the price of a flash write, which the
+project's rules forbid by default and which only the owner may authorise.
+
+What that route still needs before it can be executed:
+
+1. the **byte-exact container format** the loader expects in that partition
+   (`research/boot/flash-path/IMAGE-CONTAINER-FORMAT.md` in progress) — the
+   factory kernel's own header, its checksums, and whether the flashing tool
+   writes the container verbatim;
+2. the **handover contract** of the flash path — the `r0`/`r1`/`r2` values and
+   the ATAG list the loader builds before the jump
+   (`research/boot/flash-path/HANDOVER-IN-FLASH-PATH.md` in progress);
+3. a **full backup of the partition with a SHA-256 manifest**, taken before
+   anything is written, and a restore path that has been rehearsed —
+   `docs/flashing/RECOVERY-PLAN.md`.
+
+The RAM boot is worth keeping as a *diagnostic*, not as a *route*: it proves
+the image reaches RAM and reads back byte-for-byte, which is exactly the check
+a flash write needs before the flash write happens.
+
+---
+
 ## Sources
 
 * `rkflashtool v6.1`'s own usage text (the verbs and their arguments).
