@@ -494,18 +494,27 @@ impl DispatchPlan {
 /// it has started the address.
 ///
 /// The factory has **two** endings, and which one it takes depends on the
-/// mode (file `0x19AAF4`…`0x19AC60`):
+/// **runtime count** — the number of 64-byte chunks it put into the EBC's
+/// own memory (file `0x19AAF4`…`0x19AC60`,
+/// `research/unknown-aspects-wave2/EBC-DSP-0x1000.md` §4–§5):
 ///
-/// * the **mode-group** path — `REG 0x3C` gets `0x8028` and the top control
-///   register `REG 0x00` gets `0xFD`;
-/// * the **count** path — `REG 0x3C` gets `(count << 9) | 0x28` and `REG
-///   0x00` gets `((count - 1) << 2) & 0xFF | 1`, where the count is a
-///   **runtime** value the factory reads from its own structure
+/// * the **whole-page** path (`count > 64`) — `REG 0x3C` gets `0x8028` and the
+///   top control register `REG 0x00` gets `0xFD`;
+/// * the **count** path (`count <= 64`) — `REG 0x3C` gets `(count << 9) |
+///   0x28` and `REG 0x00` gets `((count - 1) << 2) & 0xFF | 1`, where the
+///   count is a **runtime** value the factory reads from its own structure
 ///   (`ebc_info[4]`) — its meaning is not settled statically, so the caller
 ///   supplies it.
+///
+/// ⚠ The two are **not** interchangeable, and the split is **not** by mode id:
+/// an earlier revision of this doc said the mode-group path belonged to
+/// "modes 0, 9, 11, 12", which the disassembly does not support. The count
+/// is what decides. Note that `count = 64` gives `(64 << 9) | 0x28 ==
+/// 0x8028` and `((64 - 1) << 2) | 1 == 0xFD` — the whole-page words — so
+/// **one** expression covers both endings.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FrameTail {
-    /// The mode-group ending (modes 0, 9, 11, 12).
+    /// The whole-page ending: a full 4 KiB page of phase blocks was staged.
     ModeGroup,
     /// The count ending, with the count the caller knows.
     Count(u32),
@@ -527,6 +536,22 @@ impl FrameTail {
             FrameTail::Count(count) => (((count.wrapping_sub(1)) << 2) & 0xFF) | 1,
         }
     }
+
+    /// The DSP control word (`REG 0x08`) as this branch leaves it.
+    ///
+    /// The factory's **whole-page** path clears the shadow's bit 27 and sets
+    /// it again, so the register carries it **set**; the **tail** path only
+    /// clears it, so the register carries it **clear**
+    /// (`research/unknown-aspects-wave2/EBC-DSP-0x1000.md` §4–§5). What the
+    /// bit *means* is still `UNKNOWN` (§7), but the factory's bytes are
+    /// known — and the two branches differ.
+    pub const fn dsp_ctrl_word(self, word: u32) -> u32 {
+        let word = word | ModeId::OP10_ARG3;
+        match self {
+            FrameTail::ModeGroup => word | regs::DSP_CTRL_PAGE_BIT,
+            FrameTail::Count(_) => word & !regs::DSP_CTRL_PAGE_BIT,
+        }
+    }
 }
 
 /// The hardware seam. Implementations are [`crate::backend::SimulatorBackend`]
@@ -543,6 +568,14 @@ pub trait EbcHal {
     /// Blocks until the EBC raises its interrupt ([`regs::EBC_IRQ`]) and
     /// returns the raw status the IRQ handler would observe in
     /// [`regs::IRQ_STATUS`]. The driver acks through [`Self::write_reg`].
+    ///
+    /// **The real backend does not wait forever.** [`crate::backend::
+    /// MmioBackend`] polls the status register at most
+    /// [`crate::backend::FRAME_DONE_POLL_LIMIT`] times and then reports a
+    /// **timeout** ([`crate::backend::MmioError::FrameTimeout`]) instead of
+    /// hanging the kernel on a frame that never completes. The host
+    /// simulator never waits at all: it reports
+    /// [`crate::backend::SimError::NoInterrupt`] when nothing is pending.
     fn wait_irq(&mut self) -> Result<u32, Self::Error>;
 }
 
@@ -684,6 +717,13 @@ impl EbcDriver {
     ///   (`0x19AB3C`/`0x19AB74`), i.e. `0xFD` when the shadow's other bits
     ///   are zero. The `0x01` this driver used is the *convergence* path's
     ///   word, the form of the modes 0/9/11/12 — not this mode's.
+    /// * `REG 0x08` — the DSP control word's **bit 27** follows the same
+    ///   branch: the whole-page path clears it and sets it again, so the
+    ///   register carries it **set** (`0x19AAE4`…`0x19AB18`); the tail path
+    ///   only clears it, so the register carries it **clear**
+    ///   (`0x19ABD8`…`0x19ABF4`). What the bit *means* is still `UNKNOWN`
+    ///   (`research/unknown-aspects-wave2/EBC-DSP-0x1000.md` §7), but the
+    ///   factory's bytes are known — and they differ.
     pub fn program_frame_go<H: EbcHal>(
         &self,
         hal: &mut H,
@@ -691,7 +731,7 @@ impl EbcDriver {
         tail: FrameTail,
     ) -> Result<(), H::Error> {
         hal.write_reg(regs::IRQ_STATUS, regs::IRQ_CTRL_GROUP)?;
-        hal.write_reg(regs::DSP_CTRL, dsp_shadow | ModeId::OP10_ARG3)?;
+        hal.write_reg(regs::DSP_CTRL, tail.dsp_ctrl_word(dsp_shadow))?;
         hal.write_reg(regs::TOP_CTRL, regs::TOP_CTRL_GO_ALT)?;
         self.program_line_count(hal)?;
         hal.write_reg(regs::TOP_CTRL, regs::TOP_CTRL_GO_ALT)?;
@@ -777,6 +817,29 @@ mod tests {
         assert_eq!(FrameTail::Count(1).top_control(), 0x0000_0001);
         assert_eq!(FrameTail::Count(64).irq_control(), 0x0000_8028);
         assert_eq!(FrameTail::Count(64).top_control(), 0x0000_00FD);
+    }
+
+    #[test]
+    fn the_dsp_words_bit_27_follows_the_branch() {
+        // The whole-page path clears the shadow's bit 27 and sets it again,
+        // so the register carries it **set**; the tail path only clears it.
+        let word = 0xC003_0000;
+        assert_eq!(
+            FrameTail::ModeGroup.dsp_ctrl_word(word) & regs::DSP_CTRL_PAGE_BIT,
+            regs::DSP_CTRL_PAGE_BIT
+        );
+        assert_eq!(
+            FrameTail::Count(10).dsp_ctrl_word(word) & regs::DSP_CTRL_PAGE_BIT,
+            0
+        );
+        // Everything else in the word is the factory's: the tail path only
+        // clears bit 27, so the rest — the `OP10_ARG3` flag included — is the
+        // shadow unchanged. The expected side is masked too, or it would
+        // still carry bit 27 the tail branch just dropped.
+        assert_eq!(
+            FrameTail::Count(10).dsp_ctrl_word(word) & !regs::DSP_CTRL_PAGE_BIT,
+            (word | ModeId::OP10_ARG3) & !regs::DSP_CTRL_PAGE_BIT
+        );
     }
 
     #[test]

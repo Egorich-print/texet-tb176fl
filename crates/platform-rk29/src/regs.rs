@@ -68,6 +68,15 @@ pub const TOP_CTRL_GO: u32 = 0x0000_0001;
 /// 7:2 to one. Evidence: factory disassembly.
 pub const TOP_CTRL_GO_ALT: u32 = 0x0000_00FD;
 
+/// The DSP control word's **bit 27** (`0x0800_0000`).
+///
+/// The factory's whole-page path clears this bit in its shadow and sets it
+/// again before writing `REG 0x08`; its tail path only clears it
+/// (`research/unknown-aspects-wave2/EBC-DSP-0x1000.md` §4–§5). **What the bit
+/// means is `UNKNOWN`** (§7) — but the factory's bytes are known, and the two
+/// branches differ.
+pub const DSP_CTRL_PAGE_BIT: u32 = 0x0800_0000;
+
 /// Register offset `0x04` — scan/timing control. The factory driver
 /// (`ebc_power_set`) writes `(((info[0x94] + 3) >> 2) + info[0x9C] + 5)
 /// << 16 | 0x6400 | 3` — on this board the 800 panel dimension and a

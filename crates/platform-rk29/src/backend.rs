@@ -16,6 +16,66 @@ use crate::regs;
 /// Number of 32-bit registers covered by the verified block.
 const REG_COUNT: usize = (regs::EBC_SIZE / 4) as usize;
 
+/// How many times the real backend polls the EBC's status register for the
+/// frame-done bit before it gives up.
+///
+/// **Why the wait needs a bound at all.** On the device the EBC raises IRQ
+/// 47 when the frame is done; this backend polls the status register
+/// instead of taking the interrupt. A frame that never completes — a panel
+/// that never finishes its update, a bus that never answers — would then
+/// hang the kernel forever, with no diagnostic at all. The bound turns that
+/// hang into an error the caller can report.
+///
+/// **Why the bound is so large.** An E-Ink update takes **seconds**: the
+/// project's own scheduler estimates a full refresh at 1200 ms and a partial
+/// one at 180 ms (`texet-eink-core`'s `SchedulerPolicy`), and a real panel
+/// takes longer than its estimate. A poll is a **volatile 32-bit read of the
+/// EBC's status register** over the APB bus — tens of cycles, not thousands
+/// — so a very large number of polls costs seconds of wall clock and
+/// nothing else.
+///
+/// At the board's 1 GHz (`INFERRED` — the SoC's nominal clock, not a
+/// measured figure here) a poll of 10…100 cycles is 10…100 ns, so this
+/// bound is **≈4 s to ≈40 s** of waiting (`INFERRED` — the per-poll cost is
+/// an estimate, not a measurement). That is comfortably above the longest
+/// update the panel is expected to take, and still short enough that a stuck
+/// frame is *reported* instead of hanging.
+///
+/// ⚠ **This bound is the project's own, not the factory's.** The factory
+/// waits for the interrupt and its only backstop timer is armed with a
+/// sentinel, so it effectively waits forever
+/// (`research/eink/wave3/EBC-IRQ.md` §4). Replacing the poll with a real
+/// interrupt wait is still an open item (the same note, §5 item 7); until
+/// then, this bound is what keeps a stuck frame from hanging the kernel.
+pub const FRAME_DONE_POLL_LIMIT: u32 = 400_000_000;
+
+/// Polls `read_status` for the EBC's frame-done bit, at most `limit` times.
+///
+/// The status word is the one the IRQ handler would read from
+/// [`regs::IRQ_STATUS`]; the frame is done when bit 1
+/// ([`regs::IRQ_FRAME_DONE`]) is set, and the word is returned as it was
+/// read.
+///
+/// This is the real backend's wait, split out so that the **bound** is
+/// testable on the host: the backend itself cannot be constructed there (it
+/// talks to an MMIO window), but this loop can be handed a status that
+/// never sets the done bit.
+///
+/// Returns [`MmioError::FrameTimeout`] when the limit is reached without
+/// the frame being done.
+pub fn poll_frame_done<F: FnMut() -> u32>(
+    limit: u32,
+    mut read_status: F,
+) -> Result<u32, MmioError> {
+    for _ in 0..limit {
+        let status = read_status();
+        if status & regs::IRQ_FRAME_DONE != 0 {
+            return Ok(status);
+        }
+    }
+    Err(MmioError::FrameTimeout { polls: limit })
+}
+
 /// A recorded register write.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RegWrite {
@@ -233,12 +293,14 @@ impl EbcHal for MmioBackend {
         // `REG 0x3C` and tests **bit 1** (`tst r1, #2`, kernel file
         // `0x19B934`), which is what `regs::IRQ_FRAME_DONE` now names; an
         // interrupt-driven backend replaces this on the real bring-up path.
-        loop {
-            let status = self.window.read32(regs::IRQ_STATUS);
-            if status & regs::IRQ_FRAME_DONE != 0 {
-                return Ok(status);
-            }
-        }
+        //
+        // The spin is **bounded**: a frame that never completes would
+        // otherwise hang the kernel forever with no diagnostic, so the wait
+        // gives up after `FRAME_DONE_POLL_LIMIT` polls and reports a
+        // timeout instead.
+        poll_frame_done(FRAME_DONE_POLL_LIMIT, || {
+            self.window.read32(regs::IRQ_STATUS)
+        })
     }
 }
 
@@ -312,15 +374,32 @@ impl bringup::Bus for MmioBus {
 }
 
 /// MMIO backend error cases. Bounds violations panic inside
-/// [`MmioWindow`] by contract, so this is single-variant for now.
+/// [`MmioWindow`] by contract, so the only error the backend reports is
+/// the one its frame wait can raise.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum MmioError {}
+pub enum MmioError {
+    /// The EBC never raised the frame-done interrupt within the backend's
+    /// poll bound — the frame did not finish in time.
+    FrameTimeout {
+        /// How many times the status register was polled before the wait gave
+        /// up.
+        polls: u32,
+    },
+}
 
 impl core::fmt::Display for MmioError {
-    fn fmt(&self, _f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        Ok(())
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            MmioError::FrameTimeout { polls } => write!(
+                f,
+                "the EBC did not raise the frame-done interrupt (REG 0x3C bit 1) after {polls} polls"
+            ),
+        }
     }
 }
+
+#[cfg(feature = "std")]
+impl std::error::Error for MmioError {}
 
 #[cfg(test)]
 mod tests {

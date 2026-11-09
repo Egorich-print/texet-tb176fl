@@ -128,6 +128,14 @@ pub struct Rk29Panel<H, W> {
     /// The factory computes these from the board's own `ebc_info` block; the
     /// values here are that block's, so they are the panel's own.
     scan: PanelScan,
+    /// How the frame path ends — the factory's two endings.
+    ///
+    /// The default is the factory's **mode-group** form (`REG 0x3C = 0x8028`,
+    /// `REG 0x00 = 0xFD`), which is what the observed full-page sequence
+    /// records (`tests/golden/panel-sequence.txt`). A caller that knows the
+    /// runtime count states the other form with
+    /// [`Self::set_frame_tail`].
+    frame_tail: FrameTail,
 }
 
 impl<H, W> Rk29Panel<H, W> {
@@ -146,6 +154,7 @@ impl<H, W> Rk29Panel<H, W> {
             window,
             image_address,
             scan: PanelScan::tb176fl(),
+            frame_tail: FrameTail::ModeGroup,
         }
     }
 
@@ -174,6 +183,56 @@ impl<H, W> Rk29Panel<H, W> {
             partial: counts.partial,
             fast_mono: counts.fast_mono,
         }
+    }
+
+    /// The frame's ending: the factory's mode-group form unless the caller
+    /// knows the runtime count.
+    ///
+    /// The factory ends a frame in one of **two** ways, and which one it
+    /// takes depends on the runtime chunk count it has staged
+    /// (`research/unknown-aspects-wave2/EBC-DSP-0x1000.md` §4–§5; the
+    /// encodings themselves live in
+    /// [`texet_platform_rk29::ebc::FrameTail`]):
+    ///
+    /// * the **mode-group** path — `REG 0x3C = 0x8028`, `REG 0x00 = 0xFD` —
+    ///   taken when the count is **greater than 64**, i.e. a whole 4 KiB page
+    ///   of the phase table was staged (`VERIFIED`);
+    /// * the **count** path — `REG 0x3C = (count << 9) | 0x28`,
+    ///   `REG 0x00 = ((count - 1) << 2) | 1` — taken when the count is **64
+    ///   or less**, i.e. a short tail was staged (`VERIFIED`).
+    ///
+    /// The count is measured in **64-byte chunks** — one phase block each:
+    /// the factory's copy loops move `count << 6` bytes, or `count << 4`
+    /// words (`VERIFIED`). That this chunk count is the number of **phases**
+    /// the frame drives is `INFERRED` (the same note, §7); the project takes
+    /// the count from the vendor's own phase count for the mode
+    /// ([`texet_platform_rk29::waveform::vendor_phase_count`]).
+    ///
+    /// For the mode this firmware drives — `Full` (`EPD_FULL_GC16`, mode 2) —
+    /// that count is **10** phases, both at the driver's default 20 °C and at
+    /// the golden's 22 °C, so that frame takes the **count** path:
+    /// [`FrameTail::Count(10)`].
+    ///
+    /// `FrameTail::Count(64)` is the mode-group form byte for byte
+    /// (`(64 << 9) | 0x28 == 0x8028` and `((64 - 1) << 2) | 1 == 0xFD`), so
+    /// one expression covers both paths.
+    ///
+    /// The default is [`FrameTail::ModeGroup`] — the factory's observed
+    /// full-page sequence (`tests/golden/panel-sequence.txt`).
+    pub fn frame_tail(&self) -> FrameTail {
+        self.frame_tail
+    }
+
+    /// Sets the frame's ending.
+    ///
+    /// The caller states the ending the factory would use for the frame it is
+    /// about to drive; [`Self::frame_tail`] describes the two paths and what
+    /// the count means. The default is the factory's mode-group form, and it
+    /// is what the pinned full-page sequence
+    /// (`tests/golden/panel-sequence.txt`) records — a caller that changes
+    /// it changes what the panel is told.
+    pub fn set_frame_tail(&mut self, tail: FrameTail) {
+        self.frame_tail = tail;
     }
 }
 
@@ -242,15 +301,16 @@ impl<H: EbcHal<Error: core::fmt::Debug>, W: WaveformSource> Rk29Panel<H, W> {
         self.driver
             .program_frame_start(&mut self.hal, self.image_address)
             .map_err(|e| BackendError::Transport(format!("{e:?}")))?;
-        // The frame path's tail. The factory writes `0x3C = 0x8028` and
-        // `0x00 = 0xFD` on its **full-page** branch — the branch a full-frame
-        // refresh takes — and the `(count << 9) | 0x28` form only on the
-        // *tail* branch, which copies a partial frame (E-239,
-        // `research/eink/wave3/EBC-REGISTER-VALUES.md` §2). This driver
-        // always refreshes the whole window, so it is the full-page branch.
-        let tail = FrameTail::ModeGroup;
+        // The frame path's tail. The factory has **two** endings, chosen by
+        // the runtime chunk count (see `Self::frame_tail`): the mode-group
+        // form — `0x3C = 0x8028`, `0x00 = 0xFD` — on its **full-page**
+        // branch (a whole 4 KiB page was staged), and the count form on the
+        // *tail* branch, which copies a short frame (E-239,
+        // `research/eink/wave3/EBC-REGISTER-VALUES.md` §2). The default is
+        // the mode-group form; a caller that knows the runtime count states
+        // it with `set_frame_tail`.
         self.driver
-            .program_frame_go(&mut self.hal, dsp_word, tail)
+            .program_frame_go(&mut self.hal, dsp_word, self.frame_tail)
             .map_err(|e| BackendError::Transport(format!("{e:?}")))?;
 
         let status = self
