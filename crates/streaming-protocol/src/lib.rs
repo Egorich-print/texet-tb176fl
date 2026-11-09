@@ -83,7 +83,17 @@ fn crc32(data: &[u8]) -> u32 {
 }
 
 impl Frame {
-    pub fn encode(&self) -> alloc::vec::Vec<u8> {
+    /// Encodes the frame for the wire.
+    ///
+    /// The payload is bounded by the **same** limit the decoder enforces
+    /// ([`MAX_PAYLOAD`]): a frame the peer would refuse is not a frame. The
+    /// length also has to fit the header's `u32` — the narrowing is checked
+    /// rather than assumed, because the encoder runs on a 64-bit host too.
+    pub fn encode(&self) -> Result<alloc::vec::Vec<u8>, ProtocolError> {
+        if self.payload.len() > MAX_PAYLOAD {
+            return Err(ProtocolError::PayloadTooLarge);
+        }
+        let len = u32::try_from(self.payload.len()).map_err(|_| ProtocolError::PayloadTooLarge)?;
         let total = HEADER_SIZE + self.payload.len() + 4;
         let mut out = alloc::vec![0u8; total];
         // magic
@@ -91,12 +101,12 @@ impl Frame {
         out[4] = self.version;
         out[5] = self.msg_type as u8;
         out[6..8].copy_from_slice(&0u16.to_le_bytes());
-        wr_u32_le(&mut out[8..12], self.payload.len() as u32);
+        wr_u32_le(&mut out[8..12], len);
         wr_u32_le(&mut out[12..16], self.seq);
         out[HEADER_SIZE..HEADER_SIZE + self.payload.len()].copy_from_slice(&self.payload);
         let c = crc32(&out[..HEADER_SIZE + self.payload.len()]);
         wr_u32_le(&mut out[HEADER_SIZE + self.payload.len()..], c);
-        out
+        Ok(out)
     }
 
     pub fn decode(buf: &[u8]) -> Result<Self, ProtocolError> {
@@ -189,7 +199,7 @@ mod tests {
             seq: 42,
             payload: alloc::vec![1, 2, 3],
         };
-        let b = f.encode();
+        let b = f.encode().expect("a small payload encodes");
         let d = Frame::decode(&b).unwrap();
         assert_eq!(d, f);
     }
@@ -201,7 +211,7 @@ mod tests {
             seq: 1,
             payload: alloc::vec![],
         };
-        let mut b = f.encode();
+        let mut b = f.encode().expect("a small payload encodes");
         b[0] ^= 1;
         // fix crc? should fail magic anyway before crc
         assert!(matches!(Frame::decode(&b), Err(ProtocolError::BadMagic)));
@@ -214,7 +224,7 @@ mod tests {
             seq: 1,
             payload: alloc::vec![9],
         };
-        let mut b = f.encode();
+        let mut b = f.encode().expect("a small payload encodes");
         let last = b.len() - 1;
         b[last] ^= 1;
         assert!(matches!(Frame::decode(&b), Err(ProtocolError::BadCrc)));
@@ -244,7 +254,7 @@ mod tests {
             seq: 1,
             payload: alloc::vec![],
         };
-        let mut b = f.encode();
+        let mut b = f.encode().expect("a small payload encodes");
         b[5] = 99;
         // recompute crc? leave invalid type triggers UnknownType before crc? type read before crc check; but crc mismatch first? decode checks type after header before crc? Actually type parsed before crc check, so UnknownType. but crc over original data still matches? b[5] changed, crc mismatch gives BadCrc first (crc check after payload_len). Order: magic, version, type -> UnknownType occurs before payload_len/crc, so yes.
         // Need crc? type conversion happens before crc check, so UnknownType.

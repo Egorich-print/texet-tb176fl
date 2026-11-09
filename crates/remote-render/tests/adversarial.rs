@@ -33,6 +33,7 @@ fn rect_update(rect: Rect, rows: &[u8]) -> Vec<u8> {
         payload,
     }
     .encode()
+    .expect("a small frame encodes")
 }
 
 #[test]

@@ -218,7 +218,10 @@ impl<D: NetworkDevice> TileSender<D> {
                 payload,
             };
             self.seq = self.seq.wrapping_add(1);
-            self.device.send(&message.encode())?;
+            // The encoder refuses a payload over the protocol's budget, so
+            // the device is never handed a frame its own peer would reject.
+            let bytes = message.encode()?;
+            self.device.send(&bytes)?;
             sent += 1;
         }
         Ok(sent)
