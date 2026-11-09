@@ -1,10 +1,43 @@
 # Licence Decision
 
-**Decision:** the project's own code is licensed `Apache-2.0 OR MIT`.
+**Decision (2026-11-09, the owner):** the repository splits.
 
-Status: **proposed** — this is an owner decision, see
-[`docs/DECISIONS-REQUIRED.md`](DECISIONS-REQUIRED.md) item D-01. Everything
-below is the engineering recommendation with the reasoning attached.
+| Part | Licence |
+|---|---|
+| the **book's firmware** — `firmware/kernel`, `firmware/drivers`, and whatever they link | **GPL-3.0-or-later** |
+| the domain crates (`crates/*`), the host tools, the research documents, the desktop companion | `Apache-2.0 OR MIT` (unchanged) |
+
+Status: **decided** for the firmware; the permissive side is unchanged from the
+proposal below.
+
+## Amendment 2026-11-09 — the firmware becomes GPLv3, because it will link Vivanta
+
+The original recommendation (below, with its reasoning intact) was
+`Apache-2.0 OR MIT` for everything, on the grounds that *a GPL kernel forces
+every derivative to be GPL* and that the strategic goal is a reusable
+E-Ink platform.
+
+Two facts changed that calculus:
+
+1. The firmware is going to be built on **Vivanta** — the owner's own OS
+   (`github.com/Egorich-print/vivanta`), which is **GPLv3**. See
+   [`docs/adr/0013-vivanta-as-the-base.md`](adr/0013-vivanta-as-the-base.md).
+   Linking GPLv3 code makes the firmware GPLv3; that is a fact of
+   copyright, not a preference.
+2. The decision to **start from the base** rather than write a second OS core
+   is worth more than the permissive-licence story — the owner chose it
+   explicitly, and the reuse story that the permissive licence was meant to
+   protect (an E-Ink platform other people can build on) is served by the
+   *E-Ink half* of this repository, which stays permissive and portable.
+
+What did **not** change: the domain crates, the host tools and the companion
+stay `Apache-2.0 OR MIT`. MIT and Apache-2.0 are GPL-compatible, so they may
+be included in a GPLv3 work without changing their own terms — the firmware
+is GPLv3, and the crates it links may still be reused permissively by others.
+
+The original proposal is kept below as the record of the reasoning, with the
+consequences section updated.
+
 
 ---
 
@@ -83,10 +116,13 @@ SHAs and licence verification.
 
 ## 4. Consequences
 
-* The **kernel crates keep an empty third-party dependency graph**. Every
-  external crate is currently confined to the desktop companion
-  (`serde`, `serde_json`, `tauri`) and the frontend (MIT/Apache-2.0). This
-  keeps the licence surface of the product trivially small.
+* The **firmware's third-party dependency graph stays empty**. It will link
+  this project's own crates and **Vivanta's** — both the owner's code, both
+  auditable in place — and nothing else. Every external crate remains
+  confined to the desktop companion (`serde`, `serde_json`, `tauri`) and the
+  frontend (MIT/Apache-2.0).
+* **The firmware is GPLv3** (2026-11-09) and says so in its `Cargo.toml`.
+  The companion and the tools stay permissive.
 * If a permissive-but-not-MIT/Apache dependency is ever needed in the
   kernel (for example a specific `no_std` text-shaping crate), it must be
   added to `docs/THIRD-PARTY-LICENSES.md` **before** it is used.

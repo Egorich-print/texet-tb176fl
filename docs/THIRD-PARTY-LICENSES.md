@@ -4,6 +4,13 @@ This project intends to be usable under a permissive licence. That only
 holds if the components it depends on are compatible with it, and if **no
 GPL code is copied into the new kernel**.
 
+**Amended 2026-11-09:** the **book's firmware is GPLv3** by the owner's
+decision (`docs/LICENSE-DECISION.md`, ADR-0013), because it is going to link
+**Vivanta** — the owner's own GPLv3 OS, which becomes the firmware's base.
+The domain crates, the host tools and the desktop companion stay permissive.
+The rule that mattered most is unchanged: **no GPL code is copied into this
+repository** — Vivanta is *linked*, not copied.
+
 Status legend: `USED` — a dependency of the current build; `RESEARCHED` —
 evaluated and documented, not linked; `REFERENCE` — read for design
 inspiration, not copied.
@@ -25,6 +32,23 @@ The **firmware** crates (`crates/*`, `firmware/kernel`) have **zero**
 third-party dependencies. That is deliberate: the bare-metal build pulls in
 nothing but `core` and `alloc`, so there is no licence surface in the kernel
 at all.
+
+## 1c. Vivanta — the firmware's base (owner-owned, GPLv3)
+
+| Component | Version | Licence | Role | Compatibility |
+|---|---|---|---|---|
+| **Vivanta** (`github.com/Egorich-print/vivanta`) — `vivanta-boot/arch-api`, `boot_common`, `boot-info`, `vm` | in-tree sibling checkout / git | **GPL-3.0** | the firmware's OS base: the ISA contract, the boot-time handover contract, the architecture-neutral VA allocator | **The firmware is GPLv3 because of this** (ADR-0013, `docs/LICENSE-DECISION.md`) |
+
+* Vivanta is **the owner's own project** — the same copyright as this
+  repository's. It is a **linked dependency**, not copied code: nothing from
+  it is pasted into this tree, so the GPL question is about linking, and the
+  answer is that the linked work is GPLv3 as a whole.
+* The crates named above are Vivanta's **portable** ones. They build for
+  `armv7a-none-eabihf` **unchanged** (measured 2026-11-09), which is what
+  makes the base usable on this ARMv7-A board at all.
+* The domain crates of this repository stay `Apache-2.0 OR MIT`. They are
+  included in a GPLv3 work (both licences are GPL-compatible), and they may
+  still be reused permissively by anyone who takes them alone.
 
 ## 1b. Embedded assets — the bitmap face
 

@@ -3,7 +3,9 @@ name = "texet-firmware-drivers"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
-license.workspace = true
+license = "GPL-3.0-or-later"
+# The firmware is GPLv3 by the owner's decision (2026-11-09): it is built
+# on Vivanta, which is GPLv3 (docs/LICENSE-DECISION.md, ADR-0013).
 authors.workspace = true
 description = "Bare-metal drivers for the teXet TB-176FL: the RK29xx E-Ink panel"
 
