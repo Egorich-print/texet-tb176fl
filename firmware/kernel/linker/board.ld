@@ -87,6 +87,29 @@
  *     in `FlashBoot.dec.bin` at 0x1620c, `E-213`) accepts anything from
  *     0x60000000 up to 0xE0000000 and is a generic 512 MiB ceiling, not
  *     this board's size.
+ *
+ *     Where our own memory actually lands (board-linked map, 2026-11-09):
+ *
+ *         0x60408000  vectors, text, rodata, data
+ *         0x6044F330  .bss — and inside it the **16 MiB heap**
+ *         0x6144F330  end of the heap
+ *         0x6144F334  end of .bss
+ *         0x6145F338  top of the 64 KiB stack
+ *
+ *     Two other parties own RAM in the same window, and the clearance to
+ *     them is what this layout must keep:
+ *
+ *     * the **ATAG block** at `0x60000800` — below our window, the loader
+ *       builds it there before the jump (`E-224`, `E-227`);
+ *     * the **ramdisk** at `0x62000000` — the loader copies the container's
+ *       ramdisk there, and it copies **one sector even when
+ *       `ramdisk_size` is zero** (`E-231`). Our stack top is 11.6 MiB below
+ *       it, so the loader's write cannot land in our data — but a heap that
+ *       grew to 0x62000000 would collide with it, and the linker window
+ *       (which ends at 0x6BDFFFFF) would not stop that. The heap's size is
+ *       therefore a *budget*, not a detail: `HEAP_SIZE` in
+ *       `firmware/kernel/src/heap.rs` must stay small enough for the
+ *       clearance to survive.
  */
 
 ENTRY(_start)
