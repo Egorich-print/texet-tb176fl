@@ -17,12 +17,18 @@ The goal is not "an Android skin". It is a computing environment designed
 *around* the physics of electronic paper: partial refresh, residual images,
 waveform cost, a slow 600×800 greyscale panel and a single weak core.
 
-> **Status: first autonomous pass.** The firmware boots under QEMU on a
-> Cortex-A8 machine and prints its full boot trace. The E-Ink compositor,
-> refresh scheduler, document engine and host simulator are implemented and
-> tested on the host. **No part of this has run on a physical teXet** — the
-> device has not been available. Every hardware-specific claim carries an
-> explicit confidence label; see [`research/EVIDENCE-INDEX.md`](research/EVIDENCE-INDEX.md).
+> **Status: our own firmware boots on the physical teXet.** The kernel runs
+> on the real board — booted by the device's own loader out of the `boot`
+> partition — and prints its full boot trace: the handover registers
+> (`r0=0`, `r1=2929`, `r2=0x60000800`), 16 exception vectors, the FPU, the
+> MMIO and timer probes, a 16 MiB heap, the panel's own geometry
+> (`600 × 800`, 120 000 words) and `TB176FL_BOOT_OK` (`E-237`). It also
+> boots under QEMU on a Cortex-A8 machine. The E-Ink compositor, refresh
+> scheduler, document engine and host simulator are implemented and tested
+> on the host; the **real** waveform container is not yet fed to the panel,
+> so the display still reports `img=BAD`. Every hardware-specific claim
+> carries an explicit confidence label; see
+> [`research/EVIDENCE-INDEX.md`](research/EVIDENCE-INDEX.md).
 
 ---
 

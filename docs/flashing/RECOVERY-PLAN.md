@@ -186,9 +186,22 @@ rkflashtool w boot < /tmp/ram-boot/our-boot.bin
 # exactly the range the write covered: boot starts at sector 0x8000 and our
 # image is 311 296 B = 608 sectors
 rkflashtool r 0x8000 608 > boot-after.bin
-shasum -a 256 boot-after.bin          # must equal the written image
+shasum -a 256 boot-after.bin
 shasum -a 256 /tmp/ram-boot/our-boot.bin
 ```
+
+**The two hashes are not supposed to be equal** (`E-238`). The writer does
+not program pages that are entirely zero: it leaves them erased, so the
+read-back is the image **with every all-zero 4 KiB page replaced by
+`0xFF`**. In our image that is exactly one run — the padding between the
+container's header and its kernel, `0x1000..0x3FFF` — 12 288 bytes. The
+header and the whole kernel payload are byte-identical.
+
+So the check is: *the read-back differs from the image **only** in its
+empty pages*. The `boot`-partition read of the factory container is the
+cross-check for the rule: the same padding is zero in the factory image
+and zero in the factory's own flash, and it comes back `0xFF` after a
+write, because the writer skips it there too.
 
 Reading the whole partition instead (`rkflashtool r boot`) is allowed but
 slower, and it says no more about the image than the range does.
@@ -209,8 +222,13 @@ rkflashtool w boot < boot-part.bin      # the byte-exact backup of that range
 ```
 
 The backup covers exactly the range the write covered, so putting it back
-restores the partition byte for byte — the rest of the partition was never
-touched (`E-236`).
+restores the partition — the rest of the partition was never touched
+(`E-236`). The one difference from the backup's own bytes is the same one
+the write had: the writer skips empty pages, so the padding comes back as
+`0xFF` rather than `0x00` (`E-238`). The loader never reads that padding
+and the image's SHA-1 never covers it, so the restored container is
+equivalent to the factory's — but it is not byte-identical to the backup
+file, and that is the expected result, not a defect.
 
 Getting the book back into loader mode is the owner's one physical step
 (hold "enter main menu" and plug USB — `research/device/BRING-UP-RUNBOOK.md`

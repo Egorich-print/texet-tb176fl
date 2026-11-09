@@ -100,13 +100,13 @@ def main() -> int:
         return 0
 
     if args.partition:
-        if args.offset_sectors is not None or args.size_sectors is not None:
+        if args.offset_sector is not None or args.size_sectors is not None:
             print("nand-partition-backup: error: give either --partition or raw sectors", file=sys.stderr)
             return 2
         offset, size = PARTITIONS[args.partition]
         label = args.partition
-    elif args.offset_sectors is not None and args.size_sectors is not None:
-        offset, size = args.offset_sectors, args.size_sectors
+    elif args.offset_sector is not None and args.size_sectors is not None:
+        offset, size = args.offset_sector, args.size_sectors
         label = f"sector{offset:x}-{size:x}"
     else:
         print("nand-partition-backup: error: --partition or --offset-sector/--size-sectors", file=sys.stderr)

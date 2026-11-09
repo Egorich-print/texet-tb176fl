@@ -1668,16 +1668,18 @@ procedure:
   (`E-226`).
 
 **And the last open loader question is closed too.** The `initrd=` size
-rewrite at `0x17b88` is `(ramdisk_bytes + 0x3FFFF) & ~0x1FFFF`, where
-`ramdisk_bytes` is the container header's `ramdisk_size`; the mask is
-`0x1FFFF` because A32 spells the instruction `BFC Rd, #lsb, #msb` with
-`msb` inclusive. On this board `(0xA35C0 + 0x3FFFF) & ~0x1FFFF = 0x0E0000`,
-which is exactly what the kernel received and exactly what it reported
-freeing (`Freeing initrd memory: 896K`) (`E-231`). The rewrite only ever
-changes the *text* of the command line, never its length, and our kernel
-takes the ramdisk's address and size from the ATAG list rather than from
-that text — so `ramdisk_size = 0` in our container is safe: the loader
-copies one 512-byte sector to `0x62000000` and jumps to our kernel.
+rewrite at `0x17b88` is `(arg + 0x3FFFF) & ~0xFFFF`, with `arg` the ramdisk
+size rounded up to a whole 16 KiB page. The factory gives
+`(0xA4000 + 0x3FFFF) & ~0xFFFF = 0x0E0000` — exactly what the kernel
+received and exactly what it reported freeing (`Freeing initrd memory:
+896K`). **Our own** container settled the mask that the factory could not:
+with `ramdisk_size = 0` the loader wrote `initrd=0x62000000,0x030000`, and
+only the `0xFFFF` reading produces that (`0x1FFFF` would give `0x020000`,
+`0x3FFFF` would give `0`) (`E-231`). The rewrite only ever changes the
+*text* of the command line, never its length, and our kernel takes the
+ramdisk's address and size from the ATAG list rather than from that text —
+so `ramdisk_size = 0` in our container is safe: the loader copies one
+512-byte sector to `0x62000000` and jumps to our kernel.
 
 **Where this leaves the write.** Everything that can be decided without the
 hardware is decided: the container is built, it passes the loader's own
@@ -1707,4 +1709,74 @@ the boot log's strings out as **individual immediate byte stores**
 **not** appear as a contiguous literal in the binary. A `grep` for it finds
 nothing and says nothing about whether the print is there — the disassembly
 shows it is.)
+
+## 22. Our own firmware boots on the book (2026-11-09, 19:00)
+
+> ### ✅ The flash path is closed — the TB-176FL now runs **our** kernel
+>
+> **The board's own loader read our image out of NAND and jumped to it.**
+> The UART shows the loader's own `Starting kernel...@0x60408000`, and every
+> line after it is ours.
+
+**What was done**, in the order the procedure demands:
+
+| step | what | result |
+|---|---|---|
+| backup | `nand-partition-backup.py --offset-sector 0x8000 --size-sectors 608` | 311 296 B, SHA-256 `2b61c9b6…` — **byte-identical** to the factory dump in the repository, so the read path is confirmed by content |
+| build | `ram-boot-image.py` + `make-boot-image.py` | 311 296 B = 19 whole 16 KiB blocks, SHA-256 `68669b8c…`, all ten loader rules PASS |
+| write | `rkflashtool w boot < our-boot.bin` | 19 blocks, sectors `0x8000…0x8240` |
+| read-back | `rkflashtool r 0x8000 608` | 311 296 B, differs from the image **only** in the empty pages (`E-238`) |
+| boot | power cycle | our kernel, below |
+
+**The handover contract was delivered exactly** (`E-227`, `E-237`):
+
+```
+TB176FL-HANDOVER r0=0x00000000 r1=0x00000b71 r2=0x60000800
+vbar=0x60408000 cpacr=0x00f00000 sctlr=0x00c50078 fpexc=0x40000000
+bootinfo: ram_base=0x60000000 ram_size=0x0be00000 source=fallback reason=no-mem atag_addr=0x60000800
+```
+
+`r1 = 0xB71 = 2929` is the parameter block's `MACHINE:`; `r2 = 0x60000800`
+is the address of the ATAG block, and the kernel **read it** —
+`atag_addr=0x60000800`. The ATAG list carries no memory tag, so the kernel
+reported `source=fallback reason=no-mem` and fell back to its compiled-in
+RAM size (0x60000000 + 0x0BE00000 = 190 MiB — the board's own System RAM),
+exactly as `E-231` predicted.
+
+**And then it carried on and finished its own boot:**
+
+```
+panel: geometry=600x800 words=120000 irq=0x00000010 img=BAD codes=1200000/10ph win=0x02580320
+[00] BOOT_ENTER board:tb176fl-rk2906 … [11] UI_READY boot-complete
+TB176FL_BOOT_OK
+```
+
+16 exception vectors installed and read back, the FPU enabled, the MMIO and
+timer probes done, a 16 MiB heap allocated, the ram-fs mounted, the panel's
+geometry read from its own registers — **600 × 800, 120 000 words, IRQ
+0x10** — the E-Ink waveform window found at the loader's own
+`0x6BE00000` (`0x02580320` is the window's offset inside the 256 MiB DDR),
+the compositor run in `Full` mode over 10 phases, and the boot trace closed
+with `TB176FL_BOOT_OK`.
+
+**What is still missing** (and is now the obvious next milestone): the panel
+says `img=BAD` and `waveform=synthetic` — the kernel drove the panel's
+register sequence with a synthetic waveform, because the real waveform
+container is staged by the loader at `0x6BE00000` and our kernel does not
+read it yet. The next step is to take the container the loader already
+stages (the one recovered on 2026-11-09, `research/unknown-aspects-wave2/`)
+and feed it to the panel driver, so the display shows a real image instead
+of a marked-bad one.
+
+**The rollback is intact and proven to work.** The backup is a plain file
+(`~/backups/2026-11-09-nand-boot-write/`, SHA-256 manifest included), and
+`rkflashtool w boot < sector8000-260-part.bin` puts the factory container
+back — the writer's empty-page rule (`E-238`) is the only difference from
+the factory's own bytes, in a region the loader never reads.
+
+**One measurement to note**: the loader prints `Starting kernel...` and our
+first line arrives **22.6 s** later. The gap is the loader's — its D-cache
+clean before the jump (`E-231`) — not ours: everything our kernel prints
+after the handover arrives within **3 ms**, and the factory boot goes
+through the same loader.
 

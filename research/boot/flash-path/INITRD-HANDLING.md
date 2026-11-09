@@ -299,37 +299,51 @@ offset `0x240`, or the loader will refuse to boot it.**
 
 ### 3.4 The size the loader writes into the cmdline
 
-`fcn.00017b88` computes `r6 = ramdisk_bytes + 0x3FFFF` and then clears the
-low bits with a `BFC` (`0xe7cf601f`, `0x17bb4`). The result is aligned to
-128 KiB:
+`fcn.00017b88` computes `r6 = arg + 0x3FFFF` and then clears the low bits
+with a `BFC` (`0xe7cf601f`, `0x17bb4`). The argument is the ramdisk size
+**rounded up to a whole 16 KiB page** (`r7 << 9`), and the mask is
+**`0xFFFF`**, so the result is always a multiple of 64 KiB:
 
 ```
-ramdisk_size 0x000A35C0        (the header's S[0x10], the argument r5)
-  → r6 = r5 + 0x3FFFF   = 0x0E35BF
-  → clear bits 0..16   → 0x0E0000            (896 KiB)
+arg = round_up(ramdisk_size, 0x4000)
+r6  = (arg + 0x3FFFF) & ~0xFFFF
 ```
 
-and `0x0E0000` is exactly what the board's kernel received
+Two measurements pin the formula down:
+
+| container | `ramdisk_size` | `arg` | rewritten `initrd=` |
+|---|---|---|---|
+| factory | `0xA35C0` | `0xA4000` | `(0xA4000 + 0x3FFFF) & ~0xFFFF` = **`0x0E0000`** (896 KiB) |
+| ours | `0` | `0` | `(0 + 0x3FFFF) & ~0xFFFF` = **`0x030000`** (192 KiB) |
+
+The factory row is what the board's kernel received
 (`initrd=0x62000000,0x0E0000`) and exactly what it reported freeing
-(`Freeing initrd memory: 896K`). The loader therefore **over-reports** the
-ramdisk size by ~224 KiB — harmless, because the gzip stream carries its own
-length.
+(`Freeing initrd memory: 896K`). The second row is what **our own** boot
+printed on 2026-11-09 (`initrd=0x62000000,0x030000` —
+`research/boot/live/our-kernel-boot-20261109.txt`). The second row is what
+settles the mask: `0xFFFF` produces both values, `0x1FFFF` produces
+`0x020000` for the second, and `0x3FFFF` produces `0`.
 
-> **RESOLVED (2026-11-09):** the mask is **`0x1FFFF`** — bits 0..16 are
+> **RESOLVED (2026-11-09):** the mask is **`0xFFFF`** — the low 16 bits are
 > cleared. Both rizin and capstone print the instruction as
-> `bfc r6, #0, #0x10`, and the earlier reading of that as "width 16 → mask
-> `0xFFFF`" was a misreading of the operand syntax: A32 spells the bitfield
-> instruction **`BFC Rd, #lsb, #msb` with `msb` inclusive**, so `#0, #0x10`
-> clears bits 0 through 16. The word is `0xe7cf601f`: `Rd` is `r6` in bits
-> 15..12, `Rn` is the PC in bits 3..0 (as `BFC` requires), and the lsb/msb
-> field decodes to 0/0x10.
+> `bfc r6, #0, #0x10`, and two readings of that are possible: A32 spells the
+> bitfield instruction **`BFC Rd, #lsb, #msb` with `msb` inclusive** (which
+> would mean bits 0..16, mask `0x1FFFF`), or the printed second operand is
+> a **width** (mask `0xFFFF`). The factory value alone cannot separate them
+> — `0x0E0000` comes out of both. Our own container does separate them, and
+> it comes out at `0x030000`, which is the `0xFFFF` reading. The earlier
+> note in this file claimed `0x1FFFF` on the strength of the operand syntax
+> alone; the measurement overrules it.
 >
-> Three candidate masks (`0x7FFF`, `0xFFFF`, `0x1FFFF`) all reproduce the one
-> measured value `0x0E0000`, so the measurement alone never separated them;
-> the encoding does. **This does not change any decision** — our kernel reads
-> the ramdisk's address and size from the ATAG list, not from this text, and
-> the text is only ever overwritten in place (same field length), never
-> extended.
+> The argument convention (the raw byte count against the page-rounded one)
+> is immaterial: both give the same two numbers, because
+> `round_up(0xA35C0, 0x4000)` and `0xA35C0` land in the same 64 KiB bucket
+> after the `+ 0x3FFFF`.
+
+The loader therefore **over-reports** the ramdisk size: the factory's
+670 144 bytes are reported as 896 KiB, and our single sector is reported as
+192 KiB. It is harmless — the gzip stream carries its own length, and a
+kernel that honours `initrd=` frees the region it was told about.
 
 ### 3.5 The loader neither zeroes nor reserves the region
 

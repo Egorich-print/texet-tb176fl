@@ -1,0 +1,111 @@
+# Our own kernel, booted from the flash path — teXet TB-176FL, 2026-11-09
+#
+# Captured on the CH341A UART (ttyS1, 115200n8n) while the book booted the
+# image we wrote into the `boot` partition. The decoded text of the capture;
+# the raw capture is /tmp/tb176/uart-write.log (not in the tree).
+#
+# The first block is the USB loader (the book was in loader mode for the
+# write); the second and third are the flash loader's own boot, which is the
+# one that matters: it reads `boot`, jumps to 0x60408000 — and the lines
+# after 'Starting kernel...@0x60408000' are OUR kernel's output.
+#
+ ..Loader DDR Init Version 2.06..
+ RSLR=0x0 RDGR=0x5A..DDR3..bus wi
+ dth=16 col=10 bank=8 row=14 CS=1
+ ..size=256MB..OUT..
+ BUILD=====10..
+ F:32 1061 2 1 24..
+ GetRemapTbl flag = 0..
+ OK! 80235..unsigned!..SecureBoot
+ En = 0..Boot ver: 2013-03-08#2.3
+ 7..
+ wav_addr = 6be00000..OtpBlk 7fe 
+ 7ff..
+ OtpBlk 7fe 7ff..
+ wav = 9714..RECOVERY key is pres
+ sed..Start RockUsb.....
+ GetRemapTbl flag = 1..
+  1901425 UsbConnected..
+ ..Loader DDR Init Version 2.06..
+ RSLR=0x0 RDGR=0x5A..DDR3..bus wi
+ dth=16 col=10 bank=8 row=14 CS=1
+ ..size=256MB..OUT..
+ BUILD=====9..
+ F:32 1061 2 1 24..
+ GetRemapTbl flag = 0..
+ OK! 80170..unsigned!..SecureBoot
+ En = 0..Boot ver: 2013-03-08#2.3
+ 7..
+ wav_addr = 6be00000..OtpBlk 7fe 
+ 7ff..
+ OtpBlk 7fe 7ff..
+ wav = 9714..
+ start_linux=====159254..
+  192695 Starting kernel...@0x604
+ 08000....
+ ..Loader DDR Init Version 2.06..
+ RSLR=0x0 RDGR=0x5A..DDR3..bus wi
+ dth=16 col=10 bank=8 row=14 CS=1
+ ..size=256MB..OUT..
+ BUILD=====9..
+ F:32 1061 2 1 24..
+ GetRemapTbl flag = 0..
+ OK! 80217..unsigned!..SecureBoot
+ En = 0..Boot ver: 2013-03-08#2.3
+ 7..
+ wav_addr = 6be00000..OtpBlk 7fe 
+ 7ff..
+ OtpBlk 7fe 7ff..
+ wav = 9714..start_linux=====1593
+ 10..
+  192739 Starting kernel...@0x604
+ 08000....
+ TB176FL-HANDOVER r0=0x00000000 r
+ 1=0x00000b71 r2=0x60000800.vbar=
+ 0x60408000 cpacr=0x00f00000 sctl
+ r=0x00c50078 fpexc=0x40000000.bo
+ otinfo: ram_base=0x60000000 ram_
+ size=0x0be00000 source=fallback 
+ reason=no-mem atag_addr=0x600008
+ 00 cmdline=console=ttyS1,115200n
+ 8n androidboot.console=ttyS1 ini
+ t=/init initrd=0x62000000,0x0300
+ 00 mtdparts=rk29xxnand:0x0000200
+ 0@0x00002000(misc),0x00004000@0x
+ 00004000(kernel),0x00008000@0x00
+ 008000(boot),0x00008000@0x000100
+ 00(recovery),0x00078000@0x000180
+ 00(backup),0x0003a000@0x00090000
+ (cache),0x00100000@0x000ca000(us
+ erdata),0x00002000@0x001ca000(kp
+ anic),0x00080000@0x001cc000(syst
+ em),-@0x0024c000(user) bootver=2
+ 013-03-08#2.37 firmware_ver=1.0.
+ 1.
+ panel: 28 writes seq=factory off
+ s=0c,10,14,18,1c,50,04,20,2c,30,
+ 34,38,50,08,50,24,28,50,24,28,3c
+ ,08,00,50,00,3c,00,50 waveform=s
+ ynthetic.panel: geometry=600x800
+  words=120000 irq=0x00000010 img
+ =BAD codes=1200000/10ph win=0x02
+ 580320.--- tb176fl boot trace --
+ -.heap used: 6493940 bytes.reade
+ r: books=1 bytes=2574 pages=3 pa
+ ge=0 toc=4 hits=3 ink=68277.disp
+ lay: mode=Full phases=10 region=
+ 600x800+0+0 changed=68277 measur
+ ed=true.[00] BOOT_ENTER board:tb
+ 176fl-rk2906.[01] STACK_READY sp
+ =__stack_top.[02] BSS_READY bss+
+ data=ok.[03] EXCEPTIONS_READY ve
+ ctors=16,vbar=set.[04] MMIO_READ
+ Y uart=ok.[05] TIMER_READY pendi
+ ng.[06] MEMORY_READY heap=16M,al
+ loc=ok.[07] STORAGE_PROBE ram-fs
+ =ok,nand=absent.[08] DISPLAY_PRO
+ BE plan=measured.[09] INPUT_PROB
+ E skipped:no-touch-driver.[10] N
+ ETWORK_PROBE skipped.[11] UI_REA
+ DY boot-complete.TB176FL_BOOT_OK
+ .

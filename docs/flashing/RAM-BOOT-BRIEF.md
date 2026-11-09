@@ -455,6 +455,47 @@ a flash write needs before the flash write happens.
 
 ---
 
+## 11. Later the same evening: the flash path, and the boot (2026-11-09)
+
+**The route this brief could not use is the one that worked.** The RAM boot
+died on 2026-11-09 because the loader's exec verb is a stub (§9.3); the
+loader has a second route — it reads the kernel out of the `boot` partition
+and jumps to it — and that route was closed the same day.
+
+The write itself, in the order the procedure demands:
+
+```sh
+scripts/nand-partition-backup.py --offset-sector 0x8000 --size-sectors 608
+rkflashtool w boot < /tmp/ram-boot/our-boot.bin
+rkflashtool r 0x8000 608 > boot-after.bin
+```
+
+The backup came back **byte-identical** to the factory dump already in the
+repository, the write covered exactly 19 blocks, and the read-back differed
+from the image only in its empty pages (`E-238` — the writer does not
+program a page that is entirely zero).
+
+Then the book was power-cycled, and the UART showed the loader's own
+`Starting kernel...@0x60408000` followed by **our** kernel:
+
+```
+TB176FL-HANDOVER r0=0x00000000 r1=0x00000b71 r2=0x60000800
+…
+TB176FL_BOOT_OK
+```
+
+`r1 = 2929` and `r2 = 0x60000800` are the handover contract of `E-227`,
+delivered. The whole account is in `docs/MISSION-STATE.md` §22, the capture
+in `research/boot/live/our-kernel-boot-20261109.txt`, and the procedure in
+`docs/flashing/RECOVERY-PLAN.md`.
+
+**What the RAM boot still buys**: it is the only way to run an image
+*without* touching the flash, which is what the next experiments — a real
+waveform on the panel, a different display mode — want while the panel work
+is still in progress. It stays a tool, not a route.
+
+---
+
 ## Sources
 
 * `rkflashtool v6.1`'s own usage text (the verbs and their arguments).
