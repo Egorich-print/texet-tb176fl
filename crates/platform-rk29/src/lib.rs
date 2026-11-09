@@ -52,6 +52,10 @@
 //! * [`backend`] — simulator and MMIO implementations of [`ebc::EbcHal`].
 //! * [`bringup`] — the panel's own power-up: the EBC's bus clock, the bus
 //!   mux and the panel's power lines, in the factory's order.
+//! * [`dspram`] — the **phase table** the EBC scans out of its DSP RAM: the
+//!   aperture's real size (4 KiB), the 64-byte phase chunk, the per-page
+//!   copy the factory's `ebc_frame_start` performs, and the register tail
+//!   that belongs to a page.
 
 #![cfg_attr(not(feature = "std"), no_std)]
 #![deny(unsafe_code)]
@@ -66,6 +70,7 @@ extern crate std;
 pub mod backend;
 pub mod board;
 pub mod bringup;
+pub mod dspram;
 pub mod ebc;
 pub mod handover;
 pub mod lutcodec;

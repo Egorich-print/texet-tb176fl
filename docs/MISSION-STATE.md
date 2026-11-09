@@ -1936,3 +1936,83 @@ sha1:        040e2be782fcfc7b26c839ea9b857dcd3decb901  (== the id in the header)
 
 The backup must also grow: the first backup covers 608 sectors
 (`0x8000..0x825F`), and this image occupies 640 (`0x8000..0x827F`).
+
+## 24. The book is alive on USB power — and the cmdline is not ours (2026-11-09, 21:15–21:40)
+
+### 24.1 The board runs on the Mac's USB, with the battery off (`E-244`)
+
+The owner desoldered the battery's lead to make the book switchable. The
+first effect was the opposite of the expected one: **the book disappeared**
+from the Mac's USB bus and went silent on the UART (five bytes of noise in
+ten minutes). The kernel log explains the silence — the last Rockchip
+enumeration was `0x2207/290a` at **18:54:15**, destroyed at **18:59:47**,
+and nothing since.
+
+The book had not died. At **21:19** the UART capture took three loader
+starts and one complete boot of our own kernel:
+
+```text
+Loader DDR Init Version 2.06 … wav_addr = 6be00000 … start_linux=====159323
+Starting kernel...@0x60408000
+TB176FL-HANDOVER r0=0x00000000 r1=0x00000b71 r2=0x60000800
+… panel: 28 writes … waveform=synthetic … img=BAD … TB176FL_BOOT_OK
+```
+
+So the board boots on the Mac's USB with the battery disconnected — and
+it does **not** enumerate on the bus, because *our* kernel has no USB stack
+at all. That is our doing, not the book's, and it is the reason the
+"plug it in and it appears" ritual cannot be observed while our kernel runs.
+
+**⇒ the physical way into the loader is a power-cycle with the key held:**
+unplug (power off) → hold «вход в главное меню» → plug the micro-USB (power
+on) → the loader's own key check starts its RockUsb mode (the blob carries
+`Start RockUsb...` and ` recovery_key=%d`) → the board enumerates as
+`0x2207:0x290a`.
+
+### 24.2 The cmdline the kernel sees comes from the parameter block (`E-243`)
+
+The plan for the hands-off write was a `reboot=loader` token in the image's
+cmdline. **That channel does not exist.** The loader builds the ATAG cmdline
+from the device's own **parameter block**:
+
+| source | cmdline |
+|---|---|
+| the parameter block's `CMDLINE=` key | `console=ttyS1,115200n8n androidboot.console=ttyS1 init=/init initrd=0x62000000,0x800000 mtdparts=rk29xxnand:0x00002000@0x00002000(misc),…` |
+| what our kernel actually printed at 21:19 | the same string with the `mtdparts` list re-rendered without `@offset`, the `initrd=` size rewritten (`0x00800000` → `0x03000000`), and `bootver=` / `firmware_ver=` appended |
+
+Our image's own cmdline field (`console=ttyS1,115200n8n
+androidboot.console=ttyS1`) is a *prefix* of the parameter's, so the prefix
+alone cannot tell the two apart — but the tail (`init=/init initrd=…`) comes
+only from the parameter, and the four decrypted loader blobs contain no
+`console=`, `init=` or `ttyS` string at all.
+
+**⇒ a token in the image's cmdline can never reach the kernel.** The only
+channel that could carry one is the `parameter` partition's `CMDLINE` key —
+a different partition, factory-owned, and the one every other tool reads.
+
+The trigger therefore has to be something the *running* kernel can see:
+a magic line on the console (the CH341A is already on the pads) or the
+power key's GPIO. Both are being worked on; the cmdline route is closed.
+
+### 24.3 The watcher was announcing a book that was not there
+
+`scripts/device-watch.sh` matched `rkflashtool l`'s failure text
+(`fatal: cannot open device`) as a detection, because the word *device* was
+in the pattern. On 2026-11-09 at 21:15 it therefore announced "device
+detected" with **no board on the bus**, ran the probes, and overwrote the
+recorded probe evidence (`research/device/probes/chip-version.txt`,
+`nand-info.txt`, `device-parameter.bin`) with that failure text. The three
+files were restored from git; the detector now treats *cannot open device* as
+absence, every probe writes through a temporary file, and the TPL log's size
+is seeded at start-up so a stale log is not mistaken for fresh activity.
+
+### 24.4 The DSP RAM aperture is 4 KiB, not 16 KiB
+
+The factory copies the phase table into the aperture one **4 KiB page** at a
+time (`ebc_frame_start`: `base + 0x1000 … base + 0x1FFC`, word by word,
+verbatim). Inside the 16 KiB EBC register block the only data window is
+`0x1011_5000`–`0x1011_5FFF`; the `0x1011_6000`–`0x1011_7FFF` tail is never
+touched. The unit is the factory's 64-byte phase chunk (16 levels × u32),
+and the tail of a page is the register pair `0x3C = (count << 9) | 0x28` and
+`0x00`. `crates/platform-rk29/src/dspram.rs` implements exactly that, with
+no allocation and no write outside the aperture.
