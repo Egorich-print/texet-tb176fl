@@ -2016,3 +2016,76 @@ touched. The unit is the factory's 64-byte phase chunk (16 levels × u32),
 and the tail of a page is the register pair `0x3C = (count << 9) | 0x28` and
 `0x00`. `crates/platform-rk29/src/dspram.rs` implements exactly that, with
 no allocation and no write outside the aperture.
+
+## 25. The panel can be driven for real (2026-11-09, 22:00–22:30)
+
+### 25.1 The kernel writes to the chip now (`E-246`)
+
+Until now the kernel drove the EBC through a HAL that **recorded** the register
+writes, so the sequence could be compared with the factory's but nothing
+reached the panel. `firmware/kernel/src/panel_hw.rs` closes that gap, behind
+the `panel-hw` feature — off by default, and never on in the QEMU build,
+where those addresses are not mapped.
+
+The order is the factory's:
+
+| # | what | where |
+|---|------|-------|
+| 1 | the EBC's bus clock (`hclk_ebook`, **active low**) | CRU `0x20000068`, bit 6 |
+| 2 | the bus mux for the panel | GRF `0x200080C0` |
+| 3 | the panel's power lines | GPIO 186 low, 152 high, 209 high |
+| 4 | the mode's **phase table** into the EBC's own memory | `0x10115000` (4 KiB) |
+| 5 | the frame's registers, and the wait for the frame-done bit | `0x10114000` |
+| 6 | the panel's power and clocks back down | the same three blocks |
+
+Everything on that list is a **physical** address of this board, from the
+factory kernel's own iomap table and its disassembly (`E-240`, `E-241`). This
+kernel runs without an MMU, so the factory's virtual `0xFED0_xxxx` are not the
+addresses to write.
+
+### 25.2 The frame's ending is a runtime choice (`E-245`)
+
+The crate's `FrameTail` doc used to say the two endings were split by **mode**
+("modes 0, 9, 11, 12"). The disassembly says otherwise: the split is by the
+**count** of 64-byte phase chunks the factory staged.
+
+* count **above** 64 → the whole-page path: a full 4 KiB copy, then
+  `0x3C = 0x8028`, `0x08` with bit 27 **set**, `0x00 = 0xFD`, `0x50 = 0xFFFF`;
+* count **at or below** 64 → the tail path: a `count × 64` byte copy, then
+  `0x3C = (count << 9) | 0x28`, `0x08` with bit 27 **cleared**, and
+  `0x00 = ((count - 1) << 2) | low`.
+
+The mode this kernel drives — Full at 22 °C — has **ten** phases in the
+vendor's own table, so it must use the count form: `0x3C = 0x1428`,
+`0x00 = 0x25`. The factory's recorded full-page words (`0x8028` / `0xFD`)
+belong to a mode with more than 64 chunks — mode 1 reaches 157.
+
+**One expression covers both**, because `count = 64` gives
+`(64 << 9) | 0x28 == 0x8028` and `((64 - 1) << 2) | 1 == 0xFD`. The driver's
+ending is therefore now a **runtime** value, taken from the phase table that
+was actually staged.
+
+### 25.3 The wait for the frame is bounded
+
+`MmioBackend::wait_irq` used to spin forever. On real hardware a frame that
+never completes would have hung the kernel with no diagnostic, so the wait now
+gives up after `400 000 000` polls (≈ 4–40 s, `INFERRED`) and reports a
+timeout. The polling loop is factored so that the bound can be tested on the
+host.
+
+### 25.4 The book can be put into the loader without hands
+
+`firmware/kernel/src/loader_reboot.rs` reproduces what the factory kernel does
+when it hands the board to the loader: the boot reason (the always-on SRAM's
+`0x31CC`), the boot mode (`GRF + 0xDC ← 6`, **not** `CRU + 0xDC` — the
+factory's store is `0xFED080DC`), and a soft reset through the CRU's
+`SOFTRST0/1/2_CON`. The boot path watches the console for the line
+`reboot loader` and hands the board over when it arrives.
+
+**⇒ from the next image on, writing to the flash needs no hands at all**: the
+owner types the line, the book disappears into the loader, and the book
+enumerates as `0x2207:0x290a`.
+
+The one thing that still needs a hand is the **first** entry: the image now in
+flash has no trigger at all, so the loader has to be entered the physical way
+— unplug, hold «вход в главное меню», plug.
