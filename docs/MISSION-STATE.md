@@ -1780,3 +1780,24 @@ clean before the jump (`E-231`) — not ours: everything our kernel prints
 after the handover arrives within **3 ms**, and the factory boot goes
 through the same loader.
 
+**What is *not* Vivanta yet — the honest gap.** The kernel that booted is
+**this repository's own** (`firmware/kernel` → `tb176fl-kernel`), which is
+ADR-0013's *phase 1*: the firmware, already licensed **GPLv3** and already
+carrying the whole E-Ink product stack (compositor, document engine,
+rasteriser, `platform-rk29`, ram-fs, reader, UI) — which is why the panel
+was probed and the compositor ran. **No Vivanta crate is linked**: the
+dependency graph of the firmware is still only this repository's own crates
+(`firmware/kernel/Cargo.toml`), and Vivanta's OS core — physical memory
+manager, VM layer with demand paging and copy-on-write, kernel heap,
+scheduler, process model, ELF loader, syscall ABI, EL0 userland — is
+**phase 2**, in the other repository, together with unfreezing
+`arch-armv7a` (still an eight-line stub, `ADR-011` there).
+
+One phase-1 item is therefore still outstanding in *code*: ADR-0013 says
+the board's handover contract is "expressed in Vivanta's shape" — the memory
+map, the MMIO regions, the interrupt controller and the DTB. What the
+kernel actually has today is its own six-field `BootInfo`
+(`firmware/kernel/src/bootinfo.rs`: `ram_base`, `ram_size`, `source`,
+`atag_addr`, `cmdline`) — enough to boot, but not yet Vivanta's shape.
+Converting it is the first concrete piece of phase-2 work.
+
