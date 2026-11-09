@@ -47,7 +47,18 @@ detect_usb() {
 detect_rkflashtool() {
     command -v rkflashtool >/dev/null 2>&1 || return 1
     # `l` lists devices; it writes nothing.
-    rkflashtool l 2>&1 | grep -qiE "found|device" && return 0
+    #
+    # With no board attached the tool prints
+    #   rkflashtool: fatal: cannot open device
+    # and a naive "found|device" match took that for a detection: on
+    # 2026-11-09 the watcher announced a book that was not on the bus and
+    # then overwrote the recorded probe evidence with the failure text.
+    # Absence is "cannot open device"; presence is one of the markers a board
+    # actually prints.
+    local out
+    out="$(rkflashtool l 2>&1)"
+    printf '%s' "$out" | grep -qi "cannot open device" && return 1
+    printf '%s' "$out" | grep -qiE "detected rk|interface claimed|found [0-9]+ device" && return 0
     return 1
 }
 
@@ -135,30 +146,67 @@ collect_adb_facts() {
     log "device facts -> $OUT_DIR/facts-$serial.txt"
 }
 
+# Run one read-only rkflashtool probe and keep its output only when the board
+# actually answered.  The tool's failure text ("fatal: cannot open device")
+# is not evidence, so it never reaches the recorded probe files.
+probe_to() {
+    local outfile="$1"; shift
+    local tmp="${outfile}.tmp"
+    timeout 60 rkflashtool "$@" > "$tmp" 2>&1
+    if grep -qi "cannot open device" "$tmp"; then
+        rm -f "$tmp"
+        return 1
+    fi
+    mv "$tmp" "$outfile"
+    return 0
+}
+
 run_probes() {
-    log "=== device detected; running READ-ONLY probes ==="
+    log "=== bus activity; running READ-ONLY probes ==="
 
     if command -v rkflashtool >/dev/null 2>&1; then
         # `v` reads the chip version/id. This is the single command that
         # settles RK29xx vs RK2918.
-        timeout 30 rkflashtool v > "$PROBE_DIR/chip-version.txt" 2>&1
-        log "chip version -> $PROBE_DIR/chip-version.txt"
-        sed 's/^/    /' "$PROBE_DIR/chip-version.txt" | tee -a "$LOG"
+        #
+        # Every probe below is read-only, but a probe run against an absent
+        # board produces the text "fatal: cannot open device" — which must not
+        # replace the recorded evidence of the 2026-11-09 session.  Each probe
+        # therefore writes through a temporary file that is installed only
+        # when the board actually answered.
+        if probe_to "$PROBE_DIR/chip-version.txt" v; then
+            log "chip version -> $PROBE_DIR/chip-version.txt"
+            sed 's/^/    /' "$PROBE_DIR/chip-version.txt" | tee -a "$LOG"
+        else
+            log "chip version: no board on the bus — recorded file left untouched"
+        fi
 
         # `n` reads the NAND info: type, size, geometry.
-        timeout 30 rkflashtool n > "$PROBE_DIR/nand-info.txt" 2>&1
-        log "nand info    -> $PROBE_DIR/nand-info.txt"
-        sed 's/^/    /' "$PROBE_DIR/nand-info.txt" | tee -a "$LOG"
+        if probe_to "$PROBE_DIR/nand-info.txt" n; then
+            log "nand info    -> $PROBE_DIR/nand-info.txt"
+            sed 's/^/    /' "$PROBE_DIR/nand-info.txt" | tee -a "$LOG"
+        else
+            log "nand info: no board on the bus — recorded file left untouched"
+        fi
 
         # `p` fetches the device's OWN parameter block. Compare it with the
         # factory one (research/factory-firmware/extracted/parameter.txt): a
         # difference means the shipped mtdparts differs from the template.
-        timeout 30 rkflashtool p > "$PROBE_DIR/device-parameter.bin" 2>&1
-        log "device parameter -> $PROBE_DIR/device-parameter.bin ($(wc -c < "$PROBE_DIR/device-parameter.bin") bytes)"
+        if probe_to "$PROBE_DIR/device-parameter.bin" p; then
+            log "device parameter -> $PROBE_DIR/device-parameter.bin ($(wc -c < "$PROBE_DIR/device-parameter.bin") bytes)"
+        else
+            log "device parameter: no board on the bus — recorded file left untouched"
+        fi
 
         # `r` reads a partition by name — read-only.
         for part in parameter system boot kernel recovery; do
-            timeout 60 rkflashtool r "$part" > "$PROBE_DIR/part-$part.bin" 2>/dev/null
+            err_tmp="$PROBE_DIR/part-$part.err.tmp"
+            timeout 60 rkflashtool r "$part" > "$PROBE_DIR/part-$part.bin" 2>"$err_tmp"
+            if grep -qi "cannot open device" "$err_tmp" 2>/dev/null; then
+                rm -f "$PROBE_DIR/part-$part.bin" "$err_tmp"
+                log "partition $part: no board on the bus — recorded file left untouched"
+                continue
+            fi
+            mv "$err_tmp" "$PROBE_DIR/part-$part.err"
             sz=$(wc -c < "$PROBE_DIR/part-$part.bin" 2>/dev/null || echo 0)
             log "partition $part: $sz bytes"
         done
@@ -198,6 +246,12 @@ run_probes() {
     log "=== probes complete ==="
     log "NOTE: nothing was written to the device. No flash operation was attempted."
 }
+
+# The TPL log's size is the only signal that "something changed on the bus".
+# Seed it with the size the log has right now, so that a stale log from an
+# earlier session is not mistaken for fresh activity (it used to fire one
+# bogus probe round on every start).
+TPL_SIZE="$(wc -c < "$TPL_LOG" 2>/dev/null || echo 0)"
 
 while true; do
     if detect_usb || detect_rkflashtool || detect_adb || tpl_seen; then

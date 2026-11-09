@@ -1837,3 +1837,102 @@ clocks, the GRF bus mux, the panel's power line, an image buffer at an
 address the EBC accepts, and the frame-done interrupt — is the next
 milestone, and it is being researched now rather than guessed at.
 
+
+## 23. The panel's own rules (2026-11-09, 20:00–21:10)
+
+### 23.1 `img=BAD` was **our** rule, not the hardware (E-239)
+
+The board's `img=BAD` was read for a long time as "the EBC will not accept
+the address the driver hands it". Three independent readings of the factory
+kernel say the opposite:
+
+* `ebc_frame_start` (`0x19A820`) loads the code buffer's **kernel virtual**
+  address from `ebc_info + 0x158` (a `__kmalloc` pointer), does
+  `add r1, r1, #0xA0000000` and writes the result to `REG 0x24`. The factory
+  kernel maps RAM at physical `0x60000000` under `PAGE_OFFSET 0xC0000000`, so
+  `VA = PA + 0x60000000` and **`VA + 0xA0000000 ≡ PA (mod 2³²)`**: the word
+  in the register is the buffer's **physical** address. The same addition is
+  applied to the DSP buffer pool's base, which is then handed to
+  `remap_pfn_range` as a page frame number — only meaningful if physical.
+* The buffer itself is a **kernel-heap buffer in System RAM**, 134 400 B,
+  filled by the host-side transform with one drive-code byte per four
+  pixels. The EBC reads it **by DMA**; the 16 KiB aperture at `0x10115000`
+  carries the waveform/phase tables, never the pixels.
+
+So our own rule — "the two high bits of the address must be clear, because
+the factory adds a start flag" — rejected the factory's *own* values (a
+physical address around `0x60xx_xxxx` has bit 29 set). And since **our**
+kernel is linked at a physical address, the conversion must not be applied
+to it at all. The rule that remains is the plain one: **the buffer must lie
+in RAM**. `E-139` is marked `REJECTED`; `E-239` replaces it.
+
+The same audit of the 28 register writes found that **20 already carried the
+factory's values** and 7 differed: the image-address pair, the address with
+the flag, and five closing control words. The factory's frame path writes
+`REG 0x3C = 0x8028` (its full-page branch) and `REG 0x00 = 0xFD` (its
+shadow `| 0xFC | 1`); we wrote `0x28` and `0x01`, the latter being the
+*convergence* path's word — the form of the modes 0/9/11/12, not this mode's.
+All of it is fixed, and the golden sequence is re-blessed.
+
+### 23.2 The controller and the bus clock are measured (E-240, E-241)
+
+* **GIC**: distributor `0x1012E000`, CPU interface `0x1012C000` — from the
+  factory kernel's own iomap table, whose encoding is confirmed by the UART1
+  row. The interrupt controller is no longer `UNKNOWN`. (It is also not on
+  the critical path: the factory's own completion test is a **poll** of
+  `REG 0x3C`, bit 1.)
+* **The EBC's bus clock**: `hclk_ebook`, gate `CRU CLKGATE3_CON` =
+  `0x20000068`, **bit 6**, **active low** (enabling clears the bit). The
+  factory's `MmioBackend` safety contract named the *LCDC's* gates — the
+  wrong domain.
+* **The panel's bus mux**: `GRF[0xC0] |= 0x00C00000`, at `0x200080C0`.
+* **The panel's power lines**: GPIO 186 low (active low), GPIO 152 high,
+  GPIO 209 high, on the ports whose physical bases come from the factory's
+  iomap table (GPIO4 `0x2003C000`, GPIO5 `0x2008C000`, GPIO6 `0x2003E000`).
+
+⚠️ The factory's `0xFED0_xxxx` addresses are its **virtual** ones (its MMU
+is on); this firmware runs without an MMU, so the writes go to the
+**physical** `0x2000_xxxx` addresses above.
+
+### 23.3 The flash path is repeatable (E-242)
+
+Six consecutive power-cycles, six loader banners, six handovers, six
+complete boot traces, six `TB176FL_BOOT_OK` — no `SHA ERROR!`, no fallback to
+`recovery`. The capture is in `research/boot/live/our-kernel-reboots-20261109.txt`.
+
+### 23.4 Bring-up, and the bit the factory waits for
+
+`crates/platform-rk29/src/bringup.rs` now carries the panel's power-up in the
+factory's order (clocks → bus mux → power), and `MmioWindow` carries its own
+size so the CRU/GRF/GPIO blocks are bounded by their own. **A real bug is
+fixed with it**: the frame-done bit is **`0x02`**, not `0x010` — the factory's
+handler does `tst r1, #2` and acks `0x40/0x80/0x100/0x10`, so our
+`wait_irq` had been spinning on an *ack* bit that never signals completion.
+
+### 23.5 The next write is two stages, and the hands-off part comes first
+
+The book now boots **our** kernel, which does not handle the power button —
+so the physical ritual "off → hold the menu button → plug USB" no longer
+works: the book never powers off, and the ROM never sees the button. The
+owner can cut the power (the battery's wire comes off), and the ROM's
+USB-boot path then works as the vendor documents it.
+
+Better: the factory's own `reboot bootloader` is now understood down to its
+two registers (`0xFEF031CC ← 0x1888AAFF`, the CRU boot-mode word `← 6`) and
+its reset. **Our kernel will be able to hand control back to the loader by
+itself** — so the write sequence becomes: one physical entry, then the
+loader-boot image, then every further image without hands.
+
+The image that is now flashed (`68669b8c…`) predates all of §23.1–§23.4, so
+the next one is a **new** image with a **new** digest and needs a **new**
+owner approval:
+
+```
+built with:  --features rk2918,ebc-window,atag-block
+size:        327 680 B = 20 whole 16 KiB blocks = 640 sectors
+sha256:      37c47dbc7b03fe6d535fe293b48360603ec01fb06e3705fef2c01aa799a68dcf
+sha1:        040e2be782fcfc7b26c839ea9b857dcd3decb901  (== the id in the header)
+```
+
+The backup must also grow: the first backup covers 608 sectors
+(`0x8000..0x825F`), and this image occupies 640 (`0x8000..0x827F`).
