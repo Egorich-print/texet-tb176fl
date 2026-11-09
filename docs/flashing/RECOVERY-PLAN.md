@@ -243,6 +243,83 @@ up both partitions.
 **Do not** attempt "Erase IDB", MASKROM reflashing, or any vendor recovery
 flow: those are outside this project (`FLASHING-ROUTES.md`).
 
+## The second write: the board build with the vendor's own waveform (2026-11-09)
+
+The procedure above was executed once, at 19:00, with the image that had **no
+`ebc-window` feature**: 311 296 B = 19 blocks = 608 sectors, SHA-256
+`68669b8c15ae9ff3e081c6f99e82fa6a8f03c3f3c73302a47e737e4f239f1fbb`. It
+booted on the book (`E-237`).
+
+The next image is the **board build that reads the vendor's own waveform** out
+of the EBC window instead of the synthetic fallback table:
+
+| | |
+|---|---|
+| container | `/tmp/ram-boot/our-boot-ebcw.bin` |
+| size | 327 680 B = **20 blocks** = **640 sectors** |
+| SHA-256 | `dd42cc964b287dace6b599a9b8a4249ad71b3cfdaa02b39cbeb229d9ffd73014` |
+| SHA-1 (in `id[0..20]`) | `4bfad979539bb685d7741e6d51b9464a3554f481` |
+| kernel payload | 299 200 B, SHA-256 `0b2fe072768fa098144a792e3c4f375c58c2146943734de259562a47c55ee1d5` |
+| build | `--features rk2918,ebc-window,atag-block`, from commit `2f226e9` |
+
+The build is deterministic: the same commit and the same feature set give the
+same SHA-256, byte for byte. A different digest therefore means a different
+input — not a different machine.
+
+### One thing that must change: the backup range
+
+**The backup taken before the first write does not cover this write.** It
+covers 608 sectors (`0x8000..0x825F`); this image occupies 640
+(`0x8000..0x827F`). The extra block, `0x8260..0x827F`, still holds factory
+bytes — nothing of ours has ever been written there — but the restore path
+needs them, so the backup has to be extended **before** the write:
+
+```sh
+# read-only; the book must be in loader mode
+scripts/nand-partition-backup.py --offset-sector 0x8000 --size-sectors 640 \
+    --out "$HOME/backups/2026-11-09-nand-boot-write-ebcw"
+
+# the first 608 sectors must come back identical to the first backup
+shasum -a 256 "$HOME/backups/2026-11-09-nand-boot-write-ebcw"/sector8000-280-part.bin
+# expected: the first backup's digest for the first 608 sectors
+#   2b61c9b672aaad0be34b7f94a888f408664f79f5aaa2e1b9dbcfd2aa05f02cff
+```
+
+Both reads are short (320 KiB and 311 KiB) and are the least risky form of
+transfer; an interrupted loader read wedges the loader's USB stack (`E-206`),
+so neither may be killed.
+
+### Write and verify
+
+```sh
+rkflashtool w boot < /tmp/ram-boot/our-boot-ebcw.bin     # 20 blocks, 640 sectors
+rkflashtool r 0x8000 640 > /tmp/ram-boot/boot-after-ebcw.bin
+```
+
+The read-back is compared against the image **modulo the empty-page rule**
+(`E-238`): every all-zero 4 KiB page comes back as `0xFF`. This image has the
+same single empty run as the last one (the container's padding between the
+header and the kernel) plus whatever the larger payload leaves empty — the
+check is a diff against the image with its zero pages replaced by `0xFF`, not
+a hash equality.
+
+### What the boot log must say
+
+| line | expected | why |
+|---|---|---|
+| `TB176FL-HANDOVER r0=0x00000000 r1=0x00000b71 r2=0x60000800` | unchanged | the handover contract is the loader's (`E-227`) |
+| `seq=factory` | unchanged | the 28 register writes are the factory's |
+| `waveform=container` | **new** | the panel is driven with the container the loader staged in the window (`E-210`), not the synthetic table |
+| `codes=…/10ph` | same count, different source | the vendor's own table also gives 10 phases at 22 °C (`E-211`), so `waveform=container` is the line that tells the two apart |
+| `img=BAD` | **still expected** | the code buffer is still allocated on the heap at `0x6044f330`, and the frame-start rule needs bits 29 and 31 clear — the image address rule is still open work |
+
+So this write proves one thing — **the panel's own waveform reaches the
+driver** — and does not prove that the panel was refreshed: the EBC still
+reads its frame from the mock HAL, and the frame address is still unusable.
+The real panel path needs the register values, the bring-up sequence
+(clocks, GRF mux, panel power) and the buffer address rule, each with its own
+evidence.
+
 ## See also
 
 * [`FLASHING-ROUTES.md`](FLASHING-ROUTES.md) — the four ways to flash this
