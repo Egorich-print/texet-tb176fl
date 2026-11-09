@@ -37,8 +37,12 @@
 //!   vendor record compression is an explicit open item).
 //! * [`nand`] — the verified NAND facts of this board: the controller's
 //!   window, the pins, and the flash table the factory driver matches a chip
-//!   against. Facts only; the controller's command set is still unverified
-//!   and therefore absent.
+//!   against. Facts only; the controller's command set itself is in
+//!   [`nand_read`].
+//! * [`nand_read`] — the controller's **command set**, read out of the loader
+//!   blob: the controller's own opcodes (not the NAND opcodes behind them),
+//!   the register offsets, the flags word and the row/column address latches,
+//!   and a read-only page reader that issues them in the factory's order.
 //! * [`board`] — the board's own configuration, read out of the factory
 //!   kernel: the I2C clients and their addresses, the GPIOs the board
 //!   requests by name, the touch controller's family and the E-Ink
@@ -77,6 +81,7 @@ pub mod lutcodec;
 pub mod mmio;
 pub mod mode;
 pub mod nand;
+pub mod nand_read;
 pub mod regs;
 pub mod touch;
 pub mod waveform;
