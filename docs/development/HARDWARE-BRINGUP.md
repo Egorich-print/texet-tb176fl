@@ -101,7 +101,6 @@ marked:
 
 | Command | Effect | |
 |---|---|---|
-| `rkflashtool l` | **list connected Rockchip devices** | read-only |
 | `rkflashtool v` | **read the chip version / chip id** | read-only |
 | `rkflashtool n` | **read NAND flash info** (type, size, geometry) | read-only |
 | `rkflashtool p > param.txt` | **fetch the device's own parameter block** | read-only |
@@ -109,15 +108,20 @@ marked:
 | `rkflashtool r <offset> <nsectors> > out.bin` | read raw flash | read-only |
 | `rkflashtool i <offset> <nsectors> > out.bin` | read ID blocks | read-only |
 | `rkflashtool m <offset> <nbytes> > out.bin` | read SDRAM | read-only |
-| `rkflashtool l <ddr.bin>` / `L <loader.bin>` | load DDR init / USB loader (MASK ROM mode) | **enters loader mode** — needed before the reads above |
+| `rkflashtool l < ddr.bin` / `L < loader.bin` | load DDR init / USB loader (MASK ROM mode) — the payload arrives on **stdin**, not as an argument (`E-217`) | **enters loader mode** — needed before the reads above |
 | (destructive set: `w`,`j`,`P`,`e`,`M`,`B`,`b`) | write / erase / exec / reboot | **FORBIDDEN** — see canonical table in `docs/flashing/FLASHING-ROUTES.md` |
+
+> ⚠️ There is **no "list devices" verb** in this tool. `l` is *load DDR init*;
+> the device list is an internal step of every command that talks to a board.
+> The usage text's `rkflashtool l <file` is also misleading in v6.1: a filename
+> argument makes the tool print its usage and exit — the payload is redirected
+> into stdin (`E-217`).
 
 ### The first commands to run on the device
 
 Everything above that resolves a currently-`UNKNOWN` item is read-only:
 
 ```bash
-rkflashtool l                       # is the device visible at all?
 rkflashtool v                       # -> the CHIP ID. This is the single
                                     #    command that settles RK29xx vs RK2918
                                     #    (MISSION-002 criterion 1).
@@ -134,25 +138,32 @@ rkflashtool r system > system.bin   # -> a partition for offline analysis
 
 **Order matters.** `v`, `n`, `p` and `r` need the device in **loader mode**,
 which means entering MASK ROM (hardware) or LOADER mode and running
-`rkflashtool l <ddr.bin>` / `L <loader.bin>` first. The `BOOTf` USB-plug
-loader image is already carved from the factory firmware and can be used as
-the `L` payload — see `research/boot/` for its offsets.
+`rkflashtool l < ddr.bin` / `L < loader.bin` first. The USB loader is the
+**decrypted** `rk29usbplug` blob (56 204 B, SHA-256 `4eb4e884…`) and the DDR
+init the decrypted `RK29XX_DDR_USB_V2.0` blob (3 840 B, SHA-256 `da2a4aa3…`)
+— both are outputs of `tools/kernel-recover/recover_loader.py` and, being
+proprietary, are not in git (`E-218`). The file carved by
+`extract_firmware.py` (`research/factory-firmware/extracted/carved/rockchip_usbplug_loader.bin`)
+is the **encrypted** BOOT section and must not be used for `L`.
 
 > ⚠️ **Never run the destructive half.** The set is defined once, in the
 > canonical destructive-verbs table in `docs/flashing/FLASHING-ROUTES.md`
 > (`w`,`j`,`P`,`e`,`M`,`B`,`b`); all of them modify the device.
 >
 > ⚠️ **The RAM-boot path is therefore *not* the first experiment.**
-> `l`/`L` followed by `m` (read SDRAM) and `B` (exec from SDRAM) would be
-> non-destructive to the *flash*, but `B` is on the forbidden list — in
-> `AGENTS.md` itself and in the canonical table — so it is not available here.
-> **The first attempt is loader-mode entry (`l`/`L`, gated behind human
+> A RAM boot is `l`/`L` (DDR init and USB loader into device RAM), then `M`
+> (**write** SDRAM — the kernel image has to be *put* into RAM before it can be
+> jumped to; `m` only *reads* SDRAM), then `B` (exec from SDRAM). It would be
+> non-destructive to the *flash*, but `M` and `B` are on the forbidden list —
+> in `AGENTS.md` itself and in the canonical table — so they are not available
+> here. **The first attempt is loader-mode entry (`l`/`L`, gated behind human
 > approval) plus read-only collection** (`v`, `n`, `p`, `r`, `i`, `m`), which is
 > the work this repository has already done.
 >
-> Executing our own kernel needs `B`, and therefore needs an **explicit
-> amendment to `AGENTS.md` by the owner** — see ADR-0014. Until that amendment
-> exists, a RAM boot stays a *planned* milestone, not an attempt.
+> Executing our own kernel needs `M` and `B`, and therefore needs an **explicit
+> amendment to `AGENTS.md` by the owner** — see ADR-0014 and
+> `docs/flashing/RAM-BOOT-BRIEF.md`. Until that amendment exists, a RAM boot
+> stays a *planned* milestone, not an attempt.
 
 ### Status on this host (2026-11-03)
 

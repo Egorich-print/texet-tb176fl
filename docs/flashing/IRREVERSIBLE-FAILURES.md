@@ -37,7 +37,7 @@ device-verified waveforms.
 |---|---|---|---|
 | F1 | **Erasing the IDB (ID block)** | The vendor's own flow ("Erase IDB") throws away the loader's factory ID block; if the replacement is not exactly right, the device stops booting into its loader | Never invoked here — `rkflashtool` is used read-only, and the erase step belongs to the vendor updater, not to this project |
 | F2 | **Writing the factory image's partition layout** | The factory image's RKAF table is the SDK's `rk28xxnand` layout (system = 112 MiB) while the device's own parameter block declares `rk29xxnand` (system = 256 MiB, 10 partitions). A reflash that installs the image's table would lay the flash out differently from what the shipped device expects — and the `user` partition holds the books | The prepared SD-card image is built to be **verified byte-identical** to the factory update, and the partition difference is documented (`research/factory-firmware/extracted/PARTITION-MAP.md`, `RKAF.json`) so it is never silently assumed compatible |
-| F3 | **A DDR init blob for the wrong part** | The RK2906 lacks the A15 address pin that the RK2918 part has; an init sequence written for the wrong die can hang the DDR controller, and repeated attempts stress the DRAM | No DDR init blob is loaded from this project. The SoC is **RK2906** (`E-002b`), and the loader for it is the one inside the factory image |
+| F3 | **A DDR init blob for the wrong part** | The RK2906 lacks the A15 address pin that the RK2918 part has; an init sequence written for the wrong die can hang the DDR controller, and repeated attempts stress the DRAM | No DDR init blob is loaded from this project today. The SoC is **RK2906** (`E-002b`), and the loader for it is the one inside the factory image. The RAM boot proposed in `docs/flashing/RAM-BOOT-BRIEF.md` would load **that** blob — the factory's own, for this die, pinned by a SHA-256 — and never a foreign one; it is a one-shot experiment, because repeated attempts stress the DRAM |
 | F4 | **A wrong parameter block** | The parameter block carries the NAND identity, the ATAG address, the kernel load address and the cmdline. A wrong one makes the loader read the wrong geometry or jump to the wrong address | `rkflashtool p` only *reads* it; the repository's own parameter block is the extracted factory one, never a rewritten one |
 | F5 | **NAND wear from repeated writes** | The `user` partition is the book library; the `cache` and `userdata` partitions are written on every boot | No write path exists in this project at all |
 | F6 | **Powering the SoC through the wrong USB path** | Feeding VBUS into a rail that is not meant to be fed can latch the PMIC into a protection state | The board's own charger (ACT8931) manages VBUS; the project never drives the USB port's power |
@@ -53,8 +53,9 @@ Both are *avoidable by construction*, and both are worth naming explicitly:
 1. **A wrong waveform applied to the real panel.** Mitigated by the waveform
    guard in the driver and by never shipping a guessed waveform.
 2. **A blind RAM-boot with a foreign DDR init.** Mitigated by never loading a
-   DDR blob; the only blob in the tree is the one the factory image ships for
-   this SoC.
+   foreign DDR blob: today none is loaded at all, and the RAM boot proposed in
+   `docs/flashing/RAM-BOOT-BRIEF.md` loads only the blob the factory image ships
+   for this SoC, pinned by a hash and run once.
 
 Everything else in the repository is read-only by construction: the firmware
 crates have no MMIO writes at all (ADR-0009), the tools write only into

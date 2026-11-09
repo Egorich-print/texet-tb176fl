@@ -108,3 +108,55 @@ APK.
 
 See `research/eink/EPD-ABI-FROM-ARTIFACTS.md` and
 `research/eink/EPD-MODE-ENUMERATION.md`.
+
+---
+
+## Addendum (2026-11-09): the ioctl layer, and two corrections
+
+**See `research/eink/ALREADER-EIOCTL.md`** for the full pass on the ioctl
+layer. Headline: **the APK carries no ioctl layer at all** — no `lib/`, no
+`.so`, no `ioctl` string, no `/dev/` string, no `0x700x` literal in any E-Ink
+class (`VERIFIED`). The reader drives the panel through the **framework**, not
+through an app-private ioctl.
+
+Two readings in §1 above do not survive the deeper pass. Both are
+`REJECTED`; neither changes a hardware fact.
+
+* **There is no `EINK_TEXET176` device profile.** The names `EINK_TEXET138`,
+  `EINK_TEXET1761`, `EINK_TEXET1762`, `EINK_NOOK`, `EINK_SONY` listed in the
+  table above are **DEX debug-info *local variable names*** in `AlApp.smali`
+  (`.local v4, "EINK_TEXET138":Z`), not string constants used by any code.
+  `EINK_TEXET176` (bare) **does not exist anywhere in the APK**.
+* **The `EINK_WAVEFORM_MODE_*` / `EINK_UPDATE_MODE_*` / `EINK_WAIT_MODE_*`
+  vocabulary is not ours.** Those *are* real string constants, but they live
+  **only** in `IMX6Factory` and `IMX508Factory` (Freescale platforms).
+  `RK2906Factory` — the controller this board actually selects, because
+  `Build.HARDWARE.contains("rk29")` — contains **zero** of them.
+
+What the deeper pass *adds*:
+
+* The APK ships the Onyx SDK **as source**, in the RAR at `com/onyx/android.rar`
+  (60 files) — the authoritative text for the SDK, better than a decompilation.
+* The teXet branch of the reader calls the vendor-modified
+  `android.view.View` with **two raw integers**: **`postInvalidate(98)`**
+  (`0x62`) and, as fallback, **`requestEpdMode(1)`**. `VERIFIED` (smali
+  `AlView.smali:6971` `const/16 v3, 0x62`). These are *not* raw EBC commands
+  (`0x7000`–`0x7003`) and not kernel mode ids (0–12), so the int that crosses
+  the **Java** API boundary is a **mode**, and the framework translates it —
+  which narrows the "the int argument is the raw ioctl command" inference in
+  `EPD-ABI-FROM-ARTIFACTS.md` §1, which was reasoned from the **native**
+  `requestEpdMode(int)` symbols alone.
+* The SDK's richer `EPDMode` vocabulary collapses onto the framework's five
+  `View.EPD_{NULL,FULL,A2,AUTO,PART}` (`TEXT`/`AUTO_PART`→`EPD_PART`,
+  `AUTO_BLACK_WHITE`/`AUTO_A2`→`EPD_A2`). Note that the **reader does not
+  drive the SDK's `EpdController` on this board** — both of its call sites
+  are inside `if (AlApp.isDevice0() == 3 || AlApp.isDevice0() == 8)`, the
+  generic E-Ink branch, not the teXet branch (`AlView.java:331-334`,
+  `AlReader3Activity.java:421-425`); the teXet branch uses the raw integers
+  above instead.
+* The only app-private **native** E-Ink contract in the APK,
+  `com.fndroid.epdControlApi` → `libepdcontrolapi.so`
+  (`epdGetwavmode`/`epdRedraw`/`epdScale`/`epdSuspendDraw`/`epdfulldraw`),
+  belongs to `F430Factory` (`Build.HARDWARE == "SP6820A"`), a **different
+  SoC** — and the `.so` is in neither the APK nor the factory image.
+
