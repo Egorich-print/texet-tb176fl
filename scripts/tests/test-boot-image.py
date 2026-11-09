@@ -17,6 +17,12 @@ image's own bytes** (E-230, E-232). This test therefore checks three things:
    one byte must fail the digest, and a container whose `kernel_addr` falls
    into the loader's forbidden 2 MiB hole must fail the address window. A
    check that passes everything is worthless.
+4. **The rules are the loader's, not our guess at them.** The device's *own*
+   container — the one the loader boots every time — must pass every rule,
+   digest included. Its facts are recorded in
+   `research/boot/flash-path/factory-container.json`; the raw partition dump
+   it was carved from is a vendor blob and stays out of git, so the byte-level
+   part of this check runs only where that dump is present.
 
 It needs no device and no captured flash: everything is synthesised here.
 
@@ -26,12 +32,15 @@ Exit codes: 0 = all checks passed, 1 = a check failed.
 from __future__ import annotations
 
 import importlib.util
+import json
 import pathlib
 import struct
 import sys
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 TOOL = ROOT / "scripts" / "make-boot-image.py"
+FACTORY_DUMP = ROOT / "research" / "device" / "rkflashtool" / "part-boot-head.bin"
+FACTORY_FACTS = ROOT / "research" / "boot" / "flash-path" / "factory-container.json"
 
 spec = importlib.util.spec_from_file_location("make_boot_image", TOOL)
 if spec is None or spec.loader is None:  # pragma: no cover - a broken tree
@@ -124,6 +133,66 @@ def main() -> int:
         "an unknown magic fails",
         not all_pass(mbi.loader_check(bytes(bad_magic))),
     )
+
+    # 4. the device's own container, and the facts recorded about it
+    if FACTORY_FACTS.exists():
+        facts = json.loads(FACTORY_FACTS.read_text(encoding="utf-8"))
+        recorded = facts["container"]
+        check(
+            "the recorded factory container passed every rule",
+            bool(facts["loader_rules"]["all_pass"]),
+        )
+        check(
+            "the recorded digest is the recomputed one",
+            facts["digest"]["stored_id"] == facts["digest"]["recomputed"],
+        )
+        check(
+            "the factory's kernel address is the one we build with",
+            recorded["kernel_addr"] == mbi.KERNEL_ADDR,
+            f"{recorded['kernel_addr']:#010x}",
+        )
+        check(
+            "the factory's ramdisk address is the one we build with",
+            recorded["ramdisk_addr"] == mbi.RAMDISK_ADDR,
+            f"{recorded['ramdisk_addr']:#010x}",
+        )
+        check(
+            "the factory's tags address is the one we build with",
+            recorded["tags_addr"] == mbi.TAGS_ADDR,
+            f"{recorded['tags_addr']:#010x}",
+        )
+        check(
+            "the factory's page size is the one we build with",
+            recorded["page_size"] == mbi.PAGE_SIZE,
+            f"{recorded['page_size']:#x}",
+        )
+        check(
+            "the factory's ramdisk is a gzip stream",
+            bool(recorded["ramdisk_is_gzip"]),
+        )
+    else:
+        print("    SKIP: the recorded factory facts are not in the tree")
+
+    if FACTORY_DUMP.exists():
+        factory = FACTORY_DUMP.read_bytes()
+        header = mbi.read_container_header(factory)
+        kernel_at, ramdisk_at = mbi.payload_offsets(
+            header["kernel_size"], header["page_size"]
+        )
+        length = max(
+            kernel_at + header["kernel_size"], ramdisk_at + header["ramdisk_size"]
+        )
+        factory_container = factory[:length]
+        checks = mbi.loader_check(factory_container)
+        for name, ok, detail in checks:
+            check(f"the device's own container: {name}", ok, detail)
+        check("the device's own container passes every rule", all_pass(checks))
+    else:
+        print(
+            "    SKIP: the raw partition dump is not in the tree "
+            "(a vendor blob; see research/boot/flash-path/factory-container.json)",
+            file=sys.stderr,
+        )
 
     if FAILURES:
         print(f"boot image container: {len(FAILURES)} check(s) FAILED", file=sys.stderr)

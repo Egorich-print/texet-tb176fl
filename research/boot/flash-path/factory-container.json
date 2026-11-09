@@ -1,0 +1,103 @@
+{
+  "$comment": [
+    "The device's own boot container, recorded as facts so the check can run",
+    "without the raw partition dump in the tree (vendor blobs stay out of git).",
+    "Every number here was recomputed from the dump on 2026-11-09."
+  ],
+  "recorded": "2026-11-09",
+  "source": {
+    "dump": "research/device/rkflashtool/part-boot-head.bin",
+    "dump_sha256": "cc4e0b2cd525b0e09b48d0f70a4422a21ea65e5761aff5e7a8d4b50da6b02afe",
+    "dump_size": 8388608,
+    "note": "the raw dump is gitignored on purpose; this file is the evidence",
+    "obtain": [
+      "# the book must be in LOADER mode for this",
+      "scripts/nand-partition-backup.py --partition boot"
+    ]
+  },
+  "container": {
+    "length": 6026688,
+    "magic": "ANDROID!",
+    "kernel_size": 5339176,
+    "kernel_addr": 1614839808,
+    "ramdisk_size": 669120,
+    "ramdisk_addr": 1644167168,
+    "second_size": 0,
+    "second_addr": 1626341376,
+    "tags_addr": 1611169792,
+    "page_size": 16384,
+    "dt_size": 0,
+    "kernel_at": 16384,
+    "ramdisk_at": 5357568,
+    "ramdisk_magic": "1f8b",
+    "ramdisk_is_gzip": true
+  },
+  "digest": {
+    "algorithm": "sha1",
+    "stored_id": "1c58b3d5fcecb4329b9b1a099be7e45721bf8a68",
+    "recomputed": "1c58b3d5fcecb4329b9b1a099be7e45721bf8a68",
+    "matches": true,
+    "recipe": [
+      "sha1(kernel || u32le(kernel_size) || ramdisk || u32le(ramdisk_size)",
+      "     || u32le(second_size) || u32le(tags_addr) || u32le(page_size)",
+      "     || header[0x28..0x240])"
+    ],
+    "compared_against": "id[0..20] at offset 0x240; the loader compares 32 bytes"
+  },
+  "loader_rules": {
+    "checked_by": "scripts/make-boot-image.py --verify",
+    "results": [
+      {
+        "rule": "magic is one the loader accepts",
+        "pass": true,
+        "detail": "ANDROID!"
+      },
+      {
+        "rule": "kernel_addr is in the loader's window",
+        "pass": true,
+        "detail": "0x60408000"
+      },
+      {
+        "rule": "ramdisk_addr is in the loader's window",
+        "pass": true,
+        "detail": "0x62000000"
+      },
+      {
+        "rule": "page_size is 16 KiB",
+        "pass": true,
+        "detail": "0x4000"
+      },
+      {
+        "rule": "kernel_size is not zero",
+        "pass": true,
+        "detail": "5339176"
+      },
+      {
+        "rule": "the kernel sits one page in",
+        "pass": true,
+        "detail": "0x4000"
+      },
+      {
+        "rule": "the ramdisk follows the kernel's pages",
+        "pass": true,
+        "detail": "0x51c000"
+      },
+      {
+        "rule": "the SHA-1 matches the image's bytes",
+        "pass": true,
+        "detail": "1c58b3d5fcecb4329b9b1a099be7e45721bf8a68"
+      },
+      {
+        "rule": "the twelve bytes after the digest are zero",
+        "pass": true,
+        "detail": ""
+      }
+    ],
+    "all_pass": true
+  },
+  "why_it_matters": [
+    "E-235: our verifier accepts the container the loader actually accepted,",
+    "so the rules it encodes are the loader's rules.",
+    "The same verifier is the gate for the image we are going to write."
+  ]
+}

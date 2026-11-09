@@ -1632,3 +1632,59 @@ backup and `scripts/make-boot-image.py` builds the image. **A flash write is
 a destructive operation and needs the owner's explicit approval; the
 project's rules forbid it by default.**
 
+### 21.4 The image is now checked against the device's own image (`E-235`, `E-236`)
+
+Two questions stood between the analysis and the write. Both are closed.
+
+**Are the rules our verifier encodes the loader's rules?** Until now the
+verifier was only *reproduced* — two independent implementations agreed with
+each other and with the disassembly. It has now been run against **the
+container the loader actually boots every time**: the factory image carved
+out of the read-only dump of the `boot` partition. All ten of the loader's
+rules come out **PASS**, including the decisive one — the SHA-1 recomputed
+over the image's own bytes equals the digest stored at `+0x240`
+(`1c58b3d5fcecb4329b9b1a099be7e45721bf8a68`). That is the difference between
+"our implementation agrees with our model" and "our model agrees with the
+device" (`E-235`). The facts are recorded in
+`research/boot/flash-path/factory-container.json`, so the check survives
+without the raw vendor dump in git; `scripts/tests/test-boot-image.py` now
+runs **33 checks**, including the factory container itself where the dump is
+present.
+
+**What does the write actually touch?** From the tool's own source
+(`rkflashtool` 6.1): the `w` verb **overwrites and never erases** — erasing
+is the separate `e` verb (`RKFT_CMD_ERASESECTORS`), which this project never
+runs. The payload arrives on **stdin** in 16 KiB blocks and the writer stops
+at end-of-file (`E-236`). Three consequences, all of them good news for the
+procedure:
+
+* the partition's tail keeps its old bytes, so **the backup only has to cover
+  the written range** — `boot` starts at sector `0x8000`, our 311 296 B image
+  covers 608 sectors;
+* the payload must be a whole number of 16 KiB blocks, or the last block
+  would be padded with stale bytes — ours is **19 blocks exactly**;
+* the read-back is `rkflashtool r 0x8000 608`, and its SHA-256 must equal the
+  image's. It says more than "… Done!", which the tool prints regardless
+  (`E-226`).
+
+**And the last open loader question is closed too.** The `initrd=` size
+rewrite at `0x17b88` is `(ramdisk_bytes + 0x3FFFF) & ~0x1FFFF`, where
+`ramdisk_bytes` is the container header's `ramdisk_size`; the mask is
+`0x1FFFF` because A32 spells the instruction `BFC Rd, #lsb, #msb` with
+`msb` inclusive. On this board `(0xA35C0 + 0x3FFFF) & ~0x1FFFF = 0x0E0000`,
+which is exactly what the kernel received and exactly what it reported
+freeing (`Freeing initrd memory: 896K`) (`E-231`). The rewrite only ever
+changes the *text* of the command line, never its length, and our kernel
+takes the ramdisk's address and size from the ATAG list rather than from
+that text — so `ramdisk_size = 0` in our container is safe: the loader
+copies one 512-byte sector to `0x62000000` and jumps to our kernel.
+
+**Where this leaves the write.** Everything that can be decided without the
+hardware is decided: the container is built, it passes the loader's own
+rules on the device's own image and on ours, the write extent is known to
+the sector, the read-back command is written down, and the failure mode is
+known to be **"the book boots Android from `recovery`"** rather than a brick
+(`E-233`). What is left needs the owner twice over: **the book in loader
+mode** (one physical step — the same step that lets the backup be taken and
+the write be done) and **the approval to write**.
+

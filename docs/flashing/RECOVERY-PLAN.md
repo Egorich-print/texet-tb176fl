@@ -93,17 +93,25 @@ argument. `w` takes its payload on **stdin**, in 16 KiB blocks.
 ### 1. Backup (read-only, mandatory, before anything else)
 
 ```sh
-scripts/nand-partition-backup.py --partition boot     # the target
-scripts/nand-partition-backup.py --partition recovery  # the fallback image
+# the exact range the image will occupy — a short read, the least risk (E-206)
+scripts/nand-partition-backup.py --offset-sector 0x8000 --size-sectors 608
+
+# the fallback image, and the partitions this write does not touch
+scripts/nand-partition-backup.py --partition recovery
 scripts/nand-partition-backup.py --partition kernel
 ```
 
 The script reads through `rkflashtool`, refuses a read that looks like the
 byte-offset trap, and writes the dump **plus a SHA-256 manifest**.
 
+* Because `w` never erases (`E-236`), the `boot` backup only has to cover the
+  range the image will occupy — the first 608 sectors today. That is why the
+  short read above is the one that matters; `--partition boot` (the whole
+  16 MiB) is the belt-and-braces version, and it is a longer transfer.
 * **Never kill a loader read.** An interrupted read wedges the loader's USB
   stack (`E-206`); the only recovery is a power cycle. Give the read a
-  timeout far larger than it needs.
+  timeout far larger than it needs, and prefer short chunks: a read that
+  streams gigabytes eventually stalls (`E-206`).
 * The backup, its SHA-256 and the manifest go into `~/backups/<date>-<slug>/`
   before the write — the same order as every other change in this project.
 
@@ -158,17 +166,32 @@ python3 scripts/make-boot-image.py --verify /tmp/ram-boot/our-boot.bin
 rkflashtool w boot < /tmp/ram-boot/our-boot.bin
 ```
 
+* **`w` does not erase.** The tool's writer only ever issues
+  `RKFT_CMD_WRITELBA`; erasing is the separate verb `e`
+  (`RKFT_CMD_ERASESECTORS`), which this project never runs (`E-236`). The
+  partition's tail therefore keeps its old bytes, and **the backup only has to
+  cover the range the image occupies** — not the whole 16 MiB.
 * `w` stops at end-of-file, so a short image leaves the tail of the
   partition as it was.
+* The payload should be a whole number of 16 KiB blocks: the writer sends a
+  full block per iteration, so a trailing partial block would be padded with
+  the previous block's stale bytes. Our image is 311 296 B = **19 blocks
+  exactly** (`E-236`), so the last block is whole.
 * The tool **never checks the device's status byte** (`E-226`): "… Done!"
   means nothing. Success is decided by the read-back, not by the tool.
 
 ### 4. Verify (read-back)
 
 ```sh
-rkflashtool r boot > boot-after.bin
+# exactly the range the write covered: boot starts at sector 0x8000 and our
+# image is 311 296 B = 608 sectors
+rkflashtool r 0x8000 608 > boot-after.bin
 shasum -a 256 boot-after.bin          # must equal the written image
+shasum -a 256 /tmp/ram-boot/our-boot.bin
 ```
+
+Reading the whole partition instead (`rkflashtool r boot`) is allowed but
+slower, and it says no more about the image than the range does.
 
 Then power-cycle the book and watch the UART: our kernel's first line is
 `TB176FL-HANDOVER r0=… r1=… r2=…` (`firmware/kernel/src/main.rs`), which is
@@ -182,8 +205,12 @@ bad image does **not** brick the loader: the book still enumerates in loader
 mode, and the backup goes straight back.
 
 ```sh
-rkflashtool w boot < boot-part.bin      # the byte-exact backup
+rkflashtool w boot < boot-part.bin      # the byte-exact backup of that range
 ```
+
+The backup covers exactly the range the write covered, so putting it back
+restores the partition byte for byte — the rest of the partition was never
+touched (`E-236`).
 
 Getting the book back into loader mode is the owner's one physical step
 (hold "enter main menu" and plug USB — `research/device/BRING-UP-RUNBOOK.md`

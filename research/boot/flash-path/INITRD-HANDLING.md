@@ -114,8 +114,10 @@ loader** into `PB[0x24] = 0x62000000` and `PB[0x20] = 0x800000`.
 #### (b) `fcn.00017b88` (`0x17b88`) — **rewrites** the size field of that same entry
 
 ```
+0x17bac  add   r6, r5, r1            ; r6 = ramdisk_bytes + 0x3FFFF
 0x17bb0  add   r1, pc, 0x204         ; 0x17dbc "initrd=0x"
-0x17bb8  blx   fcn.0001926c          ; sprintf(sp, "initrd=0x", r6)
+0x17bb4  bfc   r6, #0, #0x10         ; clear bits 0..16 (mask 0x1FFFF, see §3.4)
+0x17bb8  blx   fcn.0001926c          ; copy the literal "initrd=0x" into the scratch buffer
 0x17bc0  add   r0, r4, 0x30          ; the CMDLINE
 0x17bc4  blx   fcn.000195b8          ; strstr(cmdline, "initrd=0x")
 0x17bd0  add   r4, r0, 0x12          ; → the SECOND comma-separated field
@@ -125,10 +127,8 @@ loader** into `PB[0x24] = 0x62000000` and `PB[0x20] = 0x800000`.
 0x17bf4  cmp   r0, 0x78              ; …and 'x'
 0x17bfc  cmp   r5, 0xa               ; length 8..10
 0x17c04  cmp   r5, 8
-0x17bac  add   r6, r5, r1            ; r6 = ramdisk_bytes + 0x3FFFF
-0x17bb4  bfc   r6, #0, #0x10         ; clear the low bits (see §3.4)
 0x17c18  blx   fcn.0001926c          ; sprintf(sp, "%08X", r6)
-0x17c30  bl    fcn.00016a94          ; strncpy(field+2, sp+(10-len), len-2)
+0x17c30  bl    fcn.00016a94          ; memcpy(field+2, sp+(10-len), len-2)
 ```
 
 `match + 0x12` is the *second* number of `initrd=0xADDR,SIZE`, i.e. the
@@ -299,15 +299,14 @@ offset `0x240`, or the loader will refuse to boot it.**
 
 ### 3.4 The size the loader writes into the cmdline
 
-`fcn.00017b88` computes `r6 = (ramdisk_bytes + 0x3FFFF)` and then clears the
-low bits with a `BFC` (`0xe7cf601f`, `0x17bb4`). Empirically the result is
-aligned to 32 KiB:
+`fcn.00017b88` computes `r6 = ramdisk_bytes + 0x3FFFF` and then clears the
+low bits with a `BFC` (`0xe7cf601f`, `0x17bb4`). The result is aligned to
+128 KiB:
 
 ```
-ramdisk_size 0x000A35C0
-  → ceil16 KiB = 0xA8000  (= r7 << 9, r7 = 1344 sectors)
-  → + 0x3FFFF = 0xE3FFF
-  → low bits cleared → 0x0E0000            (896 KiB)
+ramdisk_size 0x000A35C0        (the header's S[0x10], the argument r5)
+  → r6 = r5 + 0x3FFFF   = 0x0E35BF
+  → clear bits 0..16   → 0x0E0000            (896 KiB)
 ```
 
 and `0x0E0000` is exactly what the board's kernel received
@@ -316,11 +315,21 @@ and `0x0E0000` is exactly what the board's kernel received
 ramdisk size by ~224 KiB — harmless, because the gzip stream carries its own
 length.
 
-> **UNKNOWN (minor):** both rizin and capstone print the `BFC` at `0x17bb4`
-> as `bfc r6, #0, #0x10` (width 16 → mask `0xFFFF`), which would yield 0.
-> The observed value requires the low **15** bits to be cleared (mask
-> `0x7FFF`, i.e. 32 KiB alignment). The empirical value is the one quoted
-> above; the exact width encoding of this instruction is not settled.
+> **RESOLVED (2026-11-09):** the mask is **`0x1FFFF`** — bits 0..16 are
+> cleared. Both rizin and capstone print the instruction as
+> `bfc r6, #0, #0x10`, and the earlier reading of that as "width 16 → mask
+> `0xFFFF`" was a misreading of the operand syntax: A32 spells the bitfield
+> instruction **`BFC Rd, #lsb, #msb` with `msb` inclusive**, so `#0, #0x10`
+> clears bits 0 through 16. The word is `0xe7cf601f`: `Rd` is `r6` in bits
+> 15..12, `Rn` is the PC in bits 3..0 (as `BFC` requires), and the lsb/msb
+> field decodes to 0/0x10.
+>
+> Three candidate masks (`0x7FFF`, `0xFFFF`, `0x1FFFF`) all reproduce the one
+> measured value `0x0E0000`, so the measurement alone never separated them;
+> the encoding does. **This does not change any decision** — our kernel reads
+> the ramdisk's address and size from the ATAG list, not from this text, and
+> the text is only ever overwritten in place (same field length), never
+> extended.
 
 ### 3.5 The loader neither zeroes nor reserves the region
 
