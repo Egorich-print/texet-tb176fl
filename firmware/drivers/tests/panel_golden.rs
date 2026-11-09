@@ -145,11 +145,8 @@ fn pattern_frame(dims: Dimensions) -> Frame {
 
 /// The compositor's plan for a **full** refresh of the whole panel.
 fn full_plan(dims: Dimensions) -> texet_eink_core::RefreshPlan {
-    let mut compositor = texet_eink_compositor::Compositor::new(
-        SimulatedPanel::new(dims),
-        dims,
-        PixelFormat::Gray4,
-    );
+    let mut compositor =
+        texet_eink_compositor::Compositor::new(SimulatedPanel::new(dims), dims, PixelFormat::Gray4);
     compositor.set_phase_counts(texet_eink_simulator::vendor_phase_counts(TEMPERATURE_C));
     compositor.invalidate(Rect::new(0, 0, dims.width, dims.height));
     compositor
@@ -192,19 +189,12 @@ fn frame_text(
     let source_crc = texet_platform_rk29::waveform::crc32_vendor(&source_bytes);
     let codes_crc = texet_platform_rk29::waveform::crc32_vendor(codes);
 
-    let sample = |index: usize| -> String {
-        format!("0x{:04X}", source[index])
-    };
-    let code = |index: usize| -> String {
-        format!("0x{:02X}", codes[index])
-    };
+    let sample = |index: usize| -> String { format!("0x{:04X}", source[index]) };
+    let code = |index: usize| -> String { format!("0x{:02X}", codes[index]) };
 
     let mut text = String::new();
     text.push_str("# What the driver hands to the EBC for one full refresh.\n");
-    text.push_str(&format!(
-        "geometry={}x{}\n",
-        dims.width, dims.height
-    ));
+    text.push_str(&format!("geometry={}x{}\n", dims.width, dims.height));
     text.push_str(&format!("phases={phases}\n"));
     text.push_str(&format!("words={words}\n"));
     text.push_str(&format!("source_bytes={}\n", source_bytes.len()));
@@ -215,11 +205,7 @@ fn frame_text(
     text.push_str(&format!("source[1]={}\n", sample(1)));
     text.push_str(&format!("source[599]={}\n", sample(599)));
     text.push_str(&format!("source[600]={}\n", sample(600)));
-    text.push_str(&format!(
-        "source[{}]={}\n",
-        words - 1,
-        sample(words - 1)
-    ));
+    text.push_str(&format!("source[{}]={}\n", words - 1, sample(words - 1)));
     text.push_str("# The drive codes: one byte per source word per phase; the byte carries\n");
     text.push_str("# the four 2-bit codes of that phase in the factory's pixel order.\n");
     text.push_str(&format!("codes[0]={}\n", code(0)));
