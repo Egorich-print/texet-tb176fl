@@ -477,7 +477,7 @@ legal DRAM address for the ramdisk slot, even if we want no ramdisk.
 | `0x60000000..0x600007FF` | 2 KiB | free (below the ATAG block) | `VERIFIED` (ATAG base from `parameter.txt:10`) |
 | `0x60000800..0x60000A3F` | ~640 B | **ATAG list** — `ATAG_CORE` (20 B) + `ATAG_CMDLINE` (header + up to 512 B of text) | `VERIFIED` (`0x17924`, `0x17974`, `0x17990`) |
 | `0x6009A430..0x6009ABxx` | ~2 KiB | FlashBoot's own USB state / command buffer / bulk staging — still live at hand-over | `VERIFIED` (`research/boot/EXEC-SDRAM-HANDOVER.md:96-98`) |
-| `0x6035B960`, `0x6035B980`, `0x6035BA60` | — | FlashBoot globals (`PWR_HLD`, `COMBINATION_KEY`, …) | `VERIFIED` (literal pool) |
+| `0x6035B960`, `0x6035B980`, `0x6035BA60` | — | FlashBoot globals (`RECOVERY_KEY`, `PWR_HLD`, `COMBINATION_KEY`, …) — corrected 2026-11-09: `0x6035B960` is the **RECOVERY_KEY** struct, `0x6035B980` is `PWR_HLD` (`E-250`) | `VERIFIED` (literal pool) |
 | `0x6037BF5C..0x6037C75B` | 2 KiB | FlashBoot's boot-image header buffer (`S`) | `VERIFIED` (`0x183e0` literal pool) |
 | `0x60408000..` | — | **the kernel image** — raw ARM code loaded here by the loader; also the jump target (`KERNEL_IMG`) | `VERIFIED` (`0x17e54`, `0x18918`) |
 | `0x608E2000..0x611F7643` | — | the *factory* kernel's `.data`/`.bss` (live `/proc/iomem`) | `VERIFIED` (`research/boot/BOARD-RAM-EXTENT.md` §2c) |

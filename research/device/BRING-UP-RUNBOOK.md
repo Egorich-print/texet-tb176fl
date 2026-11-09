@@ -107,6 +107,33 @@ The collector is `scripts/rkflashtool-nand-hunt.py`; its log is
 `research/device/rkflashtool/hunt.log`. It reads **only** — the verbs it
 uses are `v`, `n`, `p` and `r`.
 
+**What the loader actually watches** (`E-250`). The loader's own blob says
+which pin and how it is sampled, so the gesture above is not folklore:
+
+| | |
+|---|---|
+| the pin | **`GPIO4_A0`**, GPIO number **128**, level register **`0x2003C050`** (EXT_PORT = base + `0x50`), mask `0x01` |
+| the polarity | **active low** — a press is the bit **cleared** |
+| the sampling | the pin is read **100 times** and counts as pressed only **above 80** matches ⇒ the key must be **held**, not tapped |
+| the board variant | if GPIO6's EXT_PORT bits 30:28 read `0b010`, the loader would watch `GPIO3_C4` instead — that pin is `smcaddr11_hostdata11`, so it is very unlikely to be the button |
+
+Two things follow that cost time if you do not know them:
+
+* **`recovery_key=%d` never prints on this book.** That line shows the
+  *combination* key's number, and the combination list in this book's
+  parameter block is empty. The tell is the **text**
+  `RECOVERY key is pressed`, followed by `Start RockUsb...` and
+  `UsbConnected`.
+* **The check runs once, early in the loader's boot**, before the parameter
+  block is even parsed. So the key must be down from before the plug and
+  stay down for the first seconds after it.
+
+**And it has already worked here**: the 2026-11-09 live capture
+(`research/boot/live/our-kernel-boot-20261109.txt:25-28`) shows this very
+loader printing `RECOVERY key is pressed` → `Start RockUsb...` →
+`UsbConnected`. So if the book does not enumerate, the most likely reason is
+that the key was not held long enough, not that it is the wrong key.
+
 **Do not** run the vendor flasher, and do not accept its "Erase IDB" step.
 That is the one irreversible operation in this whole project; nothing here
 needs it.
