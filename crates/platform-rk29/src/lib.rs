@@ -52,6 +52,10 @@
 //!   driver speaks it: the two I²C transfers, the 13-byte report page, the
 //!   scaling, and the quarter turn between the controller's landscape space
 //!   and the portrait panel.
+//! * [`vcom`] — the panel's **high-voltage rail**: the TPS65185 on `i2c-1`
+//!   at `0x68`, its enable register, the computed VCOM voltage code and the
+//!   order the factory powers it down in (the rail goes first, the GPIOs
+//!   after).
 //! * [`mmio`] — the single module allowed to touch raw pointers.
 //! * [`backend`] — simulator and MMIO implementations of [`ebc::EbcHal`].
 //! * [`bringup`] — the panel's own power-up: the EBC's bus clock, the bus
@@ -84,4 +88,5 @@ pub mod nand;
 pub mod nand_read;
 pub mod regs;
 pub mod touch;
+pub mod vcom;
 pub mod waveform;

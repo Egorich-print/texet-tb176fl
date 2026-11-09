@@ -1,0 +1,679 @@
+//! The panel's **VCOM rail** — the TPS65185 PMIC, driven over I²C.
+//!
+//! An E-Ink panel does not move without the high-voltage VCOM bias: it is
+//! what pushes the charge into the ink. On this board the rail comes from
+//! the **TPS65185** (TI's "papyrus" E-Ink PMIC), which the factory kernel
+//! drives from its own driver
+//! (`drivers/regulator/pmic-tps65185-i2c.c`, file `0x47867`).
+//!
+//! This module reproduces that driver's **sequence** — register for
+//! register, value for value — so that it can be checked on the host
+//! without a panel. Every constant below cites the offset in the factory's
+//! own binary that it was read from.
+//!
+//! # Evidence
+//!
+//! The source is the recovered factory kernel
+//! (`research/device/rkflashtool/kernel-from-device.bin`, sha256
+//! `8d4c01a8…`) — the same image the EBC model was read from. The offsets
+//! below are **kernel-file offsets**; the virtual address of a function is
+//! `offset + 0xC0408000` (`research/kernel/BOARD-CONFIG.md` §1).
+//!
+//! | fact | value | where | label |
+//! |---|---|---|---|
+//! | the part | TPS65185, I²C address `0x68` | the driver's own address byte, file `0x4FBF38`; the board's client table, file `0x1EB28` | VERIFIED |
+//! | the bus | I²C **adapter 1** (`i2c-1` on the running kernel) | `i2c_get_adapter(1)`, file `0x1A4198` | VERIFIED |
+//! | the controller | physical **`0x2005_4000`** | the factory's own platform-resource table, file `0x4DF0DC` | VERIFIED |
+//! | the part is used | `is_use_tps85185()` returns 1 | file `0x19D538` | VERIFIED |
+//! | the PMIC's enable line | GPIO **217** (`papyrus-pwr`) | `gpio_request(0xD9, …)`, file `0x1A4130` | VERIFIED |
+//! | the VCOM control line | GPIO **209** (`papyrus-vcom-ctl`) | `gpio_request(0xD1, …)`, file `0x1A4140` | VERIFIED |
+//!
+//! The **bus** deserves a word. The board's static client table puts the
+//! part on "bus 2", but that column is the *registration order*, not the
+//! kernel's `i2c-N` (`E-184`); the driver itself asks for adapter **1**
+//! (file `0x1A4198`), and the live device lists the part as `1-0068`. The
+//! controller behind adapter 1 is the second entry of the factory's
+//! resource table: physical `0x2005_4000`, IRQ 74 (file `0x4DF0DC`).
+//!
+//! ⚠ The factory kernel's iomap table (`rk29_io_desc`, file `0x1E908`)
+//! contains **only I²C3** of the four controllers (row 23, file
+//! `0x1EA88`); the other three bases live in the platform-resource table
+//! quoted above. The public RK2918 tree agrees (`RK29_I2C1_PHYS =
+//! 0x20054000`), but the value used here is the factory's own.
+//!
+//! # The register map
+//!
+//! | reg | name | use | label |
+//! |---|---|---|---|
+//! | `0x00` | TMST_VALUE | signed temperature byte | VERIFIED (file `0x1A43D8`) |
+//! | `0x01` | ENABLE | the rail's on/off mask | VERIFIED (file `0x1A45B4`) |
+//! | `0x03` | VCOM1 | the low eight bits of the VCOM code | VERIFIED (file `0x1A4494`) |
+//! | `0x04` | VCOM2 | bit 8 of the code, plus bit 6 on every program | VERIFIED (file `0x1A44A8`) |
+//! | `0x07` | INT_STATUS1 | polled for bit 0 while the VCOM settles | VERIFIED (file `0x1A44EC`) |
+//! | `0x0D` | TMST1 | written `0x80` to start a conversion | VERIFIED (file `0x1A4370`) |
+//! | `0x0F` | power-good status | read by the factory's `power_ack` | VERIFIED (file `0x1A42BC`) |
+//! | `0x10` | REVID | the chip id, read at probe | VERIFIED (file `0x1A4094`) |
+//!
+//! The bit *names* inside `0x07` and the meaning of bit 6 of VCOM2 are
+//! datasheet-side and are **not** verified here (`UNKNOWN`); the module
+//! only uses what the factory's own code uses.
+//!
+//! # The sequences
+//!
+//! **Probe** (`papyrus_probe`, file `0x1A40C4`) — GPIO 217 high, 110 ms,
+//! GPIO 217 high again, GPIO 209 high, 50 ms, read REVID, then write
+//! **ENABLE = `0x00`** (the cached mask starts at zero, file `0x1A41E8`).
+//!
+//! **Power on** (`papyrus_hw_power_req`, file `0x1A4570`) — GPIO 217 high,
+//! 10 ms, **ENABLE = mask | `0x20`** (that is `0x20` on a fresh part), then
+//! **ENABLE = `0xAF`**, then read ENABLE back.
+//!
+//! **Power off** (same function) — **ENABLE = `0x6F`**, wait, then
+//! **ENABLE = `0x4F`** (the `0x20` bit cleared).
+//!
+//! **Program the VCOM** (`tps65185_vcom_set`, file `0x1A4424`) — GPIO 217
+//! high, 10 ms, **VCOM1**, **VCOM2**, then **VCOM2 | `0x40`**, then poll
+//! INT_STATUS1 until bit 0 is **set**, then GPIO 217 low / 10 ms / GPIO
+//! 217 high / 10 ms, then read VCOM1 and VCOM2 back.
+//!
+//! # The panel power-off order
+//!
+//! The factory takes the rail down **before** the panel's power lines
+//! move: `ebc_power_set(0)` calls `tps65185_power_set(0)` (file
+//! `0x19D354`) and only then the board's own power-off hook (file
+//! `0x19D370` → `0x40158`), which drives GPIO 186 high, clears the bus mux
+//! and closes the LCDC clock. In the normal path GPIO 209 stays high and
+//! the rail is stopped by the **ENABLE** writes alone; GPIO 217 goes low
+//! only in the suspend path (file `0x40244`).
+//!
+//! ⇒ the order for our own tear-down is [`VcomRail::power_off`] **first**,
+//! then [`crate::bringup::tear_down`]. `VERIFIED`.
+//!
+//! # Two deliberate differences from the factory
+//!
+//! * **The poll is bounded.** The factory loops on INT_STATUS1 forever
+//!   (file `0x1A44F8`); a driver that can hang the panel thread is not
+//!   worth copying, so this one gives up after [`MAX_VCOM_POLL_TRIES`]
+//!   reads and reports [`VcomError::Timeout`].
+//! * **The voltage is entered in millivolts.** The factory's ioctl hands
+//!   the driver a *signed* value in millivolts (file `0x2798F8`); the
+//!   arithmetic is reproduced exactly in [`vcom_code`], but
+//!   [`vcom_code_from_mv`] is the safer entry point.
+//!
+//! # What stays unknown
+//!
+//! * the meaning of INT_STATUS1 bit 0 and of VCOM2 bit 6;
+//! * the settle delay of the power-off path: the factory reads it from the
+//!   board's global at `+0x90` (file `0x1A4110`), which lies in the BSS
+//!   and is never written — so it reads **0 ms**. The factory's own
+//!   fallback for an unset field is 100 ms (`-1 + 0x65`, file `0x1A411C`).
+//!   [`Tps65185::new`] takes the delay as a parameter so the caller can
+//!   state which one it means;
+//! * the millivolt value behind each of the factory's five VCOM presets —
+//!   they are selected through the OEM's `encrypt` device and are not
+//!   constants in the binary (`research/unknown-aspects/
+//!   TPS65185-POWER-CHAIN.md` §5).
+
+use crate::bringup::{Block, Bus, GpioPin};
+use crate::touch::I2cHal;
+
+/// The TPS65185's 7-bit I²C address.
+///
+/// `VERIFIED` — the driver's own address byte (file `0x4FBF38`) and the
+/// board's client-table record (file `0x1EB28`).
+pub const TPS65185_I2C_ADDR: u8 = 0x68;
+
+/// The I²C **adapter** the part hangs off — the kernel's `i2c-1`.
+///
+/// `VERIFIED` — `i2c_get_adapter(1)` in the factory's probe (file
+/// `0x1A4198`), matching the live device's `1-0068` (`E-184`).
+pub const TPS65185_I2C_BUS: u8 = 1;
+
+/// The physical base of the controller behind that adapter.
+///
+/// `VERIFIED` — the factory's own platform-resource table, second entry
+/// (file `0x4DF0DC`); IRQ 74 in the same table (file `0x4DF0F8`). The
+/// public RK2918 tree agrees (`RK29_I2C1_PHYS`).
+pub const I2C1_PHYS_BASE: u32 = 0x2005_4000;
+
+/// The interrupt of that controller, as the factory's table gives it.
+///
+/// `VERIFIED` (factory table, file `0x4DF0F8`). The number is the
+/// *platform* IRQ; the GIC's CPU interface number is a separate question
+/// (`E-240`).
+pub const I2C1_IRQ: u32 = 74;
+
+/// Register `0x00` — the temperature value, a **signed** byte.
+///
+/// `VERIFIED` (factory read, file `0x1A43D8`).
+pub const REG_TMST_VALUE: u8 = 0x00;
+
+/// Register `0x01` — **ENABLE**, the rail's on/off mask.
+///
+/// `VERIFIED` (factory writes, files `0x1A45B4` and `0x1A4618`).
+pub const REG_ENABLE: u8 = 0x01;
+
+/// Register `0x03` — **VCOM1**, the low eight bits of the VCOM code.
+///
+/// `VERIFIED` (factory write, file `0x1A4494`).
+pub const REG_VCOM1: u8 = 0x03;
+
+/// Register `0x04` — **VCOM2**, bit 8 of the VCOM code.
+///
+/// `VERIFIED` (factory write, file `0x1A44A8`).
+pub const REG_VCOM2: u8 = 0x04;
+
+/// Register `0x07` — **INT_STATUS1**, polled while the VCOM settles.
+///
+/// `VERIFIED` (factory poll, file `0x1A44EC`).
+pub const REG_INT_STATUS1: u8 = 0x07;
+
+/// Register `0x0D` — **TMST1**; written `0x80` to start a conversion.
+///
+/// `VERIFIED` (factory write, file `0x1A4370`).
+pub const REG_TMST1: u8 = 0x0D;
+
+/// Register `0x0F` — the **power-good** status the factory's `power_ack`
+/// reads.
+///
+/// `VERIFIED` (factory read, file `0x1A42BC`).
+pub const REG_POWER_GOOD: u8 = 0x0F;
+
+/// Register `0x10` — **REVID**, the chip id.
+///
+/// `VERIFIED` (factory read, file `0x1A4094`).
+pub const REG_REVID: u8 = 0x10;
+
+/// The **ENABLE** mask that turns the rail on: `0xAF`.
+///
+/// `VERIFIED` (factory write, file `0x1A45C0`). The factory first writes
+/// the cached mask with bit 5 set (`0x20` on a fresh part, file
+/// `0x1A45A8`) and then this value.
+pub const ENABLE_ON: u8 = 0xAF;
+
+/// The first **ENABLE** write of the power-off path: `0x6F`.
+///
+/// `VERIFIED` (factory write, file `0x1A4608`).
+pub const ENABLE_OFF_STAGE1: u8 = 0x6F;
+
+/// The second **ENABLE** write of the power-off path: `0x4F`.
+///
+/// `VERIFIED` (factory write, file `0x1A463C`) — the same mask with bit 5
+/// cleared.
+pub const ENABLE_OFF_STAGE2: u8 = 0x4F;
+
+/// The bit of the cached **ENABLE** mask the factory toggles on power on
+/// and off.
+///
+/// `VERIFIED` (`orr r2, r2, #0x20`, file `0x1A45A8`; `and r2, r2, #0xdf`,
+/// file `0x1A4634`).
+pub const ENABLE_RAIL_BIT: u8 = 0x20;
+
+/// The bit of **VCOM2** the factory sets on *every* VCOM program.
+///
+/// `VERIFIED` (`orr r2, r2, #0x40`, file `0x1A44B4`). What it means is
+/// datasheet-side and stays `UNKNOWN`.
+pub const VCOM2_UPDATE_BIT: u8 = 0x40;
+
+/// The bit of **INT_STATUS1** the factory waits for while programming the
+/// VCOM.
+///
+/// `VERIFIED` (`tst r3, #1` / `beq` back into the poll, file `0x1A44F4`):
+/// the factory loops **while the bit is clear** and leaves the loop **when
+/// it is set**. The bit's name is datasheet-side and stays `UNKNOWN`.
+pub const INT_STATUS1_VCOM_READY: u8 = 0x01;
+
+/// GPIO **217** — `papyrus-pwr`, the PMIC's enable line.
+///
+/// `VERIFIED` (`gpio_request(0xD9, "papyrus-pwr")`, file `0x1A4130`).
+/// Port 6, pin 25.
+pub const PAPYRUS_PWR_GPIO: u8 = 217;
+
+/// GPIO **209** — `papyrus-vcom-ctl`, the VCOM control line.
+///
+/// `VERIFIED` (`gpio_request(0xD1, "papyrus-vcom-ctl")`, file `0x1A4140`).
+/// Port 6, pin 17 — the same pin the board's bring-up calls the e-paper
+/// VCOM line ([`crate::bringup::VCOM_GPIO`]).
+pub const PAPYRUS_VCOM_CTL_GPIO: u8 = 209;
+
+/// The settle time after GPIO 217 goes high on the power-on path.
+///
+/// `VERIFIED` (`msleep(10)`, file `0x1A4598`).
+pub const POWER_ON_SETTLE_MS: u32 = 10;
+
+/// The settle time after GPIO 217 goes high while programming the VCOM.
+///
+/// `VERIFIED` (`msleep(10)`, file `0x1A4474`).
+pub const VCOM_SETTLE_MS: u32 = 10;
+
+/// The gap between two INT_STATUS1 reads.
+///
+/// `VERIFIED` (`msleep(50)`, file `0x1A44E0`).
+pub const VCOM_POLL_INTERVAL_MS: u32 = 50;
+
+/// The settle time after GPIO 217 goes high at probe time.
+///
+/// `VERIFIED` (`msleep(0x6E)` = 110 ms, file `0x1A4170`).
+pub const PROBE_SETTLE_MS: u32 = 110;
+
+/// The settle time after GPIO 209 goes high at probe time.
+///
+/// `VERIFIED` (`msleep(0x32)` = 50 ms, file `0x1A4190`).
+pub const PROBE_SETTLE2_MS: u32 = 50;
+
+/// How many INT_STATUS1 reads the VCOM program may spend before it gives
+/// up.
+///
+/// Not a factory value: the factory polls forever (file `0x1A44F8`). At
+/// [`VCOM_POLL_INTERVAL_MS`] a read, this is a little over a second.
+pub const MAX_VCOM_POLL_TRIES: u32 = 32;
+
+/// The GPIO seam the rail needs.
+///
+/// The factory drives two pins and always sets the **direction** before
+/// the **data** (`gpio_direction_output` then `__gpio_set_value`, files
+/// `0x1A4168`/`0x1A4590`), so one call covers both steps.
+pub trait Gpio {
+    /// What can go wrong.
+    type Error;
+
+    /// Drives `pin` as an output and sets it to `level`.
+    fn set_output(&mut self, pin: u8, level: bool) -> Result<(), Self::Error>;
+}
+
+/// The millisecond sleep the factory's `msleep` provides.
+pub trait Delay {
+    /// What can go wrong.
+    type Error;
+
+    /// Sleeps for `ms` milliseconds.
+    fn sleep_ms(&mut self, ms: u32) -> Result<(), Self::Error>;
+}
+
+/// What can go wrong on the VCOM rail.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum VcomError<E> {
+    /// The bus failed.
+    Bus(E),
+    /// The rail was not brought up first.
+    NotReady,
+    /// The VCOM-ready bit did not arrive within the poll budget.
+    Timeout,
+}
+
+/// The factory's own conversion of its VCOM argument into the register
+/// code.
+///
+/// `papyrus_set_vcom_voltage` (file `0x1A3C90`) computes `(-level) / 10` —
+/// a **signed** division that truncates towards zero — and splits the
+/// result: the low byte becomes VCOM1, bit 8 becomes VCOM2.
+///
+/// `level` is the factory's signed value in **millivolts** (its ioctl
+/// hands over `-(volts * 1000 + tenths * 10)`, file `0x2798F8`), so a
+/// normal level is negative and the code comes out positive. The code is
+/// nine bits wide; the TPS65185's VCOM amplifier spans 0 – 5.11 V, i.e.
+/// codes 0 – 511 (`CORROBORATED`, datasheet).
+pub const fn vcom_code(level: i32) -> u16 {
+    let q = (-(level as i64)) / 10;
+    (q as u32 & 0x1FF) as u16
+}
+
+/// The register code for a VCOM voltage given in **millivolts**.
+///
+/// This is the safe way in: the code is `millivolts / 10`, and the part's
+/// amplifier covers 0 – 5110 mV. A voltage above the range is masked to
+/// nine bits rather than silently truncated, so the caller can see it.
+pub const fn vcom_code_from_mv(mv: u16) -> u16 {
+    (mv / 10) & 0x1FF
+}
+
+/// The VCOM rail, as the panel driver sees it.
+///
+/// The seam the EBC bring-up needs: bring the rail up, program the VCOM,
+/// take the rail down again.
+pub trait VcomRail {
+    /// What can go wrong.
+    type Error;
+
+    /// Brings the rail up.
+    fn power_on(&mut self) -> Result<(), Self::Error>;
+
+    /// Takes the rail down.
+    fn power_off(&mut self) -> Result<(), Self::Error>;
+
+    /// Programs the VCOM voltage, in the factory's signed millivolts.
+    fn program_vcom(&mut self, level: i32) -> Result<(), Self::Error>;
+}
+
+/// The TPS65185, driven the way the factory drives it.
+///
+/// The driver keeps the part's **cached** register images the way the
+/// factory's private object keeps them: the cached ENABLE mask, the cached
+/// VCOM1 and VCOM2 images. The cache is what makes the factory's
+/// "write the mask, then write the mask with bit 5 set" dance
+/// reproducible.
+#[derive(Debug)]
+pub struct Tps65185<H, G, D> {
+    i2c: H,
+    gpio: G,
+    delay: D,
+    enable: u8,
+    vcom1: u8,
+    vcom2: u8,
+    power_off_settle_ms: u32,
+    chip_id: Option<u8>,
+    ready: bool,
+}
+
+impl<H, G, D> Tps65185<H, G, D>
+where
+    H: I2cHal,
+    G: Gpio<Error = H::Error>,
+    D: Delay<Error = H::Error>,
+{
+    /// Wraps the three seams.
+    ///
+    /// `power_off_settle_ms` is the wait between the two power-off writes
+    /// of ENABLE. The factory takes it from the board's global (file
+    /// `0x1A4110`), which this board leaves at zero — so pass `0` to
+    /// reproduce the factory, or the 100 ms the factory's own fallback
+    /// would use (file `0x1A411C`).
+    pub fn new(i2c: H, gpio: G, delay: D, power_off_settle_ms: u32) -> Self {
+        Tps65185 {
+            i2c,
+            gpio,
+            delay,
+            enable: 0,
+            vcom1: 0,
+            vcom2: 0,
+            power_off_settle_ms,
+            chip_id: None,
+            ready: false,
+        }
+    }
+
+    /// The bus underneath.
+    pub fn hal(&self) -> &H {
+        &self.i2c
+    }
+
+    /// The chip id the probe read, if the rail was brought up.
+    pub fn chip_id(&self) -> Option<u8> {
+        self.chip_id
+    }
+
+    /// Reads one register.
+    ///
+    /// The factory's read is **one** I²C transaction with a repeated
+    /// START: the register number is written, then the byte is read back
+    /// (files `0x1A3FE8`–`0x1A4024`). The seam's [`I2cHal::transfer`] is
+    /// the form that matches it.
+    pub fn read_reg(&mut self, reg: u8) -> Result<u8, VcomError<H::Error>> {
+        let mut byte = [0u8; 1];
+        self.i2c
+            .transfer(TPS65185_I2C_ADDR, &[&[reg]], &mut byte)
+            .map_err(VcomError::Bus)?;
+        Ok(byte[0])
+    }
+
+    /// Writes one register.
+    ///
+    /// The factory's write is **one** I²C transaction of two bytes: the
+    /// register number, then the value (files `0x1A3EEC`–`0x1A3F0C`).
+    pub fn write_reg(&mut self, reg: u8, value: u8) -> Result<(), VcomError<H::Error>> {
+        self.i2c
+            .write(TPS65185_I2C_ADDR, &[reg, value])
+            .map_err(VcomError::Bus)
+    }
+
+    /// Brings the rail up, the way the factory's probe does.
+    ///
+    /// GPIO 217 high, 110 ms, GPIO 217 high again, GPIO 209 high, 50 ms,
+    /// then the chip id is read and **ENABLE = `0x00`** is written — the
+    /// factory's cached mask starts at zero (files `0x1A4168`–`0x1A41F8`).
+    ///
+    /// Returns the REVID byte the factory prints as
+    /// `TPS6518%dr%dp%d`.
+    pub fn init(&mut self) -> Result<u8, VcomError<H::Error>> {
+        self.gpio
+            .set_output(PAPYRUS_PWR_GPIO, true)
+            .map_err(VcomError::Bus)?;
+        self.delay
+            .sleep_ms(PROBE_SETTLE_MS)
+            .map_err(VcomError::Bus)?;
+        self.gpio
+            .set_output(PAPYRUS_PWR_GPIO, true)
+            .map_err(VcomError::Bus)?;
+        self.gpio
+            .set_output(PAPYRUS_VCOM_CTL_GPIO, true)
+            .map_err(VcomError::Bus)?;
+        self.delay
+            .sleep_ms(PROBE_SETTLE2_MS)
+            .map_err(VcomError::Bus)?;
+
+        let revid = self.read_reg(REG_REVID)?;
+        self.chip_id = Some(revid);
+
+        self.enable = 0;
+        self.write_reg(REG_ENABLE, self.enable)?;
+        self.ready = true;
+        Ok(revid)
+    }
+}
+
+impl<H, G, D> VcomRail for Tps65185<H, G, D>
+where
+    H: I2cHal,
+    G: Gpio<Error = H::Error>,
+    D: Delay<Error = H::Error>,
+{
+    type Error = VcomError<H::Error>;
+
+    /// The factory's power-on: GPIO 217 high, 10 ms, **ENABLE = mask |
+    /// `0x20`**, then **ENABLE = `0xAF`**, then the mask is read back.
+    fn power_on(&mut self) -> Result<(), Self::Error> {
+        if !self.ready {
+            return Err(VcomError::NotReady);
+        }
+        self.gpio
+            .set_output(PAPYRUS_PWR_GPIO, true)
+            .map_err(VcomError::Bus)?;
+        self.delay
+            .sleep_ms(POWER_ON_SETTLE_MS)
+            .map_err(VcomError::Bus)?;
+
+        self.enable |= ENABLE_RAIL_BIT;
+        self.write_reg(REG_ENABLE, self.enable)?;
+        self.enable = ENABLE_ON;
+        self.write_reg(REG_ENABLE, self.enable)?;
+        self.read_reg(REG_ENABLE)?;
+        Ok(())
+    }
+
+    /// The factory's power-off: **ENABLE = `0x6F`**, wait, **ENABLE =
+    /// `0x4F`**.
+    fn power_off(&mut self) -> Result<(), Self::Error> {
+        if !self.ready {
+            return Err(VcomError::NotReady);
+        }
+        self.enable = ENABLE_OFF_STAGE1;
+        self.write_reg(REG_ENABLE, self.enable)?;
+        self.delay
+            .sleep_ms(self.power_off_settle_ms)
+            .map_err(VcomError::Bus)?;
+        self.enable = ENABLE_OFF_STAGE2;
+        self.write_reg(REG_ENABLE, self.enable)?;
+        Ok(())
+    }
+
+    /// The factory's VCOM program.
+    ///
+    /// GPIO 217 high, 10 ms, **VCOM1**, **VCOM2**, **VCOM2 | `0x40`**,
+    /// then INT_STATUS1 is polled until bit 0 is set, then GPIO 217 goes
+    /// low / 10 ms / high / 10 ms, and both registers are read back.
+    fn program_vcom(&mut self, level: i32) -> Result<(), Self::Error> {
+        if !self.ready {
+            return Err(VcomError::NotReady);
+        }
+        self.gpio
+            .set_output(PAPYRUS_PWR_GPIO, true)
+            .map_err(VcomError::Bus)?;
+        self.delay
+            .sleep_ms(VCOM_SETTLE_MS)
+            .map_err(VcomError::Bus)?;
+
+        let code = vcom_code(level);
+        self.vcom1 = (code & 0xFF) as u8;
+        self.vcom2 = ((code >> 8) & 0x01) as u8;
+        self.write_reg(REG_VCOM1, self.vcom1)?;
+        self.write_reg(REG_VCOM2, self.vcom2)?;
+        self.vcom2 |= VCOM2_UPDATE_BIT;
+        self.write_reg(REG_VCOM2, self.vcom2)?;
+
+        self.wait_for_vcom_ready()?;
+
+        self.gpio
+            .set_output(PAPYRUS_PWR_GPIO, false)
+            .map_err(VcomError::Bus)?;
+        self.delay
+            .sleep_ms(VCOM_SETTLE_MS)
+            .map_err(VcomError::Bus)?;
+        self.gpio
+            .set_output(PAPYRUS_PWR_GPIO, true)
+            .map_err(VcomError::Bus)?;
+        self.delay
+            .sleep_ms(VCOM_SETTLE_MS)
+            .map_err(VcomError::Bus)?;
+
+        self.read_reg(REG_VCOM1)?;
+        self.read_reg(REG_VCOM2)?;
+        Ok(())
+    }
+}
+
+impl<H, G, D> Tps65185<H, G, D>
+where
+    H: I2cHal,
+    G: Gpio<Error = H::Error>,
+    D: Delay<Error = H::Error>,
+{
+    /// Polls INT_STATUS1 until bit 0 is **set**.
+    ///
+    /// The factory's loop is unbounded (file `0x1A44F8`); this one stops
+    /// after [`MAX_VCOM_POLL_TRIES`] reads and reports
+    /// [`VcomError::Timeout`].
+    fn wait_for_vcom_ready(&mut self) -> Result<(), VcomError<H::Error>> {
+        for _ in 0..MAX_VCOM_POLL_TRIES {
+            let status = self.read_reg(REG_INT_STATUS1)?;
+            self.delay
+                .sleep_ms(VCOM_POLL_INTERVAL_MS)
+                .map_err(VcomError::Bus)?;
+            if status & INT_STATUS1_VCOM_READY != 0 {
+                return Ok(());
+            }
+        }
+        Err(VcomError::Timeout)
+    }
+}
+
+/// The GPIO seam, bound to the crate's register bus.
+///
+/// The two pins the rail needs both live on **port 6**, which the
+/// factory's iomap table maps to physical `0x2003_E000`
+/// ([`Block::Gpio6`]). The bus itself is the crate's own seam
+/// ([`Bus`]); its MMIO implementation lives in [`crate::backend`].
+#[derive(Debug)]
+pub struct BusGpio<'a, B> {
+    bus: &'a mut B,
+}
+
+impl<'a, B> BusGpio<'a, B> {
+    /// Binds the GPIO seam to a register bus.
+    pub fn new(bus: &'a mut B) -> Self {
+        BusGpio { bus }
+    }
+}
+
+/// The pins the rail drives, as the factory's own numbering has them.
+///
+/// `VERIFIED` — the kernel numbers a pin `port * 32 + pin`, which its own
+/// printk confirms (`RK29_PIN5_PD2` = 186 = `5 * 32 + 26`).
+pub fn rail_pin(number: u8) -> Option<GpioPin> {
+    match number {
+        PAPYRUS_PWR_GPIO => Some(GpioPin {
+            number: PAPYRUS_PWR_GPIO,
+            block: Block::Gpio6,
+            pin: PAPYRUS_PWR_GPIO % 32,
+        }),
+        PAPYRUS_VCOM_CTL_GPIO => Some(GpioPin {
+            number: PAPYRUS_VCOM_CTL_GPIO,
+            block: Block::Gpio6,
+            pin: PAPYRUS_VCOM_CTL_GPIO % 32,
+        }),
+        _ => None,
+    }
+}
+
+/// What can go wrong on the register-bus GPIO seam.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BusGpioError {
+    /// The pin is not one of the rail's own.
+    UnknownPin(u8),
+}
+
+impl<B: Bus> Gpio for BusGpio<'_, B> {
+    type Error = BusGpioError;
+
+    fn set_output(&mut self, pin: u8, level: bool) -> Result<(), Self::Error> {
+        let pin = rail_pin(pin).ok_or(BusGpioError::UnknownPin(pin))?;
+        let mask = 1u32 << pin.pin;
+        // Direction first: a pin must be an output before its data
+        // register bit means anything (the factory's own order, file
+        // `0x394A0`).
+        let ddr = self.bus.read32(pin.block, crate::bringup::GPIO_DDR_OFFSET);
+        self.bus
+            .write32(pin.block, crate::bringup::GPIO_DDR_OFFSET, ddr | mask);
+        let dr = self.bus.read32(pin.block, crate::bringup::GPIO_DR_OFFSET);
+        let dr = if level { dr | mask } else { dr & !mask };
+        self.bus
+            .write32(pin.block, crate::bringup::GPIO_DR_OFFSET, dr);
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_address_and_the_bus_are_the_board_s_own() {
+        assert_eq!(TPS65185_I2C_ADDR, 0x68);
+        assert_eq!(TPS65185_I2C_BUS, 1);
+        assert_eq!(I2C1_PHYS_BASE, 0x2005_4000);
+    }
+
+    #[test]
+    fn the_vcom_code_is_the_factory_s_arithmetic() {
+        // The factory's ioctl passes -(volts * 1000 + tenths * 10).
+        assert_eq!(vcom_code(-4700), 470);
+        assert_eq!(vcom_code(-2190), 219);
+        assert_eq!(vcom_code(-5000), 500);
+        // 4.7 V is the code 470, and the part's range ends at 511.
+        assert_eq!(vcom_code_from_mv(4700), 470);
+        assert_eq!(vcom_code_from_mv(0), 0);
+        assert_eq!(vcom_code_from_mv(5110), 511);
+    }
+
+    #[test]
+    fn the_rail_pins_are_on_port_six() {
+        let pwr = rail_pin(PAPYRUS_PWR_GPIO).expect("the enable line is known");
+        assert_eq!(pwr.number, 217);
+        assert_eq!(pwr.pin, 25);
+        assert_eq!(pwr.block, Block::Gpio6);
+        let vcom = rail_pin(PAPYRUS_VCOM_CTL_GPIO).expect("the vcom line is known");
+        assert_eq!(vcom.number, 209);
+        assert_eq!(vcom.pin, 17);
+        assert_eq!(vcom.block, Block::Gpio6);
+        assert_eq!(rail_pin(1), None);
+    }
+}

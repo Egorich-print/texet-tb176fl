@@ -1,0 +1,502 @@
+//! The VCOM rail as the **panel** will see it.
+//!
+//! `crates/platform-rk29/src/vcom.rs` carries the TPS65185 sequence and its
+//! evidence; this file checks that sequence the way the silicon will see
+//! it — through the [`I2cHal`] seam, on a fake bus that records every
+//! register write and read. No memory is touched, no panel is needed.
+//!
+//! What is checked:
+//!
+//! * the **wire format** — the factory writes a register as *one* I²C
+//!   transaction of two bytes (the register number, then the value), and
+//!   reads one as *one* transaction with a repeated START;
+//! * the **order** — probe, power on, program the VCOM, power off;
+//! * the **values** — ENABLE `0x00` / `0x20` / `0xAF` / `0x6F` / `0x4F`,
+//!   VCOM1 and VCOM2, and the `0x40` bit the factory sets on every VCOM
+//!   program;
+//! * the **pins** — 217 (`papyrus-pwr`) and 209 (`papyrus-vcom-ctl`), and
+//!   the low-high pulse the factory puts on 217 after programming.
+
+use std::cell::RefCell;
+use std::rc::Rc;
+
+use texet_platform_rk29::touch::I2cHal;
+use texet_platform_rk29::vcom::{
+    Delay, Gpio, I2C1_PHYS_BASE, INT_STATUS1_VCOM_READY, MAX_VCOM_POLL_TRIES, PAPYRUS_PWR_GPIO,
+    PAPYRUS_VCOM_CTL_GPIO, REG_ENABLE, REG_INT_STATUS1, REG_REVID, REG_VCOM1, REG_VCOM2,
+    TPS65185_I2C_ADDR, Tps65185, VcomError, VcomRail, vcom_code, vcom_code_from_mv,
+};
+
+/// One recorded I²C transaction.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Transfer {
+    /// A write: the address and the bytes that went out.
+    Write {
+        /// The 7-bit client address.
+        addr: u8,
+        /// The bytes on the wire.
+        bytes: Vec<u8>,
+    },
+    /// A read: the address, the register that was pointed at, and the byte
+    /// that came back.
+    Read {
+        /// The 7-bit client address.
+        addr: u8,
+        /// The register number that was written first.
+        reg: u8,
+        /// The byte the part answered with.
+        value: u8,
+    },
+}
+
+/// The log of the fake bus, shared between the fake and the test.
+type I2cLog = Rc<RefCell<Vec<Transfer>>>;
+
+/// A host-side I²C bus: the part's register file plus a transfer log.
+#[derive(Debug)]
+struct FakeI2c {
+    regs: [u8; 0x11],
+    log: I2cLog,
+    /// How many times INT_STATUS1 is read before it answers "ready".
+    ready_after: u32,
+    int_reads: u32,
+}
+
+impl FakeI2c {
+    fn new(log: I2cLog) -> Self {
+        FakeI2c {
+            regs: [0; 0x11],
+            log,
+            ready_after: 1,
+            int_reads: 0,
+        }
+    }
+}
+
+impl I2cHal for FakeI2c {
+    type Error = ();
+
+    fn write(&mut self, addr: u8, bytes: &[u8]) -> Result<(), Self::Error> {
+        assert_eq!(addr, TPS65185_I2C_ADDR, "the part is the only client");
+        assert_eq!(bytes.len(), 2, "a register write is register + value");
+        self.regs[bytes[0] as usize] = bytes[1];
+        self.log.borrow_mut().push(Transfer::Write {
+            addr,
+            bytes: bytes.to_vec(),
+        });
+        Ok(())
+    }
+
+    fn read(&mut self, addr: u8, buf: &mut [u8]) -> Result<(), Self::Error> {
+        assert_eq!(addr, TPS65185_I2C_ADDR, "the part is the only client");
+        assert_eq!(buf.len(), 1, "the factory reads one byte at a time");
+        buf[0] = 0;
+        self.log.borrow_mut().push(Transfer::Read {
+            addr,
+            reg: 0,
+            value: buf[0],
+        });
+        Ok(())
+    }
+
+    fn transfer(
+        &mut self,
+        addr: u8,
+        writes: &[&[u8]],
+        reads: &mut [u8],
+    ) -> Result<(), Self::Error> {
+        assert_eq!(addr, TPS65185_I2C_ADDR, "the part is the only client");
+        assert_eq!(writes.len(), 1, "the factory points at one register");
+        assert_eq!(writes[0].len(), 1, "the pointer is one byte");
+        assert_eq!(reads.len(), 1, "the factory reads one byte");
+        let reg = writes[0][0];
+        let value = if reg == REG_INT_STATUS1 {
+            self.int_reads += 1;
+            if self.int_reads >= self.ready_after {
+                INT_STATUS1_VCOM_READY
+            } else {
+                0
+            }
+        } else {
+            self.regs[reg as usize]
+        };
+        reads[0] = value;
+        self.log
+            .borrow_mut()
+            .push(Transfer::Read { addr, reg, value });
+        Ok(())
+    }
+}
+
+/// The seams, borrowed: the driver owns the fakes' *place*, the test keeps
+/// the logs. These three forwarding impls are what let the fixture hand
+/// its fakes to the driver and still let the test read the logs.
+impl I2cHal for &mut FakeI2c {
+    type Error = ();
+
+    fn write(&mut self, addr: u8, bytes: &[u8]) -> Result<(), Self::Error> {
+        I2cHal::write(&mut **self, addr, bytes)
+    }
+
+    fn read(&mut self, addr: u8, buf: &mut [u8]) -> Result<(), Self::Error> {
+        I2cHal::read(&mut **self, addr, buf)
+    }
+
+    fn transfer(
+        &mut self,
+        addr: u8,
+        writes: &[&[u8]],
+        reads: &mut [u8],
+    ) -> Result<(), Self::Error> {
+        I2cHal::transfer(&mut **self, addr, writes, reads)
+    }
+}
+
+/// The log of the fake GPIO, shared between the fake and the test.
+type GpioLog = Rc<RefCell<Vec<(u8, bool)>>>;
+
+/// A host-side GPIO: it records every pin and level it is given.
+#[derive(Debug, Default)]
+struct FakeGpio {
+    log: GpioLog,
+}
+
+impl FakeGpio {
+    fn new(log: GpioLog) -> Self {
+        FakeGpio { log }
+    }
+}
+
+impl Gpio for FakeGpio {
+    type Error = ();
+
+    fn set_output(&mut self, pin: u8, level: bool) -> Result<(), Self::Error> {
+        self.log.borrow_mut().push((pin, level));
+        Ok(())
+    }
+}
+
+impl Gpio for &mut FakeGpio {
+    type Error = ();
+
+    fn set_output(&mut self, pin: u8, level: bool) -> Result<(), Self::Error> {
+        Gpio::set_output(&mut **self, pin, level)
+    }
+}
+
+/// The log of the fake clock, shared between the fake and the test.
+type DelayLog = Rc<RefCell<Vec<u32>>>;
+
+/// A host-side clock: it records every sleep.
+#[derive(Debug, Default)]
+struct FakeDelay {
+    log: DelayLog,
+}
+
+impl FakeDelay {
+    fn new(log: DelayLog) -> Self {
+        FakeDelay { log }
+    }
+}
+
+impl Delay for FakeDelay {
+    type Error = ();
+
+    fn sleep_ms(&mut self, ms: u32) -> Result<(), Self::Error> {
+        self.log.borrow_mut().push(ms);
+        Ok(())
+    }
+}
+
+impl Delay for &mut FakeDelay {
+    type Error = ();
+
+    fn sleep_ms(&mut self, ms: u32) -> Result<(), Self::Error> {
+        Delay::sleep_ms(&mut **self, ms)
+    }
+}
+
+/// The three logs, cloned out of the fixture so that the test can read
+/// them while the driver holds the fakes.
+#[derive(Debug, Clone)]
+struct Logs {
+    i2c: I2cLog,
+    gpio: GpioLog,
+    delay: DelayLog,
+}
+
+impl Logs {
+    /// The recorded I²C transfers.
+    fn transfers(&self) -> Vec<Transfer> {
+        self.i2c.borrow().clone()
+    }
+
+    /// The recorded register writes, as `(reg, value)` pairs.
+    fn writes(&self) -> Vec<(u8, u8)> {
+        self.i2c
+            .borrow()
+            .iter()
+            .filter_map(|t| match t {
+                Transfer::Write { addr, bytes }
+                    if *addr == TPS65185_I2C_ADDR && bytes.len() == 2 =>
+                {
+                    Some((bytes[0], bytes[1]))
+                }
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// The recorded register reads, as the register numbers.
+    fn read_regs(&self) -> Vec<u8> {
+        self.i2c
+            .borrow()
+            .iter()
+            .filter_map(|t| match t {
+                Transfer::Read { reg, .. } => Some(*reg),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// The recorded GPIO traffic.
+    fn gpio(&self) -> Vec<(u8, bool)> {
+        self.gpio.borrow().clone()
+    }
+
+    /// The recorded sleeps.
+    fn sleeps(&self) -> Vec<u32> {
+        self.delay.borrow().clone()
+    }
+
+    /// Forgets everything that was recorded so far.
+    fn clear(&self) {
+        self.i2c.borrow_mut().clear();
+        self.gpio.borrow_mut().clear();
+        self.delay.borrow_mut().clear();
+    }
+}
+
+/// The rail under test, plus the three fakes behind it.
+struct Fixture {
+    i2c: FakeI2c,
+    gpio: FakeGpio,
+    delay: FakeDelay,
+    logs: Logs,
+}
+
+impl Fixture {
+    fn new() -> Self {
+        let i2c_log: I2cLog = Rc::new(RefCell::new(Vec::new()));
+        let gpio_log: GpioLog = Rc::new(RefCell::new(Vec::new()));
+        let delay_log: DelayLog = Rc::new(RefCell::new(Vec::new()));
+        Fixture {
+            i2c: FakeI2c::new(Rc::clone(&i2c_log)),
+            gpio: FakeGpio::new(Rc::clone(&gpio_log)),
+            delay: FakeDelay::new(Rc::clone(&delay_log)),
+            logs: Logs {
+                i2c: i2c_log,
+                gpio: gpio_log,
+                delay: delay_log,
+            },
+        }
+    }
+
+    /// The three seams, borrowed for the driver.
+    fn parts(&mut self) -> (&mut FakeI2c, &mut FakeGpio, &mut FakeDelay) {
+        (&mut self.i2c, &mut self.gpio, &mut self.delay)
+    }
+
+    /// The logs, cloned out so the driver can hold the fakes.
+    fn logs(&self) -> Logs {
+        self.logs.clone()
+    }
+}
+
+/// Builds the driver over the fixture's seams, with the factory's zero
+/// settle delay on the power-off path.
+fn rail(f: &mut Fixture) -> Tps65185<&mut FakeI2c, &mut FakeGpio, &mut FakeDelay> {
+    let (i2c, gpio, delay) = f.parts();
+    Tps65185::new(i2c, gpio, delay, 0)
+}
+
+#[test]
+fn the_part_lives_on_i2c_one_at_its_own_address() {
+    assert_eq!(TPS65185_I2C_ADDR, 0x68);
+    assert_eq!(I2C1_PHYS_BASE, 0x2005_4000);
+}
+
+#[test]
+fn the_probe_brings_the_pins_up_and_clears_the_enable_mask() {
+    let mut f = Fixture::new();
+    let logs = f.logs();
+    let revid = {
+        let mut r = rail(&mut f);
+        r.init().expect("the probe reads the chip id")
+    };
+    assert_eq!(revid, 0, "the fake part answers with REVID = 0");
+
+    // The factory drives 217 high, waits 110 ms, drives 217 high again,
+    // drives 209 high and waits 50 ms (files 0x1A4168 - 0x1A4190).
+    assert_eq!(
+        logs.gpio(),
+        vec![
+            (PAPYRUS_PWR_GPIO, true),
+            (PAPYRUS_PWR_GPIO, true),
+            (PAPYRUS_VCOM_CTL_GPIO, true),
+        ]
+    );
+    assert_eq!(logs.sleeps(), vec![110, 50]);
+
+    // The probe reads REVID and writes ENABLE = 0x00 (file 0x1A41E8).
+    assert_eq!(logs.writes(), vec![(REG_ENABLE, 0x00)]);
+    assert_eq!(logs.read_regs(), vec![REG_REVID]);
+}
+
+#[test]
+fn the_power_on_writes_the_mask_twice_and_reads_it_back() {
+    let mut f = Fixture::new();
+    let logs = f.logs();
+    {
+        let mut r = rail(&mut f);
+        r.init().expect("the probe works");
+        logs.clear();
+        r.power_on().expect("the rail comes up");
+    }
+
+    // ENABLE = mask | 0x20 (0x20 on a fresh part), then ENABLE = 0xAF
+    // (files 0x1A45A8 and 0x1A45C0), then the mask is read back.
+    assert_eq!(logs.writes(), vec![(REG_ENABLE, 0x20), (REG_ENABLE, 0xAF)]);
+    assert_eq!(logs.read_regs(), vec![REG_ENABLE]);
+    // The enable line is high before the mask is written.
+    assert_eq!(logs.gpio().last(), Some(&(PAPYRUS_PWR_GPIO, true)));
+}
+
+#[test]
+fn the_power_off_walks_the_mask_down() {
+    let mut f = Fixture::new();
+    let logs = f.logs();
+    {
+        let mut r = rail(&mut f);
+        r.init().expect("the probe works");
+        r.power_on().expect("the rail comes up");
+        logs.clear();
+        r.power_off().expect("the rail goes down");
+    }
+
+    // ENABLE = 0x6F, wait, ENABLE = 0x4F (files 0x1A4608 and 0x1A463C).
+    assert_eq!(logs.writes(), vec![(REG_ENABLE, 0x6F), (REG_ENABLE, 0x4F)]);
+    assert_eq!(logs.sleeps(), vec![0], "the settle delay sits between them");
+}
+
+#[test]
+fn the_vcom_program_writes_both_registers_and_the_update_bit() {
+    let mut f = Fixture::new();
+    let logs = f.logs();
+    {
+        let mut r = rail(&mut f);
+        r.init().expect("the probe works");
+        logs.clear();
+        // The factory's ioctl hands over -(volts * 1000 + tenths * 10).
+        r.program_vcom(-4700).expect("the VCOM is programmed");
+    }
+
+    // 4.70 V is the code 470: VCOM1 = 0xD6, VCOM2 = 0x01, and the factory
+    // then sets bit 6 of VCOM2 and writes it again (file 0x1A44B4).
+    assert_eq!(
+        logs.writes(),
+        vec![(REG_VCOM1, 0xD6), (REG_VCOM2, 0x01), (REG_VCOM2, 0x41),]
+    );
+
+    // The pulse on the enable line: high, then low, then high again (files
+    // 0x1A446C, 0x1A4504 - 0x1A4520).
+    assert_eq!(
+        logs.gpio(),
+        vec![
+            (PAPYRUS_PWR_GPIO, true),
+            (PAPYRUS_PWR_GPIO, false),
+            (PAPYRUS_PWR_GPIO, true),
+        ]
+    );
+
+    // The status is polled, then both registers are read back (files
+    // 0x1A4530 and 0x1A4544).
+    assert_eq!(
+        logs.read_regs(),
+        vec![REG_INT_STATUS1, REG_VCOM1, REG_VCOM2]
+    );
+}
+
+#[test]
+fn the_vcom_program_waits_for_the_ready_bit() {
+    let mut f = Fixture::new();
+    let logs = f.logs();
+    f.i2c.ready_after = 3;
+    {
+        let mut r = rail(&mut f);
+        r.init().expect("the probe works");
+        logs.clear();
+        r.program_vcom(-4700).expect("the VCOM is programmed");
+    }
+
+    // The factory reads the status, waits 50 ms and tests it again — three
+    // reads for the third one to answer (file 0x1A44D4).
+    let status_reads = logs
+        .transfers()
+        .iter()
+        .filter(|t| matches!(**t, Transfer::Read { reg, .. } if reg == REG_INT_STATUS1))
+        .count();
+    assert_eq!(status_reads, 3);
+    assert_eq!(
+        logs.sleeps(),
+        vec![10, 50, 50, 50, 10, 10],
+        "the status is polled every 50 ms, the rest are the factory's settles"
+    );
+}
+
+#[test]
+fn a_vcom_that_never_settles_times_out_instead_of_hanging() {
+    let mut f = Fixture::new();
+    f.i2c.ready_after = u32::MAX;
+    let mut r = rail(&mut f);
+    r.init().expect("the probe works");
+    let err = r.program_vcom(-4700).expect_err("the rail never answers");
+    assert_eq!(err, VcomError::Timeout);
+}
+
+#[test]
+fn the_rail_refuses_to_work_before_the_probe() {
+    let mut f = Fixture::new();
+    let logs = f.logs();
+    let mut r = rail(&mut f);
+    assert_eq!(r.power_on().expect_err("not probed"), VcomError::NotReady);
+    assert_eq!(r.power_off().expect_err("not probed"), VcomError::NotReady);
+    assert_eq!(
+        r.program_vcom(-4700).expect_err("not probed"),
+        VcomError::NotReady
+    );
+    assert!(
+        logs.transfers().is_empty(),
+        "nothing was written to the bus"
+    );
+}
+
+#[test]
+fn the_vcom_code_is_the_factory_s_arithmetic() {
+    // The factory's ioctl passes -(volts * 1000 + tenths * 10), and the
+    // driver divides the magnitude by ten (file 0x1A3C98).
+    assert_eq!(vcom_code(-4700), 470);
+    assert_eq!(vcom_code(-2190), 219);
+    assert_eq!(vcom_code(-5000), 500);
+    assert_eq!(vcom_code_from_mv(4700), 470);
+    assert_eq!(vcom_code_from_mv(5110), 511, "the part's range ends here");
+    assert_eq!(vcom_code_from_mv(0), 0);
+}
+
+#[test]
+fn the_poll_budget_is_bounded() {
+    // The factory polls forever; ours does not (file 0x1A44F8).
+    let budget = MAX_VCOM_POLL_TRIES;
+    assert!(budget > 0);
+    assert!(budget <= 64);
+}
