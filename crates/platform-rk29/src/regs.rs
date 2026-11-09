@@ -162,12 +162,35 @@ pub const IMAGE_ADDR_2: u16 = 0x28;
 /// reads it, then clears individual bits by writing them back:
 /// `0x40`, `0x80`, `0x100`, `0x10`. Evidence: factory disassembly. The
 /// bit names below are `INFERRED`.
+///
+/// **Bit 1 (`0x02`) is the frame-done flag** — see [`IRQ_FRAME_DONE`].
 pub const IRQ_STATUS: u16 = 0x3C;
 
-/// IRQ-status bit `0x10` — observed acked first/last around the completion
-/// path; the factory IRQ handler acks it around the frame-done branch.
-/// `INFERRED` name, `VERIFIED` bit.
-pub const IRQ_FRAME_DONE: u32 = 0x010;
+/// IRQ-status bit `0x02` — **the frame is done**.
+///
+/// The factory's IRQ handler `rk29_ebc_irq` (kernel file `0x19B918`) reads
+/// `REG 0x3C` into `r1` (`ldr r1, [r3, #0x3c]`, file `0x19B92C`) and tests
+/// **bit 1**: `tst r1, #2` (file `0x19B934`). A clear bit 1 skips the
+/// completion path (`beq` at file `0x19B9C0`); a set bit 1 runs it
+/// (`rk29_ebc_irq_function`, file `0x19B7EC`), which sets the driver's
+/// completion flag and wakes the waiting thread. `VERIFIED`.
+///
+/// ⚠ **The previous revision of this map named `0x10` the frame-done bit —
+/// that was wrong.** `0x10` is one of the **acknowledged** bits: the same
+/// handler acks `0x40`, `0x80`, `0x100` and `0x10` out of its software
+/// shadow (`drvdata + 0x118`) and writes that shadow back into `REG 0x3C`
+/// (files `0x19B938`…`0x19B9BC`). A waiter that polls for `0x10` would
+/// therefore never see a frame finish. Evidence:
+/// `research/eink/wave3/EBC-IRQ.md` §2 and §4.
+pub const IRQ_FRAME_DONE: u32 = 0x002;
+
+/// IRQ-status bit `0x10` — acked by `rk29_ebc_irq`.
+///
+/// The handler clears it in its shadow and writes the shadow back to
+/// `REG 0x3C` (file `0x19B9A4`…`0x19B9BC`). It is **not** the frame-done
+/// flag — that is bit 1 ([`IRQ_FRAME_DONE`]). `INFERRED` name, `VERIFIED`
+/// bit.
+pub const IRQ_BIT_10: u32 = 0x010;
 
 /// IRQ-status bit `0x40` — acked by `rk29_ebc_irq`. `INFERRED` name,
 /// `VERIFIED` bit.
@@ -246,5 +269,20 @@ mod tests {
         assert_eq!(WAVEFORM_WINDOW_BASE, 0x6BE0_0000);
         assert_eq!(WAVEFORM_WINDOW_SIZE, 0x10_0000);
         assert_eq!(SCAN_CTRL_FLAGS, 0x6403);
+    }
+
+    #[test]
+    fn the_frame_done_bit_is_bit_one_and_not_the_acked_bit_ten() {
+        // `rk29_ebc_irq` (file 0x19B934) tests `tst r1, #2` on REG 0x3C.
+        assert_eq!(IRQ_FRAME_DONE, 0x002);
+        // 0x10 is one of the acked bits (files 0x19B938..0x19B9BC).
+        assert_eq!(IRQ_BIT_10, 0x010);
+        assert_ne!(IRQ_FRAME_DONE, IRQ_BIT_10);
+        // The five bits the handler knows: the frame-done flag and the four
+        // it acknowledges.
+        assert_eq!(
+            IRQ_FRAME_DONE | IRQ_BIT_10 | IRQ_BIT_40 | IRQ_BIT_80 | IRQ_BIT_100,
+            0x1D2
+        );
     }
 }

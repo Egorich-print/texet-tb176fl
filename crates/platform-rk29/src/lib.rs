@@ -50,6 +50,8 @@
 //!   and the portrait panel.
 //! * [`mmio`] — the single module allowed to touch raw pointers.
 //! * [`backend`] — simulator and MMIO implementations of [`ebc::EbcHal`].
+//! * [`bringup`] — the panel's own power-up: the EBC's bus clock, the bus
+//!   mux and the panel's power lines, in the factory's order.
 
 #![cfg_attr(not(feature = "std"), no_std)]
 #![deny(unsafe_code)]
@@ -63,6 +65,7 @@ extern crate std;
 #[allow(unsafe_code)]
 pub mod backend;
 pub mod board;
+pub mod bringup;
 pub mod ebc;
 pub mod handover;
 pub mod lutcodec;

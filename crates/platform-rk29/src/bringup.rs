@@ -1,0 +1,509 @@
+//! The EBC bring-up: clocks, bus mux, panel power.
+//!
+//! Before a single EBC register can be written, the factory kernel
+//! establishes three things, in this order:
+//!
+//! 1. **the EBC's clock gate** — `hclk_ebook`, the CRU's `CLKGATE3_CON`
+//!    bit **6**;
+//! 2. **the bus mux** — the GRF register `+0xC0`, bits `0x00C0_0000`;
+//! 3. **the panel's power pins** — GPIO 186 (panel power, active low),
+//!    GPIO 152 (CABC enable) and GPIO 209 (VCOM control).
+//!
+//! The factory then writes the controller's init registers **once**, at
+//! probe time, and only then starts frames
+//! (`research/eink/wave3/EBC-BRINGUP.md` §4). Steps 4 and later belong to
+//! the driver core ([`crate::ebc`]), not here.
+//!
+//! # Address space: physical, not virtual
+//!
+//! The factory kernel runs with its MMU on and ioremaps the CRU and the GRF
+//! into `0xFED0_0000` / `0xFED0_8000`. **Our kernel runs without an MMU**,
+//! so every address in this module is the **physical** one:
+//!
+//! | block | factory (virtual) | ours (physical) |
+//! |---|---|---|
+//! | CRU | `0xFED0_0000` | `0x2000_0000` |
+//! | GRF | `0xFED0_8000` | `0x2000_8000` |
+//!
+//! The mapping is the factory kernel's own iomap table (`rk29_io_desc`, 16-byte
+//! rows `{virtual, physical >> 12, size, flags}` from file `0x1E908`): the
+//! GRF row (file `0x1E998`) reads `0xFED08000` / `0x20008000` and the CRU row
+//! (file `0x1E9A8`) reads `0xFED00000` / `0x20000000`. The same table's UART1
+//! row (file `0x1E978`, `0x20060000`) is the loader's console (`E-223`), so
+//! the encoding is confirmed by a known row. `VERIFIED` (factory) /
+//! `CORROBORATED` (the public RK2918 tree's `RK29_CRU_PHYS` /
+//! `RK29_GRF_PHYS`, `research/rk29-reference/RK2918-PERIPHERAL-MAP.md`).
+//!
+//! ⚠ [`crate::board::GRF_BASE`] is the **factory kernel's virtual** address
+//! of the very same GRF block. It must not be written by this module; the
+//! physical twin lives here as [`Block::Grf`].
+//!
+//! # Polarity of the clock gate
+//!
+//! The factory's generic gate writer `gate_mode` (file `0x34930`) decodes a
+//! gate id into `register = (id >> 5) * 4 + 0x5C` and `bit = id & 0x1F`,
+//! then **clears** the bit to enable (`bic`, file `0x34974`) and **sets** it
+//! to disable (`orr`, file `0x34978`). The gate is therefore **active low**:
+//! `0` = clock running. `VERIFIED` (the factory's own code).
+//!
+//! # What is *not* here
+//!
+//! * **`dclk_ebook` (gate bit 7) and its rate.** The factory re-parents it to
+//!   `general_pll` and sets 80 MHz (`clk_set_parent` file `0x19BF08`,
+//!   `clk_set_rate` file `0x19BF14`); the PLL divider itself was never
+//!   measured, so the rate is **not** reproduced here. Only the **bus**
+//!   clock is opened. `UNKNOWN` (the divider).
+//! * **The other gates the factory opens** in the same register — bits 0, 1,
+//!   2 (`aclk_lcdc`, `aclk_ddr_lcdc`, `hclk_lcdc`), 8, 9
+//!   (`aclk_disp_matrix`, `hclk_disp_matrix`) and 21 (`hclk_cpu_display`).
+//!   The factory opens them (`ebc_clocks_enable`, file `0x19A53C`); that
+//!   they are *not* needed for the EBC's own register access is `INFERRED`
+//!   (the device has never been measured — it was off for the whole
+//!   analysis).
+//! * **The TPS65185 rail.** The panel's source/gate rails and VCOM come from
+//!   the TPS65185 over I²C (`0x68`, register `0xAF`, 10 ms settle) behind
+//!   GPIO 217 (`papyrus_hw_power_req`, file `0x1A4570`…`0x1A4598`). This
+//!   crate has no I²C driver, so that step is **not** implemented. `UNKNOWN`
+//!   (the I²C transfer's effect on the rails).
+//!
+//! # How the writes are performed
+//!
+//! This module never touches a pointer. It describes the sequence as data
+//! ([`Op`]) and performs it through the [`Bus`] seam, whose MMIO
+//! implementation ([`crate::backend::MmioBus`]) is the crate's only path to
+//! device memory.
+
+/// The peripheral blocks the EBC bring-up touches.
+///
+/// The bases are the **physical** addresses of the factory kernel's own
+/// iomap entries (`rk29_io_desc`, file `0x1E908` and following); the factory
+/// sees the same blocks at `0xFED0_xxxx`. `VERIFIED` (factory iomap table).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[repr(u8)]
+pub enum Block {
+    /// The **clock and reset unit** — `CLKGATE3_CON` lives here.
+    ///
+    /// iomap row: file `0x1E9A8` (`0xFED00000` / `0x20000000`, 4 KiB).
+    Cru,
+    /// The **global register file** — the pin mux and the bus mux.
+    ///
+    /// iomap row: file `0x1E998` (`0xFED08000` / `0x20008000`, 16 KiB).
+    Grf,
+    /// **GPIO port 4** — holds GPIO 152 (CABC enable).
+    ///
+    /// iomap row: file `0x1EA08` (`0xFED3C000` / `0x2003C000`, 8 KiB).
+    Gpio4,
+    /// **GPIO port 5** — holds GPIO 186 (the panel's power line).
+    ///
+    /// iomap row: file `0x1EA18` (`0xFED8C000` / `0x2008C000`, 16 KiB).
+    Gpio5,
+    /// **GPIO port 6** — holds GPIO 209 (VCOM control) and GPIO 217.
+    ///
+    /// iomap row: file `0x1EA28` (`0xFED3E000` / `0x2003E000`, 8 KiB).
+    Gpio6,
+}
+
+impl Block {
+    /// The block's **physical** base address.
+    ///
+    /// `VERIFIED` — every value is a row of the factory kernel's iomap
+    /// table (file `0x1E908` onwards), cross-checked against the public
+    /// RK2918 tree's `*_PHYS` defines.
+    pub const fn base(self) -> u32 {
+        match self {
+            Block::Cru => 0x2000_0000,
+            Block::Grf => 0x2000_8000,
+            Block::Gpio4 => 0x2003_C000,
+            Block::Gpio5 => 0x2008_C000,
+            Block::Gpio6 => 0x2003_E000,
+        }
+    }
+
+    /// The GPIO **port** number this block is, or `None` for the CRU and the
+    /// GRF. `VERIFIED` — the factory's gpio chip table (file `0x4E46BC`,
+    /// 0x58-byte records) names `gpio4` at `0xFED3C000`, `gpio5` at
+    /// `0xFED8C000` and `gpio6` at `0xFED3E000`.
+    pub const fn gpio_port(self) -> Option<u8> {
+        match self {
+            Block::Gpio4 => Some(4),
+            Block::Gpio5 => Some(5),
+            Block::Gpio6 => Some(6),
+            Block::Cru | Block::Grf => None,
+        }
+    }
+
+    /// The block's size in bytes, as its iomap row states it.
+    ///
+    /// `VERIFIED` — the sizes come from the same rows of the factory
+    /// kernel's iomap table (`rk29_io_desc`) that [`Block::base`] comes from.
+    pub const fn size(self) -> u32 {
+        match self {
+            Block::Cru => 0x0000_1000,
+            Block::Grf => 0x0000_4000,
+            Block::Gpio4 => 0x0000_2000,
+            Block::Gpio5 => 0x0000_4000,
+            Block::Gpio6 => 0x0000_2000,
+        }
+    }
+}
+
+/// Offset of `CLKGATE3_CON` inside the CRU.
+///
+/// The factory's `gate_mode` (file `0x34930`) computes the gate register as
+/// `(gate_id >> 5) * 4 + 0x5C`; gate id `0x66` (`hclk_ebook`) gives
+/// `(0x66 >> 5) * 4 + 0x5C = 0x68`. `VERIFIED`.
+pub const CRU_CLKGATE3_OFFSET: u16 = 0x68;
+
+/// The `hclk_ebook` gate bit in [`CRU_CLKGATE3_OFFSET`] — **bit 6**.
+///
+/// Gate id `0x66`: `0x66 & 0x1F = 6`. The factory's clock struct for
+/// `hclk_ebook` (file `0x4E3D60`) carries that gate id at `+0x44`, which is
+/// where `gate_mode` reads it from. `VERIFIED`.
+pub const HCLK_EBOOK_GATE_BIT: u32 = 1 << 6;
+
+/// Offset of the EBC's bus-mux register inside the GRF.
+///
+/// The factory's `ebc_io_init` (file `0x40064`) reads `GRF + 0xC0` through
+/// the literal `0xFED08FFF - 0xF3F = 0xFED080C0`. `VERIFIED`.
+pub const GRF_EBC_MUX_OFFSET: u16 = 0xC0;
+
+/// The bits of [`GRF_EBC_MUX_OFFSET`] that select the EBC's bus function.
+///
+/// `ebc_io_init` (file `0x40064`) and `ebc_power_on` (file `0x40094`) do
+/// `|= 0x00C00000`; `ebc_power_off` (file `0x40158`) does `&= ~0x00C00000`.
+/// `VERIFIED` (the `orr r2, r2, #0xc00000` / `bic r2, r2, #0xc00000`
+/// instructions).
+pub const EBC_MUX_MASK: u32 = 0x00C0_0000;
+
+/// Offset of a GPIO port's **data** register (`SWPORT_DR`).
+///
+/// The factory's `rk29_gpiolib_set` (file `0x394A0`) writes the pin's level
+/// to `[pReg + 0x00]` and the factory's `GPIOSetPinDirection` (file
+/// `0x392BC`) writes the direction to `[pReg + 0x04]`. `VERIFIED`.
+pub const GPIO_DR_OFFSET: u16 = 0x00;
+
+/// Offset of a GPIO port's **direction** register (`SWPORT_DDR`).
+///
+/// `VERIFIED` — see [`GPIO_DR_OFFSET`].
+pub const GPIO_DDR_OFFSET: u16 = 0x04;
+
+/// One pin of a GPIO port.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct GpioPin {
+    /// The kernel's GPIO number: `port * 32 + pin`.
+    ///
+    /// The factory numbers a pin `port * 32 + pin` — its own printk calls
+    /// GPIO 186 `RK29_PIN5_PD2` (port 5, bank D, pin 2 → `5 * 32 + 26`).
+    /// `VERIFIED`.
+    pub number: u8,
+    /// The block that holds the port.
+    pub block: Block,
+    /// The pin's index inside the port (0..=31).
+    ///
+    /// The factory masks the pin number with `0x1F` and selects the port
+    /// with `>> 5` (`rk29_gpiolib_set`, file `0x394A0`; `gpio_ack_irq`, file
+    /// `0x39220`). `VERIFIED`.
+    pub pin: u8,
+}
+
+/// The panel's **power / standby** line — GPIO 186, port 5, pin 26.
+///
+/// The factory's `rk29_backlight_io_init` (file `0x40460`) requests GPIO
+/// `0xBA` (186) and drives it **low** (`__gpio_set_value(186, 0)`, file
+/// `0x404A8`); `ebc_power_off` (file `0x40158`) drives it **high** (file
+/// `0x401C0`) to power the panel down. The line is therefore **active low**:
+/// low = powered. `VERIFIED`.
+pub const PANEL_POWER_GPIO: GpioPin = GpioPin {
+    number: 186,
+    block: Block::Gpio5,
+    pin: 26,
+};
+
+/// The panel's **CABC enable** line — GPIO 152, port 4, pin 24.
+///
+/// The factory's `ebc_power_on` (file `0x40094`) drives GPIO `0x98` (152)
+/// **high** (`__gpio_set_value(152, 1)`, file `0x400DC`); `ebc_power_off`
+/// (file `0x40158`) drives it **low** (file `0x4022C`), and
+/// `rk29_fb_io_init` (file `0x40298`) drives it low at boot (file `0x402D4`).
+/// `VERIFIED`.
+pub const CABC_ENABLE_GPIO: GpioPin = GpioPin {
+    number: 152,
+    block: Block::Gpio4,
+    pin: 24,
+};
+
+/// The e-paper **VCOM control** line — GPIO 209, port 6, pin 17.
+///
+/// The factory's `ebc_power_on` (file `0x40094`) drives GPIO `0xD1` (209)
+/// **high** (file `0x40104`); `ebc_power_off` drives it **low** (file
+/// `0x4027C`). `VERIFIED`.
+pub const VCOM_GPIO: GpioPin = GpioPin {
+    number: 209,
+    block: Block::Gpio6,
+    pin: 17,
+};
+
+/// The level the panel's power line takes when the panel is **on**.
+///
+/// Active low: the panel is powered when the line is **low**
+/// (`rk29_backlight_io_init`, file `0x404A8`). `VERIFIED`.
+pub const PANEL_POWER_ON_LEVEL: bool = false;
+
+/// The level the CABC enable line takes when the EBC is powered **up**.
+///
+/// The factory's `ebc_power_on` writes **high** (file `0x400DC`). `VERIFIED`.
+pub const CABC_ENABLE_POWER_ON_LEVEL: bool = true;
+
+/// The level the VCOM control line takes when the EBC is powered **up**.
+///
+/// The factory's `ebc_power_on` writes **high** (file `0x40104`). `VERIFIED`.
+pub const VCOM_POWER_ON_LEVEL: bool = true;
+
+/// One step of the bring-up.
+///
+/// A step is data, not a side effect: the sequence can therefore be checked
+/// on the host without any hardware.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Op {
+    /// Clear these bits of a register (read-modify-write).
+    ClearBits {
+        /// The register's block.
+        block: Block,
+        /// The register's offset inside the block.
+        offset: u16,
+        /// The bits to clear.
+        bits: u32,
+    },
+    /// Set these bits of a register (read-modify-write).
+    SetBits {
+        /// The register's block.
+        block: Block,
+        /// The register's offset inside the block.
+        offset: u16,
+        /// The bits to set.
+        bits: u32,
+    },
+    /// Drive one GPIO pin to a level.
+    ///
+    /// The factory sets the pin's **direction** first and its **data** second
+    /// (`gpio_direction_output` then `__gpio_set_value`, file `0x40460`);
+    /// `rk29_gpiolib_set` (file `0x394A0`) writes the direction register at
+    /// `+0x04` and the data register at `+0x00` in that order.
+    DriveGpio {
+        /// The pin to drive.
+        pin: GpioPin,
+        /// The level to drive it to (`true` = high).
+        level: bool,
+    },
+}
+
+impl Op {
+    /// Performs this step against the bus.
+    pub fn apply(&self, bus: &mut impl Bus) {
+        match *self {
+            Op::ClearBits {
+                block,
+                offset,
+                bits,
+            } => {
+                let value = bus.read32(block, offset);
+                bus.write32(block, offset, value & !bits);
+            }
+            Op::SetBits {
+                block,
+                offset,
+                bits,
+            } => {
+                let value = bus.read32(block, offset);
+                bus.write32(block, offset, value | bits);
+            }
+            Op::DriveGpio { pin, level } => {
+                let mask = 1u32 << pin.pin;
+                // Direction first: a pin must be an output before its data
+                // register bit means anything.
+                let ddr = bus.read32(pin.block, GPIO_DDR_OFFSET);
+                bus.write32(pin.block, GPIO_DDR_OFFSET, ddr | mask);
+                let dr = bus.read32(pin.block, GPIO_DR_OFFSET);
+                let dr = if level { dr | mask } else { dr & !mask };
+                bus.write32(pin.block, GPIO_DR_OFFSET, dr);
+            }
+        }
+    }
+}
+
+/// The register bus the bring-up writes through.
+///
+/// The seam exists so that the bring-up's **sequence and values** can be
+/// checked on the host; the hardware implementation lives in
+/// [`crate::backend::MmioBus`].
+pub trait Bus {
+    /// Reads the 32-bit register at `block + offset`.
+    fn read32(&mut self, block: Block, offset: u16) -> u32;
+
+    /// Writes the 32-bit register at `block + offset`.
+    fn write32(&mut self, block: Block, offset: u16, value: u32);
+}
+
+/// The factory's bring-up sequence: **clocks → mux → panel power**.
+///
+/// Step 1 opens the EBC's bus clock (`hclk_ebook`), step 2 muxes the EBC's
+/// bus onto its pins, step 3 drives the panel's power lines. The factory
+/// writes the controller's own init registers only after this
+/// (`research/eink/wave3/EBC-BRINGUP.md` §4, steps 1–6). `VERIFIED` for the
+/// order (the factory opens the clocks in the probe at file `0x19BFE0`,
+/// before the first register write at file `0x19C06C`; the board's io hook
+/// sets the mux before the driver touches the controller).
+pub fn bring_up_ops() -> [Op; 5] {
+    [
+        // 1. The EBC's bus clock: the gate is active low, so enabling it
+        //    *clears* bit 6 of CLKGATE3_CON.
+        Op::ClearBits {
+            block: Block::Cru,
+            offset: CRU_CLKGATE3_OFFSET,
+            bits: HCLK_EBOOK_GATE_BIT,
+        },
+        // 2. The bus mux: GRF[0xC0] |= 0x00C00000.
+        Op::SetBits {
+            block: Block::Grf,
+            offset: GRF_EBC_MUX_OFFSET,
+            bits: EBC_MUX_MASK,
+        },
+        // 3. The panel's power lines.
+        Op::DriveGpio {
+            pin: PANEL_POWER_GPIO,
+            level: PANEL_POWER_ON_LEVEL,
+        },
+        Op::DriveGpio {
+            pin: CABC_ENABLE_GPIO,
+            level: CABC_ENABLE_POWER_ON_LEVEL,
+        },
+        Op::DriveGpio {
+            pin: VCOM_GPIO,
+            level: VCOM_POWER_ON_LEVEL,
+        },
+    ]
+}
+
+/// The factory's tear-down sequence, mirrored from [`bring_up_ops`].
+///
+/// The factory's `ebc_power_off` (file `0x40158`) powers the panel down
+/// (GPIO 186 high), drops the bus mux and lowers the two control lines; the
+/// driver then closes the clocks (`ebc_power_set`, file `0x19D18C` →
+/// `ebc_clocks_disable`, file `0x19D378`). `VERIFIED`.
+pub fn tear_down_ops() -> [Op; 5] {
+    [
+        // The panel's power line first: active low, so high = off.
+        Op::DriveGpio {
+            pin: PANEL_POWER_GPIO,
+            level: !PANEL_POWER_ON_LEVEL,
+        },
+        // The bus mux goes away with the panel.
+        Op::ClearBits {
+            block: Block::Grf,
+            offset: GRF_EBC_MUX_OFFSET,
+            bits: EBC_MUX_MASK,
+        },
+        // The two control lines follow.
+        Op::DriveGpio {
+            pin: CABC_ENABLE_GPIO,
+            level: !CABC_ENABLE_POWER_ON_LEVEL,
+        },
+        Op::DriveGpio {
+            pin: VCOM_GPIO,
+            level: !VCOM_POWER_ON_LEVEL,
+        },
+        // The clock gate is active low: setting the bit closes the gate.
+        Op::SetBits {
+            block: Block::Cru,
+            offset: CRU_CLKGATE3_OFFSET,
+            bits: HCLK_EBOOK_GATE_BIT,
+        },
+    ]
+}
+
+/// Opens the EBC's **bus clock** — `hclk_ebook`.
+///
+/// The gate is **active low** (`gate_mode` clears the bit on enable, file
+/// `0x34974`), so opening it *clears* bit 6 of `CLKGATE3_CON`. The factory
+/// opens the clocks in the probe (file `0x19BFE0`) and again at the head of
+/// every frame (file `0x19AD74` → `0x19A72C`). `VERIFIED`.
+pub fn clocks_enable(bus: &mut impl Bus) {
+    Op::ClearBits {
+        block: Block::Cru,
+        offset: CRU_CLKGATE3_OFFSET,
+        bits: HCLK_EBOOK_GATE_BIT,
+    }
+    .apply(bus);
+}
+
+/// Closes the EBC's **bus clock** — `hclk_ebook`.
+///
+/// Setting the (active-low) gate bit stops the clock; the factory does it
+/// in `ebc_clocks_disable` at the end of a frame (file `0x19D378`).
+/// `VERIFIED`.
+pub fn clocks_disable(bus: &mut impl Bus) {
+    Op::SetBits {
+        block: Block::Cru,
+        offset: CRU_CLKGATE3_OFFSET,
+        bits: HCLK_EBOOK_GATE_BIT,
+    }
+    .apply(bus);
+}
+
+/// Performs the bring-up sequence.
+pub fn bring_up(bus: &mut impl Bus) {
+    for op in bring_up_ops() {
+        op.apply(bus);
+    }
+}
+
+/// Performs the tear-down sequence.
+pub fn tear_down(bus: &mut impl Bus) {
+    for op in tear_down_ops() {
+        op.apply(bus);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_blocks_are_the_factory_iomap_rows() {
+        assert_eq!(Block::Cru.base(), 0x2000_0000);
+        assert_eq!(Block::Grf.base(), 0x2000_8000);
+        assert_eq!(Block::Gpio4.base(), 0x2003_C000);
+        assert_eq!(Block::Gpio5.base(), 0x2008_C000);
+        assert_eq!(Block::Gpio6.base(), 0x2003_E000);
+    }
+
+    #[test]
+    fn the_addresses_are_physical_not_the_factory_virtual_ones() {
+        // CRU + CLKGATE3_CON and GRF + the mux register.
+        assert_eq!(Block::Cru.base() + CRU_CLKGATE3_OFFSET as u32, 0x2000_0068);
+        assert_eq!(Block::Grf.base() + GRF_EBC_MUX_OFFSET as u32, 0x2000_80C0);
+        // The factory kernel's *virtual* twins — never to be written here.
+        assert_ne!(Block::Cru.base(), 0xFED0_0000);
+        assert_ne!(Block::Grf.base(), 0xFED0_8000);
+    }
+
+    #[test]
+    fn the_gpio_numbers_are_port_times_32_plus_pin() {
+        assert_eq!(PANEL_POWER_GPIO.number, 186);
+        assert_eq!(PANEL_POWER_GPIO.number, 5 * 32 + 26);
+        assert_eq!(CABC_ENABLE_GPIO.number, 152);
+        assert_eq!(CABC_ENABLE_GPIO.number, 4 * 32 + 24);
+        assert_eq!(VCOM_GPIO.number, 209);
+        assert_eq!(VCOM_GPIO.number, 6 * 32 + 17);
+        assert_eq!(PANEL_POWER_GPIO.block.gpio_port(), Some(5));
+        assert_eq!(CABC_ENABLE_GPIO.block.gpio_port(), Some(4));
+        assert_eq!(VCOM_GPIO.block.gpio_port(), Some(6));
+    }
+
+    #[test]
+    fn the_gate_bit_is_bit_six_of_clkgate3() {
+        // gate id 0x66 (hclk_ebook) -> bit 0x66 & 0x1F = 6.
+        assert_eq!(HCLK_EBOOK_GATE_BIT, 0x40);
+        assert_eq!(CRU_CLKGATE3_OFFSET, 0x68);
+    }
+}

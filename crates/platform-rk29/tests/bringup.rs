@@ -1,0 +1,233 @@
+//! The EBC bring-up as an **external consumer** sees it.
+//!
+//! `crates/platform-rk29/src/bringup.rs` carries the sequence and its
+//! evidence; this file checks that sequence the way the hardware will see
+//! it — through the [`Bus`] seam, on a fake bus that records every read and
+//! write. No memory is touched, no device is needed.
+//!
+//! What is checked:
+//!
+//! * the **order** — clocks, then the bus mux, then the panel's power pins;
+//! * the **values** — the active-low clock gate, the mux mask, and the level
+//!   of each power pin;
+//! * the **addresses** — the *physical* CRU/GRF/GPIO bases of this
+//!   (MMU-less) firmware, not the factory kernel's virtual twins.
+
+use texet_platform_rk29::bringup::{
+    Block, Bus, CABC_ENABLE_GPIO, CRU_CLKGATE3_OFFSET, EBC_MUX_MASK, GPIO_DDR_OFFSET,
+    GPIO_DR_OFFSET, GRF_EBC_MUX_OFFSET, HCLK_EBOOK_GATE_BIT, PANEL_POWER_GPIO, VCOM_GPIO, bring_up,
+    tear_down,
+};
+
+/// A host-side bus: a register file per block plus a write log.
+#[derive(Debug)]
+struct FakeBus {
+    regs: [[u32; 64]; 5],
+    writes: Vec<(Block, u16, u32)>,
+}
+
+impl FakeBus {
+    fn new() -> Self {
+        FakeBus {
+            regs: [[0; 64]; 5],
+            writes: Vec::new(),
+        }
+    }
+
+    /// Puts a value into the fake register file before the bring-up runs.
+    fn seed(&mut self, block: Block, offset: u16, value: u32) {
+        self.regs[block as usize][offset as usize / 4] = value;
+    }
+
+    /// Reads the fake register file after the bring-up ran.
+    fn reg(&self, block: Block, offset: u16) -> u32 {
+        self.regs[block as usize][offset as usize / 4]
+    }
+
+    /// The recorded writes, as `(block, offset, value)`.
+    fn writes(&self) -> &[(Block, u16, u32)] {
+        &self.writes
+    }
+}
+
+impl Bus for FakeBus {
+    fn read32(&mut self, block: Block, offset: u16) -> u32 {
+        self.reg(block, offset)
+    }
+
+    fn write32(&mut self, block: Block, offset: u16, value: u32) {
+        self.regs[block as usize][offset as usize / 4] = value;
+        self.writes.push((block, offset, value));
+    }
+}
+
+#[test]
+fn the_bring_up_opens_the_clock_then_the_mux_then_the_power() {
+    let mut bus = FakeBus::new();
+    bring_up(&mut bus);
+
+    // The blocks, in the order they are touched: CRU (clock), GRF (mux),
+    // then the three GPIO ports of the power pins.
+    let blocks: Vec<Block> = bus.writes().iter().map(|(b, _, _)| *b).collect();
+    assert_eq!(
+        blocks,
+        vec![
+            Block::Cru,
+            Block::Grf,
+            Block::Gpio5, // GPIO 186 — the panel's power line
+            Block::Gpio5,
+            Block::Gpio4, // GPIO 152 — CABC enable
+            Block::Gpio4,
+            Block::Gpio6, // GPIO 209 — VCOM control
+            Block::Gpio6,
+        ]
+    );
+
+    // The registers themselves: CLKGATE3_CON, GRF[0xC0], and each pin's
+    // direction register followed by its data register.
+    let registers: Vec<(Block, u16)> = bus.writes().iter().map(|(b, o, _)| (*b, *o)).collect();
+    assert_eq!(
+        registers,
+        vec![
+            (Block::Cru, CRU_CLKGATE3_OFFSET),
+            (Block::Grf, GRF_EBC_MUX_OFFSET),
+            (Block::Gpio5, GPIO_DDR_OFFSET),
+            (Block::Gpio5, GPIO_DR_OFFSET),
+            (Block::Gpio4, GPIO_DDR_OFFSET),
+            (Block::Gpio4, GPIO_DR_OFFSET),
+            (Block::Gpio6, GPIO_DDR_OFFSET),
+            (Block::Gpio6, GPIO_DR_OFFSET),
+        ]
+    );
+}
+
+#[test]
+fn the_clock_gate_is_cleared_because_the_gate_is_active_low() {
+    let mut bus = FakeBus::new();
+    // A register full of ones: only the gate bit may change.
+    bus.seed(Block::Cru, CRU_CLKGATE3_OFFSET, 0xFFFF_FFFF);
+    bring_up(&mut bus);
+
+    // The factory's `gate_mode` clears the bit to *enable* a clock, so the
+    // gate is active low: 0 = running.
+    assert_eq!(
+        bus.reg(Block::Cru, CRU_CLKGATE3_OFFSET),
+        0xFFFF_FFBF,
+        "only bit 6 (hclk_ebook) may be cleared"
+    );
+    assert_eq!(HCLK_EBOOK_GATE_BIT, 0x40);
+}
+
+#[test]
+fn the_mux_sets_exactly_the_two_ebc_bits() {
+    let mut bus = FakeBus::new();
+    bus.seed(Block::Grf, GRF_EBC_MUX_OFFSET, 0x1234_5678);
+    bring_up(&mut bus);
+
+    // The factory does `GRF[0xC0] |= 0x00C00000` — and nothing else.
+    assert_eq!(bus.reg(Block::Grf, GRF_EBC_MUX_OFFSET), 0x12F4_5678);
+    assert_eq!(EBC_MUX_MASK, 0x00C0_0000);
+}
+
+#[test]
+fn the_power_lines_are_driven_to_the_factory_levels() {
+    let mut bus = FakeBus::new();
+    bring_up(&mut bus);
+
+    // GPIO 186 — the panel's power line, active low: an output, driven low.
+    let mask186 = 1u32 << PANEL_POWER_GPIO.pin;
+    assert_eq!(bus.reg(Block::Gpio5, GPIO_DDR_OFFSET) & mask186, mask186);
+    assert_eq!(bus.reg(Block::Gpio5, GPIO_DR_OFFSET) & mask186, 0);
+
+    // GPIO 152 — CABC enable: an output, driven high (the factory's
+    // `ebc_power_on`, kernel file 0x400DC).
+    let mask152 = 1u32 << CABC_ENABLE_GPIO.pin;
+    assert_eq!(bus.reg(Block::Gpio4, GPIO_DDR_OFFSET) & mask152, mask152);
+    assert_eq!(bus.reg(Block::Gpio4, GPIO_DR_OFFSET) & mask152, mask152);
+
+    // GPIO 209 — VCOM control: an output, driven high (file 0x40104).
+    let mask209 = 1u32 << VCOM_GPIO.pin;
+    assert_eq!(bus.reg(Block::Gpio6, GPIO_DDR_OFFSET) & mask209, mask209);
+    assert_eq!(bus.reg(Block::Gpio6, GPIO_DR_OFFSET) & mask209, mask209);
+}
+
+#[test]
+fn the_addresses_are_the_physical_ones_of_this_firmware() {
+    // The factory kernel sees the CRU and the GRF through its MMU; this
+    // firmware runs without one and must write the physical addresses.
+    assert_eq!(Block::Cru.base(), 0x2000_0000);
+    assert_eq!(Block::Grf.base(), 0x2000_8000);
+    assert_eq!(Block::Cru.base() + CRU_CLKGATE3_OFFSET as u32, 0x2000_0068);
+    assert_eq!(Block::Grf.base() + GRF_EBC_MUX_OFFSET as u32, 0x2000_80C0);
+
+    // The factory's virtual twins — never written by this module.
+    assert_ne!(Block::Cru.base(), 0xFED0_0000);
+    assert_ne!(Block::Grf.base(), 0xFED0_8000);
+
+    // The GPIO ports, from the factory's iomap rows.
+    assert_eq!(Block::Gpio4.base(), 0x2003_C000);
+    assert_eq!(Block::Gpio5.base(), 0x2008_C000);
+    assert_eq!(Block::Gpio6.base(), 0x2003_E000);
+}
+
+#[test]
+fn the_gpio_numbers_are_the_kernel_ones() {
+    // The kernel numbers a pin `port * 32 + pin`; its own printk calls GPIO
+    // 186 `RK29_PIN5_PD2` (port 5, bank D, pin 2 -> 5 * 32 + 26).
+    assert_eq!(PANEL_POWER_GPIO.number, 186);
+    assert_eq!(PANEL_POWER_GPIO.number, 5 * 32 + 26);
+    assert_eq!(PANEL_POWER_GPIO.pin, 26);
+    assert_eq!(PANEL_POWER_GPIO.block, Block::Gpio5);
+
+    assert_eq!(CABC_ENABLE_GPIO.number, 152);
+    assert_eq!(CABC_ENABLE_GPIO.number, 4 * 32 + 24);
+    assert_eq!(CABC_ENABLE_GPIO.pin, 24);
+    assert_eq!(CABC_ENABLE_GPIO.block, Block::Gpio4);
+
+    assert_eq!(VCOM_GPIO.number, 209);
+    assert_eq!(VCOM_GPIO.number, 6 * 32 + 17);
+    assert_eq!(VCOM_GPIO.pin, 17);
+    assert_eq!(VCOM_GPIO.block, Block::Gpio6);
+}
+
+#[test]
+fn the_tear_down_is_the_mirror_of_the_bring_up() {
+    let mut bus = FakeBus::new();
+    bus.seed(Block::Cru, CRU_CLKGATE3_OFFSET, 0xFFFF_FFFF);
+    bus.seed(Block::Grf, GRF_EBC_MUX_OFFSET, 0x1234_5678);
+    bring_up(&mut bus);
+    bus.writes.clear();
+    tear_down(&mut bus);
+
+    let blocks: Vec<Block> = bus.writes().iter().map(|(b, _, _)| *b).collect();
+    assert_eq!(
+        blocks,
+        vec![
+            Block::Gpio5, // the panel is powered down first
+            Block::Gpio5,
+            Block::Grf, // then the mux goes away
+            Block::Gpio4,
+            Block::Gpio4,
+            Block::Gpio6,
+            Block::Gpio6,
+            Block::Cru, // and the clock is closed last
+        ]
+    );
+
+    // The panel's power line is active low: high = off.
+    let mask186 = 1u32 << PANEL_POWER_GPIO.pin;
+    assert_eq!(bus.reg(Block::Gpio5, GPIO_DR_OFFSET) & mask186, mask186);
+    // The mux bits are cleared, the rest of the register is untouched.
+    assert_eq!(bus.reg(Block::Grf, GRF_EBC_MUX_OFFSET), 0x1234_5678);
+    // The clock gate is closed by setting its (active-low) bit.
+    assert_eq!(bus.reg(Block::Cru, CRU_CLKGATE3_OFFSET), 0xFFFF_FFFF);
+    // Both control lines are low again.
+    assert_eq!(
+        bus.reg(Block::Gpio4, GPIO_DR_OFFSET) & (1u32 << CABC_ENABLE_GPIO.pin),
+        0
+    );
+    assert_eq!(
+        bus.reg(Block::Gpio6, GPIO_DR_OFFSET) & (1u32 << VCOM_GPIO.pin),
+        0
+    );
+}

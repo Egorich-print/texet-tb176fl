@@ -8,6 +8,7 @@
 //!   It exists so the driver core runs unchanged on the device; it is never
 //!   exercised by tests.
 
+use crate::bringup;
 use crate::ebc::EbcHal;
 use crate::mmio::MmioWindow;
 use crate::regs;
@@ -191,8 +192,20 @@ impl MmioBackend {
     /// # Safety
     ///
     /// `base` must be the mapped physical base of the EBC register block —
-    /// on the TB-176FL, [`crate::regs::EBC_BASE`] — and the block's clocks
-    /// (`aclk_lcdc`/`hclk_lcdc` domain) must be running.
+    /// on the TB-176FL, [`crate::regs::EBC_BASE`] — and the block's bus
+    /// clock must be running.
+    ///
+    /// The EBC's bus clock is the **`hclk_ebook`** gate: `CLKGATE3_CON`
+    /// bit **6** of the CRU, at physical `0x20000068` in this firmware's
+    /// (MMU-less) address space. The gate is **active low** — the clock
+    /// runs when the bit is *cleared* (the factory's `gate_mode` clears it
+    /// on enable, file `0x34974`) — so
+    /// [`crate::bringup::clocks_enable`] is what makes this constructor's
+    /// precondition true.
+    ///
+    /// ⚠ The previous revision of this contract named `aclk_lcdc` /
+    /// `hclk_lcdc`. Those are the **LCDC's** gates (window `0x1010C000`),
+    /// not the EBC's.
     #[allow(unsafe_code)]
     pub const unsafe fn new(base: u32) -> Self {
         // SAFETY: the caller upholds the MmioWindow contract.
@@ -216,14 +229,85 @@ impl EbcHal for MmioBackend {
 
     fn wait_irq(&mut self) -> Result<u32, Self::Error> {
         // Spin on the frame-done status bit — the minimal polling model of
-        // what the kernel does with IRQ 47. An interrupt-driven backend
-        // replaces this on the real bring-up path.
+        // what the kernel does with IRQ 47. The factory's handler reads
+        // `REG 0x3C` and tests **bit 1** (`tst r1, #2`, kernel file
+        // `0x19B934`), which is what `regs::IRQ_FRAME_DONE` now names; an
+        // interrupt-driven backend replaces this on the real bring-up path.
         loop {
             let status = self.window.read32(regs::IRQ_STATUS);
             if status & regs::IRQ_FRAME_DONE != 0 {
                 return Ok(status);
             }
         }
+    }
+}
+
+/// The real-hardware implementation of [`bringup::Bus`]: the CRU, the GRF
+/// and the three GPIO ports the EBC's bring-up touches.
+///
+/// The windows are the **physical** blocks of the factory kernel's own iomap
+/// table (`rk29_io_desc`, file `0x1E908` onwards) — the same argument, and
+/// the same "no MMU" caveat, as [`crate::bringup`] states. Tests never
+/// construct this type; they use a host-side fake bus instead.
+#[derive(Debug)]
+pub struct MmioBus {
+    /// One window per [`bringup::Block`], in the block's discriminant order.
+    windows: [MmioWindow; 5],
+}
+
+impl MmioBus {
+    /// # Safety
+    ///
+    /// The caller must be running on the TB-176FL with the APB window
+    /// (`0x20000000`) mapped — the address space this firmware runs in (no
+    /// MMU) — and must not touch these blocks from anywhere else.
+    ///
+    /// Each window is one of the factory's own iomap blocks: the CRU
+    /// (file `0x1E9A8`), the GRF (file `0x1E998`) and GPIO ports 4, 5 and 6
+    /// (files `0x1EA08`, `0x1EA18`, `0x1EA28`).
+    #[allow(unsafe_code)]
+    pub unsafe fn new() -> Self {
+        MmioBus {
+            windows: [
+                // SAFETY: the caller upholds the mapping precondition above;
+                // the bases and the sizes are the factory's own physical iomap
+                // entries.
+                unsafe {
+                    MmioWindow::with_size(bringup::Block::Cru.base(), bringup::Block::Cru.size())
+                },
+                unsafe {
+                    MmioWindow::with_size(bringup::Block::Grf.base(), bringup::Block::Grf.size())
+                },
+                unsafe {
+                    MmioWindow::with_size(
+                        bringup::Block::Gpio4.base(),
+                        bringup::Block::Gpio4.size(),
+                    )
+                },
+                unsafe {
+                    MmioWindow::with_size(
+                        bringup::Block::Gpio5.base(),
+                        bringup::Block::Gpio5.size(),
+                    )
+                },
+                unsafe {
+                    MmioWindow::with_size(
+                        bringup::Block::Gpio6.base(),
+                        bringup::Block::Gpio6.size(),
+                    )
+                },
+            ],
+        }
+    }
+}
+
+impl bringup::Bus for MmioBus {
+    fn read32(&mut self, block: bringup::Block, offset: u16) -> u32 {
+        self.windows[block as usize].read32(offset)
+    }
+
+    fn write32(&mut self, block: bringup::Block, offset: u16, value: u32) {
+        self.windows[block as usize].write32(offset, value);
     }
 }
 
