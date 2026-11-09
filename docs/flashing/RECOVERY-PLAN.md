@@ -141,6 +141,17 @@ Two things to decide before building:
 * **`ramdisk_addr`** must lie in `0x60000000..0xa0000000` and outside
   `0x60e00000..0x60ffffff`, or the loader prints `Load failed!` (`E-231`).
 
+**Pre-flight.** `--verify` applies the **loader's own rules** to the image —
+the accepted magic, the address window, the 16 KiB page, the payload
+placement, the SHA-1 and the twelve zero bytes after it — and exits non-zero
+if any of them fails. A container that passes it on the host is one the
+loader will accept; a container that does not should never reach the device.
+
+```sh
+python3 scripts/make-boot-image.py --verify /tmp/ram-boot/our-boot.bin
+# every line must read PASS; the exit code is 0 only then
+```
+
 ### 3. Write (destructive, owner-approved)
 
 ```sh
@@ -176,11 +187,13 @@ rkflashtool w boot < boot-part.bin      # the byte-exact backup
 
 Getting the book back into loader mode is the owner's one physical step
 (hold "enter main menu" and plug USB — `research/device/BRING-UP-RUNBOOK.md`
-route A). **There is a second line of defence**: the loader falls back to the
-`recovery` partition when `boot` cannot be loaded (`E-230`), and `recovery`
-holds the same kind of image. **If `boot` is restored and the book still does
-not come back, the next thing to try is `recovery`** — which is why the
-procedure backs up both.
+route A). **There is a second line of defence, and it is the loader's own:**
+when the `boot` partition cannot be loaded — a bad magic, a SHA-1 mismatch —
+the loader returns an error, sets the recover flag and loads the **`recovery`**
+partition, which holds the factory image (`E-233`). **A rejected image means
+"the book boots Android from `recovery`", not a brick.** The byte-exact
+backup is still the right answer, and `recovery` is why the procedure backs
+up both partitions.
 
 **Do not** attempt "Erase IDB", MASKROM reflashing, or any vendor recovery
 flow: those are outside this project (`FLASHING-ROUTES.md`).

@@ -244,6 +244,40 @@ the code path proves the **image's** addresses are the ones obeyed.
   `2908E:Invaid tag(0x00000000)!` and the load returns −1 → `0x18904` returns
   before `start_linux` → **the loader never jumps to a kernel**.
   The `boot` image it had already staged at `0x60408000` is simply abandoned.
+
+> **Correction, verified independently (2026-11-09, parent's own
+> disassembly).** The last sentence above reads as if the board could never
+> boot — it can, and does. The `kernel` route at `0x188ec` is a **separate
+> legacy path**, not the continuation of the Android one: the Android loader
+> **jumps from inside itself** and never returns. At the tail of that path:
+>
+> ```text
+> 0x17eb0: bl   #0x10e8            ; pre-jump preparation
+> 0x17eb4: ldr  r2, [r5, #8]       ; ATAG base
+> 0x17eb8: add  r3, r5, #0x30      ; CMDLINE
+> 0x17ebc: ldrh r1, [r5, #4]       ; MACHINE
+> 0x17ec0: ldr  r0, [r4, #0xc]     ; hdr[0x0c] — the IMAGE's own kernel_addr
+> 0x17ec4: bl   #0x178bc           ; start_linux — never returns
+> 0x17ec8: mvn  r0, #4             ; (unreachable) return −4
+> 0x17ed0: add  r0, pc, #0x268     ; the error message ("SHA ERROR!")
+> 0x17ed4: blx  #0x19254
+> 0x17ed8: mvn  r0, #3             ; return −3  ← the SHA mismatch exits here
+> ```
+>
+> So the live order is: `boot` is loaded, its kernel is copied to
+> **its own** `kernel_addr`, the SHA-1 is checked, and `start_linux` is called
+> **from inside the Android path** — the `kernel` partition at `0x188ec` is
+> never reached. The live boot log agrees: it contains **no** `2908E:Invaid
+> tag`, no `Can't find part`, no `SHA ERROR` and no `Load failed` — the
+> loader goes straight from `wav = 9714` to
+> `837315 Starting kernel...@0x60408000` (`E-225`).
+>
+> **⇒ the practical consequence for us:** our image in `boot` is enough for
+> the board to run our kernel, and if our image is *rejected* the loader
+> returns −3, the caller at `0x188c8` sees the failure, sets the recover flag
+> and tries the **`recovery`** partition — which holds the factory image.
+> A bad write therefore degrades to "the book boots Android from recovery",
+> not to a brick.
 * The `kernel` partition's four 2048-entry u32 tables (`u32[i] = i`) are a
   **sparse/block map for some other consumer**; this loader has **no code path
   that interprets them** (it only ever reads the partition's first sector and

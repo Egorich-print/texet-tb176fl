@@ -56,6 +56,14 @@ PAGE_SIZE = 0x4000
 
 HEADER_SIZE = 0x40
 
+# The magics the loader accepts at the start of a partition (E-230).
+ACCEPTED_MAGIC = (b"ANDROID!", b"KRNL", b"2908", b"2906")
+
+# The address window the loader allows for kernel_addr and ramdisk_addr:
+# [0x60000000, 0x60e00000) and [0x61000000, 0xa0000000) — a 2 MiB hole at
+# 0x60e00000 (E-231).
+ADDRESS_WINDOW = (0x6000_0000, 0x60E0_0000, 0x6100_0000, 0xA000_0000)
+
 
 class ContainerError(Exception):
     """The input is not the container it claims to be."""
@@ -189,6 +197,58 @@ def loader_digest(header: bytes, kernel: bytes, ramdisk: bytes) -> bytes:
     return digest.digest()
 
 
+def loader_check(container: bytes) -> list[tuple[str, bool, str]]:
+    """Check a container against the loader's own rules, one line per rule.
+
+    The rules are the loader's, not ours (E-230, E-231, E-232):
+
+    * the magic must be one it accepts;
+    * `kernel_addr` and `ramdisk_addr` must lie in the window the loader
+      allows — `[0x60000000,0x60e00000) ∪ [0x61000000,0xa0000000)`, with a
+      2 MiB hole at `0x60e00000`;
+    * the page size is 16 KiB, and the loader places the kernel one page in
+      and the ramdisk after the kernel's *pages*;
+    * the SHA-1 in `id[0..20]` must match the image's own bytes, and the
+      twelve bytes after the digest must be zero — the loader compares 32
+      bytes;
+    * the kernel must have a size at all.
+    """
+    checks: list[tuple[str, bool, str]] = []
+    fields = read_container_header(container)
+    checks.append(("magic is one the loader accepts", container[:8] in ACCEPTED_MAGIC, container[:8].decode(errors="replace")))
+
+    for name in ("kernel_addr", "ramdisk_addr"):
+        value = fields[name]
+        ok = ADDRESS_WINDOW[0] <= value < ADDRESS_WINDOW[1] or ADDRESS_WINDOW[2] <= value < ADDRESS_WINDOW[3]
+        checks.append((f"{name} is in the loader's window", ok, f"{value:#010x}"))
+
+    checks.append(("page_size is 16 KiB", fields["page_size"] == PAGE_SIZE, f"{fields['page_size']:#x}"))
+    checks.append(("kernel_size is not zero", fields["kernel_size"] > 0, str(fields["kernel_size"])))
+
+    page = fields["page_size"]
+    kernel_at, ramdisk_at = payload_offsets(fields["kernel_size"], page)
+    checks.append(("the kernel sits one page in", kernel_at == PAGE_SIZE, f"{kernel_at:#x}"))
+    if fields["ramdisk_size"]:
+        checks.append(
+            (
+                "the ramdisk follows the kernel's pages",
+                container[ramdisk_at : ramdisk_at + 2] == b"\x1f\x8b",
+                f"{ramdisk_at:#x}",
+            )
+        )
+
+    kernel = extract_kernel(container)
+    ramdisk = extract_ramdisk(container)
+    header = container[:HEADER_SIZE + 512 + 32 + 1024]
+    recomputed = loader_digest(header, kernel, ramdisk)
+    stored = container[0x240:0x254]
+    checks.append(("the SHA-1 matches the image's bytes", recomputed == stored, stored.hex()))
+    checks.append(
+        ("the twelve bytes after the digest are zero", container[0x254:0x260] == b"\x00" * 12, "")
+    )
+    return checks
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(
         description="Build or inspect the Android boot container the loader boots.",
@@ -243,7 +303,11 @@ def main() -> int:
         print(f"  id[0:20]      = {stored.hex()}")
         print(f"  recomputed    = {recomputed.hex()}")
         print(f"  id matches    = {recomputed == stored}")
-        return 0
+        print("\nloader check:")
+        checks = loader_check(data)
+        for name, ok, detail in checks:
+            print(f"  [{'PASS' if ok else 'FAIL'}] {name}" + (f" ({detail})" if detail else ""))
+        return 0 if all(ok for _, ok, _ in checks) else 1
 
     if not args.kernel or not args.out:
         print(
