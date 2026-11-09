@@ -129,6 +129,42 @@ def main() -> int:
         "every evidence ID and question the manifest names exists in the index",
     )
 
+    # The human-readable table must not drift from the manifest: it is the
+    # form a reader meets first, and a table that says "NOT RUN" about a test
+    # that has run is a false statement about the hardware.
+    table = ROOT / "research/device/HARDWARE-TESTS.md"
+    if table.is_file():
+        rows = re.findall(
+            r"^\| `(H-\d+)` \|[^|]*\|[^|]*\|[^|]*\|([^|]*)\|([^|]*)\|",
+            table.read_text(),
+            re.M,
+        )
+        seen: set[str] = set()
+        for hid, status, evidence_cell in rows:
+            test = next((t for t in tests if t.get("id") == hid), None)
+            if test is None:
+                failures.append(f"{hid} is in the table but not in the manifest")
+                continue
+            seen.add(hid)
+            table_status = status.strip().split()[0] if status.strip() else ""
+            if table_status != test["status"].split()[0]:
+                failures.append(
+                    f"{hid}: the table says {table_status!r}, the manifest says {test['status']!r}"
+                )
+            table_evidence = set(EVIDENCE_ID.findall(evidence_cell))
+            manifest_evidence = set(test.get("evidence", []))
+            if not table_evidence <= manifest_evidence:
+                failures.append(f"{hid}: the table claims evidence the manifest does not have")
+            if test["status"] in RESULTS and not table_evidence:
+                failures.append(f"{hid} claims {test['status']} but the table shows no evidence")
+        for test in tests:
+            if test.get("id") not in seen:
+                failures.append(f"{test.get('id')} is in the manifest but not in the table")
+    check(
+        not [f for f in failures if "table" in f or "manifest" in f],
+        "the human-readable table agrees with the manifest",
+    )
+
     # While the device is absent, nothing may claim to have run — the rule
     # above already enforces that a claim needs evidence, so what is left is
     # to report the state of the suite.

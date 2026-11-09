@@ -220,8 +220,12 @@
       ],
       "evidence": [
         "E-205",
-        "E-206"
-      ]
+        "E-206",
+        "E-226",
+        "E-228",
+        "E-230"
+      ],
+      "result": "PASS 2026-11-09. The loader accepts the board hands-free ('reboot bootloader' at the root shell, E-205) and answers 'rkflashtool v' with 'Detected RK2918... / chip version: 290X-2010.10.01-V100'. What it can read is now known exactly: the parameter block at sector 0 (magic PARM, the mtdparts line, KERNEL_IMG, ATAG), the NAND geometry (Flash ID 2c 68 04 4a a9, 4096 MB, 1024 KB blocks, 4 KB pages, 24 ECC bits), and every partition by NAME — 'boot' and 'recovery' hold an 'ANDROID!' boot container, 'kernel' holds no image the loader can use (E-228). The tool's own semantics are pinned too: the flash verbs count 512-byte sectors on both axes and take their payload on stdin, and the tool never checks the device's status byte (E-226); an interrupted read wedges the loader, and only a power cycle recovers it (E-206). What the loader does with an image is known as well: it resolves partitions by name, tries boot then recovery, and verifies the container with a SHA-1 over its own bytes (E-230)."
     },
     {
       "id": "H-013",
