@@ -43,12 +43,12 @@ use texet_common::{Dimensions, Rect};
 use texet_eink_compositor::{Compositor, PanelBackend};
 use texet_eink_core::{Frame, PixelFormat, RefreshIntent, RefreshMode};
 use texet_eink_simulator::{SimulatedPanel, vendor_phase_counts};
-use texet_reader_app::ReaderApp;
-use texet_firmware_drivers::{CodeBuffer, RecordingHal, Rk29Panel, SyntheticWaveform, Window};
 use texet_firmware_drivers::WaveformSource;
+use texet_firmware_drivers::{CodeBuffer, RecordingHal, Rk29Panel, SyntheticWaveform, Window};
 use texet_platform_rk29::ebc::{FRAME_START_FLAG, WinDsp, image_address_is_usable};
 use texet_platform_rk29::regs;
 use texet_platform_rk29::waveform::{self, WaveformBlob};
+use texet_reader_app::ReaderApp;
 
 /// What the display milestone produced, so the boot trace can report it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -307,7 +307,6 @@ pub fn drive_panel_with(
     }
 }
 
-
 /// Checks the recorded writes against the factory's sequence.
 ///
 /// The factory driver *prepares* the panel (the five scan parameters, the
@@ -426,11 +425,13 @@ mod tests {
             eprintln!("skipped: this board's waveform artefact is not present");
             return;
         };
-        let waveform =
-            waveform_from_window(&bytes).expect("the window's bytes are the container");
+        let waveform = waveform_from_window(&bytes).expect("the window's bytes are the container");
         let (app, _) = reader::build(panel_geometry()).expect("the reader must build");
         let probe = drive_panel_with(&app, 22, Some(waveform));
-        assert!(probe.real_waveform, "the panel was not driven with its own waveform");
+        assert!(
+            probe.real_waveform,
+            "the panel was not driven with its own waveform"
+        );
         assert!(
             probe.sequence_ok,
             "the register sequence is not the factory's: {:?}",

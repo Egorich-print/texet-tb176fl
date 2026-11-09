@@ -250,6 +250,19 @@ def sample(fd: int, timeout: float) -> dict[str, object]:
     return out
 
 
+def alive(reading: dict[str, object]) -> bool:
+    """Did this sample get any instrument value at all?
+
+    An empty sample means the console did not answer — the board is suspended
+    or the console is gone. It is the signal the run has to stop on, because a
+    block of empty samples looks like a measurement and is not one.
+    """
+    return any(
+        key in reading
+        for key in ("voltage_now_mv", "capacity", "up_cs", "clock_up")
+    )
+
+
 def slope(points: list[tuple[float, float]]) -> float | None:
     """Least-squares slope of y over x, in units of y per hour."""
     if len(points) < 2:
@@ -368,10 +381,26 @@ def main(argv: list[str]) -> int:
         for index, (level, seconds) in enumerate(blocks):
             run(fd, f"echo {level} > {BACKLIGHT}", args.timeout)
             actual = run(fd, f"cat {BACKLIGHT}", args.timeout)
+            actual_level = to_int(actual)
+            if actual_level is None:
+                # The read-back is the block's premise — "the light is at X".
+                # Without it the block measures nothing, and the console being
+                # silent is the usual cause: a book on the battery suspends on
+                # its own, and a suspended board does not answer the console.
+                emit({
+                    "label": f"{args.label}-block{index}",
+                    "kind": "error",
+                    "at": datetime.now(timezone.utc).astimezone().isoformat(timespec="seconds"),
+                    "requested_brightness": level,
+                    "reason": "the console did not answer the brightness read-back — "
+                              "the board is suspended (press a key on the book) "
+                              "or the console is gone",
+                })
+                raise SystemExit(3)
             block: dict[str, object] = {
                 "label": f"{args.label}-block{index}",
                 "requested_brightness": level,
-                "actual_brightness": to_int(actual),
+                "actual_brightness": actual_level,
                 "samples": [],
             }
             emit({
@@ -379,13 +408,32 @@ def main(argv: list[str]) -> int:
                 "kind": "block",
                 "at": datetime.now(timezone.utc).astimezone().isoformat(timespec="seconds"),
                 "requested_brightness": level,
-                "actual_brightness": to_int(actual),
+                "actual_brightness": actual_level,
                 "block_seconds": seconds,
             })
             start = time.time()
             while True:
                 elapsed = time.time() - start
                 reading = sample(fd, args.timeout)
+                if not alive(reading):
+                    # The console stopped answering mid-block. One wake attempt,
+                    # then stop: grinding through the rest of the block would
+                    # produce a block full of empty samples that reads like a
+                    # measurement but is not one.
+                    wake(fd, args.timeout)
+                    if not alive(sample(fd, args.timeout)):
+                        emit({
+                            "label": f"{args.label}-block{index}",
+                            "kind": "error",
+                            "at": datetime.now(timezone.utc).astimezone().isoformat(timespec="seconds"),
+                            "requested_brightness": level,
+                            "elapsed_s": round(elapsed, 1),
+                            "reason": "the console stopped answering mid-block — the "
+                                      "board suspended (a key press on the book is "
+                                      "the only way back from deep suspend)",
+                        })
+                        raise SystemExit(3)
+                    reading = sample(fd, args.timeout)
                 reading.update({
                     "label": f"{args.label}-block{index}",
                     "kind": "sample",

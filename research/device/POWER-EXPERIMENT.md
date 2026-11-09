@@ -383,5 +383,52 @@ picture**; the two 255 blocks measure the light on top of it. The comparison
 is the first one this project can make that separates "the light" from "the
 cell".
 
-*(run B's numbers are appended below when it completes)*
+### 5.4 Run B — the control pair, and the book that went to sleep
+
+Run B started at 05:26:37 and produced **one usable block** before the
+instrument lost the console:
+
+| block | front light | samples | V mean (mV) | V min…max (mV) | V slope (mV/h) | capacity % | CPU busy (% of wall) |
+|---|---|---|---|---|---|---|---|
+| `b-block0` | 0 | 31 | 4147.59 | 4140…4150 | −10.64 | 100 → 100 | 0.294 |
+| `b-block1` | 0 | 9 (all empty) | — | — | — | — | — |
+
+**The control block landed**, and it is the number the light-on blocks have to
+beat: with the front light **off**, the terminal voltage drifts at
+**−10.6 mV/h**. Put next to run A's two off blocks (**+16.8** and **−2.2
+mV/h**), the drift handle's own noise is **±15 mV/h between 15-minute
+blocks** — and the cell has walked from 4172 mV down to 4148 mV over the
+session.
+
+**Then the console went away.** At 05:44 the read-back of the brightness
+returned nothing, and every sample after it came back empty: the board had
+stopped answering the console. The CH341A adapter was still enumerated
+(`USB UART-LPT`, VID `0x1a86`), so the adapter was fine — **the book had
+suspended**. The UART wake pulse brings the board back from `idle` but not
+from deep suspend, and `adb` has no device (the book's own USB is not
+connected to the Mac), so the only way back is a **key press on the book**.
+
+**⇒ Two things, one about the measurement and one about the instrument.**
+
+* *The measurement*: with the drift's own spread at ±15 mV/h, run A's light-on
+  blocks (**+0.8 mV/h** in the first 255 block, **−63.0 mV/h** in the second,
+  **−25.9 mV/h** at 130) cannot be separated from the cell's own behaviour:
+  the first 255 block sits inside the drift, the second is four σ outside it.
+  The two disagree, and the most likely reason is the cell's **state of
+  charge** — a fresh cell at 4172 mV is stiffer than one that has walked down
+  to 4150 mV, so the same load produces a smaller sag earlier in the
+  discharge. The control pair was the right design; it needs the book to stay
+  awake to finish.
+* *The instrument*: the tool **grounded on for fifteen minutes** producing
+  empty samples instead of stopping. That was a real defect — a block of
+  empty samples reads like a measurement and is not one — and it is fixed:
+  `scripts/frontlight-energy.py` now verifies the brightness **read-back**
+  before a block starts and **aborts with a clear reason** the moment a
+  sample comes back with no instrument value at all (`kind: "error"` in the
+  log, exit 3).
+
+**What the next run needs:** the book **kept awake** for the whole session —
+a wakelock that survives the screen timeout, or a key press every few
+minutes — and the control pair (`0, 0, 255, 255`) repeated from the cell's
+present state. That is a five-minute human task, not a hard one.
 

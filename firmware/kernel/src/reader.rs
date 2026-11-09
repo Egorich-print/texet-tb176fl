@@ -28,8 +28,8 @@
 
 use texet_common::Dimensions;
 use texet_eink_core::Frame;
-use texet_reader_app::{AppError, ReaderApp};
 use texet_ram_fs::FileSystem;
+use texet_reader_app::{AppError, ReaderApp};
 
 /// The built-in book's name on the shelf.
 ///

@@ -1408,25 +1408,44 @@ a **measurement** artefact, not the staging size.
   `unit`, why the ID block's useful data ends at `0xA000`, and the `m` verb's
   own implementation.
 
-## 15. The RAM boot gets its brief — and the brief gets corrected (2026-11-09)
+## 15. The RAM boot gets its brief — and the brief's route was wrong (2026-11-09)
 
-> ### ✅ The first RAM boot is written up for the owner — and four things in it were wrong
+> ### ✅ The first RAM boot is written up for the owner — and then the loader's own bytes invalidated its route
 >
 > **`docs/flashing/RAM-BOOT-BRIEF.md`** asks the owner for one written
-> exception to `AGENTS.md`'s forbidden-verb list: `l`, `L`, `M` and `B`, for a
-> single RAM boot that writes **no flash**. The brief's own claim — "it writes
-> nothing to flash, so it cannot brick the book" — is what makes the ask
-> reasonable.
+> exception to `AGENTS.md`'s forbidden-verb list, for a single RAM boot that
+> writes **no flash** and installs **nothing**. The brief's own claim — "it
+> writes nothing to flash, so it cannot brick the book" — is what makes the
+> ask reasonable.
 >
-> **Four facts in it were corrected against primary sources first**, and each
-> correction is now an evidence row:
+> **Four facts in the first revision were corrected against primary sources**,
+> and each correction is now an evidence row:
 >
 > | was | is | evidence |
 > |---|---|---|
 > | the file named for `L` was `carved/rockchip_usbplug_loader.bin` | that file is the raw **encrypted** BOOT section — the payload must be the **decrypted** `rk29usbplug.dec.bin` (SHA-256 `4eb4e884…`), because the tool decrypts nothing | `E-218` |
 > | `rkflashtool l <file` | in v6.1 the parser **rejects** the argument and reads the payload from **stdin** | `E-217` |
-> | `B`'s second argument is "the parameter block's address (`E-022`)" | `0x60000800` is the **ATAG block**; what the loader wants there is an **open question** | §6.3 of the brief |
+> | `B`'s second argument is "the parameter block's address (`E-022`)" | `0x60000800` is the **ATAG block**; the loader does not parse a parameter block on this path at all | `E-220` |
 > | the bring-up guide lists `l` as "list connected devices" | there is no such verb — `l` loads the DDR init | `E-217` |
+>
+> **Then the loader's own instructions killed the route as well** (`E-220`,
+> `research/boot/EXEC-SDRAM-HANDOVER.md`):
+>
+> * **`rk29usbplug` — the binary `rkflashtool L` loads — implements no SDRAM
+>   verbs at all.** Its dispatcher knows fourteen sub-codes; `0x17`/`0x18`/`0x19`
+>   are "unknown command". **`M` and `B` cannot work against the USB loader** —
+>   so the first revision's `l` → `L` → `M` → `B` sequence fails at step 3.
+> * **`FlashBoot`, the factory bootloader, does implement them.** And it can
+>   be entered hands-free, without touching flash: `reboot bootloader`, the
+>   running kernel's own command (`E-205`).
+> * **The exec path parses no parameter block**, and **`rkflashtool`'s second
+>   argument is ignored**: the loader's second address is a big-endian u32 at
+>   the fixed word **`0x6009ab96`**, inside its own bulk staging buffer — so
+>   the host has to put it there itself.
+>
+> **⇒ The route is now `reboot bootloader` → `M` (the kernel) → `M` (the second
+> address into the staging buffer) → `B`.** The ask shrinks from four verbs to
+> **two** (`M` and `B`), and `l`/`L` are explicitly *not* to be used.
 >
 > **The RAM extent is settled too**: the DDR *part* is 256 MiB, but the
 > **System RAM** the board's own kernel is given is **190 MiB**
@@ -1437,14 +1456,21 @@ a **measurement** artefact, not the staging size.
 > address `0x60408000` and is machine-checked by
 > `scripts/check-board-linker.py`, now a gate stage.
 >
+> **The kernel's half of the handover is done**: `firmware/kernel/src/bootinfo.rs`
+> parses the ATAG block at `0x60000800` when one is there, validates every
+> tag length, and falls back to the compiled-in RAM window when it is not — so
+> a missing ATAG can never hang the boot (`E-213c`).
+>
 > **The AlReader APK, meanwhile, turned out to carry no ioctl layer at all**
 > (0 `ioctl`, 0 `/dev/`, 0 `0x700` hits in `classes.dex`) — what it carries is
 > the Onyx SDK as source, two ground-truth refresh command words (`98` and
 > `1`) and an independent confirmation of the 600×800 panel geometry
 > (`E-216`).
 >
-> **The energy experiment's first run is in** (`research/device/POWER-EXPERIMENT.md`
-> §5): over 75 minutes on the battery the capacity gauge never left 100 % and
-> the CPU stayed below 1 % — but the front light's own current is **below the
-> instrument's resolution** over 15-minute blocks, so a second run with a
-> control pair is under way (`E-219`).
+> **The energy experiment**: over 75 minutes on the battery the capacity gauge
+> never left 100 % and the CPU stayed below 1 % — but the front light's own
+> current is **below the instrument's resolution** over 15-minute blocks
+> (`E-219`). The control run gave the drift handle's noise (±15 mV/h) and was
+> then **lost to a book that went to sleep** mid-run — which was also an
+> instrument defect, now fixed: the block tool aborts with a clear reason
+> instead of grinding out empty samples (`E-221`).

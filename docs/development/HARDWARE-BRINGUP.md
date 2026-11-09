@@ -49,6 +49,79 @@ Output of Phase 1 feeds SOC-REGISTER-MAP.md / GPIO-PINMAP.md and E-Ink findings.
     (`RK29_UART0_BASE_PROVISIONAL = 0x11000000`) is right on this device; do not write any other
     register until confirmed (ADR 0009).
 
+### The handover: the ATAG block at `0x60000800`
+
+The kernel is **jumped to directly** — it is not booted from the factory's `ANDROID!`
+image (ADR-0014) — and it comes up with a second address in hand. What the device's own
+parameter block names is an **ATAG block** in RAM:
+
+```text
+ATAG=0x60000800
+```
+
+(`research/factory-firmware/extracted/parameter.txt:10`, `E-022`.) The loader builds that
+block at run time, and its `ATAG_MEM` tag is the **only** way the kernel learns how much RAM
+it has: the command line carries no `mem=` anywhere (`E-213b`).
+
+**What the kernel reads** (`firmware/kernel/src/bootinfo.rs`):
+
+| tag | number | what the kernel takes |
+|---|---|---|
+| `ATAG_CORE` | `0x54410001` | the flags and the name — reported, not acted on |
+| `ATAG_MEM` | `0x54410002` | the RAM base and size — **the** memory window |
+| `ATAG_CMDLINE` | `0x54410009` | the command line, a NUL-terminated string |
+| `ATAG_NONE` | `0x00000000` | the end of the list |
+
+The rules the parser enforces:
+
+- **Every length is checked before it is used.** A tag whose `size` is below the header's
+  eight bytes, or which runs past the end of the block, is a **fault**: the whole block is
+  refused, not half-trusted.
+- **Tags are 4-byte aligned.** The next tag starts at the next four-byte boundary, so a
+  producer that counts the padding in its `size` field and one that does not are both read
+  correctly. *(Whether this loader's `size` counts the padding is `UNKNOWN` — the block has
+  never been read — so the parser accepts both rather than guessing.)*
+- **A block that is not an ATAG list is not a crash.** The first tag must be `ATAG_NONE` or
+  belong to the ATAG family (`0x5441_00xx`); anything else means there is no list there.
+
+**The fallback policy — absence is not a fault.** A missing, foreign or malformed block must
+never hang the boot. The kernel then uses the RAM window it was **compiled for** and says so
+on the console:
+
+| build | fallback window | why |
+|---|---|---|
+| board | `0x60000000` + 190 MiB (`0x0BE00000`) | the System RAM the board's own kernel was given (`E-181`, `E-182`). Conservative: the DDR part is 256 MiB, but the 66 MiB above `0x6BDFFFFF` are the board's own resources (`ebc buf`, `win1 buf`) and an unclaimed remainder whose use is `UNKNOWN` |
+| QEMU model | `0x00000000` + 128 MiB | the model's own RAM (`-m 128`) |
+
+The console line is in the boot log's own style:
+
+```text
+bootinfo: ram_base=0x60000000 ram_size=0x0be00000 source=atag atag_addr=0x60000800 cmdline=console=ttyS1,115200n8n …
+bootinfo: ram_base=0x60000000 ram_size=0x0be00000 source=fallback reason=absent atag_addr=0x60000800
+```
+
+`source=atag` means the `ATAG_MEM` tag said so. `source=fallback` means the kernel fell back,
+and `reason=` says why: `not-read` (this build does not read the block), `absent` (there is
+no ATAG list there), `no-mem` (the list says nothing about memory) or `malformed:<what>`.
+
+**The build selects the address**, exactly as the EBC window's address is selected: the
+board's `0x60000800` in every build, and the model's stand-in `0x04080000` with the `qemu`
+feature (the model's RAM starts at zero, so the board's address is not addressable there).
+The read itself sits behind the `atag-block` feature, which is **off by default** — the
+address belongs to the board, so a build that is not built *for* the board must not read it.
+
+**What is still `UNKNOWN`:**
+
+- **The block's contents have never been read.** It needs a loader-mode
+  `rkflashtool m 0x60000800 512` — a device experiment that has not been run
+  (`E-213b`; `research/boot/BOARD-RAM-EXTENT.md` §6). Until it is, the RAM size the loader
+  *believes* in is unmeasured, and the 56 MiB above `0x6BDFFFFF` stays `UNKNOWN`.
+- **Whether the loader hands over the ATAG pointer or a parameter block.**
+  `rkflashtool B` takes two addresses and the tool does not define the second one
+  (`docs/flashing/RAM-BOOT-BRIEF.md` §2 and §6.3). That is a question about the **loader**,
+  not about the kernel: the kernel's requirement is the same either way — read the ATAG at
+  `0x60000800` if one is there, and do not break when there is none.
+
 ## Phase 3 — Read flash safely (dump, not modify)
 
 12. From MASKROM/LOADER mode, **dump** (read) kernel/boot/recovery/backup partitions to host

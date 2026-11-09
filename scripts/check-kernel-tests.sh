@@ -33,6 +33,14 @@ fi
 echo "==> kernel unit tests (host: ${HOST})"
 cargo test --lib --target "$HOST"
 
+# The kernel is a **separate workspace**, so the repository's root
+# `cargo fmt --all --check` never sees it — and the drift that followed from
+# that was real: the kernel carried rustfmt violations for several waves
+# (five files, seventeen hunks) while the root workspace was clean. The
+# policy is "formatted, always"; here it is enforced where the code is.
+echo "==> kernel formatting (rustfmt)"
+cargo fmt --all --check
+
 # The kernel is its **own workspace**, so the root `cargo clippy --workspace`
 # never sees it — and a lint in the *product* code went unnoticed for exactly
 # that reason (the `collapsible_if` in `reader.rs` and three findings in the
@@ -44,3 +52,10 @@ cargo clippy --lib --target "$HOST" -- -D warnings
 cargo clippy --bin tb176fl-kernel --target armv7a-none-eabihf -- -D warnings
 cargo clippy --bin tb176fl-kernel --target armv7a-none-eabihf \
     --features ebc-window,qemu -- -D warnings
+# The ATAG read path (the board's handover contract) is a third code path:
+# `atag-block` alone is the board's address, `atag-block,qemu` the model's
+# stand-in. Both must be warning-free.
+cargo clippy --bin tb176fl-kernel --target armv7a-none-eabihf \
+    --features atag-block -- -D warnings
+cargo clippy --bin tb176fl-kernel --target armv7a-none-eabihf \
+    --features atag-block,qemu -- -D warnings

@@ -45,6 +45,7 @@ extern crate alloc;
 #[cfg(test)]
 extern crate std;
 
+pub mod bootinfo;
 pub mod display;
 pub mod heap;
 pub mod reader;

@@ -41,15 +41,16 @@ use core::ptr::addr_of_mut;
 use core::sync::atomic::{AtomicU32, Ordering};
 
 use texet_diagnostics::{BootLog, CollectingSink, Milestone};
+use texet_kernel::bootinfo;
 use texet_kernel::display;
 use texet_kernel::heap;
 use texet_kernel::reader;
 use texet_kernel::trace;
-use texet_kernel::uart::UartWriter;
 #[cfg(not(feature = "rk2918"))]
 use texet_kernel::uart::Pl011Uart;
 #[cfg(feature = "rk2918")]
 use texet_kernel::uart::Rk2918Uart;
+use texet_kernel::uart::UartWriter;
 
 // --- The EBC window: where the loader leaves the waveform ------------------
 
@@ -98,6 +99,51 @@ unsafe fn read_window_container() -> Option<Vec<u8>> {
     let mut bytes = Vec::with_capacity(size + 4);
     bytes.extend_from_slice(unsafe { core::slice::from_raw_parts(base, size + 4) });
     Some(bytes)
+}
+
+// --- The ATAG block: what the bootloader hands over -------------------------
+
+/// The ATAG block's address — the tag list the bootloader builds before it
+/// jumps to this kernel.
+///
+/// **On the board** it is `0x60000800`: the device's own parameter block
+/// names it (`ATAG=0x60000800`, `research/factory-firmware/extracted/parameter.txt:10`,
+/// `E-022`). The `ATAG_MEM` tag in that list is the **only** way the kernel
+/// learns how much RAM it has — the command line carries no `mem=`
+/// (`E-213b`).
+///
+/// **In the QEMU model** there is no loader, and the model's RAM starts at
+/// zero, so the board's address is not addressable at all. The block is
+/// therefore a **stand-in** at `0x0408_0000` — inside the model's 128 MiB,
+/// clear of the EBC window's stand-in (`0x0400_0000`) and of the container
+/// the smoke test preloads there. The code path is the same; only the
+/// address differs.
+#[cfg(all(feature = "atag-block", feature = "qemu"))]
+const ATAG_BLOCK_BASE: usize = 0x0408_0000;
+#[cfg(all(feature = "atag-block", not(feature = "qemu")))]
+const ATAG_BLOCK_BASE: usize = 0x6000_0800;
+
+/// Reads the ATAG block the bootloader left at [`ATAG_BLOCK_BASE`].
+///
+/// The block states no length of its own — it is a list, terminated by
+/// `ATAG_NONE` — so the kernel reads a **fixed window** and lets the parser
+/// decide how much of it is a list.
+///
+/// # Safety
+///
+/// The caller must be running where the window **is**: on the board, where
+/// the loader has initialised the DDR and built the block, or in the QEMU
+/// model, where the window is inside the model's RAM. The read is bounded by
+/// [`bootinfo::ATAG_BLOCK_MAX`] and the address is the board's own
+/// (`E-022`), so it stays inside the DDR the loader has set up. On the host
+/// this would read unmapped memory — which is why the call lives in the
+/// binary, not in the library.
+#[cfg(feature = "atag-block")]
+unsafe fn read_atag_block() -> Vec<u8> {
+    let base = ATAG_BLOCK_BASE as *const u8;
+    let mut bytes = Vec::with_capacity(bootinfo::ATAG_BLOCK_MAX);
+    bytes.extend_from_slice(unsafe { core::slice::from_raw_parts(base, bootinfo::ATAG_BLOCK_MAX) });
+    bytes
 }
 
 // --- Linker-provided symbols ------------------------------------------------
@@ -303,6 +349,33 @@ pub extern "C" fn rust_boot_main() -> ! {
     //    claiming a working timer.
     boot.mark(Milestone::TimerReady, Some("pending"));
 
+    // The handover: what the bootloader told us.
+    //
+    // The loader jumps to this kernel **directly** — there is no factory
+    // boot image under it (ADR-0014) — and the device's own parameter block
+    // names the address of an ATAG block in RAM (`ATAG=0x60000800`, `E-022`).
+    // The tag that matters is `ATAG_MEM`: the command line carries no
+    // `mem=`, so the RAM size reaches the kernel through that tag and
+    // nowhere else (`E-213b`).
+    //
+    // **Absence is not a fault.** A block that is not there, is not an ATAG
+    // list, or is malformed leaves the kernel with the window it was
+    // compiled for — and says so on the console. A missing ATAG must never
+    // hang the boot.
+    {
+        #[cfg(feature = "atag-block")]
+        let block = unsafe { read_atag_block() };
+        #[cfg(feature = "atag-block")]
+        let info = bootinfo::BootInfo::from_block(ATAG_BLOCK_BASE as u32, &block);
+        // Without the feature the block is not read at all: the address is
+        // the board's, and nothing on the model is there.
+        #[cfg(not(feature = "atag-block"))]
+        let info = bootinfo::BootInfo::not_read();
+
+        let mut w = UartWriter::new(&mut console);
+        let _ = bootinfo::write_boot_info(&mut w, &info);
+    }
+
     // 7. Memory: the heap is live. Allocate, fill and check it, so the
     //    milestone says the allocator works rather than that one exists.
     {
@@ -339,10 +412,7 @@ pub extern "C" fn rust_boot_main() -> ! {
             halt();
         }
     };
-    boot.mark(
-        Milestone::StorageProbe,
-        Some("ram-fs=ok,nand=absent"),
-    );
+    boot.mark(Milestone::StorageProbe, Some("ram-fs=ok,nand=absent"));
     // The display path is real even where the panel is not: the compositor
     // plans the refresh with the panel's *measured* phase counts, and a real
     // page is rendered with the real rasteriser. On the device the same
@@ -350,7 +420,11 @@ pub extern "C" fn rust_boot_main() -> ! {
     let probe = display::render_and_plan(&app, display::panel_geometry(), 20);
     boot.mark(
         Milestone::DisplayProbe,
-        Some(if probe.measured { "plan=measured" } else { "plan=structural" }),
+        Some(if probe.measured {
+            "plan=measured"
+        } else {
+            "plan=structural"
+        }),
     );
 
     // The panel path: the same plan, but driven through the **real** panel
@@ -377,7 +451,11 @@ pub extern "C" fn rust_boot_main() -> ! {
         let _ = w.write_str("panel: ");
         let _ = write_dec(&mut w, panel.writes.len() as u32);
         let _ = w.write_str(" writes seq=");
-        let _ = w.write_str(if panel.sequence_ok { "factory" } else { "MISMATCH" });
+        let _ = w.write_str(if panel.sequence_ok {
+            "factory"
+        } else {
+            "MISMATCH"
+        });
         let _ = w.write_str(" offs=");
         for (index, (offset, _)) in panel.writes.iter().enumerate() {
             if index > 0 {

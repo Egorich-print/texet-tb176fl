@@ -82,11 +82,7 @@ pub fn boot_trace(
     writeln!(
         w,
         "display: mode={:?} phases={} region={} changed={} measured={}",
-        display.mode,
-        display.phases,
-        display.region,
-        display.changed_pixels,
-        display.measured
+        display.mode, display.phases, display.region, display.changed_pixels, display.measured
     )?;
     render_trace(records, w);
     writeln!(w, "{BOOT_OK}")

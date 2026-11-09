@@ -1,70 +1,72 @@
 # The first RAM boot — what it takes, what it risks, what it buys
 
-**Date:** 2026-11-09 · **Board:** teXet TB-176FL (Rockchip **RK2906**, Cortex-A8,
-ARMv7-A) · **Status:** an owner decision, waiting · **Device state:** in Android,
-on battery.
+**Date:** 2026-11-09 · **Revision:** 2 — the route changed after the loader's
+own bytes were read (§2.2) · **Board:** teXet TB-176FL (Rockchip **RK2906**,
+Cortex-A8, ARMv7-A) · **Status:** an owner decision, waiting · **Device
+state:** in Android, on battery.
 
 This brief is the thing ADR-0014 left open. Executing our own kernel needs the
-loader verb `B`, and `B` is on the project's forbidden list — so the experiment
-cannot happen until the owner says otherwise, in writing, in `AGENTS.md`.
+loader verbs `M` and `B`, and both are on the project's forbidden list — so the
+experiment cannot happen until the owner says otherwise, in writing, in
+`AGENTS.md`.
 
 The recommendation is at the bottom: **authorise it, with a narrow and
 explicitly enumerated exception.** The reason is in §4: the experiment writes
-nothing to flash, so it cannot brick the book.
+nothing to flash and installs nothing at all, so it cannot brick the book.
 
 ---
 
 ## 1. The decision
 
-> *May the project run one RAM boot — the loader loading a DDR init and a USB
-> loader into device RAM, our kernel image written into device RAM, and the
-> loader jumping to it — under a written exception to `AGENTS.md`'s forbidden
-> verb list?*
+> *May the project run one RAM boot — the board's own factory bootloader taking
+> our kernel image into device RAM and jumping to it — under a written
+> exception to `AGENTS.md`'s forbidden verb list?*
 
-No flash is written, no partition is erased, no parameter block is replaced.
-The board is left exactly as it is, and a power cycle brings the factory
-loader back.
+No flash is written, no partition is erased, no parameter block is replaced,
+and **nothing is even installed on the board** — the loader that does the work
+is already in the book's flash. The board is left exactly as it is, and a
+power cycle brings Android back.
 
-## 2. What the four verbs actually do
+## 2. What the two verbs actually do
 
 From the tool's own usage text (`rkflashtool v6.1`), quoted verbatim:
 
 ```text
-rkflashtool l <file             	load DDR init (MASK ROM MODE)
-rkflashtool L <file             	load USB loader (MASK ROM MODE)
 rkflashtool M offset nbytes   <infile  	write SDRAM
 rkflashtool B krnl_addr parm_addr      	exec SDRAM
 ```
 
-`B` takes **two addresses** — the one the kernel is at, and a second one whose
-meaning the tool does not define. That is the factory handover, expressed as a
-command: the loader jumps, and the kernel comes up with a pointer in hand. It
-is exactly the shape of option A's first milestone (ADR-0014), and the
-addresses involved are already measured (`E-022` ATAG `0x60000800`, `E-023`
-kernel load `0x60408000`). **What the second address has to point at is the
-one open question of this brief — §6.3.**
+`M` puts bytes into device RAM; `B` jumps to them. `B` takes the **kernel's
+address** and a second address — and the loader **ignores that second
+argument** (§2.3). This is the factory handover, expressed as a command: the
+loader jumps, and the kernel comes up with a pointer in hand. It is exactly the
+shape of option A's first milestone (ADR-0014), and the addresses involved are
+already measured (`E-022` ATAG `0x60000800`, `E-023` kernel load `0x60408000`).
 
-### ⚠️ The earlier route was wrong three times
+### ⚠️ The route in the first revision of this brief does not work
 
-`docs/development/HARDWARE-BRINGUP.md` used to describe the RAM-boot path as
-*"`l`/`L` followed by `m` (read SDRAM) and `B` (exec)"*. That is wrong in three
-places, and all three matter:
+The earlier version of this document said: load the DDR init (`l`), load the
+USB loader (`L`), then `M` and `B`. **That sequence fails at the third step**,
+and the reason is in the loader's own bytes, not in a guess:
 
-* **`m` reads, `M` writes.** The kernel has to be *put* into SDRAM before it
-  can be jumped to — that is `M`. The old route described reading, which
-  accomplishes nothing.
-* **`B` is forbidden**, which is the whole reason this brief exists. The old
-  route named it as the preferred first experiment while the canonical table
-  (`docs/flashing/FLASHING-ROUTES.md`) forbade it.
-* **The file it named for `L` is the wrong one.** The old route's step 2
-  pointed at `research/factory-firmware/extracted/carved/rockchip_usbplug_loader.bin`
-  — which is the raw **encrypted** BOOT section, not a loader (§3.1).
+* **`rk29usbplug` — the binary `L` loads — implements no SDRAM verbs at all.**
+  Its command dispatcher recognises fourteen sub-codes (`0x00`–`0x06`, `0x0b`,
+  `0x0c`, `0x1a`, `0x1b`, `0x21`, `0x22`, `0xff`); `0x17`, `0x18` and `0x19` —
+  the read-SDRAM, write-SDRAM and exec-SDRAM commands — fall into its
+  "unknown command" error arm (`E-220`).
+* **The factory bootloader `FlashBoot` implements them**: write-SDRAM at file
+  `0x26c4`, exec-SDRAM at `0x268c`.
 
-So authorising `B` alone would not be enough: **`M` has to be authorised too.**
+So the RAM boot has to be driven against a device **running the factory
+bootloader**, not against one sitting in the mask ROM with `rk29usbplug`
+loaded. The project already knows how to get there, hands-free and without
+touching flash: **`reboot bootloader`**, the running kernel's own command,
+which hands over to the bootloader in flash (`E-205` — the loader's banner
+appears on the console, and the Mac sees the Rockchip device).
 
-`M` writes to device RAM, not to flash. It is the same class of operation as
-`l` and `L`, which the canonical table already calls "write-ish to device
-RAM" and gates behind human approval.
+**⇒ `l` and `L` are not part of this experiment, and must not be added to it.**
+They would install a loader that cannot serve the verbs the experiment needs.
+This also shrinks the ask: the exception covers **two** verbs, not four.
 
 ### 2.1 What the tool actually expects
 
@@ -80,68 +82,92 @@ does not (`E-217`):
   the bytes are read from `fd 0` in 4096-byte chunks. The usage line
   `rkflashtool l <file` is misleading in this build: passing a filename makes
   the tool print its usage and exit. The working form is
-  `rkflashtool l < RK29XX_DDR_USB_V2.0.dec.bin`.
+  `rkflashtool l < RK29XX_DDR_USB_V2.0.dec.bin`. (`M` reads its payload from
+  stdin the same way.)
 * **Nothing is decrypted.** `l` and `L` send the bytes as they are (plus a
   CRC16 the tool appends itself) with vendor control transfers `12/1137` and
   `12/1138`. The file must therefore already be the **decrypted** loader —
-  the tool cannot turn ciphertext into a loader.
+  the tool cannot turn ciphertext into a loader. (Moot for this route: neither
+  verb is used.)
 * **The addresses are absolute.** The tool subtracts `SDRAM_BASE_ADDRESS`
   (`0x60000000` — the same base this board's DRAM starts at, `E-029`) from
-  the address of `M` and from **both** arguments of `B`. `B`'s second argument
-  is an **address**, not a length.
+  the address of `M` and from both arguments of `B`. The loader adds it back
+  (`E-220`), so the wire format stays relative and the two ends agree.
+
+### 2.2 What the loader does with the two addresses
+
+Read out of `FlashBoot`'s own code, byte for byte (`E-220`, full detail in
+`research/boot/EXEC-SDRAM-HANDOVER.md`):
+
+* **Write-SDRAM (`0xa18`)** takes the address from the command's `offset`
+  field, **adds `0x60000000` back**, copies the host's payload there, and
+  zero-fills `0x200` bytes past it. The length field is used as a **byte**
+  count, and the payload is sent in 16 KiB chunks.
+* **Exec-SDRAM (`0xa19`)** takes **two** addresses and converts both from
+  relative to absolute:
+  * one from the command's own `offset` field → the **kernel address**;
+  * one from a **fixed RAM word at `0x6009ab96`**, read as a **big-endian
+    u32** → the **second address**. That word lives in the loader's bulk
+    staging buffer (`0x6009ab80`), so it is *whatever a preceding `M` left
+    there*.
+* **`rkflashtool`'s second argument is never read as an address.** The exec
+  arm does not even look at `cmd[22..25]`. The second address the loader uses
+  is the word in RAM, and **we have to put it there ourselves**.
+* **No parameter block is parsed on this path.** The Rockchip parameter-block
+  parser (`ATAG:`, `KERNEL_IMG:`, …) is reached only from the loader's
+  *flash-boot* path, never from the exec path.
+
+**What is still open:** which of the two addresses ends up in which register at
+the jump, and whether the ATAG block has to be built by us before the jump.
+That is settled by the run itself — the loader prints the entry address, and
+our kernel prints what it received (`E-220`, §8 of that note).
 
 ## 3. The sequence, step by step
 
 | # | command | what it does | touches flash? |
 |---|---|---|---|
-| 1 | `rkflashtool l < RK29XX_DDR_USB_V2.0.dec.bin` | load the **DDR initialiser** (Rockchip's "TPL") — `RK29XX_DDR_USB_V2.0.dec.bin`, 3 840 B, SHA-256 `da2a4aa3…`, the blob that prints `Loader DDR Init Version 2.06` (`E-074`, `E-218`). Produced by `tools/kernel-recover/recover_loader.py`; it is proprietary and therefore **not in git** — §6.1 | no — device RAM |
-| 2 | `rkflashtool L < rk29usbplug.dec.bin` | load the **USB loader** ("SPL") — `rk29usbplug.dec.bin`, 56 204 B, SHA-256 `4eb4e884…` (`E-163`, `E-218`) | no — device RAM |
-| 3 | `rkflashtool M 0x60408000 <len> < kernel.bin` | write our kernel image into SDRAM at the handover address (`E-023`); the address is absolute, the tool subtracts the base (`E-217`) | no — device RAM |
-| 4 | `rkflashtool B <krnl_addr> <parm_addr>` | jump to it. **What the second address has to point at is the one question this brief cannot answer by itself** — §6.3 | no |
+| 0 | `reboot bootloader` — on the board's own console | the running kernel hands over to the **factory bootloader** in flash; it initialises the DDR itself and enumerates as a Rockchip USB device (`E-205`) | no |
+| 1 | `rkflashtool M 0x60408000 <len> < kernel.bin` | write our kernel image into SDRAM at the handover address (`E-023`); the payload arrives on **stdin** (`E-217`) | no — device RAM |
+| 2 | `rkflashtool M 0x6009ab80 26 < second-addr.bin` | leave the **second address** in the loader's staging buffer, at `0x6009ab96`, **big-endian** — the fixed word the exec path reads it from (`E-220`) | no — device RAM |
+| 3 | `rkflashtool B 0x60408000 <anything>` | jump to it. The loader **ignores** the second argument and takes its second address from step 2 (`E-220`) | no |
 
-Optional, and the point of the next wave: a fifth step,
+Optional, and the point of the next wave: a fourth step,
 
-| 5 | `rkflashtool M 0x6BE00000 38680 <the container>` | put this board's own waveform container into the EBC window, exactly where the factory loader puts it (`E-210`, `E-213`) | no — device RAM |
+| 4 | `rkflashtool M 0x6BE00000 38680 <the container>` | put this board's own waveform container into the EBC window, exactly where the factory loader puts it (`E-210`, `E-213`) | no — device RAM |
 
 which would give our kernel the waveform that the factory loader normally
-stages for it — and which a RAM boot through `rkflashtool` does **not** stage
-on its own, because that step belongs to the factory loader's `WAV_ADDR:`
-handler, not to `rkflashtool`.
+stages for it — and which a RAM boot does **not** stage on its own, because
+that step belongs to the factory loader's `WAV_ADDR:` handler.
 
-### 3.1 ⚠️ The file in the tree is not one of these two
+> **`l` and `L` are not in this sequence** (§2.2). Adding them would install a
+> loader that answers `M` and `B` with an error.
 
-`research/factory-firmware/extracted/carved/rockchip_usbplug_loader.bin`
-(131 072 B, SHA-256 `669809e1…`) is what `extract_firmware.py` carves at the
-**container** level: the raw **encrypted** BOOT section, starting with the
-RKFW `BOOTf` entry header. It contains **none** of the loader's own SDK
-strings — zero hits for `Micron row=…`, `AccessTime = …`, `rk29usbplug` —
-while the decrypted blob has all of them (`E-218`). Handing it to `L` would
-send the ROM 128 KiB of ciphertext.
+> **The order of steps 1–3 matters.** The loader reads the second address out
+> of its own staging buffer *when the exec command arrives*, so the second `M`
+> must be the **last** thing before the `B` — any command with a data phase in
+> between would overwrite that buffer. And step 2's payload has to carry the
+> address at **offset `0x16`** of the buffer, big-endian: the four bytes at
+> `0x6009ab96`, which are `0x6009ab80 + 0x16`.
 
 ## 4. Why it cannot brick the book
 
 The failure catalogue (`docs/flashing/IRREVERSIBLE-FAILURES.md`) lists six
 ways to lose the flash and the loader (F1–F6) and six ways to lose the panel
-(P1–P6). Against the four verbs above:
+(P1–P6). Against the sequence above:
 
 * **No flash write exists in the sequence.** F1 (erasing the ID block), F2
   (rewriting the partition layout), F4 (a wrong parameter block), F5 (NAND
   wear) are all impossible — the verbs that would do them (`e`, `w`, `j`, `P`)
   are not in the sequence.
-* **The DDR init is the factory's own**, for this SoC — `E-092` (this board's
-  DRAM is a 2 Gbit DDR3 part, 256 MiB) and the loader's own live banner in
-  `E-205` (`Loader DDR Init Version 2.06`, `DDR3 … size=256MB`). F3 — a DDR init
-  blob written for the wrong part, which can hang the DDR controller and stress
-  the DRAM — is therefore mitigated by construction, and the catalogue's §3.2
-  says the same; the blob is hash-pinned before it is ever used (§6.1).
-* **The parameter block is the device's own.** It is read with `rkflashtool p`
-  (read-only) and comes back in the vendor's `PARM` + u32-length + text form
-  (`E-053`) — the same block the factory bootloader parses. It goes into
-  device RAM, never into flash, so F4 cannot happen. *Which* address it has to
-  sit at, and whether the loader wants the block itself or the ATAG pointer,
-  is §6.3.
+* **Nothing is installed on the board.** The route loads no blob at all: `l`
+  and `L` are not used, so neither the DDR initialiser nor the USB loader is
+  involved — the factory bootloader that is already in flash does its own DDR
+  init (`E-205`'s banner: `Loader DDR Init Version 2.06`, `DDR3 … size=256MB`).
+  F3 — a DDR init blob for the wrong die, which can hang the DDR controller
+  and stress the DRAM — cannot arise at all.
+* **The parameter block is not used.** F4 cannot happen.
 * **The panel is not touched.** The driver's safe state refuses a refresh when
-  no waveform is available (P2), and step 5 is optional. P1, P3–P6 are the
+  no waveform is available (P2), and step 4 is optional. P1, P3–P6 are the
   panel's own failure modes and do not arise from a kernel that does not drive
   the panel.
 * **The recovery is a power cycle.** The board always boots the factory
@@ -149,9 +175,9 @@ ways to lose the flash and the loader (F1–F6) and six ways to lose the panel
   hangs, the book hangs until someone holds the power button — a soft failure,
   with no data to restore.
 
-What is left is not data loss but **time and stress**: a hung kernel needs a
-power cycle, and repeated DDR-init attempts stress the DRAM. That is why the
-recommendation is a *single, scripted, one-shot* experiment and not a loop.
+What is left is not data loss but **time**: a hung kernel needs a power cycle.
+That is why the recommendation is a *single, scripted, one-shot* experiment
+and not a loop.
 
 ## 5. What it buys
 
@@ -163,52 +189,35 @@ recommendation is a *single, scripted, one-shot* experiment and not a loop.
   on `cortex-a8-realview`, drives the panel with the board's own waveform
   container and prints the factory's 28 register writes) would run on the real
   board, where the addresses are the real ones;
+* the loader's own handover semantics are then *measured* rather than
+  assumed — the two addresses, the staging buffer, the ATAG pointer
+  (`E-220`);
 * every assumption the QEMU model cannot check — the real SDRAM map, the real
   EBC window at `0x6BE00000`, the real UART — becomes a measurement.
 
 ## 6. What has to be built before the experiment
 
-The kernel is **not** ready for it today. Four items below: three are work —
-two in the firmware, one in the artefact pipeline — and the fourth is a decision
-to be taken *before* the run, not during it. Everything is verifiable in QEMU
-first.
+Two of the four items below are done, one is moot on this route, and one is a
+decision to be taken *before* the run, not during it.
 
-1. **Pin the two loader payloads.** The carve already exists —
-   `tools/kernel-recover/recover_loader.py` writes both the DDR initialiser and
-   the USB loader, and their SHA-256 are known (`E-218`). What is missing is
-   the *recipe*: the exact command, the two hashes, and the statement that
-   these are the files `l` and `L` take (and that the carved
-   `rockchip_usbplug_loader.bin` is not one of them). The blobs are
-   proprietary, so they stay out of git — the recipe is the artefact
-   (`research/eink/artifacts/README.md` is the model). **The DDR init must be
-   the one for this SoC** (F3): a DDR init written for the wrong die can hang
-   the DDR controller and stress the DRAM.
-2. **A linker script for the board.** The kernel links for QEMU, whose RAM
-   starts at `0` (`firmware/kernel/linker/qemu.ld`); on the board the handover
-   address is `0x60408000` (`E-023`) and the kernel-visible System RAM runs
-   `0x60000000`–`0x6BDFFFFF` — **190 MiB**, the board's own `/proc/iomem`
-   line (`E-182`), out of a 256 MiB DDR3 part (`E-092`). The board's script is
-   a small, testable addition: the QEMU script stays as it is, and the gate
-   can check that the board script places the vector table at the right
-   address. One consequence is worth naming: the image must stop **below**
-   `0x6BDFFFFF`, because the space above it is the carve-out that holds the
-   waveform container (`ebc buf` at `0x6BE00000`, `E-210`, `E-213`) — an image
-   that ran past it would overwrite the waveform it is about to use.
-3. **The handover — and one question that only the loader's bytes can
-   answer.** The kernel must not depend on the factory's `ANDROID!` bootimg:
-   it is jumped to directly, with a second address in hand. **What that second
-   address must point at is open:** a **parameter block** (which we would have
-   to put into SDRAM ourselves, at an address we choose) or the **ATAG
-   pointer** the loader hands over in `r2`. The two are not the same address
-   — `E-022`'s `0x60000800` is the *ATAG block*, which the factory bootloader
-   builds itself. `E-029c` already records that the two sources disagree about
-   the kernel load address (`PARMw KERNEL_IMG=0x60408000` against `RKAF
-   krnl_addr=0x60008000`). The answer comes from the loader's own code, and it
-   has to be closed **before** the run, not during it. On the kernel's side the
-   requirement is the same either way: read the ATAG at `0x60000800` if it is
-   there, and do not break when it is not.
+1. ~~**Pin the two loader payloads.**~~ **Moot on this route** — the DDR
+   initialiser and the USB loader are not used (§2.2). The recipe still exists
+   and is worth keeping (`research/boot/RAM-BOOT-PAYLOADS.md`, `E-218`): it
+   documents the mask-ROM route and the two blobs' hashes, and it records
+   which file must never be handed to `L`.
+2. **A linker script for the board.** ✅ Done: `firmware/kernel/linker/board.ld`
+   places the vector table at the handover address `0x60408000`, inside the
+   board's System RAM (`E-029d`), and stops below `0x6BDFFFFF` so the image
+   cannot overwrite the waveform container the loader stages at `0x6BE00000`.
+   `scripts/check-board-linker.py` is a gate stage.
+3. **The handover.** ✅ Done on the kernel's side: `firmware/kernel/src/bootinfo.rs`
+   parses the ATAG block at `0x60000800` when one is there, validates every
+   tag length, and falls back to the compiled-in RAM window when it is not —
+   so a missing ATAG can never hang the boot (`E-213c`). On the loader's side
+   the semantics are read out of its bytes (`E-220`); what remains is which of
+   the two addresses is which, and **the run itself is the measurement**.
 4. **The waveform question.** Decided explicitly before the run, not during it:
-   either step 5 above (we stage the container ourselves) or the panel stays
+   either step 4 above (we stage the container ourselves) or the panel stays
    untouched for the first boot (the driver already refuses a refresh without a
    waveform). The second is the safer first choice and loses nothing: the
    panel's behaviour with the container is already proven in QEMU (`E-212`).
@@ -222,45 +231,49 @@ Proposed text for `AGENTS.md`, replacing the current blanket ban:
   (`w`, `j`, `P`, `e`, `M`, `B`, `b`).
 
   **One exception, authorised by the owner on 2026-11-09:** a single RAM boot
-  may use `l`, `L`, `M` and `B` — the DDR init and the USB loader into device
-  RAM, the kernel image into device RAM, and the jump to it. Those four verbs
-  write **no flash**; the board boots the factory loader again after a power
-  cycle. The experiment is scripted and run once
+  may use `M` and `B` — the kernel image into device RAM, and the jump to it.
+  Those two verbs write **no flash** and install nothing: the board's own
+  factory bootloader (already in flash) does the work, and a power cycle
+  brings the book back. The experiment is scripted and run once
   (`docs/flashing/RAM-BOOT-BRIEF.md`); `e`, `w`, `j`, `P` and `b` stay
-  forbidden without exception.
+  forbidden without exception, and `l`/`L` are not used — they would install
+  a loader that cannot serve `M` and `B` (`E-220`).
 ```
 
-Note that the exception is narrow on purpose: it names four verbs, for one
+Note that the exception is narrow on purpose: it names **two** verbs, for one
 purpose, and leaves the five genuinely destructive ones untouched. `M` and `B`
 are *in* the exception, because the experiment cannot happen without them.
 
 ## 8. Recommendation
 
-**Authorise it.** The experiment writes nothing to flash, uses the factory's
-own DDR init and USB loader, does not drive the panel, and is undone by a power
-cycle. The alternative is that the project's first kernel on real hardware
-stays unproven while every measurement of it is taken through a model of the
-machine.
+**Authorise it.** The experiment writes nothing to flash, installs nothing,
+does not drive the panel, and is undone by a power cycle. The alternative is
+that the project's first kernel on real hardware stays unproven while every
+measurement of it is taken through a model of the machine.
 
-The order is: build the three work items of §6 (§6.1–§6.3), take the §6.4
-decision, run the gate, then — with the owner present — run the experiment
-**once**, with the panel left alone and the console watched.
+The order is: take the §6.4 decision, run the gate, then — with the owner
+present — run the experiment **once**, with the panel left alone and the
+console watched.
 
 ---
 
 ## Sources
 
-* `rkflashtool v6.1`'s own usage text (the four verbs and their arguments).
+* `rkflashtool v6.1`'s own usage text (the verbs and their arguments).
 * `rkflashtool` 6.1's **source** — the SourceForge tarball, SHA-256
   `2bc0ec580caa790b0aee634388a9110a429baf4b93ff2c4fce3d9ab583f51339` — for
   what the tool really does with a payload, an address and a file argument
   (`E-217`).
-* `research/kernel/LOADER-NAND-RECOVERY.md` — the four loader blobs, their
-  SHA-256 and how they are decrypted (`E-218`).
+* `research/boot/EXEC-SDRAM-HANDOVER.md` — what the loader does with the two
+  addresses, read out of its own instructions (`E-220`).
+* `research/boot/RAM-BOOT-PAYLOADS.md` — the mask-ROM payloads and their
+  hashes (`E-218`).
+* `research/boot/BOARD-RAM-EXTENT.md` — how much RAM the board's kernel is
+  given (`E-029d`).
 * `docs/flashing/FLASHING-ROUTES.md` — the canonical verb table.
 * `docs/flashing/IRREVERSIBLE-FAILURES.md` — F1–F6, P1–P6.
 * `docs/development/HARDWARE-BRINGUP.md` — the route this brief corrects.
-* ADR-0014 — why `B` is the milestone and why it needs the owner.
-* `research/EVIDENCE-INDEX.md` — `E-022`, `E-023`, `E-029c`, `E-070`, `E-092`,
-  `E-205`, `E-210`, `E-212`, `E-213`.
+* ADR-0014 — why the handover is the milestone and why it needs the owner.
+* `research/EVIDENCE-INDEX.md` — `E-022`, `E-023`, `E-029d`, `E-070`, `E-092`,
+  `E-205`, `E-210`, `E-212`, `E-213`, `E-213c`, `E-217`, `E-218`, `E-220`.
 * `scripts/run-qemu-smoke.sh` — the QEMU gate the kernel already passes.

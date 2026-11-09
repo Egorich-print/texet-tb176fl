@@ -36,21 +36,20 @@ use core::arch::global_asm;
 global_asm!(
     ".section .vector_table, \"ax\"",
     ".align 2",
-    "    b   Reset",     /* 0x00 reset */
-    "    b   Vector01",  /* 0x04 undefined instruction */
-    "    b   Vector02",  /* 0x08 supervisor call */
-    "    b   Vector03",  /* 0x0C prefetch abort */
-    "    b   Vector04",  /* 0x10 data abort */
-    "    b   Vector05",  /* 0x14 reserved */
-    "    b   Vector06",  /* 0x18 IRQ */
-    "    b   Vector07",  /* 0x1C FIQ */
-    "    b   Vector08",  /* 0x20 reserved */
-    "    b   Vector09",  /* 0x24 reserved */
-    "    b   Vector10",  /* 0x28 reserved */
-    "    b   Vector11",  /* 0x2C reserved */
-    "    b   Vector12",  /* 0x30 reserved */
-    "    b   Vector13",  /* 0x34 reserved */
-    "    b   Vector14",  /* 0x38 reserved */
-    "    b   Vector15",  /* 0x3C reserved */
+    "    b   Reset",    /* 0x00 reset */
+    "    b   Vector01", /* 0x04 undefined instruction */
+    "    b   Vector02", /* 0x08 supervisor call */
+    "    b   Vector03", /* 0x0C prefetch abort */
+    "    b   Vector04", /* 0x10 data abort */
+    "    b   Vector05", /* 0x14 reserved */
+    "    b   Vector06", /* 0x18 IRQ */
+    "    b   Vector07", /* 0x1C FIQ */
+    "    b   Vector08", /* 0x20 reserved */
+    "    b   Vector09", /* 0x24 reserved */
+    "    b   Vector10", /* 0x28 reserved */
+    "    b   Vector11", /* 0x2C reserved */
+    "    b   Vector12", /* 0x30 reserved */
+    "    b   Vector13", /* 0x34 reserved */
+    "    b   Vector14", /* 0x38 reserved */
+    "    b   Vector15", /* 0x3C reserved */
 );
-
