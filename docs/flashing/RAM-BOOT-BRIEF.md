@@ -404,24 +404,50 @@ Two traps, both paid for on the device:
 
 The RAM boot of §9 is dead: the exec verb is a stub and the loader's own entry
 into a kernel sits behind the flash path. The flash path is not dead — it is
-the board's normal way to start. It reads the kernel out of the NAND partition
-`kernel` (8 MiB at byte `0x800000`) into `0x60408000` and jumps. **Putting
-our own kernel where the factory kernel sits is therefore the route that
-actually boots on this hardware** — at the price of a flash write, which the
-project's rules forbid by default and which only the owner may authorise.
+the board's normal way to start, and the live boot log shows it working:
+`837315 Starting kernel...@0x60408000`.
+
+What it reads, from the loader's own code (`E-230`): partitions are resolved
+**by name** out of the parameter block's `mtdparts=` line, and the loader tries
+**`boot` first**, **`recovery`** second, and then always `kernel`. On this
+device the `boot` partition holds an **Android boot image** — `"ANDROID!"`
+header, `kernel_addr = 0x60408000`, `ramdisk_addr = 0x62000000`,
+`tags_addr = 0x60088000`, `page_size = 0x4000`, the **raw ARM kernel** at
+offset `0x4000` and the **gzip→cpio ramdisk** at `0x51c000` — while the
+partition named `kernel` holds **no image this loader can use** (its first
+word matches none of the accepted magics).
+
+**⇒ the route is concrete:** put an `"ANDROID!"` container carrying *our*
+kernel at `kernel_addr = 0x60408000` into the **`boot`** partition, and the
+board boots our firmware through the loader's own flash path. Our image is
+already linked for that address and already carries its vector table
+(`firmware/kernel/linker/board.ld`).
+
+**And the container is validated.** The loader computes a **SHA-1 over the
+image's own bytes** — kernel bytes, ramdisk bytes and eleven header words —
+and compares it with the `id` field at header offset `0x240`; a mismatch
+aborts the boot with `SHA ERROR!` (`E-230`). Recomputing that digest over the
+factory dump reproduces the stored value byte for byte, so the recipe is known
+exactly and `scripts/make-boot-image.py` writes it into the container it
+builds.
 
 What that route still needs before it can be executed:
 
-1. the **byte-exact container format** the loader expects in that partition
-   (`research/boot/flash-path/IMAGE-CONTAINER-FORMAT.md` in progress) — the
-   factory kernel's own header, its checksums, and whether the flashing tool
-   writes the container verbatim;
-2. the **handover contract** of the flash path — the `r0`/`r1`/`r2` values and
-   the ATAG list the loader builds before the jump
-   (`research/boot/flash-path/HANDOVER-IN-FLASH-PATH.md` in progress);
-3. a **full backup of the partition with a SHA-256 manifest**, taken before
+1. the **ramdisk's fate** — `ramdisk_size = 0` is accepted, but the loader
+   still writes one sector to `ramdisk_addr`, so `0x62000000..0x627fffff` is
+   not free unless the address is moved and the command line's `initrd=` is
+   dropped (`E-231`);
+2. a **full backup of the partition with a SHA-256 manifest**, taken before
    anything is written, and a restore path that has been rehearsed —
-   `docs/flashing/RECOVERY-PLAN.md`.
+   `docs/flashing/RECOVERY-PLAN.md`. `scripts/nand-partition-backup.py` takes
+   the backup; `scripts/make-boot-image.py` builds the image.
+
+The **handover contract** is settled: `r0 = 0`, `r1 = 2929` (the parameter
+block's `MACHINE:`), `r2 = 0x60000800` (its `ATAG:` field, used verbatim),
+jump target `0x60408000` (its `KERNEL_IMG:`), and the ATAG list is
+`ATAG_CORE` + `ATAG_CMDLINE` + `ATAG_END` — **never** `ATAG_MEM`
+(`E-227`, `E-231`). The kernel now takes the ATAG address from `r2` whenever
+the handover makes it readable.
 
 The RAM boot is worth keeping as a *diagnostic*, not as a *route*: it proves
 the image reaches RAM and reads back byte-for-byte, which is exactly the check

@@ -165,13 +165,49 @@ field is never parsed by the loader; it is only meaningful to the **kernel**
 
 ## §3 Source of the ramdisk
 
-### 3.1 It is inside the `kernel` partition, in a Rockchip "ANDROID!" boot-image container
+### 3.1 It is inside the `boot` partition, in a Rockchip "ANDROID!" boot-image container
 
 The loader reads the container from the **start of the selected partition**
 (`Q` = the partition's flash sector, passed down
 `fcn.000186dc:0x18724` → `fcn.0001816c:0x18194` → `fcn.00001450` with
-`r0 = Q`, `r1 = 0x6037bf5c`, `r2 = 4` sectors). The tag at `S[0]` selects the
-container flavour:
+`r0 = Q`, `r1 = 0x6037bf5c`, `r2 = 4` sectors).
+
+**Which partition?** `fcn.000187e0` (`0x187e0`) chooses between the
+partitions the parameter block calls **`boot`**, **`recovery`** and
+**`kernel`**:
+
+```
+0x18810  ldr   r0, [r7]          ; r7 = 0x6009a814 (a "tried boot" flag)
+0x18818  beq   0x188b4           ; flag == 0 (the normal case) → "boot"
+
+0x188b4  ldr   r2, [r4, 0x24]
+0x188bc  ldr   r1, [r5, 0x3ec]   ; index of the "boot" partition
+0x188c4  bl    fcn.000186dc      ; read the container from "boot"
+0x188cc  beq   0x188ec          ; on failure → fall through to "kernel"
+
+0x1889c  ldr   r1, [r5, 0x3f0]   ; index of the "recovery" partition
+0x188a4  bl    fcn.000186dc      ; (tried when the flag is set)
+
+0x188ec  ldr   r2, [r4, 0x10]
+0x188f4  ldr   r1, [r5, 0x3e8]   ; index of the "kernel" partition
+0x188fc  bl    fcn.000186dc      ; last resort
+```
+
+So in the normal case the container is read from **`boot`**, and `kernel` is
+the last fallback. (The `boot` attempt, on failure, sets the flag at
+`0x6009a814` and re-enters the `recovery` path — `0x188d0`–`0x188e8`.)
+
+The indices come from the parameter block's partition table: `fcn.00015bac`
+(`0x15bac`) looks each name up with `fcn.00015a94` (`0x15a94`, `strcmp` over a
+44-byte-stride table) and stores them at `PB+0x3e4`…`PB+0x3fc`
+(`misc`, `kernel`, `boot`, `recovery`, `system`, `backup`, `snapshot`).
+
+That matches the project's own live dumps (`E-228`): the **`boot`** partition
+(16 MiB) begins with `"ANDROID!"`, while the **`kernel`** partition (8 MiB)
+holds no image at all. ⇒ **the container we must replace lives in the `boot`
+partition.**
+
+The tag at `S[0]` selects the container flavour:
 
 ```
 0x181ac  cmp   r0, r1        ; 0x183e4 = 0x4c4e524b "KRNL"
@@ -181,7 +217,7 @@ container flavour:
 0x181c8  bne   0x182ec       ; → "E:Invaid tag(0x%08X)!"
 ```
 
-The vendor `kernel` partition starts with **`ANDROID!`** — the standard
+The vendor `boot` partition starts with **`ANDROID!`** — the standard
 AOSP-style boot-image header, in Rockchip's 16 KiB variant. Its layout, read
 from `research/factory-firmware/original/teXet_TB-176FL_firmware_v1.0.img`
 at file offset `0x63E40`:
@@ -193,22 +229,29 @@ at file offset `0x63E40`:
 | `0x0c` | 4 | `0x60408000` | kernel load address (= `KERNEL_IMG`) |
 | `0x10` | 4 | `0x000A35C0` | ramdisk size (669 120 B) |
 | `0x14` | 4 | `0x62000000` | ramdisk load address |
-| `0x18` | 4 | `0` | page size |
-| `0x1c` | 4 | `0x60F00000` | **UNKNOWN** |
-| `0x20` | 4 | `0x60088000` | **UNKNOWN** |
-| `0x24` | 4 | `0x00004000` | **UNKNOWN** (kernel partition start sector) |
-| `0x28` | 8 | `0` | — |
+| `0x18` | 4 | `0` | `second_size` (`E-228`) |
+| `0x1c` | 4 | `0x60F00000` | `second_addr` (`E-228`) |
+| `0x20` | 4 | `0x60088000` | `tags_addr` (`E-228`) |
+| `0x24` | 4 | `0x00004000` | `page_size` = 16 KiB (`E-228`) |
+| `0x28` | 4 | `0` | `dt_size` |
+| `0x2c` | 4 | `0` | `unused` |
 | `0x30` | 16 | all zero | name |
 | `0x40` | 512 | empty | cmdline (**not used** — see §4) |
-| `0x240` | 20 | `1c58b3d5…8a68` | SHA-1 signature (§3.3) |
+| `0x240` | 20 | `1c58b3d5…8a68` | **SHA-1 signature** (§3.3) — the first 20 bytes of `E-228`'s 32-byte `id` field; the remaining 12 bytes are zero |
 
 Container layout (all offsets confirmed against the vendor image):
 
 ```
 file 0x63E40 +0x0000  16 KiB  boot-image header ("ANDROID!")
-              +0x4000         zImage kernel, 0x517828 bytes
-              +0x51C000       ramdisk, 0xA35C0 bytes
+              +0x4000         kernel, 0x517828 bytes — **raw ARM code**, no
+                              zImage/uImage/gzip wrapper (no 0x016f2818 magic
+                              at +0x20; verified here and by `E-228`)
+              +0x51C000       ramdisk, 0xA35C0 bytes — gzip
 ```
+
+(The loader hard-codes the 16 KiB page: the kernel is always taken from
+`Q + 0x20` sectors — `0x17e4c` — whatever the header's `page_size` field
+says.)
 
 The loader's arithmetic reproduces this exactly: the kernel is read from
 `Q + 0x20` sectors (16 KiB) and the ramdisk from
@@ -222,8 +265,8 @@ stream. The factory kernel confirms the interpretation: it prints
 (`research/boot/live/factory-boot-20261109.txt`).
 
 **It is not a separate NAND partition** (there is no `initrd`/`ramdisk`
-partition in `mtdparts`), and **it is not inside the zImage** — it is a
-sibling of the kernel inside the `kernel` partition's boot-image container.
+partition in `mtdparts`), and **it is not inside the kernel image** — it is a
+sibling of the kernel inside the `boot` partition's boot-image container.
 
 ### 3.3 The loader **does** verify the ramdisk — as part of the image SHA-1
 
@@ -413,7 +456,7 @@ legal DRAM address for the ramdisk slot, even if we want no ramdisk.
 | `0x6009A430..0x6009ABxx` | ~2 KiB | FlashBoot's own USB state / command buffer / bulk staging — still live at hand-over | `VERIFIED` (`research/boot/EXEC-SDRAM-HANDOVER.md:96-98`) |
 | `0x6035B960`, `0x6035B980`, `0x6035BA60` | — | FlashBoot globals (`PWR_HLD`, `COMBINATION_KEY`, …) | `VERIFIED` (literal pool) |
 | `0x6037BF5C..0x6037C75B` | 2 KiB | FlashBoot's boot-image header buffer (`S`) | `VERIFIED` (`0x183e0` literal pool) |
-| `0x60408000..` | — | **the kernel image** — zImage loaded here by the loader; also the jump target (`KERNEL_IMG`) | `VERIFIED` (`0x17e54`, `0x18918`) |
+| `0x60408000..` | — | **the kernel image** — raw ARM code loaded here by the loader; also the jump target (`KERNEL_IMG`) | `VERIFIED` (`0x17e54`, `0x18918`) |
 | `0x608E2000..0x611F7643` | — | the *factory* kernel's `.data`/`.bss` (live `/proc/iomem`) | `VERIFIED` (`research/boot/BOARD-RAM-EXTENT.md` §2c) |
 | `0x60E00000..0x60FFFFFF` | 2 MiB | **forbidden to the loader** for kernel and ramdisk addresses | `VERIFIED` (`0x17d74`–`0x17d88`) — *purpose* **UNKNOWN** |
 | `0x62000000..0x627FFFF` | 896 KiB used of 8 MiB | **the ramdisk** — gzip cpio initramfs, copied by the loader | `VERIFIED` (header `S[0x10]`, `0x17e7c`; `0x0E0000` on the board) |
@@ -479,17 +522,21 @@ legal DRAM address for the ramdisk slot, even if we want no ramdisk.
    says 16. **UNKNOWN** (immaterial — the empirical value is confirmed by the
    board).
 3. **Semantics of boot-image header fields `0x1c` (`0x60F00000`), `0x20`
-   (`0x60088000`), `0x24` (`0x00004000`)**. They are hashed into the signature
-   but not used by the loader's copy logic, and `0x1c` is explicitly *skipped*
-   by the hash. **UNKNOWN.**
-4. **Which of the two "ANDROID!" containers in the vendor image is the
-   `kernel` partition and which is `recovery`.** Both hold the same kernel
-   (`kernel_size 0x517828`, `kernel_addr 0x60408000`); they differ only in
-   `ramdisk_size` (`0xA35C0` vs `0x5132F2`) and the signature. The RKFW
-   container's own layout does not map 1:1 onto the NAND `mtdparts`. The
-   container analysed in detail here is the one with `ramdisk_size = 0xA35C0`.
-   **UNKNOWN** — and note that the *live* device's `kernel` partition has not
-   been read, so its `ramdisk_size` may differ from the vendor image's. The
+   (`0x60088000`), `0x24` (`0x00004000`)** — *resolved by `E-228`*: they are
+   `second_addr`, `tags_addr` and `page_size` (16 KiB). They are hashed into
+   the signature but not used by the loader's copy logic, and `0x1c` is
+   explicitly *skipped* by the hash. The **meaning** of `second_addr` and
+   `tags_addr` is still **UNKNOWN**.
+4. **The vendor image holds two "ANDROID!" containers** (file offsets
+   `0x63E40` and `0x623E40`) with the same kernel but different ramdisks
+   (`ramdisk_size 0xA35C0` vs `0x5132F2`). Per `E-228` the live device's
+   `boot` and `recovery` partitions both start with this header; which of the
+   two vendor-image copies is which is **UNKNOWN** (the RKFW container's layout
+   does not map 1:1 onto the NAND `mtdparts`). The one analysed in detail
+   here is the one with `ramdisk_size = 0xA35C0`, which is the value `E-228`
+   reports for the live `boot` partition.
+   *Note:* the live device's `boot` partition has not been re-read in this
+   pass, so its `ramdisk_size` may differ from the vendor image's. The
    mechanism is identical either way.
 5. **The old "KRNL" container flavour** (`0x18348`–`0x183d0`, 2040-byte
    header, payload at `Q+4` sectors, no separate ramdisk copy) is not
@@ -523,3 +570,19 @@ For `research/EVIDENCE-INDEX.md` (the index currently runs to `E-229`).
 | `E-235` | The loader refuses to boot unless **both** the kernel and the ramdisk load address are in `0x60000000..0xA0000000` **and** outside `0x60E00000..0x60FFFFFF`; otherwise it prints `kernel=%x,ramdisk=%x` and returns −1 (`Load failed!`). A `ramdisk_addr` of 0 is therefore fatal. | `VERIFIED` | `0x17d60`–`0x17db4`, `0x18264`/`0x17e28`, `0x18928` |
 | `E-236` | The loader rewrites the cmdline's initrd size to `0x0E0000` (896 KiB) on the live board, against the parameter block's `0x800000`; the kernel reports `Freeing initrd memory: 896K`. | `VERIFIED` | `research/boot/live/factory-boot-20261109.txt:38` and the `Freeing initrd memory` line; `research/factory-firmware/extracted/parameter.txt:15` |
 | `E-237` | The factory kernel is a Rockchip-patched Linux 2.6.32.27 that parses `initrd=addr,size` out of `/proc/cmdline` itself, unpacks the gzip cpio and frees the region. A stock kernel would ignore the parameter. | `VERIFIED` (mechanism) / `INFERRED` (that the patch is Rockchip's) | live boot log (`Unpacking initramfs....`, `Freeing initrd memory: 896K`) |
+
+### Cross-references (no new IDs needed)
+
+* **`E-228`** already establishes the container's field layout, that the
+  container lives in the **`boot`** partition, that the kernel payload is raw
+  ARM code and the ramdisk is gzip → cpio-newc, and that the `kernel`
+  partition holds no image. This pass adds: *which partition the loader
+  selects* (`fcn.000187e0` tries `boot` first, `kernel` second), *the SHA-1
+  at header offset `0x240`* (the first 20 bytes of `E-228`'s 32-byte `id`
+  field) and its exact coverage.
+* **`E-224`** already read the ATAG writer at `0x178bc`–`0x179d4`; this pass
+  confirms independently that the list holds **only** `ATAG_CORE` and
+  `ATAG_CMDLINE`, and adds the pre-jump cache/MMU sequence
+  (`0x1a758`/`0x1a8b4`/`0x1a840`).
+* **`E-225`** (the live boot log) supplies the kernel-visible command line
+  and the `Freeing initrd memory: 896K` line that pin the patched size.

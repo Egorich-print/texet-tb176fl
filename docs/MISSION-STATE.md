@@ -1587,26 +1587,48 @@ and the dumps answer the question the RAM boot could not:
 | partition | content |
 |---|---|
 | `boot` (16 MiB) | **an Android boot image**: `"ANDROID!"` header, `kernel_size=0x517828`, **`kernel_addr=0x60408000`**, `ramdisk_size=0xa35c0`, **`ramdisk_addr=0x62000000`**, `tags_addr=0x60088000`, `page_size=0x4000`; the **raw ARM kernel** sits at offset `0x4000`, the **gzip→cpio ramdisk** at `0x51c000` |
-| `recovery` (16 MiB) | the same `"ANDROID!"` header |
+| `recovery` (16 MiB) | the same `"ANDROID!"` header, a different ramdisk |
 | `kernel` (8 MiB) | **no image at all** — four 8 KiB blocks with data (at `0x0`, `0x200000`, `0x400000`, `0x600000`), each the same table of u32 `0,1,2,…,2047`; the rest is `0xFF` |
 
+**And the loader's own code says which one it reads** (`E-230`): partitions are
+resolved **by name** out of the parameter block's `mtdparts=` line, and the
+loader tries **`boot` first**, **`recovery`** second, and then always
+`kernel` — which on this device fails, because the `kernel` partition's first
+word matches none of the accepted magics (`"KRNL"`, `"ANDROID!"`, `"2908"`,
+`"2906"`). The factory update package agrees: its entry table has **no
+`kernel` entry** at all, and the factory `boot.img` is **byte-identical** to
+the device's `boot` partition — the flashing tool writes the container
+**verbatim** (`E-232`).
+
 **⇒ the route is concrete:** put an `"ANDROID!"` container carrying *our*
-kernel at `kernel_addr = 0x60408000` into the partition the loader reads, and
-the board boots our firmware through the loader's own flash path. Our image
-is already linked for that address and already carries its vector table
+kernel at `kernel_addr = 0x60408000` into the **`boot`** partition, and the
+board boots our firmware through the loader's own flash path. Our image is
+already linked for that address and already carries its vector table
 (`firmware/kernel/linker/board.ld`).
 
-**What still has to be settled before a single byte is written** — the loader's
-own code decides it, and two agents are on it:
-* **which partition the loader opens** (`boot`, `recovery` or the `kernel`
-  partition's index table) and in what order;
-* **what it validates** — sizes against the partition, a checksum, a page
-  alignment rule — and what it does with `second_addr` and `tags_addr`;
-* **the handover** (`r0`/`r1`/`r2`) the flash path delivers, and the ATAG
-  list it builds.
+**And the container is validated.** The loader computes a **SHA-1 over the
+image's own bytes** — kernel bytes, ramdisk bytes and eleven header words —
+and compares it with the `id` field at header offset `0x240`; a mismatch
+refuses the boot (`SHA ERROR!` / `E:CRC failed!`) (`E-230`, `E-232`). The
+recipe was reproduced byte-for-byte against the factory image by two
+independent implementations, and `scripts/make-boot-image.py` writes it into
+the container it builds.
 
-The procedure — backup, write, verify, restore — is written down in
+**What still has to be settled before a single byte is written** — the
+loader's own code decides it:
+* **the ramdisk's fate** — `ramdisk_size = 0` is accepted, but the loader
+  still writes one sector to `ramdisk_addr`, so `0x62000000..0x627fffff` is
+  not free unless the address is moved (it must stay in
+  `[0x60000000,0x60e00000) ∪ [0x61000000,0xa0000000)`) and the command line's
+  `initrd=` is dropped (`E-231`);
+* the **handover** (`r0`/`r1`/`r2`) and the ATAG list the flash path builds —
+  **settled**: `r0 = 0`, `r1 = 2929`, `r2 = 0x60000800`, and the list is
+  `ATAG_CORE` + `ATAG_CMDLINE` + `ATAG_END`, **never** `ATAG_MEM`
+  (`E-227`, `E-231`).
+
+The procedure — backup, build, write, verify, restore — is written down in
 `docs/flashing/RECOVERY-PLAN.md`; `scripts/nand-partition-backup.py` takes the
-backup. **A flash write is a destructive operation and needs the owner's
-explicit approval; the project's rules forbid it by default.**
+backup and `scripts/make-boot-image.py` builds the image. **A flash write is
+a destructive operation and needs the owner's explicit approval; the
+project's rules forbid it by default.**
 

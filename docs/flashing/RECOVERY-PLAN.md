@@ -61,14 +61,19 @@ Mac's USB — well inside the budget.
 
 ---
 
-## Replacing the kernel partition — backup, write, verify, restore (2026-11-09)
+## Replacing the bootable image — backup, write, verify, restore (2026-11-09)
 
-This is the procedure for the route the evidence points at: the loader's
-flash-boot path reads the kernel out of the NAND partition `kernel` (8 MiB at
-byte `0x800000`) into `KERNEL_IMG = 0x60408000` and jumps there
-(`E-225`, `docs/flashing/RAM-BOOT-BRIEF.md` §10). **Every step below needs
-the owner's explicit approval — `w` is on the project's always-forbidden list
-(`AGENTS.md`) and only the owner may lift it.**
+This is the procedure for the route the evidence points at. The loader's
+flash-boot path resolves partitions **by name** out of the parameter block's
+`mtdparts=` line and tries **`boot` first**, **`recovery`** second, and then
+always `kernel` (`E-230`). On this device `boot` holds an `"ANDROID!"` boot
+container whose header says where everything goes, the loader **verifies the
+container with a SHA-1 over its own bytes**, and it jumps to
+`kernel_addr = 0x60408000` — the same address the RAM boot used. The partition
+named `kernel` holds **no image this loader can use** (its first word matches
+none of the accepted magics), so it is **not** the target. **Every step below
+needs the owner's explicit approval — `w` is on the project's always-forbidden
+list (`AGENTS.md`) and only the owner may lift it.**
 
 ### The tool's units, first
 
@@ -88,65 +93,94 @@ argument. `w` takes its payload on **stdin**, in 16 KiB blocks.
 ### 1. Backup (read-only, mandatory, before anything else)
 
 ```sh
-rkflashtool r kernel > kernel-part.bin          # partition-name form
-# or, equivalently: rkflashtool r 16384 16384     # sector form
-shasum -a 256 kernel-part.bin
+scripts/nand-partition-backup.py --partition boot     # the target
+scripts/nand-partition-backup.py --partition recovery  # the fallback image
+scripts/nand-partition-backup.py --partition kernel
 ```
+
+The script reads through `rkflashtool`, refuses a read that looks like the
+byte-offset trap, and writes the dump **plus a SHA-256 manifest**.
 
 * **Never kill a loader read.** An interrupted read wedges the loader's USB
   stack (`E-206`); the only recovery is a power cycle. Give the read a
   timeout far larger than it needs.
 * The backup, its SHA-256 and the manifest go into `~/backups/<date>-<slug>/`
   before the write — the same order as every other change in this project.
-* **Verify the read**: the partition must not be a repetition of one block.
-  If the first 16 KiB repeats at the second, the offset was given in bytes
-  instead of sectors (`E-226`).
 
-### 2. Write (destructive, owner-approved)
+### 2. Build the image (on the host)
 
 ```sh
-rkflashtool w kernel < our-kernel-image.bin
+python3 scripts/ram-boot-image.py \
+    firmware/kernel/target/armv7a-none-eabihf/release/tb176fl-kernel \
+    --out /tmp/ram-boot/tb176fl-kernel.bin
+python3 scripts/make-boot-image.py \
+    --kernel /tmp/ram-boot/tb176fl-kernel.bin \
+    --out /tmp/ram-boot/our-boot.bin
+python3 scripts/make-boot-image.py --verify /tmp/ram-boot/our-boot.bin
 ```
 
-* The payload must be in the **container format the loader expects** — the
-  device's own `boot` partition holds an `"ANDROID!"` container whose header
-  names `kernel_addr = 0x60408000`, `ramdisk_addr = 0x62000000`,
-  `tags_addr = 0x60088000` and `page_size = 0x4000`, with the **raw ARM
-  kernel** at offset `0x4000` and the gzip/cpio ramdisk at `0x51c000`
-  (`E-228`). `scripts/make-boot-image.py` builds such a container from this
-  project's flat board image and can print any container's header
-  (`--verify`); it only writes a file on the host.
+The container is the one the loader understands: `"ANDROID!"` at 0,
+`kernel_size`/`kernel_addr = 0x60408000`, `ramdisk_addr = 0x62000000`,
+`tags_addr = 0x60088000`, `page_size = 0x4000`, the **raw ARM kernel** at
+offset `0x4000` and the ramdisk after the kernel's *pages* (`E-228`,
+`E-230`). **The SHA-1 in `id[0..20]` is not decoration** — the loader
+computes it over the kernel bytes, the ramdisk bytes and eleven header words,
+compares it with the stored value and refuses the image with `SHA ERROR!` on a
+mismatch (`E-230`). `scripts/make-boot-image.py` computes it, and the
+round-trip check — rebuilding the factory container from its own payload and
+getting the factory's digest back byte for byte — is the proof that the recipe
+is right.
+
+Two things to decide before building:
+
+* **the ramdisk.** `ramdisk_size = 0` is accepted, but the loader still writes
+  one 512-byte sector to `ramdisk_addr` (`E-231`). Keeping the factory
+  ramdisk is the safe choice; dropping it frees `0x62000000..0x627fffff`, but
+  then the command line's `initrd=` should go too and the SHA-1 must be
+  recomputed.
+* **`ramdisk_addr`** must lie in `0x60000000..0xa0000000` and outside
+  `0x60e00000..0x60ffffff`, or the loader prints `Load failed!` (`E-231`).
+
+### 3. Write (destructive, owner-approved)
+
+```sh
+rkflashtool w boot < /tmp/ram-boot/our-boot.bin
+```
+
 * `w` stops at end-of-file, so a short image leaves the tail of the
   partition as it was.
 * The tool **never checks the device's status byte** (`E-226`): "… Done!"
   means nothing. Success is decided by the read-back, not by the tool.
 
-### 3. Verify (read-back)
+### 4. Verify (read-back)
 
 ```sh
-rkflashtool r kernel > kernel-after.bin
-shasum -a 256 kernel-after.bin          # must equal the written image
+rkflashtool r boot > boot-after.bin
+shasum -a 256 boot-after.bin          # must equal the written image
 ```
 
 Then power-cycle the book and watch the UART: our kernel's first line is
 `TB176FL-HANDOVER r0=… r1=… r2=…` (`firmware/kernel/src/main.rs`), which is
-the handover contract the flash path delivers.
+the handover contract the flash path delivers — `r0 = 0`, `r1 = 2929`,
+`r2 = 0x60000800` (`E-227`).
 
-### 4. Restore, if the book does not come back
+### 5. Restore, if the book does not come back
 
-The loader lives in its own flash area and reads the kernel out of NAND, so
-a bad kernel image does **not** brick the loader: the book still enumerates
-in loader mode, and the backup goes straight back.
+The loader lives in its own flash area and reads the image out of NAND, so a
+bad image does **not** brick the loader: the book still enumerates in loader
+mode, and the backup goes straight back.
 
 ```sh
-rkflashtool w kernel < kernel-part.bin    # the byte-exact backup
+rkflashtool w boot < boot-part.bin      # the byte-exact backup
 ```
 
 Getting the book back into loader mode is the owner's one physical step
 (hold "enter main menu" and plug USB — `research/device/BRING-UP-RUNBOOK.md`
-route A). **If the loader turns out to prefer the `recovery` partition over
-`kernel`, the restore target changes** — which partition the loader reads is
-being established in `research/boot/flash-path/KERNEL-LOAD-FROM-NAND.md`.
+route A). **There is a second line of defence**: the loader falls back to the
+`recovery` partition when `boot` cannot be loaded (`E-230`), and `recovery`
+holds the same kind of image. **If `boot` is restored and the book still does
+not come back, the next thing to try is `recovery`** — which is why the
+procedure backs up both.
 
 **Do not** attempt "Erase IDB", MASKROM reflashing, or any vendor recovery
 flow: those are outside this project (`FLASHING-ROUTES.md`).

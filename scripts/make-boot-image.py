@@ -40,6 +40,7 @@ Exit codes: 0 = done, 2 = usage error, 3 = the input is not what it claims.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import pathlib
 import struct
 import sys
@@ -116,6 +117,20 @@ def build_header(
     return bytes(header)
 
 
+def payload_offsets(kernel_size: int, page_size: int) -> tuple[int, int]:
+    """Where the kernel and the ramdisk sit inside the container.
+
+    The loader starts the payload **one page** into the partition
+    (`part + 0x20` sectors = 16 KiB) and rounds every payload size up to a
+    whole page — the ramdisk starts after the kernel's *pages*, not after
+    the kernel's bytes (E-230). For the factory image: the kernel at
+    `0x4000`, 326 pages, the ramdisk at `0x51c000`.
+    """
+    kernel_at = align_up(HEADER_SIZE, page_size)
+    ramdisk_at = kernel_at + align_up(kernel_size, page_size)
+    return kernel_at, ramdisk_at
+
+
 def extract_ramdisk(container: bytes) -> bytes:
     """The ramdisk payload of an existing container, gzip-compressed as it is."""
     fields = read_container_header(container)
@@ -123,13 +138,55 @@ def extract_ramdisk(container: bytes) -> bytes:
     if size == 0:
         return b""
     page = fields["page_size"]
-    start = align_up(HEADER_SIZE + fields["kernel_size"], page)
+    _, start = payload_offsets(fields["kernel_size"], page)
     end = start + size
     if end > len(container):
         raise ContainerError(
             f"the container is {len(container)} bytes, but its ramdisk ends at {end}"
         )
     return container[start:end]
+
+
+def extract_kernel(container: bytes) -> bytes:
+    """The kernel payload of an existing container — raw code, no wrapper."""
+    fields = read_container_header(container)
+    size = fields["kernel_size"]
+    page = fields["page_size"]
+    start = align_up(HEADER_SIZE, page)
+    if start + size > len(container):
+        raise ContainerError(
+            f"the container is {len(container)} bytes, but its kernel ends at {start + size}"
+        )
+    return container[start : start + size]
+
+
+def loader_digest(header: bytes, kernel: bytes, ramdisk: bytes) -> bytes:
+    """The SHA-1 the loader computes over an image, reproduced bit-exactly.
+
+    The loader hashes the **image bytes**, not the size words the stock
+    Android recipe hashes — and it hashes the header from `dt_size` up to the
+    `id` field, so the digest covers the name and the command line too:
+
+        SHA1( kernel || u32le(kernel_size)
+            || ramdisk || u32le(ramdisk_size)
+            || u32le(second_size) || u32le(tags_addr) || u32le(page_size)
+            || header[0x28..0x240] )
+
+    and compares it with `id[0..20]` at offset 0x240 (E-230). The recipe was
+    verified against the factory image: recomputing it reproduces the stored
+    `id` byte for byte.
+    """
+    fields = read_container_header(header)
+    digest = hashlib.sha1()
+    digest.update(kernel)
+    digest.update(struct.pack("<I", fields["kernel_size"]))
+    digest.update(ramdisk)
+    digest.update(struct.pack("<I", fields["ramdisk_size"]))
+    digest.update(struct.pack("<I", fields["second_size"]))
+    digest.update(struct.pack("<I", fields["tags_addr"]))
+    digest.update(struct.pack("<I", fields["page_size"]))
+    digest.update(header[0x28:0x240])
+    return digest.digest()
 
 
 def main() -> int:
@@ -171,9 +228,21 @@ def main() -> int:
         print(f"  name          = {fields['name']!r}")
         print(f"  cmdline       = {fields['cmdline']!r}")
         page = fields["page_size"]
-        kernel_at = align_up(HEADER_SIZE, page)
+        kernel_at, ramdisk_at = payload_offsets(fields["kernel_size"], page)
         print(f"  kernel at     = {kernel_at:#x}")
-        print(f"  ramdisk at    = {align_up(kernel_at + fields['kernel_size'], page):#x}")
+        print(f"  ramdisk at    = {ramdisk_at:#x}")
+        # The loader's own check: a SHA-1 over the image, compared with id.
+        try:
+            kernel = extract_kernel(data)
+            ramdisk = extract_ramdisk(data)
+            recomputed = loader_digest(data[:HEADER_SIZE + 512 + 32 + 1024], kernel, ramdisk)
+        except ContainerError as error:
+            print(f"  id            = cannot check ({error})")
+            return 0
+        stored = data[0x240:0x254]
+        print(f"  id[0:20]      = {stored.hex()}")
+        print(f"  recomputed    = {recomputed.hex()}")
+        print(f"  id matches    = {recomputed == stored}")
         return 0
 
     if not args.kernel or not args.out:
@@ -192,11 +261,19 @@ def main() -> int:
             print(f"make-boot-image: error: {error}", file=sys.stderr)
             return 3
 
-    header = build_header(len(kernel), len(ramdisk), PAGE_SIZE, args.name, args.cmdline)
+    header = bytearray(
+        build_header(len(kernel), len(ramdisk), PAGE_SIZE, args.name, args.cmdline)
+    )
+    # The loader compares a SHA-1 over the image with the id field; a
+    # container whose id does not match is not the image it says it is.
+    digest = loader_digest(bytes(header), kernel, ramdisk)
+    header[0x240:0x254] = digest
+
     image = bytearray(header)
-    image += b"\x00" * (align_up(len(image), PAGE_SIZE) - len(image))
+    kernel_at, ramdisk_at = payload_offsets(len(kernel), PAGE_SIZE)
+    image += b"\x00" * (kernel_at - len(image))
     image += kernel
-    image += b"\x00" * (align_up(len(image), PAGE_SIZE) - len(image))
+    image += b"\x00" * (ramdisk_at - len(image))
     image += ramdisk
     image += b"\x00" * (align_up(len(image), PAGE_SIZE) - len(image))
 
