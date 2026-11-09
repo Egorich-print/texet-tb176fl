@@ -79,9 +79,11 @@ impl Default for GhostingModel {
 /// The vendor waveform carries the phase count in every record, so the count
 /// is a fact about the panel - and it depends on the temperature. **Mind the
 /// family**: the compositor's full refresh (`EPD_FULL_GC16`, mode 2) reads the
-/// default waveform table (22 phases at 3 °C, 10 at 22 °C) while its partial
-/// refresh (`EPD_PART_GC16`, mode 7) reads the `0xD1` table (119 phases at
-/// 3 °C, 54 at 22 °C) - so a *bigger* phase count does **not** mean a
+/// default waveform table (20 phases at 3 °C, 10 at 22 °C; 22 is the count of
+/// the coldest band, 0…2 °C) while its partial
+/// refresh (`EPD_PART_GC16`, mode 7) reads the `0xD1` table (85 phases at
+/// 3 °C, 54 at 22 °C; 119 is its coldest band's count) - so a *bigger* phase
+/// count does **not** mean a
 /// cleaner update across families, and the residual model below must not be
 /// compared across them (see `docs/KNOWN-LIMITATIONS.md`, `E-193`).
 /// Feeding these into the panel state replaces the structural estimate
@@ -281,9 +283,10 @@ mod tests {
     }
 
     /// The ghosting model now runs on the panel's **real** phase counts: a
-    /// full refresh drives the glass through ~119 phases (not the 16 the
-    /// structural estimate assumed), so the residue it leaves is far smaller
-    /// than the guess predicted — and it changes with the panel temperature.
+    /// measured vendor count (119 phases — the `0xD1` family's coldest band)
+    /// instead of the 16 the structural estimate assumed, so the residue it
+    /// leaves is far smaller than the guess predicted — and it changes with the
+    /// panel temperature.
     #[test]
     fn the_real_phase_counts_change_the_residue() {
         let dims = Dimensions::new(10, 10);

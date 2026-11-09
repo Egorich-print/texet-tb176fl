@@ -85,12 +85,23 @@ def zip_decode(stream, out_len, table, root=ROOT):
     out_len: number of output bytes (r2; counted down per emitted byte)
     Returns the decompressed bytes.  Raises ValueError if the stream is
     exhausted first (the kernel would keep reading past the buffer instead).
+
+    The count is tested at the LOOP HEAD, where the kernel tests it
+    (`cmp r2, #0` @0xC05A1BF0), i.e. BEFORE the next symbol is decoded — not
+    after a byte has been appended.  The difference matters for a record that
+    declares zero phases: the driver asks for `(0 + 3) / 4 = 0` bytes there,
+    and the kernel emits nothing and stops.  Testing only after the append
+    made such a record an error instead of the empty table it is.
     """
     out = bytearray()
+    if out_len == 0:                  # cmp r2, #0 at the loop head
+        return bytes(out)
     node = root                       # movw ip, #0x1fe
     bitpos = 0                        # r5 = bit counter within current byte
     for byte in stream:               # r4 = ldrb [r1]; ldrbeq r4, [r1, #1]!
         while bitpos < 8:
+            if len(out) == out_len:               # cmp r2, #0 at loop head
+                return bytes(out)
             bit = (byte >> (7 - bitpos)) & 0xFF & 1   # tst r4, #0x80; lsl r4, r4, #1
             bitpos += 1
             # loop head @0xC05A1BF0: ip <<= 1; r7 = ip+1 -> word2/word3 pair

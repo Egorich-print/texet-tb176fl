@@ -1196,9 +1196,13 @@ stream *fails* it, the de-interleaved stream passes it.
 * **`Mode3` is empty on this board** — its 14 records are a zeroed region, every
   band declaring **0 phases**. The mode that reads it (`EPD_PART_GLD16`,
   mode 10) has **no waveform here**; the compositor must not select it.
-* The container decodes with the project's own codec: 69 of 70 records decode,
-  the weight table de-obfuscates to a sum of 76 743 (the OEM reference's is
-  138 096).
+* The container decodes with the project's own codec: **all 70 records decode**
+  (5 mode paths × 14 temperature bands) — 56 carry a waveform, and the 14
+  `Mode3` records declare zero phases, so the driver asks for zero bytes there
+  and they decode to an empty table. The weight table de-obfuscates to a sum
+  of 76 743 (the OEM reference's is 138 096).
+  ⚠️ **Corrected 2026-11-09 (E-214):** this line used to say *"69 of 70 records
+  decode"* — a number that reproduced with neither codec. See `E-214`.
 
 **A correction that touched three earlier rows.** The loader prints the word
 with `%x`, so `wav = 9714` is the **hex** `0x9714` = **38 676 bytes**, not the

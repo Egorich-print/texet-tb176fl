@@ -91,10 +91,14 @@ themselves** when the artefact is absent and run when it is present.
 * The **layout proof**: the *raw* 528-byte-stride page stream **fails** that
   CRC, while the stream with each page's 16-byte spare area stripped
   **passes** it — so the payload lives in the pages' 512-byte data areas.
-* **69 of the 70 records decode** with the recovered codec
+* **All 70 records decode** with the recovered codec
   (`tools/kernel-recover/decode_waveform.py`): 5 mode paths × 14 temperature
-  bands, boundaries 3, 6, 9, …, 43 °C. The de-obfuscated weight table sums to
-  **76 743** (the OEM packet's is 138 096).
+  bands, boundaries 3, 6, 9, …, 43 °C. 56 of them carry a waveform; the 14
+  `Mode3` records declare **zero phases**, so the driver asks for zero bytes
+  there and they decode to an empty table. The de-obfuscated weight table sums
+  to **76 743** (the OEM packet's is 138 096).
+  ⚠️ **Corrected 2026-11-09 (E-214):** this line used to say *"69 of the 70
+  records decode"*, which reproduced with neither codec.
 * **The `Mode3` path is empty on this board** — its 14 records are a zeroed
   region and every band declares 0 phases, so the mode that reads it
   (`EPD_PART_GLD16`, mode 10) has no waveform here.

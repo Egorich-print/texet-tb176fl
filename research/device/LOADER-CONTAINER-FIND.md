@@ -164,11 +164,14 @@ V220 **C200** family — the 800×600 "Pearl" panel this reader carries, not the
 1024×758 `ED060XC5` of the OEM reference (`E-204`).
 
 **The container decodes with this project's own codec**
-(`tools/kernel-recover/decode_waveform.py`): 69 of the 70 records decode, the
+(`tools/kernel-recover/decode_waveform.py`): **all 70 records decode**, the
 weight table de-obfuscates to a sum of 76 743 — and **the `Mode3` path is
 empty**: its 14 records are a zeroed region, every band declaring **0 phases**.
-The mode that reads it (`EPD_PART_GLD16`, mode 10) therefore has **no waveform
-on this board**.
+The driver asks for zero bytes at such a record, so it decodes to an empty
+table; the mode that reads it (`EPD_PART_GLD16`, mode 10) therefore has **no
+waveform on this board**.
+⚠️ **Corrected 2026-11-09 (E-214):** this line used to say *"69 of the 70
+records decode"*, which reproduced with neither codec.
 
 The phase counts that `crates/platform-rk29/src/waveform.rs` carries as
 `VENDOR_PHASE_COUNTS` are now **this panel's** numbers, not the OEM

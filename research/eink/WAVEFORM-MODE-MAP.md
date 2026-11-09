@@ -434,7 +434,7 @@ Mode3 mode10 0C: phases=0  req=0  ok=true | payload=4B    -> full=6B    | parsed
 
 ## 6. What is still open — and two corrections
 
-### 6.1 ⚠️ Correction: **56 of 70** records decode, not 69
+### 6.1 ⚠️ Correction: the "69 of 70" figure does not reproduce — and the decoder was the reason (resolved in §6.1a)
 
 `E-209`, `research/eink/artifacts/README.md`, `docs/MISSION-STATE.md` and
 `research/device/LOADER-CONTAINER-FIND.md` all state that *69 of the 70
@@ -458,10 +458,29 @@ container, whose `Mode3` path is populated, still decodes **70 of 70**
 
 ⇒ The substantive conclusion of `E-209` — *"`Mode3` is empty on this board,
 so `EPD_PART_GLD16` has no waveform here"* — stands; only the count is wrong.
-**This note does not change those files** (the task allows one new file);
-the fix belongs to whoever owns them: either the decoder should treat
-`out_len == 0` as "nothing to decode" (success), or the four places above
-should say 56 of 70.
+
+### 6.1a ✅ Resolved 2026-11-09 (`E-214`): the decoder was the wrong one
+
+The note left the choice open — "either the decoder should treat
+`out_len == 0` as 'nothing to decode' (success), or the four places should
+say 56 of 70". **The decoder was the wrong one.** The port tested the output
+count *after* appending a byte, while the kernel tests it at the **loop
+head** (`cmp r2, #0` @`0xC05A1BF0`), before it decodes the next symbol: a
+record that declares zero phases asks for zero bytes, and the kernel emits
+nothing and stops. Fixed to the kernel's own order, the tool reports **70
+records, 0 failures** — the 14 `Mode3` records decode to an **empty** table,
+and the 56 others carry a waveform.
+
+The four places now say *"all 70 records decode"*, each carrying the
+`E-214` correction: `E-209`, `research/eink/artifacts/README.md`,
+`research/device/LOADER-CONTAINER-FIND.md`, `docs/MISSION-STATE.md`.
+
+The project's Rust codec is not affected by the port's defect and says the
+same thing in its own terms: `lutcodec::decode` never enters its loop for a
+zero-length request and `expand_rst` returns `None` for the empty
+intermediate, so `phase_table(10, …)` is `None` — the driver **refuses** a
+mode whose path carries no waveform. That refusal is deliberate, not the
+same defect.
 
 ### 6.2 ⚠️ Open: the project's parser reproduces only the `Mode1` path's table
 
@@ -503,7 +522,7 @@ table the parser does reproduce.
 | whether the `Mode3` zeroing was done by the vendor's build tool or by a later flash step | `UNKNOWN` — the bytes show a *reserved* slot whose content is zero; nothing in the container says who zeroed it |
 | the record's *own* length field | does not exist (`VERIFIED`) — the length is implied by the offset table; the driver's own `ldrb` reads only the phase count |
 | the *phase count* is not a proxy for update quality | `E-193`, `docs/KNOWN-LIMITATIONS.md` — unchanged by this note |
-| the band edges | the code and two prose spots in `crates/platform-rk29/src/waveform.rs` disagree by one band: `band_index()` / `record_for_temp()` / `WaveformBlob::parse`'s comment say band 0 = `0…2 °C` and band 13 = `43…49 °C` (the boundaries are band **bottoms**), while the `TEMPERATURE_BANDS` doc says "the last band covers 44…49 °C" and the `VendorPhaseCounts` doc says "22 phases at 3 °C" — which is the boundaries-are-band-**tops** reading, and which the code does not implement (at 3 °C the code returns 20, not 22). `VERIFIED` (the code's behaviour) / `UNKNOWN` (which reading the vendor intended — it needs the `epd_lut_data_get` scan re-read at the instruction level). **This note follows the code.** |
+| the band edges | the code and two prose spots in `crates/platform-rk29/src/waveform.rs` disagree by one band: `band_index()` / `record_for_temp()` / `WaveformBlob::parse`'s comment say band 0 = `0…2 °C` and band 13 = `43…49 °C` (the boundaries are band **bottoms**), while the `TEMPERATURE_BANDS` doc says "the last band covers 44…49 °C" and the `VendorPhaseCounts` doc says "22 phases at 3 °C" — which is the boundaries-are-band-**tops** reading, and which the code does not implement (at 3 °C the code returns 20, not 22). `VERIFIED` (the code's behaviour) / `UNKNOWN` (which reading the vendor intended — it needs the `epd_lut_data_get` scan re-read at the instruction level). **This note follows the code.** ✅ **Resolved 2026-11-09 (`E-215`):** the prose now states what the code does, in `crates/platform-rk29/src/waveform.rs` (the `TEMPERATURE_BANDS` and `VendorPhaseCounts` docs), in `crates/eink-simulator/src/lib.rs`, in `docs/KNOWN-LIMITATIONS.md` and in `E-193`. Measured to confirm the code's numbers: 0…2 °C → 22 (default path) / 119 (`0xD1`), 3…5 °C → 20 / 85, 22 °C → 10 / 54, 43…49 °C → 10 / 68. |
 
 ---
 
@@ -514,7 +533,9 @@ table the parser does reproduce.
 | `E-191` | both LUT loaders decoded: the header check, the `0x91 + 0x40·k` boundary tables, the `u32` offset tables `0x1D` bytes below them, the `ldrb` phase count, the `lsl #6` LUT scaling |
 | `E-200` | the container's CRC is the vendor's own CRC-32 (`0x04C10DB7`), and the container carries a panel code string |
 | `E-204` | the OEM reference container describes a **different** panel (`ED060XC5`, 1024×758) — it is a *format* reference, not this panel's data |
-| `E-209` | this board's own container recovered and validated; the panel code; the phase counts; the empty `Mode3` (the "69 of 70" count is corrected in §6.1) |
+| `E-209` | this board's own container recovered and validated; the panel code; the phase counts; the empty `Mode3` (the "69 of 70" count is corrected in §6.1 — and the decoder that produced it is fixed in §6.1a) |
+| `E-214` | the record count: all 70 decode, the 14 `Mode3` ones to an empty table; the port's off-by-one against the kernel's loop head (§6.1a) |
+| `E-215` | the band boundaries are the bands' *bottoms*: the code's behaviour is `VERIFIED`, the two prose spots that contradicted it are corrected (§6.3) |
 | `E-210` | at run time the EBC window holds the complete container twice — so the bare-metal OS parses it in place |
 | `E-211` | the container parses with the project's own `no_std` parser and drives the real panel driver (the *content* caveat is §6.2) |
 | `E-193` | the two GC16 modes read different tables; phase count is not a quality measure |

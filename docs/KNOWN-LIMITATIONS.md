@@ -137,9 +137,11 @@ remains is still the *duration* of a phase.
 
 *Updated 2026-11-08 (`E-193`):* **the phase count must not be compared across
 waveform families.** The driver's dispatch puts the compositor's *full*
-refresh (`EPD_FULL_GC16`, mode 2) on the **default** table (22 phases at 3 °C,
-10 at 22 °C) and its *partial* refresh (`EPD_PART_GC16`, mode 7) on the `0xD1`
-table (119 at 3 °C, 54 at 22 °C) — so the model as written claims a full
+refresh (`EPD_FULL_GC16`, mode 2) on the **default** table (20 phases at 3 °C,
+10 at 22 °C; 22 is the count of the coldest band, 0…2 °C) and its *partial*
+refresh (`EPD_PART_GC16`, mode 7) on the `0xD1`
+table (85 at 3 °C, 54 at 22 °C; 119 is its coldest band's count) — so the model
+as written claims a full
 refresh leaves **more** residual than a partial one. The numbers are measured
 and the dispatch is verified; what is wrong is the *comparison*: the phase
 count is a property of a vendor waveform table, not an aggressiveness scale,

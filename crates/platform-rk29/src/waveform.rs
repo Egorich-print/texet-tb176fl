@@ -43,8 +43,16 @@ pub const MAX_SIZE: usize = 0x4_0000;
 /// The temperature boundaries the vendor waveform uses, in °C.
 ///
 /// The driver clamps the panel temperature to `0..=49` (`epd_lut_data_get`
-/// @`0xC05A0908`) and picks the record whose band covers it. The boundaries
-/// are 3 °C apart up to 43 °C; above that the last band covers 44…49 °C.
+/// @`0xC05A0908`) and picks the record whose band covers it. **The boundaries
+/// are the bands' *bottoms***: the band index is the number of boundaries that
+/// are `<= temp` (see [`band_index`]), so band 0 covers **0…2 °C**, band 1
+/// covers **3…5 °C**, and the last band covers **43…49 °C** — the clamp at
+/// 49 °C is what ends it. Bands 0…10 are 3 °C wide, bands 11 and 12 are 5 °C
+/// wide.
+///
+/// Which of the two readings the *vendor* intended — bottom or top — is
+/// still `UNKNOWN` (`E-215`): it needs `epd_lut_data_get`'s scan re-read at
+/// the instruction level. This reader follows the code, which is `VERIFIED`.
 pub const TEMPERATURE_BANDS: [i32; 13] = [3, 6, 9, 12, 15, 18, 21, 24, 27, 30, 33, 38, 43];
 
 /// The **real phase counts** of the vendor waveform, one row per waveform
@@ -203,9 +211,11 @@ pub const fn seed_pair(magic: Magic) -> (u32, u32) {
 ///
 /// **The two GC16 modes read different waveform tables**, so they are not
 /// comparable by phase count: `EPD_FULL_GC16` reads the default path
-/// (temp table `0x111` — 22 phases at 3 °C, 10 at 22 °C) while
-/// `EPD_PART_GC16` reads the `0xD1` path (119 phases at 3 °C, 54 at 22 °C).
-/// The phase count is a property of the vendor's *waveform table*, not a
+/// (temp table `0x111` — **20** phases at 3 °C and **10** at 22 °C; **22** is
+/// the count of the coldest band, 0…2 °C) while `EPD_PART_GC16` reads the
+/// `0xD1` path (**85** phases at 3 °C and **54** at 22 °C; **119** is its
+/// coldest band's count). The phase count is a property of the vendor's
+/// *waveform table*, not a
 /// measure of how clean an update is — see the warning on
 /// [`VENDOR_PHASE_COUNTS`] and `E-193`. The other families are not
 /// equivalent in cost either, so the exact family remains the HAL's choice at
