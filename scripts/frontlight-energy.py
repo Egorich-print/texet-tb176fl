@@ -171,6 +171,30 @@ def to_int(text: str) -> int | None:
     return int(text)
 
 
+def wake(fd: int, timeout: float) -> bool:
+    """Bring a suspended board back over the UART.
+
+    A suspended board needs a **break-like pulse** on the line, not a lone
+    carriage return: the kernel logs `wakeup irq: … 00802000` and `wakeup
+    gpio0: 00000008` only after the line sees the transition, and the pulse
+    has to keep *repeating*. Measured on 2026-11-09: a burst of NULs woke a
+    board that was in `idle`, but **not** one in deep suspend — there the
+    UART IRQ does not reach the SoC, and a physical key press is the only way
+    in. So this tries the UART first and leaves the operator the key.
+    """
+    deadline = time.time() + 45.0
+    while time.time() < deadline:
+        try:
+            os.write(fd, b"\x00" * 16 + b"\r")
+        except BlockingIOError:
+            pass
+        time.sleep(0.4)
+        answer = read_until_prompt(fd, 1.5).decode("latin-1", "replace")
+        if answer.rstrip().endswith("#"):
+            return True
+    return False
+
+
 def keep_awake(fd: int) -> bool:
     """Bring a suspended board back and hold it awake.
 
@@ -313,9 +337,19 @@ def main(argv: list[str]) -> int:
 
     fd = open_port(port, args.baud)
     if not sync(fd, args.timeout):
-        print("the board did not answer the console", file=sys.stderr)
-        os.close(fd)
-        return 1
+        # The shell is not there yet — the board is asleep. A break-like UART
+        # pulse wakes it if it is in `idle`; a board in deep suspend only comes
+        # back with a key press, so say that plainly instead of failing quietly.
+        if wake(fd, args.timeout) and sync(fd, args.timeout):
+            pass
+        else:
+            print(
+                "the board did not answer the console. It is in deep suspend: "
+                "press a key on the book to wake it, then run this again.",
+                file=sys.stderr,
+            )
+            os.close(fd)
+            return 1
 
     original = run(fd, f"cat {BACKLIGHT}", args.timeout)
     original_level = to_int(original)

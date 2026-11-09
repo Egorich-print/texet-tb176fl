@@ -1,9 +1,10 @@
-# Boot architecture — advice before the owner's decision
+# Boot architecture — the advice, and the decision
 
 **Date:** 2026-11-09 · **Board:** teXet TB-176FL (Rockchip **RK2906**) ·
-**Status:** engineering advice; **no decision is recorded here** (§6) ·
-**Device state:** the book sits in the Rockchip loader — **no measurement was
-taken for this note**, and none of the statements below is a new measurement.
+**Status:** engineering advice, and the decision it led to — **option A**,
+recorded in §6 and **ADR-0014** · **Device state:** the book sits in the
+Rockchip loader — **no measurement was taken for this note**, and none of the
+statements below is a new measurement.
 
 **Evidence used:** `E-210` (the container in the EBC window at run time),
 `E-209` (the container itself), `E-202` / `E-190` (the kernel does not read
@@ -276,9 +277,19 @@ device-bound.
 
 ## 6. Decision
 
-**No decision is taken.** This note is the engineering advice and the evidence
-behind it; **the choice between A and B is the owner's**, and it is theirs to
-make for reasons this note can weigh only partly (§4).
+**Decided 2026-11-09: option A — the factory Rockchip loader stays, and the
+project replaces only the kernel.** The owner delegated the choice to the
+engineering recommendation ("я не разбираюсь, мне без разница"), so §1
+becomes the decision. The reasoning is recorded in **ADR-0014**
+(`docs/adr/0014-boot-architecture-option-a.md`).
+
+The decision settles **which** boot path this project owns. It does **not**
+authorise the RAM-boot attempt: that needs the `B` verb, and `B` is on the
+project's forbidden list in `AGENTS.md` and in the canonical table in
+`docs/flashing/FLASHING-ROUTES.md`. The contradiction this note surfaced — the
+same document naming `B` as the preferred first experiment — is resolved in
+favour of the prohibition; `docs/development/HARDWARE-BRINGUP.md` has been
+corrected to match.
 
 Recorded here for the record:
 
@@ -286,8 +297,9 @@ Recorded here for the record:
 |---|---|
 | Question | Keep the factory Rockchip loader and replace the kernel (A), or write our own loader, with its own NAND/FTL reader (B)? |
 | Engineering recommendation | **A** — on the ground of `E-210`: the loader already places the complete waveform container in RAM before the handover, and the factory kernel never reads NAND for it (`E-202`, `E-190`). |
-| Decisive open measurement | §5.1 — the window's state at kernel entry (`E-211`, `INFERRED`). |
-| Status | **open — awaiting the owner** |
+| Decision | **A**, taken 2026-11-09 by the owner's delegation to the recommendation. **ADR-0014.** |
+| Decisive open measurement | §5.1 — the window's state at kernel entry (`E-211`, `INFERRED`). It does not change the choice; it changes what the kernel must verify at start-up. |
+| Status | **closed** |
 | Date of this note | 2026-11-09 |
 
 When the owner decides, the decision belongs in an ADR (the ADR series already

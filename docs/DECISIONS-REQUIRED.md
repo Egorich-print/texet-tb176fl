@@ -170,6 +170,7 @@ These are now **closed** — the corresponding work is recorded in the docs.
 | **D-06** | Keep the desktop companion in this repository. | Unchanged; it calls the same domain crates as the firmware. |
 | **D-07** | Keep the Goose experiment, but stop investing engineering time in it until the kernel has a real workload. | `goose/` stays as evidence only; Rust remains the kernel language (ADR 0008). |
 | **D-08** | **Commits**: the existing local baseline commits are kept, but no further commits are to be created without the owner's permission. | Applied. Any later work leaves the tree uncommitted and says so explicitly in its report. |
+| **D-09 (2026-11-09)** | **Boot architecture: option A** — the factory Rockchip loader stays, the project replaces only the kernel. | The owner delegated the choice to the engineering recommendation. **ADR-0014**, `docs/BOOT-ARCHITECTURE-DECISION.md` §6. The loader keeps the NAND bring-up, the FTL and the staging of the waveform container into the EBC window (`E-210`); the project's kernel starts at the handover address `0x60408000` (`E-145`). **The RAM-boot attempt stays unauthorised**: it needs the `B` verb, which is on the forbidden list in `AGENTS.md` and in `docs/flashing/FLASHING-ROUTES.md` — `docs/development/HARDWARE-BRINGUP.md` was corrected to match, and executing our own kernel needs an explicit owner amendment to `AGENTS.md`. **Closed.** |
 
 ### Additional direction from the review
 

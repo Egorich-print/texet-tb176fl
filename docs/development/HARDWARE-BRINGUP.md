@@ -140,9 +140,19 @@ the `L` payload — see `research/boot/` for its offsets.
 
 > ⚠️ **Never run the destructive half.** The set is defined once, in the
 > canonical destructive-verbs table in `docs/flashing/FLASHING-ROUTES.md`
-> (`w`,`j`,`P`,`e`,`M`,`B`,`b`); all of them modify the device. The RAM-boot
-> path — `l`/`L` followed by `m` (read SDRAM) and `B` (exec) — is itself the
-> preferred first experiment, because it never touches flash.
+> (`w`,`j`,`P`,`e`,`M`,`B`,`b`); all of them modify the device.
+>
+> ⚠️ **The RAM-boot path is therefore *not* the first experiment.**
+> `l`/`L` followed by `m` (read SDRAM) and `B` (exec from SDRAM) would be
+> non-destructive to the *flash*, but `B` is on the forbidden list — in
+> `AGENTS.md` itself and in the canonical table — so it is not available here.
+> **The first attempt is loader-mode entry (`l`/`L`, gated behind human
+> approval) plus read-only collection** (`v`, `n`, `p`, `r`, `i`, `m`), which is
+> the work this repository has already done.
+>
+> Executing our own kernel needs `B`, and therefore needs an **explicit
+> amendment to `AGENTS.md` by the owner** — see ADR-0014. Until that amendment
+> exists, a RAM boot stays a *planned* milestone, not an attempt.
 
 ### Status on this host (2026-11-03)
 
