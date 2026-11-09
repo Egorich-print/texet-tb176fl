@@ -270,6 +270,18 @@ fn halt() -> ! {
 // trustworthy. On real hardware the CPU loads SP from word 0 of the vector
 // table, but QEMU's ELF loader jumps straight to the ELF entry point and
 // leaves SP unset. Doing the setup here makes both paths identical.
+//
+// The handover registers are passed on as **arguments**. r0, r1 and r2 are
+// exactly the AAPCS argument registers, so `bl` with the C signature
+// `(u32, u32, u32)` delivers the loader's values to Rust without a memory
+// round-trip — and without the risk that the compiler clobbers them before
+// the first statement (they are scratch registers in every other
+// position).
+//
+// What is in them is the loader's contract with the kernel: on this
+// platform the third register carries the address of the ATAG block
+// (`E-222`), and the ATAG list is the only way the kernel learns how much
+// RAM it has (`E-213b`).
 core::arch::global_asm!(
     ".section .text.boot, \"ax\"",
     ".global _start",
@@ -277,12 +289,12 @@ core::arch::global_asm!(
     "_start:",
     "Reset:",
     "    ldr sp, =__stack_top",
-    "    b   rust_boot_main",
+    "    bl  rust_boot_main",
 );
 
 /// The Rust entry point, reached from the trampoline with a valid stack.
 #[unsafe(no_mangle)]
-pub extern "C" fn rust_boot_main() -> ! {
+pub extern "C" fn rust_boot_main(r0: u32, r1: u32, r2: u32) -> ! {
     // 0. Zero .bss and copy .data from flash. This happens before anything
     //    else: a static that the boot path reads must have its final value.
     unsafe {
@@ -305,7 +317,23 @@ pub extern "C" fn rust_boot_main() -> ! {
     let mut console = make_console();
     let mut boot = BootLog::new(CollectingSink::default());
 
-    boot.mark(Milestone::BootEnter, Some("qemu:realview-pb-a8"));
+    // The handover, before anything else.
+    //
+    // This is the **first** thing the kernel says, on purpose: if the loader
+    // jumped to us and the console works, this line is the proof. Everything
+    // after it can fail; nothing before it can.
+    {
+        let mut w = UartWriter::new(&mut console);
+        let _ = w.write_str("TB176FL-HANDOVER r0=0x");
+        let _ = write_hex(&mut w, r0);
+        let _ = w.write_str(" r1=0x");
+        let _ = write_hex(&mut w, r1);
+        let _ = w.write_str(" r2=0x");
+        let _ = write_hex(&mut w, r2);
+        let _ = w.write_str("\n");
+    }
+
+    boot.mark(Milestone::BootEnter, Some(BOOT_PLATFORM_LABEL));
 
     // The stack is live from here on: the reset trampoline established it.
     boot.mark(Milestone::StackReady, Some("sp=__stack_top"));
@@ -676,6 +704,16 @@ unsafe fn copy_data() {
 
 // --- Console ----------------------------------------------------------------
 
+/// What the boot log calls this platform.
+///
+/// The board and the model are different machines, and a log that names the
+/// wrong one is worse than no name: on the board the milestone
+/// `qemu:realview-pb-a8` would claim a QEMU run that never happened.
+#[cfg(feature = "rk2918")]
+const BOOT_PLATFORM_LABEL: &str = "board:tb176fl-rk2906";
+#[cfg(not(feature = "rk2918"))]
+const BOOT_PLATFORM_LABEL: &str = "qemu:realview-pb-a8";
+
 /// The console used by the kernel, selected at compile time.
 #[cfg(feature = "rk2918")]
 type Console = Rk2918Uart;
@@ -685,7 +723,19 @@ type Console = Pl011Uart;
 fn make_console() -> Console {
     #[cfg(feature = "rk2918")]
     {
-        Rk2918Uart::new()
+        // **UART1** — the board's console.
+        //
+        // Not UART0: the board's factory kernel brings its console up as
+        // `ttyS1` (`console=ttyS1,115200n8n`), and the loader's own banner
+        // arrives on the same port, which is the one wired to the TX/RX test
+        // pads (`E-027`, `E-049`, `E-101`).
+        //
+        // The port is **not re-initialised**. The loader configured it before
+        // it jumped, and that configuration is hardware state that survives
+        // the jump; writing the baud divisor again would be a guess, and a
+        // wrong guess is the one mistake that makes the console disappear
+        // exactly when it is needed.
+        Rk2918Uart::console()
     }
     #[cfg(not(feature = "rk2918"))]
     {
@@ -703,7 +753,7 @@ fn make_console() -> Console {
 fn make_console_raw() -> Console {
     #[cfg(feature = "rk2918")]
     {
-        Rk2918Uart::new()
+        Rk2918Uart::console()
     }
     #[cfg(not(feature = "rk2918"))]
     {

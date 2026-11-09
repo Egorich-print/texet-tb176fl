@@ -1474,3 +1474,55 @@ a **measurement** artefact, not the staging size.
 > then **lost to a book that went to sleep** mid-run — which was also an
 > instrument defect, now fixed: the block tool aborts with a clear reason
 > instead of grinding out empty samples (`E-221`).
+
+---
+
+## 20. The RAM boot runs — and the loader's exec verb is a stub (2026-11-09)
+
+The owner authorised the two verbs (`M` and `B`), the book went into loader
+mode with `reboot bootloader`, and the experiment ran once with the console
+watched. **The image reached RAM; the loader never jumped** (`E-222`).
+
+> **The image is in RAM** — `rkflashtool m 0x60408000 64` reads back the
+> vector table (`0e0000ea 140000ea …`). The tool's output was exactly as
+> predicted: 18 blocks of 16 KiB, then 26 bytes of staging, then
+> `booting kernel...`, all rc 0.
+>
+> **But the console captured 0 bytes and the device kept answering
+> `rkflashtool v`** — the loader was still in control, and a kernel that had
+> run would have taken the USB down with it. The reason is in the loader's
+> own code: the `EXECUTESDRAM` arm **parks the two addresses and returns**,
+> and the only read of `state[0xc]` (`0x1cd8`) treats it as a **boolean
+> flag** — compared against zero, cleared, the value discarded. The loader's
+> one and only kernel entry (`start_linux`, `0x178bc`, `bx ip` at `0x179d4`)
+> is called from exactly three places, **all of them flash-boot paths**, each
+> of which loads the factory kernel out of NAND into `0x60408000` first.
+>
+> **⇒ `rkflashtool B` cannot boot a RAM image against this loader.** The
+> route in `docs/flashing/RAM-BOOT-BRIEF.md` is dead; §9 of that brief
+> records the run, and `research/boot/EXEC-SDRAM-HANDOVER.md` §9 records the
+> stub.
+
+**What the run was worth: two defects in our own kernel, both now fixed.**
+
+> **The console UART's register map** (`E-223`). The loader's own console
+> writer polls **`base + 0x7c`** for **bit 1** — not the 16550's `LSR` at
+> `+0x005` that `firmware/kernel/src/uart.rs` used. The base `0x20060000`
+> (UART1) is now confirmed from the loader instead of from a public RK2918
+> tree, and the driver polls the register the loader polls.
+>
+> **The ATAG list's layout** (`E-224`). The loader writes **`{ u32 size;
+> u32 tag; }` with the size in 4-byte words** — the classic Linux order.
+> `firmware/kernel/src/bootinfo.rs` read the tag first and the size in bytes,
+> so it would have refused the loader's real list and fallen back silently.
+
+**And the kernel now measures the thing the experiment existed for**: its
+first line on the console is the handover itself —
+`TB176FL-HANDOVER r0=… r1=… r2=…` — captured in the reset trampoline and
+handed to Rust as arguments, because r0–r2 are exactly the AAPCS argument
+registers.
+
+**What is still open:** the loader's flash-boot path jumps to
+`KERNEL_IMG = 0x60408000` — the same address — but it loads the factory
+kernel from NAND over it first. Whether a RAM-resident image can survive
+that is `UNKNOWN`, and it is the next question, not a solved one.

@@ -482,6 +482,72 @@ the two roles are settled in one run; the UART line the factory bootloader print
 directly. **Not performed** — the device is busy, and the flash `P`/`w`/`j`/`e`
 verbs are forbidden by `AGENTS.md`.
 
+## 9. The consumer does not exist — the exec arm is a stub (2026-11-09)
+
+§6 row 12 left the consumer of `state[8]` / `state[0xc]` unfound. It is now
+found: **there is none**, and that is the answer, not a gap in the search.
+
+The `EXECUTESDRAM` arm (`0x268c`–`0x26c0`) does what §4.2 says — it parks two
+absolute addresses in the USB state struct at `0x6009a430` — and returns. The
+**only** read of `state[0xc]` in the whole binary is at file `0x1cd8`, in the
+USB event loop:
+
+```text
+0x001cd4  ldr      r0, [pc, #0x534]      ; 0x6009a43c = state + 0xc
+0x001cd8  ldr      r1, [r0]              ; the value the exec arm parked
+0x001cdc  cmp      r1, #0
+0x001ce0  strne    r6, [r0]              ; non-zero -> CLEAR it (r6 = 0)
+0x001ce4  beq      #0x2230
+0x001ce8  b        #0x227c               ; and carry on with the USB
+```
+
+The value is **compared against zero and thrown away**: `state[0xc]` is a
+one-shot "pending request" flag, not an address. The same field is cleared
+again when the loader enters RockUsb mode (`0x1910c`).
+
+### 9.1 The one kernel entry, and who may call it
+
+The loader has exactly **one** way into a kernel: `start_linux` at file
+`0x178bc`, ending in `bx ip` (`0x179d4`):
+
+```text
+0x0178c0  mov      r6, r0                ; the kernel address
+0x0178c8  mov      sb, r1                ; the MACHINE id
+0x0178cc  mov      r4, r2                ; the ATAG base
+0x0179bc  msr      cpsr_c, #0xd3         ; ARM state, IRQ/FIQ off
+0x0179c0  ldr      r2, [r5, #0xc]        ; r2 = the ATAG block
+0x0179c4  mov      r1, sb
+0x0179c8  mov      ip, r6
+0x0179cc  mov      r0, #0                ; r0 = 0
+0x0179d4  bx       ip                    ; <=== into the kernel
+```
+
+Its three callers are `0x17ec4` (boot from flash), `0x183c4` (the
+`ANDROID!` boot image) and `0x1891c` (recovery) — **all flash-boot paths**,
+and all three load the factory kernel out of NAND into `0x60408000` before
+they jump. An exhaustive census of every register-branch in the binary, in
+both ARM and Thumb state (`bx`/`blx` to a register, `mov pc`, `ldr pc`), finds
+no other way into a kernel.
+
+### 9.2 What this means for the RAM boot
+
+`rkflashtool B` against this loader **records the request and does nothing**:
+the RAM image is written (`M` works — verified on the device) and the jump
+never happens. The 2026-11-09 run measured exactly that (`E-222`,
+`docs/flashing/RAM-BOOT-BRIEF.md` §9).
+
+### 9.3 The handover contract, for whoever gets a working jump
+
+Should a path that jumps be found, the loader's own writer settles what the
+kernel receives (`E-224`): `r0 = 0`, `r1 =` the MACHINE id (2929 on this
+board), `r2 =` the ATAG block pointer, and the block is
+`{ u32 size; u32 tag; }` with the size in **4-byte words** — the loader
+writes `size = 5`, `ATAG_CORE` for its first tag, and advances its cursor by
+`size * 4` bytes. It builds **only** `ATAG_CORE` and the terminator — no
+`ATAG_MEM`.
+
+---
+
 ---
 
 **Reproducing this.** `python3 /tmp/exec-sdram/dispatch.py` prints both dispatch

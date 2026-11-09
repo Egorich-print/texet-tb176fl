@@ -1,0 +1,19 @@
+=== run 2026-11-09T13:10:57Z ===
+--- M image ---
+rkflashtool: info: rkflashtool v6.1
+rkflashtool: info: Detected RK2918...
+rkflashtool: info: interface claimed
+rkflashtool: info: writing memory at offset 0x60408000 size 4000rkflashtool: info: writing memory at offset 0x6040c000 size 4000rkflashtool: info: writing memory at offset 0x60410000 size 4000rkflashtool: info: writing memory at offset 0x60414000 size 4000rkflashtool: info: writing memory at offset 0x60418000 size 4000rkflashtool: info: writing memory at offset 0x6041c000 size 4000rkflashtool: info: writing memory at offset 0x60420000 size 4000rkflashtool: info: writing memory at offset 0x60424000 size 4000rkflashtool: info: writing memory at offset 0x60428000 size 4000rkflashtool: info: writing memory at offset 0x6042c000 size 4000rkflashtool: info: writing memory at offset 0x60430000 size 4000rkflashtool: info: writing memory at offset 0x60434000 size 4000rkflashtool: info: writing memory at offset 0x60438000 size 4000rkflashtool: info: writing memory at offset 0x6043c000 size 4000rkflashtool: info: writing memory at offset 0x60440000 size 4000rkflashtool: info: writing memory at offset 0x60444000 size 4000rkflashtool: info: writing memory at offset 0x60448000 size 4000rkflashtool: info: writing memory at offset 0x6044c000 size 31c0... Done!
+rc=0
+--- M second address (26 B) ---
+rkflashtool: info: rkflashtool v6.1
+rkflashtool: info: Detected RK2918...
+rkflashtool: info: interface claimed
+rkflashtool: info: writing memory at offset 0x6009ab80 size 1a... Done!
+rc=0
+--- B jump ---
+rkflashtool: info: rkflashtool v6.1
+rkflashtool: info: Detected RK2918...
+rkflashtool: info: interface claimed
+rkflashtool: info: booting kernel...
+rc=0

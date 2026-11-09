@@ -255,6 +255,87 @@ The order is: take the §6.4 decision, run the gate, then — with the owner
 present — run the experiment **once**, with the panel left alone and the
 console watched.
 
+> **Outcome (2026-11-09): the experiment was authorised and run — see §9.**
+> It did not boot: the loader's exec-SDRAM is a stub that never jumps
+> (`E-222`). The route in this brief is dead; §9 records what the run did
+> settle and what it leaves open.
+
+## 9. The run — and what it settled (2026-11-09)
+
+**Authorised, executed once, and it did not boot.** The owner authorised the
+two verbs (`M` and `B`), the book was put into loader mode with
+`reboot bootloader`, and the experiment ran with the console watched. The
+verbatim tool output is in `research/boot/live/ram-boot-run-20261109.txt`.
+
+### 9.1 What was executed
+
+```bash
+# The image: board-linked, 291 264 B, at 0x60408000, eight branch vectors.
+python3 scripts/ram-boot-image.py \
+    firmware/kernel/target/armv7a-none-eabihf/release/tb176fl-kernel \
+    --out /tmp/ram-boot/tb176fl-kernel.bin
+
+rkflashtool M 0x60408000 291264 < /tmp/ram-boot/tb176fl-kernel.bin
+rkflashtool M 0x6009ab80 26      < /tmp/ram-boot/second-addr.bin
+rkflashtool B 0x60408000 0x60000800
+```
+
+The tool's own output was exactly what the brief predicted: 18 blocks of
+16 KiB (`size 4000` … `size 31c0`), then `size 1a`, then `booting kernel...`,
+all with rc 0.
+
+### 9.2 What was observed
+
+| observation | meaning |
+|---|---|
+| `rkflashtool m 0x60408000 64` returns `0e0000ea 140000ea 160000ea …` | **the image is in RAM** — the vector table, read back from the device |
+| the UART capture holds **0 bytes** | the loader printed nothing and the kernel never printed anything |
+| `rkflashtool v` still answers `Detected RK2918…`, `290X-2010.10.01-V100` | **the loader was still in control** — a kernel that had run would have taken the USB with it |
+
+### 9.3 Why it did not boot
+
+**The exec-SDRAM arm is a stub.** It parks two absolute addresses in the
+loader's USB state struct (`state[8]`, `state[0xc]`) and returns. The only
+read of `state[0xc]` (file `0x1cd8`) treats it as a **boolean flag**: it is
+compared against zero, **cleared**, and the value is discarded — the loader
+never jumps to it. The loader's one and only kernel entry (`start_linux`,
+file `0x178bc`, `bx ip` at `0x179d4`) is called from exactly three places,
+and **all three are flash-boot paths** — they read the factory kernel out of
+NAND first, over the very address the RAM boot would have used. An
+exhaustive census of every register-branch in the binary, in both ARM and
+Thumb state, finds no other way into a kernel (`E-222`).
+
+The tool hid it: `rkflashtool` never looks at the device's status byte and
+prints "… Done!" either way. The console was the only witness, and the
+console had nothing to say.
+
+### 9.4 What the run did settle — two defects in our own kernel
+
+The run was worth more than its (non-)result, because it produced two facts
+that are read out of the loader's own code:
+
+1. **The console UART's register map** (`E-223`). The loader's console writer
+   polls **`base + 0x7c`** for **bit 1** — *not* the 16550's `LSR` at `+0x05`
+   that this repository's driver used. Our driver would have written its
+   bytes without ever seeing the "ready" bit. The base (`0x20060000`, UART1)
+   is now confirmed from the loader rather than from a public RK2918 tree.
+2. **The ATAG list's layout** (`E-224`). The loader writes **`{ u32 size;
+   u32 tag; }` with the size in 4-byte words** — the classic Linux order.
+   This repository's parser read the tag first and the size in bytes, so it
+   would have refused the loader's real list and fallen back silently.
+
+Both are fixed in `firmware/kernel/src/uart.rs` and
+`firmware/kernel/src/bootinfo.rs`, and the kernel now also prints the
+handover registers (`r0`, `r1`, `r2`) as its first line — the measurement
+this experiment was built to make.
+
+### 9.5 What the run did not settle
+
+The loader's flash-boot path jumps to **`KERNEL_IMG = 0x60408000`** — the
+same address the RAM boot used — but it loads the factory kernel out of NAND
+into that address first. Whether the RAM-resident image can be made to
+survive that is **UNKNOWN**, and it is the next question, not a solved one.
+
 ---
 
 ## Sources

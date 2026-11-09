@@ -27,12 +27,33 @@ fail() { printf '    FAIL: %s\n' "$1" >&2; FAILED=1; }
 echo "==> mission rules (section 19)"
 
 # --- 19.1: no destructive flashing command is ever invoked ------------------
-if grep -rnE "rkflashtool[^\n]*\b(w|j|P|e|M|B|b)\b" \
-        --include="*.sh" --include="*.py" --include="*.rs" \
-        scripts/ tools/ crates/ firmware/ 2>/dev/null \
+#
+# The owner authorised **one** exception on 2026-11-09 (see `AGENTS.md`): a
+# single RAM boot may use `M` (write a payload into the device's RAM) and `B`
+# (jump to it). Neither writes a byte of flash, and a power cycle undoes the
+# experiment. The exception is deliberately narrow:
+#
+# * the five always-forbidden verbs (`w`, `j`, `P`, `e`, `b`) stay forbidden
+#   **everywhere**;
+# * `M` and `B` are allowed **only** in the scripts that implement that one
+#   authorised experiment — so a new script that wants to flash the book
+#   still cannot slip past this check.
+FORBIDDEN_VERBS='rkflashtool[^\n]*\b(w|j|P|e|b)\b'
+AUTHORISED_VERBS='rkflashtool[^\n]*\b(M|B)\b'
+AUTHORISED_FILES='scripts/ram-boot-run\.py|scripts/ram-boot-image\.py'
+
+GREP_ARGS=(--include="*.sh" --include="*.py" --include="*.rs"
+           scripts/ tools/ crates/ firmware/)
+
+if grep -rnE "$FORBIDDEN_VERBS" "${GREP_ARGS[@]}" 2>/dev/null \
    | grep -v "check-mission-rules.sh" \
    | grep -vE "^\S+:\s*#|--help|usage" | grep -q .; then
     fail "a destructive rkflashtool verb appears in the tree"
+elif grep -rnE "$AUTHORISED_VERBS" "${GREP_ARGS[@]}" 2>/dev/null \
+   | grep -v "check-mission-rules.sh" \
+   | grep -vE "$AUTHORISED_FILES" \
+   | grep -vE "^\S+:\s*#|--help|usage" | grep -q .; then
+    fail "the authorised RAM-boot verbs (M, B) appear outside the authorised script"
 else
     pass "no destructive rkflashtool verb is invoked anywhere"
 fi

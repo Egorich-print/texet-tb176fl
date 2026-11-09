@@ -16,11 +16,26 @@
 //! `ATAG_MEM`, because **the command line carries no `mem=`** — the RAM size
 //! reaches the kernel through that tag and nowhere else (`E-213b`).
 //!
-//! What the block *contains* has never been read: it needs a loader-mode
-//! `rkflashtool m 0x60000800 512`, which is a device experiment this project
-//! has not run (`UNKNOWN`, `research/boot/BOARD-RAM-EXTENT.md` §6). So this
-//! parser implements the **classic ARM ATAG list** and treats every length
-//! as untrusted until it has been checked.
+//! What the block *contains* has never been read off the board: in loader
+//! mode the address `0x60000800` holds **loader code**, not a tag list
+//! (`E-224`). But the loader's own **writer** has been read off its binary,
+//! and that settles the format (`E-224`): the loader builds the list the
+//! classic way —
+//!
+//! ```text
+//! offset 0: u32 size   (in 4-byte words, the whole tag including the header)
+//! offset 4: u32 tag    (0x5441_00xx)
+//! offset 8: the body
+//! ```
+//!
+//! — the same layout Linux's `struct atag` has. The loader writes
+//! `size = 5` (words) for `ATAG_CORE`, which is exactly
+//! `sizeof(struct atag_core) / 4`, and it advances its cursor by
+//! `size * 4` bytes (`E-224`). A parser that expects the tag **first** would
+//! read `tag = 5`, refuse the list, and silently fall back — which is
+//! exactly the bug this file had before the loader's writer was read.
+//!
+//! Every length is still treated as untrusted until it has been checked.
 //!
 //! # The rule that matters
 //!
@@ -33,15 +48,14 @@
 //!
 //! * **Settled** — the tag numbers (the classic ATAG list; `ATAG_MEM` =
 //!   `0x54410002` is confirmed by the repository's own byte search,
-//!   `E-213b`), the header (`{ u32 tag; u32 size; }`, the size counting the
-//!   8-byte header), the 4-byte tag alignment, and the `ATAG_MEM` body
-//!   (`start`, `length`).
-//! * **Not settled** — whether a producer's `size` field counts the padding
-//!   after a tag whose body is not a multiple of four. The parser accepts
-//!   **both**: it advances to the next four-byte boundary, so a size that
-//!   counts the padding and a size that does not land on the same boundary.
-//!   What it does require is what the format itself requires — the producer's
-//!   tag bytes are padded to a four-byte boundary.
+//!   `E-213b`), the header (`{ u32 size; u32 tag; }`, the size in 4-byte
+//!   words and counting the 8-byte header), the 4-byte tag alignment, and
+//!   the `ATAG_MEM` body (`start`, `length`) — the layout is the loader's
+//!   own, read off its binary (`E-224`).
+//! * **Not settled** — whether this loader ever puts an `ATAG_MEM` in the
+//!   list at all: the writer that was read builds **only** `ATAG_CORE` and
+//!   the `ATAG_NONE` terminator (`E-224`), so the RAM size may still have to
+//!   come from the window the kernel was compiled for.
 
 use core::fmt::Write;
 
@@ -64,8 +78,17 @@ pub const ATAG_CMDLINE: u32 = 0x5441_0009;
 /// is not the terminator) is not an ATAG list at all.
 pub const ATAG_FAMILY: u32 = 0x5441_0000;
 
-/// The size of a tag's header: `{ u32 tag; u32 size; }`.
+/// The size of a tag's header: `{ u32 size; u32 tag; }`.
+///
+/// **Size first, tag second** — the layout the loader itself writes
+/// (`E-224`). The eight bytes are two 4-byte words.
 pub const TAG_HEADER_SIZE: usize = 8;
+
+/// The header measured in the unit the size field counts: 4-byte words.
+///
+/// A tag's size field is the whole tag **in words**, header included, so the
+/// smallest legal size is this constant (`E-224`).
+pub const TAG_HEADER_WORDS: usize = TAG_HEADER_SIZE / TAG_ALIGNMENT;
 
 /// Tags are 4-byte aligned.
 pub const TAG_ALIGNMENT: usize = 4;
@@ -304,8 +327,11 @@ pub fn parse_atags(block: &[u8]) -> Result<AtagList<'_>, AtagFault> {
         let Some(header) = block.get(offset..offset + TAG_HEADER_SIZE) else {
             return Err(AtagFault::Truncated);
         };
-        let tag = read_u32(&header[0..4]);
-        let size = read_u32(&header[4..8]) as usize;
+        // The header is `{ u32 size; u32 tag; }`: the size comes **first**
+        // and counts 4-byte words, the whole tag including the header. That
+        // is the loader's own layout (`E-224`), and it is the classic one.
+        let size_words = read_u32(&header[0..4]) as usize;
+        let tag = read_u32(&header[4..8]);
 
         // The first tag decides whether this is an ATAG list at all.
         if offset == 0 && tag != ATAG_NONE && (tag & !0xFFFF) != ATAG_FAMILY {
@@ -315,9 +341,14 @@ pub fn parse_atags(block: &[u8]) -> Result<AtagList<'_>, AtagFault> {
             break;
         }
         // A size that cannot cover its own header is a fault, not a value.
-        if size < TAG_HEADER_SIZE {
+        if size_words < TAG_HEADER_WORDS {
             return Err(AtagFault::TagTooSmall);
         }
+        // The size counts words; the bytes are four times that. A size that
+        // cannot be counted in bytes, or that runs past the block, is a fault.
+        let Some(size) = size_words.checked_mul(TAG_ALIGNMENT) else {
+            return Err(AtagFault::TagPastEnd);
+        };
         let Some(end) = offset.checked_add(size) else {
             return Err(AtagFault::TagPastEnd);
         };
@@ -448,27 +479,13 @@ mod tests {
         body
     }
 
-    /// Appends a tag, **padding its bytes to a four-byte boundary but not
-    /// its size field** — the producer that counts the padding separately.
+    /// Appends a tag **the way the loader writes it**: the size first, in
+    /// 4-byte words and counting the whole tag, the tag second (`E-224`).
     fn push_tag(out: &mut Vec<u8>, tag: u32, body: &[u8]) {
-        let size = (TAG_HEADER_SIZE + body.len()) as u32;
+        let bytes = TAG_HEADER_SIZE + body.len();
+        let words = bytes.div_ceil(TAG_ALIGNMENT);
+        out.extend_from_slice(&(words as u32).to_le_bytes());
         out.extend_from_slice(&tag.to_le_bytes());
-        out.extend_from_slice(&size.to_le_bytes());
-        out.extend_from_slice(body);
-        while out.len() % TAG_ALIGNMENT != 0 {
-            out.push(0);
-        }
-    }
-
-    /// Appends a tag, **padding its bytes and its size field** — the
-    /// producer that counts the padding in the size.
-    fn push_tag_padded(out: &mut Vec<u8>, tag: u32, body: &[u8]) {
-        let mut size = TAG_HEADER_SIZE + body.len();
-        while size % TAG_ALIGNMENT != 0 {
-            size += 1;
-        }
-        out.extend_from_slice(&tag.to_le_bytes());
-        out.extend_from_slice(&(size as u32).to_le_bytes());
         out.extend_from_slice(body);
         while out.len() % TAG_ALIGNMENT != 0 {
             out.push(0);
@@ -476,9 +493,12 @@ mod tests {
     }
 
     /// Appends the end of the list.
+    ///
+    /// The terminator is `[size = 0][tag = ATAG_NONE]` — the same field order
+    /// as every other tag (`E-224`).
     fn push_none(out: &mut Vec<u8>) {
-        out.extend_from_slice(&ATAG_NONE.to_le_bytes());
         out.extend_from_slice(&0u32.to_le_bytes());
+        out.extend_from_slice(&ATAG_NONE.to_le_bytes());
     }
 
     /// A list with all three tags the kernel reads.
@@ -545,30 +565,30 @@ mod tests {
     /// the block, is a fault — never a value to use.
     #[test]
     fn a_bogus_size_is_a_fault() {
-        // A size below the header's eight bytes.
+        // A size below the header's two words.
         let mut block = Vec::new();
+        block.extend_from_slice(&1u32.to_le_bytes());
         block.extend_from_slice(&ATAG_CORE.to_le_bytes());
-        block.extend_from_slice(&4u32.to_le_bytes());
         assert_eq!(parse_atags(&block), Err(AtagFault::TagTooSmall));
 
         // A size that runs past the end of the block.
         let mut block = Vec::new();
+        block.extend_from_slice(&0x4000_0000u32.to_le_bytes());
         block.extend_from_slice(&ATAG_CORE.to_le_bytes());
-        block.extend_from_slice(&0xFFFF_FFFCu32.to_le_bytes());
         assert_eq!(parse_atags(&block), Err(AtagFault::TagPastEnd));
 
         // And the kernel falls back in both cases.
         for block in [
             {
                 let mut b = Vec::new();
+                b.extend_from_slice(&1u32.to_le_bytes());
                 b.extend_from_slice(&ATAG_CORE.to_le_bytes());
-                b.extend_from_slice(&4u32.to_le_bytes());
                 b
             },
             {
                 let mut b = Vec::new();
+                b.extend_from_slice(&0x4000_0000u32.to_le_bytes());
                 b.extend_from_slice(&ATAG_CORE.to_le_bytes());
-                b.extend_from_slice(&0xFFFF_FFFCu32.to_le_bytes());
                 b
             },
         ] {
@@ -583,8 +603,8 @@ mod tests {
     fn a_memory_tag_without_a_length_is_a_fault() {
         let mut block = Vec::new();
         // The header and `start`, but no `length`.
+        block.extend_from_slice(&3u32.to_le_bytes());
         block.extend_from_slice(&ATAG_MEM.to_le_bytes());
-        block.extend_from_slice(&12u32.to_le_bytes());
         block.extend_from_slice(&0x6000_0000u32.to_le_bytes());
         push_none(&mut block);
 
@@ -631,41 +651,26 @@ mod tests {
         assert_eq!(info.cmdline, Some(&b"console=ttyS1"[..]));
     }
 
-    /// Tags are 4-byte aligned: a tag whose size is not a multiple of four
-    /// is padded, and the tag after it is still found.
+    /// Tags are 4-byte aligned: a tag whose body is not a multiple of four
+    /// is padded, and the **size counts the padding**.
     ///
-    /// Both producers are accepted — the one that counts the padding in the
-    /// size and the one that does not — because the parser advances to the
-    /// next four-byte boundary either way.
+    /// The loader's cursor advances by `size * 4` bytes (`E-224`), so a size
+    /// that did not cover the padding would put the next tag in the wrong
+    /// place — the size has to be the whole tag in words.
     #[test]
     fn tags_start_on_four_byte_boundaries() {
         // A command line of five characters: the tag is 8 + 6 = 14 bytes,
-        // which is not a multiple of four.
-        let mut unpadded = Vec::new();
-        push_tag(&mut unpadded, ATAG_CMDLINE, b"abcde\0");
-        push_tag(
-            &mut unpadded,
-            ATAG_MEM,
-            &memory_body(0x6000_0000, 0x0BE0_0000),
-        );
-        push_none(&mut unpadded);
+        // which rounds up to four words = 16 bytes.
+        let mut block = Vec::new();
+        push_tag(&mut block, ATAG_CMDLINE, b"abcde\0");
+        push_tag(&mut block, ATAG_MEM, &memory_body(0x6000_0000, 0x0BE0_0000));
+        push_none(&mut block);
 
-        let mut padded = Vec::new();
-        push_tag_padded(&mut padded, ATAG_CMDLINE, b"abcde\0");
-        push_tag_padded(
-            &mut padded,
-            ATAG_MEM,
-            &memory_body(0x6000_0000, 0x0BE0_0000),
-        );
-        push_none(&mut padded);
-
-        for block in [unpadded, padded] {
-            let list = parse_atags(&block).expect("the list is well formed");
-            assert_eq!(list.cmdline(), Some(&b"abcde"[..]));
-            let memory = list.memory().expect("the tag after the padding is there");
-            assert_eq!(memory.start, 0x6000_0000);
-            assert_eq!(memory.length, 0x0BE0_0000);
-        }
+        let list = parse_atags(&block).expect("the list is well formed");
+        assert_eq!(list.cmdline(), Some(&b"abcde"[..]));
+        let memory = list.memory().expect("the tag after the padding is there");
+        assert_eq!(memory.start, 0x6000_0000);
+        assert_eq!(memory.length, 0x0BE0_0000);
     }
 
     /// A command line without its NUL is read to the end of its tag — what a
@@ -720,8 +725,8 @@ mod tests {
 
         // And so does a malformed block.
         let mut block = Vec::new();
+        block.extend_from_slice(&1u32.to_le_bytes());
         block.extend_from_slice(&ATAG_CORE.to_le_bytes());
-        block.extend_from_slice(&4u32.to_le_bytes());
         let info = BootInfo::from_block(0x6000_0800, &block);
         let mut out = String::new();
         write_boot_info(&mut out, &info).expect("the line writes");

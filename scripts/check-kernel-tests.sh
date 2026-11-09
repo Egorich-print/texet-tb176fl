@@ -59,3 +59,8 @@ cargo clippy --bin tb176fl-kernel --target armv7a-none-eabihf \
     --features atag-block -- -D warnings
 cargo clippy --bin tb176fl-kernel --target armv7a-none-eabihf \
     --features atag-block,qemu -- -D warnings
+# The **board** configuration: the RK29 UART back-end (the console the loader
+# leaves configured) together with the ATAG read. This is the build that
+# actually runs on the device during the RAM boot, so it is checked like one.
+cargo clippy --bin tb176fl-kernel --target armv7a-none-eabihf \
+    --features rk2918,atag-block -- -D warnings
