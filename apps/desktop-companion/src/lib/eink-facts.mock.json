@@ -1,0 +1,397 @@
+{
+  "panel_model": "ED060SCET1",
+  "panel_code": "V220_C200_60_WN8231_ED060SCET1_B",
+  "container_version": "v1.0.108/16/13",
+  "container_magic": "rkf:v",
+  "container_payload_bytes": 38676,
+  "container_total_bytes": 38680,
+  "container_sha256": "e9c3b97d4eb1a9694d1fdf06ce850c4b556842d83d6119893b3f8e971d8ddea7",
+  "ebc_window_base": 1809842176,
+  "ebc_window_copy": 1810104320,
+  "bands": [
+    {
+      "index": 0,
+      "min_c": 0,
+      "max_c": 2
+    },
+    {
+      "index": 1,
+      "min_c": 3,
+      "max_c": 5
+    },
+    {
+      "index": 2,
+      "min_c": 6,
+      "max_c": 8
+    },
+    {
+      "index": 3,
+      "min_c": 9,
+      "max_c": 11
+    },
+    {
+      "index": 4,
+      "min_c": 12,
+      "max_c": 14
+    },
+    {
+      "index": 5,
+      "min_c": 15,
+      "max_c": 17
+    },
+    {
+      "index": 6,
+      "min_c": 18,
+      "max_c": 20
+    },
+    {
+      "index": 7,
+      "min_c": 21,
+      "max_c": 23
+    },
+    {
+      "index": 8,
+      "min_c": 24,
+      "max_c": 26
+    },
+    {
+      "index": 9,
+      "min_c": 27,
+      "max_c": 29
+    },
+    {
+      "index": 10,
+      "min_c": 30,
+      "max_c": 32
+    },
+    {
+      "index": 11,
+      "min_c": 33,
+      "max_c": 37
+    },
+    {
+      "index": 12,
+      "min_c": 38,
+      "max_c": 42
+    },
+    {
+      "index": 13,
+      "min_c": 43,
+      "max_c": 49
+    }
+  ],
+  "modes": [
+    {
+      "id": 0,
+      "vendor_name": "EPD_AUTO",
+      "kind": "auto",
+      "path": "Mode2",
+      "temp_table": "0xD1",
+      "phases": [
+        119,
+        85,
+        76,
+        76,
+        68,
+        62,
+        57,
+        54,
+        51,
+        51,
+        59,
+        68,
+        68,
+        68
+      ],
+      "usable": true
+    },
+    {
+      "id": 1,
+      "vendor_name": "EPD_OVERLAY",
+      "kind": "overlay",
+      "path": "Mode2",
+      "temp_table": "0xD1",
+      "phases": [
+        119,
+        85,
+        76,
+        76,
+        68,
+        62,
+        57,
+        54,
+        51,
+        51,
+        59,
+        68,
+        68,
+        68
+      ],
+      "usable": true
+    },
+    {
+      "id": 2,
+      "vendor_name": "EPD_FULL_GC16",
+      "kind": "full",
+      "path": "Default",
+      "temp_table": "0x111",
+      "phases": [
+        22,
+        20,
+        18,
+        18,
+        15,
+        12,
+        10,
+        10,
+        10,
+        10,
+        10,
+        10,
+        10,
+        10
+      ],
+      "usable": true
+    },
+    {
+      "id": 3,
+      "vendor_name": "EPD_FULL_GL16",
+      "kind": "full",
+      "path": "Mode2",
+      "temp_table": "0xD1",
+      "phases": [
+        119,
+        85,
+        76,
+        76,
+        68,
+        62,
+        57,
+        54,
+        51,
+        51,
+        59,
+        68,
+        68,
+        68
+      ],
+      "usable": true
+    },
+    {
+      "id": 4,
+      "vendor_name": "EPD_FULL_GLR16",
+      "kind": "full",
+      "path": "Mode2",
+      "temp_table": "0xD1",
+      "phases": [
+        119,
+        85,
+        76,
+        76,
+        68,
+        62,
+        57,
+        54,
+        51,
+        51,
+        59,
+        68,
+        68,
+        68
+      ],
+      "usable": true
+    },
+    {
+      "id": 5,
+      "vendor_name": "EPD_FULL_GLD16",
+      "kind": "full",
+      "path": "Mode1",
+      "temp_table": "0x91",
+      "phases": [
+        119,
+        111,
+        110,
+        120,
+        96,
+        143,
+        157,
+        157,
+        153,
+        101,
+        81,
+        73,
+        73,
+        73
+      ],
+      "usable": true
+    },
+    {
+      "id": 6,
+      "vendor_name": "EPD_FULL_GCC16",
+      "kind": "full",
+      "path": "Mode4",
+      "temp_table": "0x191",
+      "phases": [
+        49,
+        42,
+        38,
+        38,
+        29,
+        25,
+        22,
+        22,
+        22,
+        18,
+        17,
+        15,
+        15,
+        15
+      ],
+      "usable": true
+    },
+    {
+      "id": 7,
+      "vendor_name": "EPD_PART_GC16",
+      "kind": "partial",
+      "path": "Mode2",
+      "temp_table": "0xD1",
+      "phases": [
+        119,
+        85,
+        76,
+        76,
+        68,
+        62,
+        57,
+        54,
+        51,
+        51,
+        59,
+        68,
+        68,
+        68
+      ],
+      "usable": true
+    },
+    {
+      "id": 8,
+      "vendor_name": "EPD_PART_GL16",
+      "kind": "partial",
+      "path": "Mode2",
+      "temp_table": "0xD1",
+      "phases": [
+        119,
+        85,
+        76,
+        76,
+        68,
+        62,
+        57,
+        54,
+        51,
+        51,
+        59,
+        68,
+        68,
+        68
+      ],
+      "usable": true
+    },
+    {
+      "id": 9,
+      "vendor_name": "EPD_PART_GLR16",
+      "kind": "partial",
+      "path": "Mode2",
+      "temp_table": "0xD1",
+      "phases": [
+        119,
+        85,
+        76,
+        76,
+        68,
+        62,
+        57,
+        54,
+        51,
+        51,
+        59,
+        68,
+        68,
+        68
+      ],
+      "usable": true
+    },
+    {
+      "id": 10,
+      "vendor_name": "EPD_PART_GLD16",
+      "kind": "partial",
+      "path": "Mode3",
+      "temp_table": "0x151",
+      "phases": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "usable": false
+    },
+    {
+      "id": 11,
+      "vendor_name": "EPD_PART_GCC16",
+      "kind": "partial",
+      "path": "Mode2",
+      "temp_table": "0xD1",
+      "phases": [
+        119,
+        85,
+        76,
+        76,
+        68,
+        62,
+        57,
+        54,
+        51,
+        51,
+        59,
+        68,
+        68,
+        68
+      ],
+      "usable": true
+    },
+    {
+      "id": 12,
+      "vendor_name": "EPD_A2",
+      "kind": "fast-mono",
+      "path": "Default",
+      "temp_table": "0x111",
+      "phases": [
+        22,
+        20,
+        18,
+        18,
+        15,
+        12,
+        10,
+        10,
+        10,
+        10,
+        10,
+        10,
+        10,
+        10
+      ],
+      "usable": true
+    }
+  ]
+}

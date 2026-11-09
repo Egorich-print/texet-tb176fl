@@ -24,6 +24,11 @@ use texet_eink_compositor::Compositor;
 use texet_eink_core::{PixelFormat, RefreshIntent};
 use texet_eink_raster::frame_to_pgm;
 use texet_eink_simulator::SimulatedPanel;
+use texet_platform_rk29::mode::{ModeId, ModeKind};
+use texet_platform_rk29::waveform::{
+    BOARD_CONTAINER_SIZE, BOARD_CONTAINER_VERSION, EBC_WINDOW_BASE, EBC_WINDOW_COPY, MAGIC,
+    ModePath, PANEL_CODE, PANEL_MODEL, TEMPERATURE_BANDS, VENDOR_PHASE_COUNTS,
+};
 use texet_ram_fs::FileSystem;
 use texet_reader_app::ReaderApp;
 
@@ -855,6 +860,190 @@ fn read_hardware_facts() -> Vec<Fact> {
     out
 }
 
+// --- E-Ink facts of this board ----------------------------------------------
+
+/// The SHA-256 of **this board's own** waveform container.
+///
+/// The container is the file the loader stages into the EBC window: 38 676
+/// bytes of payload plus four bytes of trailing CRC-32. The crate does not
+/// carry the digest — it is a property of the *file*, not of the board — so
+/// it lives here with its source: the artefact table in
+/// `research/eink/artifacts/README.md` and the live read of the window in
+/// `research/device/rkflashtool/live-20261109/ebc-window-verify.json`
+/// (evidence row `E-209`).
+const BOARD_CONTAINER_SHA256: &str =
+    "e9c3b97d4eb1a9694d1fdf06ce850c4b556842d83d6119893b3f8e971d8ddea7";
+
+/// The upper bound of the panel temperature, in °C.
+///
+/// The driver clamps the panel temperature to `0..=49` before it picks the
+/// record (`epd_lut_data_get` @`0xC05A0908`) — see the crate's
+/// `TEMPERATURE_BANDS` documentation. The crate keeps that clamp in prose
+/// rather than in a constant, so the companion carries it as one.
+const PANEL_TEMP_MAX_C: i32 = 49;
+
+/// The bytes the container's trailing CRC-32 takes.
+const CONTAINER_CRC_BYTES: usize = 4;
+
+/// One temperature band the panel is driven in.
+#[derive(Debug, Clone, Serialize)]
+pub struct TemperatureBand {
+    /// The band's index — the column it takes in the phase table.
+    pub index: usize,
+    /// The lowest panel temperature in the band, in °C.
+    pub min_c: i32,
+    /// The highest panel temperature in the band, in °C.
+    pub max_c: i32,
+}
+
+/// One refresh mode of the factory dispatcher: what the vendor calls it,
+/// which waveform path it reads and how many phases it runs in every band.
+#[derive(Debug, Clone, Serialize)]
+pub struct ModeFacts {
+    /// The mode id the dispatcher accepts (`0…12`).
+    pub id: u8,
+    /// The vendor's name for the mode (`EPD_FULL_GC16`, …).
+    pub vendor_name: String,
+    /// The semantic kind — auto, overlay, full, partial or fast-mono.
+    pub kind: String,
+    /// The waveform path the mode reads: `Mode1`…`Mode4` or `Default`.
+    pub path: String,
+    /// The container offset of that path's temperature table (`0x91`, …).
+    pub temp_table: String,
+    /// The measured phase counts, one per temperature band.
+    pub phases: Vec<u8>,
+    /// Whether the path carries a waveform at all.
+    ///
+    /// `false` for the path this board's container leaves empty — every band
+    /// there declares zero phases — so the mode that reads it cannot be
+    /// selected on this panel.
+    pub usable: bool,
+}
+
+/// This board's E-Ink facts: the panel, the waveform container and the
+/// measured phase table.
+#[derive(Debug, Clone, Serialize)]
+pub struct EinkFacts {
+    /// The panel's own model — `ED060SCET1`.
+    pub panel_model: String,
+    /// The panel code the container carries at `+0x2C`.
+    pub panel_code: String,
+    /// The container's own version string, at `+0x0C`.
+    pub container_version: String,
+    /// The container's magic, at `+8` — `rkf:v`.
+    pub container_magic: String,
+    /// The payload length the container declares at `+0`.
+    pub container_payload_bytes: usize,
+    /// The whole file: the payload plus its trailing CRC-32.
+    pub container_total_bytes: usize,
+    /// The SHA-256 of that file.
+    pub container_sha256: String,
+    /// Where the loader stages the container.
+    pub ebc_window_base: u32,
+    /// The second copy of the container, 256 KiB higher.
+    pub ebc_window_copy: u32,
+    /// The temperature bands the driver picks a record by.
+    pub bands: Vec<TemperatureBand>,
+    /// Every refresh mode, with the phases it runs in every band.
+    pub modes: Vec<ModeFacts>,
+}
+
+/// The bands the driver picks a record by.
+///
+/// The crate's own `band_index` counts the boundaries that are `<= temp`, so
+/// band 0 is everything below the first boundary and the last band reaches
+/// the driver's clamp.
+fn temperature_bands() -> Vec<TemperatureBand> {
+    let last = TEMPERATURE_BANDS.len();
+    (0..=last)
+        .map(|index| TemperatureBand {
+            index,
+            min_c: if index == 0 {
+                0
+            } else {
+                TEMPERATURE_BANDS[index - 1]
+            },
+            max_c: if index == last {
+                PANEL_TEMP_MAX_C
+            } else {
+                TEMPERATURE_BANDS[index] - 1
+            },
+        })
+        .collect()
+}
+
+/// The name of a waveform path — the crate's own variant names.
+fn path_name(path: ModePath) -> &'static str {
+    match path {
+        ModePath::Mode1 => "Mode1",
+        ModePath::Mode2 => "Mode2",
+        ModePath::Mode3 => "Mode3",
+        ModePath::Mode4 => "Mode4",
+        ModePath::Default => "Default",
+    }
+}
+
+/// The semantic kind of a mode, in the crate's own words.
+fn kind_name(kind: ModeKind) -> &'static str {
+    match kind {
+        ModeKind::Auto => "auto",
+        ModeKind::Overlay => "overlay",
+        ModeKind::Full => "full",
+        ModeKind::Partial => "partial",
+        ModeKind::FastMono => "fast-mono",
+        ModeKind::Unknown => "unknown",
+    }
+}
+
+/// This board's E-Ink facts, read out of `crates/platform-rk29`.
+///
+/// Every number here is the crate's own: the panel identity, the container's
+/// size and version, the EBC window and the measured phase table. The
+/// console shows what the hardware does — not a drawing of it, and not a
+/// second copy of the numbers that could drift from the firmware's.
+pub fn eink_facts() -> EinkFacts {
+    let modes = (0..=12u8)
+        .filter_map(ModeId::new)
+        .map(|mode| {
+            let path = ModePath::for_mode_id(mode.get());
+            let phases = VENDOR_PHASE_COUNTS[path.phase_row()].to_vec();
+            ModeFacts {
+                id: mode.get(),
+                vendor_name: mode.vendor_name().to_string(),
+                kind: kind_name(mode.kind()).to_string(),
+                path: path_name(path).to_string(),
+                temp_table: format!("0x{:X}", path.temp_base()),
+                usable: phases.iter().any(|&count| count != 0),
+                phases,
+            }
+        })
+        .collect();
+
+    EinkFacts {
+        panel_model: PANEL_MODEL.to_string(),
+        panel_code: PANEL_CODE.to_string(),
+        container_version: BOARD_CONTAINER_VERSION.to_string(),
+        container_magic: String::from_utf8_lossy(&MAGIC).to_string(),
+        container_payload_bytes: BOARD_CONTAINER_SIZE,
+        container_total_bytes: BOARD_CONTAINER_SIZE + CONTAINER_CRC_BYTES,
+        container_sha256: BOARD_CONTAINER_SHA256.to_string(),
+        ebc_window_base: EBC_WINDOW_BASE as u32,
+        ebc_window_copy: EBC_WINDOW_COPY as u32,
+        bands: temperature_bands(),
+        modes,
+    }
+}
+
+/// This board's E-Ink facts: the panel, the waveform container and the
+/// measured phase table.
+///
+/// The facts come from `crates/platform-rk29` — the crate the firmware uses —
+/// so the console shows the board's own numbers and cannot drift from them.
+#[command]
+fn board_eink_facts() -> EinkFacts {
+    eink_facts()
+}
+
 /// The boot milestone sequence, straight from the diagnostics crate.
 #[command]
 fn read_boot_milestones() -> Vec<MilestoneInfo> {
@@ -909,6 +1098,7 @@ pub fn run() {
             render_page_pgm,
             simulate_refresh,
             read_hardware_facts,
+            board_eink_facts,
             read_boot_milestones,
             read_ui_layout,
             panel_at,
@@ -1221,6 +1411,94 @@ mod tests {
         assert!(report.changed_pixels > 0, "nothing changed");
         assert!(report.driven_pixels > 0, "nothing was driven");
         assert!(!report.region.is_empty(), "the plan has no region");
+    }
+
+    /// The E-Ink facts are **this board's own**: the panel the container
+    /// names, the container's size and version, and the window the loader
+    /// stages it in.
+    ///
+    /// These numbers came out of the device's NAND on 2026-11-09 (`E-209`),
+    /// not out of Rockchip's OEM packet — so the panel is the `ED060SCET1`
+    /// and not the `ED060XC5` the reference file describes.
+    #[test]
+    fn the_eink_facts_are_this_boards_own() {
+        let facts = eink_facts();
+        assert_eq!(facts.panel_model, "ED060SCET1");
+        assert_eq!(facts.panel_code, "V220_C200_60_WN8231_ED060SCET1_B");
+        assert_eq!(facts.container_version, "v1.0.108/16/13");
+        assert_eq!(facts.container_magic, "rkf:v");
+        assert_eq!(facts.container_payload_bytes, 0x9714);
+        assert_eq!(facts.container_total_bytes, 38_680);
+        assert_eq!(facts.ebc_window_base, 0x6BE0_0000);
+        assert_eq!(facts.ebc_window_copy, 0x6BE4_0000);
+        assert_eq!(facts.container_sha256.len(), 64);
+    }
+
+    /// The phase table covers every mode and every band, and the empty path
+    /// is marked — a mode that reads it cannot be used on this panel.
+    #[test]
+    fn the_phase_table_covers_every_mode_and_band() {
+        let facts = eink_facts();
+        assert_eq!(facts.bands.len(), 14, "the container has fourteen bands");
+        assert_eq!(
+            facts.modes.len(),
+            13,
+            "the dispatcher accepts thirteen modes"
+        );
+        for mode in &facts.modes {
+            assert_eq!(mode.phases.len(), 14, "mode {} has no full row", mode.id);
+        }
+
+        // The bands tile the driver's clamped range without a gap.
+        assert_eq!(facts.bands[0].min_c, 0);
+        assert_eq!(facts.bands[13].max_c, 49);
+        for pair in facts.bands.windows(2) {
+            assert_eq!(pair[0].max_c + 1, pair[1].min_c, "the bands leave a gap");
+        }
+
+        // The table the console shows is the crate's own answer, cell by
+        // cell — the companion must not re-derive it.
+        for mode in &facts.modes {
+            for (band, count) in mode.phases.iter().enumerate() {
+                let temp = facts.bands[band].min_c;
+                assert_eq!(
+                    Some(*count),
+                    texet_platform_rk29::waveform::vendor_phase_count(mode.id, temp),
+                    "mode {} disagrees with the crate at band {band}",
+                    mode.id
+                );
+            }
+        }
+    }
+
+    /// The path this board's container leaves empty is marked as empty:
+    /// `EPD_PART_GLD16` (mode 10) reads the `Mode3` table, and every band
+    /// of it declares **zero** phases — so the mode is not selectable here,
+    /// whatever the vendor's enum says about it.
+    #[test]
+    fn the_empty_path_is_marked() {
+        let facts = eink_facts();
+        let gld16 = facts
+            .modes
+            .iter()
+            .find(|m| m.id == 10)
+            .expect("the dispatcher accepts mode 10");
+        assert_eq!(gld16.vendor_name, "EPD_PART_GLD16");
+        assert_eq!(gld16.path, "Mode3");
+        assert!(
+            !gld16.usable,
+            "the empty path must not be reported as usable"
+        );
+        assert!(
+            gld16.phases.iter().all(|&count| count == 0),
+            "the empty path must declare zero phases everywhere"
+        );
+        // Every other path carries a waveform.
+        for mode in &facts.modes {
+            if mode.id != 10 {
+                assert!(mode.usable, "mode {} must be usable", mode.id);
+            }
+        }
     }
 
     /// The boot milestones are the diagnostics crate's own.

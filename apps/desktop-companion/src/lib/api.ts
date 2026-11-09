@@ -153,6 +153,50 @@ export interface MilestoneInfo {
 	name: string;
 }
 
+/** One temperature band the panel is driven in. */
+export interface TemperatureBand {
+	/** The band's index — its column in the phase table. */
+	index: number;
+	/** The lowest panel temperature in the band, in °C. */
+	min_c: number;
+	/** The highest panel temperature in the band, in °C. */
+	max_c: number;
+}
+
+/** One refresh mode and the phases it runs in every temperature band. */
+export interface ModeFacts {
+	/** The mode id the factory dispatcher accepts (0…12). */
+	id: number;
+	/** The vendor's name for the mode (`EPD_FULL_GC16`, …). */
+	vendor_name: string;
+	/** The semantic kind — auto, overlay, full, partial or fast-mono. */
+	kind: string;
+	/** The waveform path the mode reads: `Mode1`…`Mode4` or `Default`. */
+	path: string;
+	/** The container offset of that path's temperature table (`0x91`, …). */
+	temp_table: string;
+	/** The measured phase counts, one per temperature band. */
+	phases: number[];
+	/** Whether the path carries a waveform at all. */
+	usable: boolean;
+}
+
+/** This board's E-Ink facts: the panel, the waveform container and the
+ * measured phase table. */
+export interface EinkFacts {
+	panel_model: string;
+	panel_code: string;
+	container_version: string;
+	container_magic: string;
+	container_payload_bytes: number;
+	container_total_bytes: number;
+	container_sha256: string;
+	ebc_window_base: number;
+	ebc_window_copy: number;
+	bands: TemperatureBand[];
+	modes: ModeFacts[];
+}
+
 /** True when the page is running inside a Tauri webview. */
 export function isTauri(): boolean {
 	return typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
@@ -337,6 +381,18 @@ export function mockPgmBase64(): string {
  */
 import MOCK_LAYOUT from './ui-layout.mock.json';
 
+/**
+ * The board's E-Ink facts, as JSON.
+ *
+ * It is GENERATED from `crates/platform-rk29` — the crate the firmware uses
+ * — so the browser's fallback carries the board's own numbers and cannot
+ * drift away from them:
+ *
+ *   cargo run -p desktop-companion --bin dump-eink-facts \
+ *       > apps/desktop-companion/src/lib/eink-facts.mock.json
+ */
+import MOCK_EINK_FACTS from './eink-facts.mock.json';
+
 export const api = {
 	listFixtures: () => invoke<FixtureSummary[]>('list_fixtures', {}, () => MOCK_FIXTURES),
 
@@ -432,6 +488,17 @@ export const api = {
 		),
 
 	readHardwareFacts: () => invoke<Fact[]>('read_hardware_facts', {}, () => MOCK_FACTS),
+
+	/**
+	 * This board's E-Ink facts: the panel's identity, the waveform
+	 * container and the measured phase table.
+	 *
+	 * The native path answers out of `crates/platform-rk29` — the crate the
+	 * firmware uses — so the console cannot show a number the board does not
+	 * have. The mock is generated from the same crate.
+	 */
+	boardEinkFacts: () =>
+		invoke<EinkFacts>('board_eink_facts', {}, () => MOCK_EINK_FACTS),
 
 	/**
 	 * The on-device interface's layout: the twelve screens and their panels.

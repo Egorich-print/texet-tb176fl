@@ -30,5 +30,10 @@ texet-reader-state = { workspace = true, features = ["std"] }
 texet-ram-fs = { workspace = true, features = ["std"] }
 texet-reader-app = { workspace = true, features = ["std"] }
 texet-ui-model = { workspace = true }
+# The board's own E-Ink facts: the panel identity, the waveform container
+# and the measured phase table. The crate is `no_std` and dependency-free,
+# and the firmware uses it as well — so the console shows the hardware's
+# numbers instead of a second copy of them.
+texet-platform-rk29 = { workspace = true }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

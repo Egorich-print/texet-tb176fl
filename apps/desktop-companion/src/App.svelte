@@ -6,8 +6,9 @@
 	import SystemInfo from './lib/SystemInfo.svelte';
 	import BootDiag from './lib/BootDiag.svelte';
 	import Interface from './lib/Interface.svelte';
+	import EinkFacts from './lib/EinkFacts.svelte';
 
-	type View = 'preview' | 'reader' | 'interface' | 'system' | 'boot';
+	type View = 'preview' | 'panel' | 'reader' | 'interface' | 'system' | 'boot';
 
 	let view = $state<View>('preview');
 	let fixtures = $state<FixtureSummary[]>([]);
@@ -16,6 +17,11 @@
 
 	const views: { id: View; label: string; hint: string }[] = [
 		{ id: 'preview', label: 'E-INK PREVIEW', hint: 'simulated panel, dirty regions, ghosting' },
+		{
+			id: 'panel',
+			label: 'E-INK PANEL',
+			hint: "this board's panel, waveform container and measured phase table",
+		},
 		{ id: 'reader', label: 'READER', hint: 'document -> IR -> pagination' },
 		{
 			id: 'interface',
@@ -78,6 +84,8 @@
 	<section>
 		{#if view === 'preview'}
 			<Preview path={fixture} format={formatOf(fixture)} />
+		{:else if view === 'panel'}
+			<EinkFacts />
 		{:else if view === 'reader'}
 			<Reader path={fixture} format={formatOf(fixture)} />
 		{:else if view === 'interface'}

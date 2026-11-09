@@ -576,6 +576,7 @@ dependencies = [
  "texet-eink-core",
  "texet-eink-raster",
  "texet-eink-simulator",
+ "texet-platform-rk29",
  "texet-ram-fs",
  "texet-reader-app",
  "texet-reader-state",

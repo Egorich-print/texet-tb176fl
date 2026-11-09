@@ -14,6 +14,7 @@ depend on this app.
 | View | What it shows | Where the data comes from |
 |---|---|---|
 | **E-Ink preview** | The simulated 600×800 panel — **the device's screen**, drawn by the reader application the firmware uses: the status bar, the panels and the book's own page, laid out for the page panel and rasterised by the real rasteriser. Grayscale / threshold / dithered views; a dirty-region overlay of the area the scheduler would drive; the scheduler's mode, waveform, region, changed-pixel count and estimated cost for each refresh intent. | `texet-reader-app`, `texet-eink-raster`, `texet-eink-compositor`, `texet-eink-simulator` |
+| **E-Ink panel** | **This board's own E-Ink facts**: the panel's model and code (`ED060SCET1` / `V220_C200_60_WN8231_ED060SCET1_B`), the waveform container's version, size and SHA-256, the EBC window and its second copy — and the **measured phase table** of that container: every refresh mode against every one of the fourteen temperature bands, with the empty `Mode3` path marked (`EPD_PART_GLD16` is not selectable on this panel). | `texet-platform-rk29` |
 | **Reader** | The parsed DocumentIR (block kinds and text) and the paginated page list, with page navigation. | `texet-document-formats`, `texet-text-layout` |
 | **Interface** | The device's own twelve screens, their panels, where they sit on the 600×800 panel and which may take a partial update — plus a touch emulation that asks the *model* which panel is under the point. | `texet-ui-model` |
 | **System** | The hardware facts with their confidence labels, read from the research documents and the factory parameter block — real data, not hard-coded strings. | `research/hardware/`, `research/factory-firmware/extracted/parameter.txt` |
@@ -61,6 +62,22 @@ shell, and it is why `pnpm build` never depends on the Rust side.
 The mock path is a development convenience, not a substitute for the real
 backend: values shown under `BACKEND: MOCK` are samples, not measurements.
 
+The **E-Ink panel** view is the exception, and deliberately so: its mock is
+*generated* from `crates/platform-rk29`, so the browser and the native shell
+show the same measured numbers. Regenerate it after changing the crate:
+
+```bash
+cargo run -p desktop-companion --bin dump-eink-facts \
+    > apps/desktop-companion/src/lib/eink-facts.mock.json
+```
+
+The one number the crate does not carry is the container's **SHA-256** — it
+is a property of the recovered *file*, not of the board — so it lives in the
+companion's backend (`BOARD_CONTAINER_SHA256`) with its source:
+`research/eink/artifacts/README.md` and
+`research/device/rkflashtool/live-20261109/ebc-window-verify.json`
+(evidence row `E-209`).
+
 ---
 
 ## Verification status
@@ -96,9 +113,15 @@ now carry the same rows, and a test keeps them there.
 
 The commands are real and they call the real domain crates:
 `list_fixtures`, `load_document`, `paginate`, `render_page_pgm`,
-`simulate_refresh`, `read_hardware_facts`, `read_boot_milestones`. The
-backend contains **no** duplicated rendering or scheduling logic — if this
-console and the CLI ever disagree, the fix belongs in the shared crate.
+`simulate_refresh`, `read_hardware_facts`, `board_eink_facts`,
+`read_boot_milestones`. The backend contains **no** duplicated rendering or
+scheduling logic — if this console and the CLI ever disagree, the fix
+belongs in the shared crate.
+
+`board_eink_facts` is the same rule applied to the hardware: it answers out
+of `texet-platform-rk29`, the crate the firmware uses, so the console shows
+the board's own panel, container and phase table rather than a second copy
+of them.
 
 ---
 
@@ -112,12 +135,15 @@ apps/desktop-companion/
 │   └── lib/
 │       ├── Preview.svelte    E-Ink preview, view modes, dirty overlay
 │       ├── Reader.svelte     DocumentIR + pagination
+│       ├── EinkFacts.svelte  this board's panel, container, phase table
 │       ├── SystemInfo.svelte hardware facts with confidence
 │       └── BootDiag.svelte   milestone timeline
 ├── src-tauri/
 │   └── src/
 │       ├── lib.rs            the commands (thin adapters over the crates)
-│       └── main.rs           the native shell's entry point
+│       ├── main.rs           the native shell's entry point
+│       └── bin/
+│           └── dump-eink-facts.rs   generates the E-Ink mock dataset
 └── package.json
 ```
 
