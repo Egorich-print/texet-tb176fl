@@ -35,12 +35,12 @@ log() { printf '%s %s\n' "$(date +%H:%M:%S)" "$*" | tee -a "$LOG"; }
 # --- detection --------------------------------------------------------------
 detect_usb() {
     # Two different Rockchip VID families have to be watched:
-    #   0x2207 (8727)  — MASKROM / LOADER interfaces (rkflashtool speaks these)
+    #   0x2207 (8711)  — MASKROM / LOADER interfaces (rkflashtool speaks these)
     #   0x0BB4 (2996)  — the Android/recovery gadget, which is what THIS book
     #                    presents ("teXet", USB Vendor Name "RockChip")
     # Missing the second one is why the reader was never detected.
     ioreg -l -w0 2>/dev/null \
-        | grep -qiE '"idVendor" = (8727|2996)|"USB Product Name" = "teXet"' && return 0
+        | grep -qiE '"idVendor" = (8711|2996)|"USB Product Name" = "teXet"' && return 0
     return 1
 }
 

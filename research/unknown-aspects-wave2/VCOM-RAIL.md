@@ -70,7 +70,7 @@ onwards; the platform data names them `i2c0` … `i2c3`, file `0x4E3180` on).
 
 ⚠ **The iomap table does not hold the I²C controllers.** `rk29_io_desc`
 (file `0x1E908`, 16-byte rows `{virtual, physical >> 12, size, flags}`) has
-**24 rows**, and only row 23 is an I²C controller: file `0x1EA88`, virtual
+**24 rows**, and only row 23 is an I²C controller: file `0x1EA78`, virtual
 `0xFED5C000` ↔ physical `0x2005C000` — that is **I²C3**. The other three
 bases are *not* in the table; they live in the platform-resource table
 above. (The public RK2918 tree agrees on all four: `RK29_I2C1_PHYS =

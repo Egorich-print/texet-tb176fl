@@ -33,11 +33,13 @@
 //! kernel's `i2c-N` (`E-184`); the driver itself asks for adapter **1**
 //! (file `0x1A4198`), and the live device lists the part as `1-0068`. The
 //! controller behind adapter 1 is the second entry of the factory's
-//! resource table: physical `0x2005_4000`, IRQ 74 (file `0x4DF0DC`).
+//! resource table: physical `0x2005_4000`, IRQ **73** (file `0x4DF0C0` — the
+//! IRQ entry sits *before* the MEM entry of the same device, and pairing a
+//! device's MEM with the next device's IRQ shifts every IRQ by one).
 //!
 //! ⚠ The factory kernel's iomap table (`rk29_io_desc`, file `0x1E908`)
 //! contains **only I²C3** of the four controllers (row 23, file
-//! `0x1EA88`); the other three bases live in the platform-resource table
+//! `0x1EA78`); the other three bases live in the platform-resource table
 //! quoted above. The public RK2918 tree agrees (`RK29_I2C1_PHYS =
 //! 0x20054000`), but the value used here is the factory's own.
 //!
@@ -141,7 +143,7 @@ pub const I2C1_PHYS_BASE: u32 = 0x2005_4000;
 /// `VERIFIED` (factory table, file `0x4DF0F8`). The number is the
 /// *platform* IRQ; the GIC's CPU interface number is a separate question
 /// (`E-240`).
-pub const I2C1_IRQ: u32 = 74;
+pub const I2C1_IRQ: u32 = 73;
 
 /// Register `0x00` — the temperature value, a **signed** byte.
 ///

@@ -56,6 +56,14 @@
 //!   at `0x68`, its enable register, the computed VCOM voltage code and the
 //!   order the factory powers it down in (the rail goes first, the GPIOs
 //!   after).
+//! * [`i2c`] — the RK29 **I²C controller**: the four controllers' physical
+//!   bases and IRQs, the register map, the divider arithmetic and the
+//!   transfer sequence the factory driver performs — including the repeated
+//!   START that makes a register read a single transaction.
+//! * [`iomux`] — the GRF's **pin mux**: the twelve iomux registers, their
+//!   pin ranges, the two-bit function field, and the fact that function 0 is
+//!   GPIO — which is what the registers hold after a reset, so the kernel
+//!   drives its GPIOs without ever writing the mux.
 //! * [`mmio`] — the single module allowed to touch raw pointers.
 //! * [`backend`] — simulator and MMIO implementations of [`ebc::EbcHal`].
 //! * [`bringup`] — the panel's own power-up: the EBC's bus clock, the bus
@@ -81,6 +89,8 @@ pub mod bringup;
 pub mod dspram;
 pub mod ebc;
 pub mod handover;
+pub mod i2c;
+pub mod iomux;
 pub mod lutcodec;
 pub mod mmio;
 pub mod mode;
