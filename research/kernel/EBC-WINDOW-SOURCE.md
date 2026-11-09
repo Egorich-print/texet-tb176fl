@@ -1,11 +1,23 @@
 # Who fills the EBC window at `0x6BE00000` — the kernel does not
 
+**Loader side:** `research/kernel/LOADER-WINDOW-STAGING.md` — the staging
+procedure and the "1 KiB" → "256 KiB" correction (`E-213`).
+
 **Question.** The kernel parses the E-Ink LUT container out of RAM at
 `0x6BE00000` (`E-190`). The loader seeds that window with **1 KiB** read from
 the NAND's OTP/SysData block pair (`E-194`). **Who writes the container?**
 
 **Answer: the kernel does not, and neither does userspace. The window is
 filled before the kernel runs.**
+
+> ⚠️ **Corrected 2026-11-09 (`E-213`):** the "**1 KiB**" in the question is
+> **REJECTED** at the byte level — a **unit misreading** of the loader's own
+> length operand. `mov r3,#0x200` is a **sector count**, so each of the two
+> reads moves **512 sectors = 256 KiB**; the loader seeds the window with **two
+> contiguous 256 KiB chunks** (`wav_addr` and `wav_addr + 0x40000`) read from
+> **two different NAND blocks** (`0x7FE` primary, `0x7FF` backup — identical
+> content). The container therefore *does* reach the window in full. Detailed
+> derivation: `research/kernel/LOADER-WINDOW-STAGING.md` §0, §3.
 
 > ### ⇒ `E-194`'s inference is `REJECTED`
 >
@@ -91,11 +103,11 @@ the parse.
 0161fc  mov  r4, r0                ; r4 = WAV_ADDR
 01620c  add  r0, r4, #0xa0000000   ; guard: only 0x60000000..0x7fffffff accepted
 016218  mov  r1, #0                ; offset in unit
-01621c  mov  r3, #0x200            ; len = 512
+01621c  mov  r3, #0x200            ; len = 512 sectors  (E-213: not bytes)
 016220  mov  r0, r1                ; index 0  -> block 0x7FE
 016224  mov  r2, r4                ; dest = wav_addr
 016228  bl   0x58c0                ; nand_read_unit
-01622c  mov  r3, #0x200            ; len = 512
+01622c  mov  r3, #0x200            ; len = 512 sectors  (E-213: not bytes)
 016230  add  r2, r4, #0x40000      ; dest = wav_addr + 0x40000
 016238  mov  r1, #0                ; offset in unit
 01623c  mov  r0, #1                ; index 1  -> block 0x7FF
@@ -105,6 +117,13 @@ the parse.
 
 **The loader stages exactly 1 KiB into the 1 MiB window: 512 B at `+0` and
 512 B at `+0x40000`.**
+
+⚠️ **Corrected 2026-11-09 (`E-213`):** **REJECTED** — a **unit misreading**
+(the operand `mov r3,#0x200` is a **sector count**, not a byte count). The
+loader stages **two contiguous 256 KiB chunks** — 512 sectors each — at `+0`
+and at `+0x40000`, read from **two different NAND blocks** (`0x7FE` primary,
+`0x7FF` backup) with identical content; `0x40000` is exactly the byte length
+of one read. See `research/kernel/LOADER-WINDOW-STAGING.md` §1–§3.
 
 ## 4. The open conflict, stated plainly — **closed 2026-11-09 (`E-210`)**
 
@@ -124,6 +143,15 @@ the parse.
   already places `poweron.rkl` at `0x6be25800`, `poweroff.rkl` at `0x6be84800`
   and `lowpower.rkl` at `0x6bee3800` **in the same window** — or **(b)**
   `research/kernel/WAVEFORM-SOURCE.md` has not yet found that route.
+
+> ⚠️ **Corrected 2026-11-09 (`E-213`):** the bullet above is **REJECTED** — a
+> **unit misreading** of the loader's length operand (`mov r3,#0x200` is a
+> **sector count**, not a byte count). The loader stages **two contiguous
+> 256 KiB chunks** (512 sectors each) at `+0` and `+0x40000`, from **two
+> different NAND blocks** (`0x7FE` / `0x7FF`), so the window holds the
+> **complete** container and the CRC over its 38 676 bytes **does** match — the
+> "the probe should print `lut error`" premise never held. See
+> `research/kernel/LOADER-WINDOW-STAGING.md` §0, §3.
 
 **✅ ANSWERED 2026-11-09 (`E-210`):** the window **does** hold the complete
 container at run time — measured by reading the loader's own SDRAM and
@@ -172,7 +200,9 @@ dmesg | busybox tail -40
   container was read out of exactly there (`E-209`).
 * ~~What fills the window with a **complete** container~~ — **resolved**
   (`E-210`): the loader stages the whole block pair, **twice**, at `+0` and
-  `+0x40000`; see §4 and `research/kernel/EBC-WINDOW-RUNTIME.md`.
+  `+0x40000` — **two contiguous 256 KiB chunks**, 512 sectors each, read from
+  the two different blocks `0x7FE`/`0x7FF` (`E-213`); see §4 and
+  `research/kernel/EBC-WINDOW-RUNTIME.md`.
 * `ebc_io_init` (`0xc0448064`), which prints `rk29_ebc io mux set ok!`, has
   no direct `BL` caller — it belongs to the board IO-init function-pointer
   family (`rk29_lcd_io_init`, `spi_io_*`, `ebc_vcom_power_*`), so its

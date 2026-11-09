@@ -1,7 +1,9 @@
 # The EBC window at run time — the whole container, twice
 
 **Date:** 2026-11-09 · **Board:** teXet TB-176FL (Rockchip RK2906) ·
-**Evidence:** `E-210` (the container itself: `E-209`)
+**Evidence:** `E-210` (the container itself: `E-209`); the loader-side staging
+size and the "1 KiB" → "256 KiB" correction: `E-213` and
+`research/kernel/LOADER-WINDOW-STAGING.md`
 
 ---
 
@@ -26,6 +28,16 @@ live boot prints **no** `=========lut error==========`, and that `printk` is
 unconditional (`E-202`). ⇒ something else must fill the window with a complete
 container.
 
+> ⚠️ **Corrected 2026-11-09 (`E-213`):** the "two 512-byte reads" above is
+> `E-194`'s **misreading**, and it is **REJECTED** at the byte level: the
+> loader's length operand `mov r3,#0x200` is a **sector count**, so each read
+> is **512 sectors = 256 KiB**. The two chunks are **contiguous** (`wav_addr`
+> and `wav_addr + 0x40000`) and come from **two different NAND blocks**
+> (`0x7FE` primary, `0x7FF` backup) with identical content. The "one kilobyte
+> cannot satisfy a CRC" paradox is therefore an artefact of the unit slip, not
+> a missing writer — which is exactly what §3/§4 measure. See
+> `research/kernel/LOADER-WINDOW-STAGING.md` §0, §3.
+
 The container recovered from the NAND (`E-209`) turns that into a **byte
 comparison**: read the window out of the loader's SDRAM and compare it with
 the container.
@@ -33,7 +45,8 @@ the container.
 ## 2. How it was measured
 
 `rkflashtool m <addr> 512` is the only door into the loader's memory, and
-**only 512 bytes at a time** (1024 and 2048 hang the loader — `E-208`). The
+**only 512 bytes at a time** (1024 and 2048 hang the loader — `E-208`). That
+512 is the **tool's granularity**, not the staging size (`E-213`). The
 script `scripts/loader-window-verify.py` does exactly that and compares each
 block against the container; the raw report is
 `research/device/rkflashtool/live-20261109/ebc-window-verify.json`.
@@ -63,7 +76,8 @@ python3 scripts/loader-window-verify.py \
 The NAND side matches the picture: the FTL blocks **`0x7FE` and `0x7FF` hold
 identical content** (49 152 bytes compared, byte-identical) — the OTP/SysData
 pair is a **primary + backup** copy. The loader prints `OtpBlk 7fe 7ff`
-**twice**, stages the pair at `+0` and `+0x40000`, and its `wav = %x` print is
+**twice**, stages the pair at `+0` and `+0x40000` — **two contiguous 256 KiB
+chunks**, 512 sectors each (`E-213`) — and its `wav = %x` print is
 the first u32 of the staged head — the container's size field `0x9714`.
 
 The ID block's own data ends at `0xA000` (its last non-`0xFF` byte is at
@@ -77,6 +91,11 @@ The ID block's own data ends at `0xA000` (its last non-`0xFF` byte is at
   `lut error` is printed — exactly what the live boot capture shows.
   `E-194`'s "two 512-byte reads" describes the *staging* steps, not the
   placement: the handler's reads land exactly at the starts of the two copies.
+  ⚠️ **Corrected 2026-11-09 (`E-213`):** "512-byte" there is a **unit slip** —
+  the reads are **512 sectors = 256 KiB** each, so the handler's reads *are*
+  the two copies: one contiguous staging of two 256 KiB chunks from two
+  different NAND blocks (`0x7FE` / `0x7FF`). See
+  `research/kernel/LOADER-WINDOW-STAGING.md` §0, §3. **[VERIFIED]**
 * **The loader is the waveform's courier.** The kernel never touches NAND
   (`E-202`), and the loader never interprets the container (`E-194`): it just
   puts it where the kernel expects it.

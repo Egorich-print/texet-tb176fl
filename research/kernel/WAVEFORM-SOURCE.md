@@ -1,9 +1,14 @@
 # WAVEFORM-SOURCE — where the loader gets the E-Ink waveform for `0x6BE00000`
 
-**Date:** 2026-11-08 · **Target:** teXet TB-176FL, Rockchip RK2906 loader
-(`FlashBoot`, decrypted by `tools/kernel-recover/recover_loader.py`) ·
+**Date:** 2026-11-08 · **Corrected:** 2026-11-09 (`E-213` — the staging size;
+the corrected passages are marked in place) · **Target:** teXet TB-176FL,
+Rockchip RK2906 loader (`FlashBoot`, decrypted by
+`tools/kernel-recover/recover_loader.py`) ·
 **Method:** static disassembly only (capstone 5.0.7, ARM mode); nothing from
 the firmware image was executed.
+
+**Detailed write-up of the staging procedure and of the unit correction:
+`research/kernel/LOADER-WINDOW-STAGING.md`.**
 
 ## Short answer
 
@@ -24,6 +29,21 @@ by `E-209`), is the container's **size field** (`u32` at +0), so only 512 of
 the container's 38 676 bytes reach the window. The absolute NAND offset cannot be
 fixed from the image: `unit` is a `.bss` value filled in by the NAND probe at
 run time (§6).
+
+> ⚠️ **Corrected 2026-11-09 (`E-213`):** the paragraph above is **REJECTED** at
+> the byte level — it is a **unit misreading** of the loader's own length
+> operand. `mov r3,#0x200` in the `WAV_ADDR:` handler is a **sector count**,
+> not a byte count, so each read moves **512 sectors = 256 KiB**, not 512
+> bytes. The loader therefore seeds the window with **two contiguous 256 KiB
+> chunks** (`wav_addr` and `wav_addr + 0x40000`; `0x200 × 512 B = 0x40000` is
+> the byte length of *one* read), taken from **two different NAND blocks** —
+> `0x7FE` (primary) and `0x7FF` (backup) — whose content is identical. The
+> container consequently **does** reach the window in full (measured, `E-210`),
+> so the "only 512 of the container's 38 676 bytes reach the window" clause is
+> wrong for the same reason. The "512 bytes" that `E-194` carries comes from
+> the loader's USB verb `m` (512 bytes per command) — a **measurement**
+> granularity, not the staging size. Derivation:
+> `research/kernel/LOADER-WINDOW-STAGING.md` §0, §3.
 
 ## 1. Artefact
 
@@ -82,7 +102,13 @@ Consequences (**VERIFIED**):
   SDRAM window.
 * The loader places **exactly 2 × 512 bytes** into it: at `0x6be00000` and at
   `0x6be40000` (both inside the 1 MiB `ebc buf` `0x6be00000`–`0x6befffff`,
-  `E-113`).
+  `E-113`). ⚠️ **Corrected 2026-11-09 (`E-213`):** the "512 bytes" is a
+  **unit slip** — the operand is a **sector count**, so what is placed is
+  **2 × 256 KiB** (two contiguous 512-sector chunks), and the second
+  destination `wav_addr + 0x40000` is exactly the byte length of one read. The
+  two chunks come from **two different NAND blocks** (`0x7FE` primary, `0x7FF`
+  backup) with identical content. See
+  `research/kernel/LOADER-WINDOW-STAGING.md` §1–§3. **[VERIFIED]**
 * The loader does **not** consult the `mtdparts=` list here. That list is
   parsed elsewhere — `"mtdparts="` at file `0x16a88` (referenced from
   `0x169f0`), the partition template `"0x%08X@0x%08X(%s),"` at `0x16c38`
@@ -100,6 +126,11 @@ parameter block's own fields (`KERNEL_IMG=0x60408000`, `ATAG=0x60000800`,
 `research/factory-firmware/extracted/parameter.txt`) contain no
 `9714`/`0x9714`, so the value cannot be a mis-parsed parameter.
 
+⚠️ **Corrected 2026-11-09 (`E-213`):** the read is **512 sectors = 256 KiB**,
+not 512 bytes — the operand is a sector count. The *word* is unaffected: it is
+the first u32 of the staged head either way. See
+`research/kernel/LOADER-WINDOW-STAGING.md` §0, §3. **[VERIFIED]**
+
 **What the container's own layout says (CORROBORATED, kernel side).** The
 vendor container the kernel's `epd_lut_analying` (`0xC05A0E30`) accepts has a
 **`u32` size field at +0** (rejected if `> 0x40000`), the magic `rkf:v` at
@@ -116,6 +147,14 @@ loader itself never interprets the word; this reading comes from the kernel's
 rule. If the read had failed, the word would be whatever was in that RAM — the
 loader ignores the read's return value at `0x16228`/`0x1623c`.)
 
+⚠️ **Corrected 2026-11-09 (`E-213`):** "first 512-byte read" is a **unit
+slip** — the read is **512 sectors = 256 KiB**, so it carries the **whole
+container** (38 676 bytes), not only its header; the container's body (weights
+at `+0x6D0`, CRC-32 at `+size`) **is** in the window, at `+0` and again at
+`+0x40000` (measured, `E-210`). The two chunks are read from **two different
+NAND blocks** (`0x7FE` / `0x7FF`) with identical content. See
+`research/kernel/LOADER-WINDOW-STAGING.md` §0, §3.
+
 ## 4. Where the bytes come from (VERIFIED)
 
 The reader is the helper at `0x58c0`:
@@ -125,7 +164,7 @@ The reader is the helper at `0x58c0`:
 0x58c4: mov  r4,r0              ; index (0 or 1)
 0x58cc: mov  r5,r1              ; byte offset inside the unit (0)
 0x58d0: mov  r8,r2              ; destination buffer
-0x58d4: mov  r6,r3              ; length (0x200)
+0x58d4: mov  r6,r3              ; length (0x200 sectors — see E-213)
 0x58d8: mvn  r0,#0 ; bhs 0x593c ; index >= 2 -> return -1
 0x58e0: ldr  r7,[pc,#0x154]     ; pool 0x5a3c = 0x602b3780  (NAND chip descriptor)
 0x58e4: add  r2,r5,r6
@@ -146,6 +185,12 @@ The reader is the helper at `0x58c0`:
 0x5934: mov  r1,r8             ; destination
 0x5938: bl   0xa178            ; read
 ```
+
+**Note (`E-213`).** The length operand the reader takes (`r6`/`r3` = `0x200`) is
+a **sector count**, not a byte count — the loader converts bytes→sectors with
+`>> 9` (`0x13be0`/`0x13be4`) and sectors→bytes with `<< 9` (`0x737c`), so one
+read is 512 × 512 B = **256 KiB**. The detailed derivation is in
+`research/kernel/LOADER-WINDOW-STAGING.md` §3.2.
 
 So the source address is **`block_id × unit`**, with `block_id` from the
 two-entry table at `0x6009a464` and `unit` = `u16` at `+0x0a` of the NAND chip
@@ -268,6 +313,17 @@ at `wav_addr` is the container's **header** — the word it prints is the size
 field (`0x9714` = 38 676). The body (weights at +0x6D0, CRC-32 at +size) is
 not in the window.
 
+⚠️ **Corrected 2026-11-09 (`E-213`):** the answer to Q5 is now **yes — the
+loader delivers the complete container**. The paragraph above is a **unit
+misreading**: the two reads are **512 sectors = 256 KiB** each (not 512
+bytes), so the window receives **two contiguous 256 KiB chunks** — `wav_addr`
+and `wav_addr + 0x40000` — read from **two different NAND blocks** (`0x7FE`
+primary, `0x7FF` backup) with identical content. The container (38 676 bytes)
+therefore fits inside the first chunk *in full*, weights and CRC-32 included,
+and it is measured there at run time (`E-210`). What the loader does **not**
+do is *check* the container's rules — that part of the paragraph stands. See
+`research/kernel/LOADER-WINDOW-STAGING.md` §0, §3.
+
 **Kernel side (CORROBORATED — established independently of this report;
 `E-190`, `research/device/LIVE-CONSOLE-FACTS.md` §6.3).** The factory
 kernel's `rk29_ebc_probe` ioremaps the **`ebc buf`** resource
@@ -286,6 +342,16 @@ destination address rather than a size. **Still UNKNOWN:** the absolute NAND
 offset of the two source blocks (§6), and with it whether the two `OtpBlk`
 units hold the container's first 512 bytes or only its size field.
 
+⚠️ **Corrected 2026-11-09 (`E-213`):** "1 KiB" is **REJECTED** — a unit
+misreading; the loader seeds the window with **two contiguous 256 KiB chunks**
+(512 sectors each) from the two `OtpBlk` blocks, and the container's *whole*
+body is in the window (measured, `E-210`). The absolute NAND offset of the two
+source blocks was settled separately (`E-203`: `0xFFC00000` / `0xFFE00000`)
+and the container was read out of exactly there (`E-209`); the second
+**UNKNOWN** of the paragraph — whether the blocks hold the container's first
+512 bytes or only its size field — is also **closed**: they hold the whole
+container. See `research/kernel/LOADER-WINDOW-STAGING.md` §0, §3.
+
 ## Open questions
 
 1. **What is `unit`?** (`u16` at `0x602b3780+0x0a`.) Until it is known, the
@@ -300,9 +366,20 @@ units hold the container's first 512 bytes or only its size field.
    +size) is still missing. Whether the source block holds the whole
    container and the loader copies only its head, or the block holds only the
    header, is **UNKNOWN** and follows from Q1.
+   ⚠️ **Corrected 2026-11-09 (`E-213`):** "only **512 of the 38 676 bytes**
+   reach the window" is a **unit slip** — the read is **512 sectors = 256 KiB**,
+   so the **whole container** reaches the window, body included, at `+0` and
+   again at `+0x40000` (`E-210`); the question is therefore **closed**, and the
+   source blocks do hold the whole container. See
+   `research/kernel/LOADER-WINDOW-STAGING.md` §0, §3.
 3. **Is `0x6be40000` the second read's destination by design?** The two
    source units are adjacent but land 256 KiB apart; nothing in the loader
    explains the fixed `+0x40000`.
+   ⚠️ **Corrected 2026-11-09 (`E-213`):** the fixed `+0x40000` **is** explained
+   — it is exactly the byte length of one read (`0x200` sectors × 512 B), so the
+   two chunks are **contiguous** and tile the window from its base. The
+   *design intent* behind that layout is still **UNKNOWN**. See
+   `research/kernel/LOADER-WINDOW-STAGING.md` §2.1, §3.4.
 4. **Why does the OTP/SysData read use the waveform window as its buffer?**
    Either `WAV_ADDR` is the loader's scratch area by convention, or the
    loader intends a structure to be assembled there.
@@ -311,6 +388,12 @@ units hold the container's first 512 bytes or only its size field.
    so — within the loader — no. Not re-checked for the *USB plug*
    (`rk29usbplug.dec.bin`), a different binary that does not contain the
    `WAV_ADDR` tag.
+   ⚠️ **Corrected 2026-11-09 (`E-213`):** the "no" holds only for the **NAND**
+   writes: the two calls to the reader `0x58c0` are the *only* code that
+   writes the window out of NAND. A **second writer** is still **UNKNOWN** —
+   the window also holds the RKFW resource slots (`+0x84800`, `+0xE3800`),
+   and no `RKFW`/`.rkl`/logo string occurs in the four recovered loader blobs.
+   See `research/kernel/LOADER-WINDOW-STAGING.md` §4.
 6. **The `mtdparts` path is untouched by this.** If the waveform really lives
    in a named partition, the loader does not fetch it there, and the
    `epd_lut_from_nand_init` path in the kernel becomes the only candidate.

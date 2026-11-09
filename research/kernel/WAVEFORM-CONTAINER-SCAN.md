@@ -11,6 +11,18 @@ the loader's nine possible `unit` values are **ruled out by data on disk**;
 the other seven point into regions **we have never read**. The decisive next
 step is cheap: **seven 512-byte reads** (§8).
 
+> ⚠️ **Corrected 2026-11-09 (`E-213`):** the "**1 KiB**" in the question is
+> **REJECTED** at the byte level — a **unit misreading** of the loader's own
+> length operand. `mov r3,#0x200` is a **sector count**, so each of the two
+> reads moves **512 sectors = 256 KiB**; the loader seeds the window with **two
+> contiguous 256 KiB chunks** (`wav_addr` and `wav_addr + 0x40000`) read from
+> **two different NAND blocks** (`0x7FE` primary, `0x7FF` backup — identical
+> content). The container therefore *does* reach the window in full, and it was
+> recovered from the NAND afterwards (`E-209`, `E-210`). Detailed derivation:
+> `research/kernel/LOADER-WINDOW-STAGING.md` §0, §3. The "seven 512-byte
+> reads" of the answer above are the **tool's** granularity (`rkflashtool r`
+> of one 512-byte sector), not the staging size.
+
 ---
 
 ## 1. The reference container, verified byte for byte
@@ -179,6 +191,14 @@ as **`wav = 9714` = `0x9714`** (hex — 38 676 bytes) — and `0x9714 ≤ 0x4000
 **size field** at `+0`. ⇒ **the container's header sits at NAND offset
 `0x7FE × unit`** (`INFERRED`).
 
+⚠️ **Corrected 2026-11-09 (`E-213`):** "two 512-byte reads" is a **unit
+misreading** — the operand is a **sector count**, so each read is **512
+sectors = 256 KiB**; the two chunks are **contiguous** (`wav_addr` and
+`wav_addr + 0x40000`) and come from **two different NAND blocks** (`0x7FE`
+primary, `0x7FF` backup) with identical content. The container's **whole**
+body therefore reaches the window, at `+0` and again at `+0x40000` (measured,
+`E-210`). See `research/kernel/LOADER-WINDOW-STAGING.md` §0, §3.
+
 | `unit` | header offset | sector | lands in | held? | state |
 |---|---|---|---|---|---|
 | `0x200` (512 B) | `0x000FFC00` | `0x7FE` | loader/IDB area | no | excluded by `E-203` |
@@ -210,6 +230,15 @@ of `user` (2620 MiB) and the chip tail (292 MiB).
 > positive hit on the header would leave the *body* — the weights at `+0x6D0`
 > and the CRC at `+size` — unexplained: **the mechanism that fills the rest
 > of the window is still open** (`E-190`, `E-194`).
+>
+> ⚠️ **Corrected 2026-11-09 (`E-213`):** this bound no longer binds — the
+> "**1 KiB**" is a **unit misreading** (`mov r3,#0x200` is a **sector count**,
+> so each read is **512 sectors = 256 KiB**), and the two reads are
+> **contiguous** and come from **two different NAND blocks** (`0x7FE` /
+> `0x7FF`). The **whole container** is staged — body and CRC included — and
+> was measured at run time (`E-210`); the "mechanism that fills the rest of
+> the window" is the loader's `WAV_ADDR:` handler itself. The bound above is
+> kept as it was written. See `research/kernel/LOADER-WINDOW-STAGING.md` §0, §3.
 
 ## 8. The next read (read-only, no destructive verbs)
 

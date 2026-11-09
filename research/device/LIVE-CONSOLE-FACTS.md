@@ -407,6 +407,22 @@ partition the OTP pair lives in. Candidates span the loader/parameter area,
 the tails before **misc**/**kernel**/**boot**/**recovery**, the **backup** and
 **cache** partitions, and the last 4 MiB of the chip.
 
+> ⚠️ **Corrected 2026-11-09 (`E-213`):** the "**exactly two 512-byte reads**"
+> of the bullet above and the "**1 KiB**" conclusion are **REJECTED** — a
+> **unit misreading** of the loader's own length operand (`mov r3,#0x200` is a
+> **sector count**, not a byte count). The loader stages **two contiguous
+> 256 KiB chunks** (512 sectors each) at `wav_addr` and `wav_addr + 0x40000`,
+> read from **two different NAND blocks** (`0x7FE` primary, `0x7FF` backup)
+> with identical content — so the window holds the **complete container**, and
+> the kernel's CRC over its 38 676 bytes matches (`E-210`). The **absolute
+> NAND offset** of the two reads was settled in the meantime (`E-203`:
+> `0xFFC00000` / `0xFFE00000`, the chip's last 4 MiB) and the container was
+> read out of exactly there (`E-209`); the "only remaining candidate" clause
+> is `REJECTED` (`E-202`). The "512 bytes" that remains in the record is the
+> loader's USB verb `m` — 512 bytes per command — a **measurement**
+> granularity, not the staging size. Detailed derivation:
+> `research/kernel/LOADER-WINDOW-STAGING.md` §0, §3.
+
 **How to settle it:** an `rkflashtool r` (read-only) of the candidate regions
 checked against the container rule (`'rkf:v'` at +8, `'Einks'`/`'OED'` at
 +0x1C, size at +0 ≤ `0x40000`; `scripts/scan-flash-waveform.py`), or a dump of

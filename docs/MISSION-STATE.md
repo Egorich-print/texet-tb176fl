@@ -1359,3 +1359,47 @@ for a running kernel.
 committed** (its SHA-256 and the fetch command are in
 `research/eink/artifacts/README.md`), so on a machine without it the stage
 prints a SKIP line instead of passing silently.
+
+## 19. The loader's staging procedure is found in its own code (2026-11-09)
+
+> ### ✅ The last contradiction about the loader closes: "1 KiB" was a **unit misreading**
+>
+> Evidence row **`E-213`**; the full disassembly walk-through in
+> **`research/kernel/LOADER-WINDOW-STAGING.md`**.
+
+**What was found.** The staging lives in exactly one place — the **`WAV_ADDR:`
+tag handler** of the parameter-block parser, `FlashBoot.dec.bin`
+**`0x161dc`–`0x1624c`**. It parses the address, **guards** it to the SDRAM
+window, and then makes **two reads** out of NAND:
+
+* `mov r3,#0x200` — the length,
+* `mov r0,#0` / `mov r0,#1` — which of the two `OtpBlk` blocks (`0x7FE`,
+  `0x7FF`),
+* `mov r2,r4` / `add r2,r4,#0x40000` — the destinations,
+* `bl 0x58c0` — the reader.
+
+These two calls are the **only** calls of the reader in the whole blob, so this
+is the only path that writes the window out of NAND.
+
+**Why "1 KiB" was wrong.** `0x200` is a **sector count**, not a byte count.
+The loader converts bytes to sectors with `>> 9` and back with `<< 9` — both
+conversions are in the blob — so one read is **512 × 512 B = 256 KiB**, and
+the two reads land **contiguously**: they fill 512 KiB of the 1 MiB window.
+The "512 bytes" that appear in `E-194`/`E-208`/`E-210` were the granularity of
+the loader's own USB verb `m` (its SDRAM reads are 512 bytes per command) —
+a **measurement** artefact, not the staging size.
+
+**What follows.**
+
+* `E-194`'s "1 KiB" is **`REJECTED`**; the rows `E-190`, `E-194`, `E-199` and
+  `E-202` now carry the correction, and `E-210`'s measurement is **confirmed**
+  at the code level.
+* The two copies are **two different NAND blocks** (primary `0x7FE`, backup
+  `0x7FF`) with identical content — not one buffer copied twice.
+* The window's **RKFW resource slots** (`+0x84800`, `+0xE3800`) are still
+  unexplained: no `RKFW`/`.rkl` string and none of those addresses occur in
+  the four loader blobs. **`UNKNOWN`** — and it no longer matters for the
+  waveform, which is settled.
+* Still `UNKNOWN`: the runtime quantum `desc[0x08]`, the numeric value of
+  `unit`, why the ID block's useful data ends at `0xA000`, and the `m` verb's
+  own implementation.
