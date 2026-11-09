@@ -48,6 +48,9 @@ extern crate std;
 pub mod bootinfo;
 pub mod display;
 pub mod heap;
+pub mod loader_reboot;
+#[cfg(feature = "panel-hw")]
+pub mod panel_hw;
 pub mod reader;
 pub mod trace;
 pub mod uart;

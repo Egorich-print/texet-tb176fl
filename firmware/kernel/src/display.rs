@@ -36,7 +36,8 @@
 //! committed — its provenance and SHA-256 are). The physical read itself
 //! lives in the boot binary behind the `ebc-window` feature, because the
 //! window's address is outside the memory the QEMU model has.
-use alloc::boxed::Box;
+use alloc::format;
+use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 
 use texet_common::{Dimensions, Rect};
@@ -44,8 +45,10 @@ use texet_eink_compositor::{Compositor, PanelBackend};
 use texet_eink_core::{Frame, PixelFormat, RefreshIntent, RefreshMode};
 use texet_eink_simulator::{SimulatedPanel, vendor_phase_counts};
 use texet_firmware_drivers::WaveformSource;
+use texet_firmware_drivers::mode_id_for;
 use texet_firmware_drivers::{CodeBuffer, RecordingHal, Rk29Panel, SyntheticWaveform, Window};
-use texet_platform_rk29::ebc::{WinDsp, image_address_is_in_ram};
+use texet_platform_rk29::backend::MmioBackend;
+use texet_platform_rk29::ebc::{EbcHal, FrameTail, WinDsp, image_address_is_in_ram};
 use texet_platform_rk29::regs;
 use texet_platform_rk29::waveform::{self, WaveformBlob};
 use texet_reader_app::ReaderApp;
@@ -97,6 +100,152 @@ pub struct PanelProbe {
     /// container the loader staged in the EBC window (`E-210`) — rather than
     /// the synthetic fallback table.
     pub real_waveform: bool,
+    /// How the panel was driven: the registers were recorded, or written.
+    pub drive: PanelDrive,
+    /// What the hardware reported — present only when the panel was driven
+    /// over the real registers.
+    pub hw: Option<HwReport>,
+}
+
+/// How the panel was driven.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PanelDrive {
+    /// The register writes were **recorded**, not written — the host path,
+    /// where the sequence can be compared with the factory's.
+    Recorded,
+    /// The EBC was driven over the **real** registers.
+    Mmio,
+}
+
+/// What the hardware reported, when the panel was driven for real.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HwReport {
+    /// The vendor mode id the frame was driven in.
+    pub mode_id: u8,
+    /// The number of 64-byte phase chunks staged into the EBC's own memory —
+    /// the factory's *count*.
+    pub staged_chunks: u32,
+    /// The number of bytes staged.
+    pub staged_bytes: u32,
+    /// Whether the EBC reported the frame done.
+    pub frame_done: bool,
+    /// What went wrong, if anything.
+    pub message: Option<String>,
+}
+
+impl HwReport {
+    /// A one-line description for the boot trace.
+    pub fn describe(&self) -> String {
+        let mut text = String::from("mode=");
+        text.push_str(&self.mode_id.to_string());
+        text.push_str(" chunks=");
+        text.push_str(&self.staged_chunks.to_string());
+        text.push_str(" bytes=");
+        text.push_str(&self.staged_bytes.to_string());
+        text.push_str(if self.frame_done {
+            " frame=done"
+        } else {
+            " frame=NO-DONE"
+        });
+        if let Some(message) = &self.message {
+            text.push_str(" error=");
+            text.push_str(message);
+        }
+        text
+    }
+}
+
+/// The waveform the panel is driven with.
+///
+/// The board's **own** container — parsed out of the EBC window the loader
+/// staged it in (`E-210`) — or the synthetic table the host falls back to.
+/// The container is borrowed, so the same bytes are both the driver's source
+/// and the phase table staged into the EBC's own memory.
+#[derive(Debug)]
+pub enum Source<'a> {
+    /// The board's own container.
+    Container(&'a WaveformBlob),
+    /// The synthetic phase table.
+    Synthetic(SyntheticWaveform),
+}
+
+impl WaveformSource for Source<'_> {
+    fn phase_table(&self, mode_id: u8, temp_c: i32) -> Option<&[u8]> {
+        match self {
+            Source::Container(blob) => blob.phase_table(mode_id, temp_c),
+            Source::Synthetic(table) => table.phase_table(mode_id, temp_c),
+        }
+    }
+}
+
+/// What a HAL wrote, when it can show it — and whether it wrote to the chip
+/// at all.
+///
+/// The host's HAL records every register write, so the sequence can be
+/// compared with the factory's; the real one writes to the chip and has
+/// nothing to show.
+pub trait HalView {
+    /// The register writes, in order.
+    fn trace(&self) -> &[(u16, u32)];
+
+    /// Whether this HAL writes to the hardware.
+    fn is_hardware(&self) -> bool;
+}
+
+impl HalView for RecordingHal {
+    fn trace(&self) -> &[(u16, u32)] {
+        self.writes()
+    }
+
+    fn is_hardware(&self) -> bool {
+        false
+    }
+}
+
+impl HalView for MmioBackend {
+    fn trace(&self) -> &[(u16, u32)] {
+        &[]
+    }
+
+    fn is_hardware(&self) -> bool {
+        true
+    }
+}
+
+/// What the panel path needs from the hardware before a frame starts.
+///
+/// On the host there is nothing to prepare. On the board this is where the
+/// panel is brought up (bus clock, bus mux, power lines, in the factory's
+/// order) and the mode's phase table is staged into the EBC's own memory —
+/// the factory does exactly that inside `ebc_frame_start`, before it starts
+/// the frame (`research/unknown-aspects-wave2/EBC-DSP-0x1000.md` §4).
+pub trait PreFrame {
+    /// Prepares the panel for a frame driven in `mode_id`.
+    ///
+    /// Returns the number of 64-byte phase chunks that are staged — the
+    /// factory's *count*, which decides which of the two endings the frame
+    /// gets (`crates/platform-rk29/src/ebc.rs`, `FrameTail`).
+    fn prepare(&mut self, mode_id: u8) -> Result<u32, &'static str>;
+}
+
+/// The host's preparation: there is no panel here, so nothing is prepared.
+///
+/// The count it reports is the vendor's own phase count for the mode at the
+/// panel's temperature — the same number the board's staged phase table
+/// would carry.
+#[cfg(not(feature = "panel-hw"))]
+struct HostPreparation {
+    temperature_c: i32,
+}
+
+#[cfg(not(feature = "panel-hw"))]
+impl PreFrame for HostPreparation {
+    fn prepare(&mut self, mode_id: u8) -> Result<u32, &'static str> {
+        Ok(u32::from(
+            texet_platform_rk29::waveform::vendor_phase_count(mode_id, self.temperature_c)
+                .unwrap_or(1),
+        ))
+    }
 }
 
 /// The panel's geometry, as the factory driver has it: **600 wide, 800
@@ -190,14 +339,62 @@ pub fn waveform_from_window(window: &[u8]) -> Option<WaveformBlob> {
 /// (the vendor container is a third-party binary and is not committed); with
 /// the **real** container — parsed out of the EBC window on the board — the
 /// driver drives the panel with the panel's own phase tables.
+///
+/// **On the board** (`panel-hw`) the panel is brought up, the mode's phase
+/// table is staged into the EBC's own memory, and the frame is written to the
+/// real registers. **On the host** the very same code runs against a HAL that
+/// records the writes — so the sequence the host shows is the sequence the
+/// board executes.
 pub fn drive_panel_with(
     reader: &ReaderApp,
     temperature_c: i32,
     waveform: Option<WaveformBlob>,
 ) -> PanelProbe {
-    let dims = Dimensions::new(PANEL_WIDTH, PANEL_HEIGHT);
     let counts = vendor_phase_counts(temperature_c);
     let phases = usize::from(counts.full.max(1));
+
+    #[cfg(feature = "panel-hw")]
+    {
+        crate::panel_hw::drive(reader, temperature_c, waveform, phases)
+    }
+    #[cfg(not(feature = "panel-hw"))]
+    {
+        let source = match &waveform {
+            Some(blob) => Source::Container(blob),
+            None => Source::Synthetic(SyntheticWaveform::new(phases)),
+        };
+        drive_panel_core(
+            RecordingHal::new(),
+            source,
+            reader,
+            temperature_c,
+            phases,
+            HostPreparation { temperature_c },
+        )
+    }
+}
+
+/// Drives one refresh: the compositor's frame, transformed into the EBC's
+/// drive codes, and the panel driven with them.
+///
+/// The host drives it with a HAL that records the register writes; the board
+/// drives it with the real registers, after the panel has been brought up and
+/// the phase table staged. Everything else is the same code — which is the
+/// point: the sequence the host records is the sequence the board executes.
+pub(crate) fn drive_panel_core<H, P>(
+    hal: H,
+    source: Source<'_>,
+    reader: &ReaderApp,
+    temperature_c: i32,
+    phases: usize,
+    mut prepare: P,
+) -> PanelProbe
+where
+    H: EbcHal<Error: core::fmt::Debug> + HalView,
+    P: PreFrame,
+{
+    let dims = Dimensions::new(PANEL_WIDTH, PANEL_HEIGHT);
+    let counts = vendor_phase_counts(temperature_c);
 
     // --- the EBC's image buffer ---------------------------------------------
     //
@@ -228,21 +425,20 @@ pub fn drive_panel_with(
     // The waveform source: the panel's **own** container when the loader
     // staged one in the EBC window (`E-210`), and the synthetic table
     // otherwise. Both are the same trait, so the driver does not care.
-    let real_waveform = waveform.is_some();
-    let source: Box<dyn WaveformSource> = match waveform {
-        Some(blob) => Box::new(blob),
-        None => Box::new(SyntheticWaveform::new(phases)),
-    };
-    let panel = Rk29Panel::new(
-        RecordingHal::new(),
-        source,
-        WinDsp::tb176fl(),
-        image_address,
-    );
+    let real_waveform = matches!(source, Source::Container(_));
+    let panel = Rk29Panel::new(hal, source, WinDsp::tb176fl(), image_address);
     let mut compositor = Compositor::new(panel, dims, PixelFormat::Gray4);
     compositor.set_phase_counts(counts);
     draw_reader(compositor.frame_mut(), reader);
     compositor.invalidate(Rect::new(0, 0, dims.width, dims.height));
+
+    // Whether this HAL writes to the chip or only records what would be
+    // written to it.
+    let drive_kind = if compositor.backend().hal().is_hardware() {
+        PanelDrive::Mmio
+    } else {
+        PanelDrive::Recorded
+    };
 
     // --- the driver's side ----------------------------------------------------
     //
@@ -270,27 +466,72 @@ pub fn drive_panel_with(
     if !transformed {
         // The driver's own refusal: the frame did not fit, or the mode has no
         // waveform. Nothing is driven in that case.
-        return PanelProbe {
-            writes: Vec::new(),
-            status: 0,
-            sequence_ok: false,
-            words: 0,
-            width: PANEL_WIDTH,
-            height: PANEL_HEIGHT,
-            image_address_ok: false,
-            code_bytes: 0,
-            phases: 0,
-            window_word: 0,
-            real_waveform: false,
-        };
+        return no_drive(drive_kind, real_waveform, None);
     }
 
+    // --- the frame's ending --------------------------------------------------
+    //
+    // The factory's rule is a **runtime** one: the number of 64-byte chunks
+    // it staged into the EBC's own memory decides which of its two endings it
+    // writes — the mode-group form (`0x3C = 0x8028`, `0x00 = 0xFD`) when a
+    // whole page went in, the count form (`0x3C = (count << 9) | 0x28`,
+    // `0x00 = ((count - 1) << 2) | 1`) when a short tail did
+    // (`crates/platform-rk29/src/ebc.rs`, `FrameTail`;
+    // `research/unknown-aspects-wave2/EBC-DSP-0x1000.md` §4–§5). The count
+    // comes from the preparation: on the board, from the phase table that was
+    // actually staged; on the host, from the vendor's own phase count.
+    let Some(mode_id) = mode_id_for(plan.mode) else {
+        return no_drive(
+            drive_kind,
+            real_waveform,
+            Some(HwReport {
+                mode_id: 0,
+                staged_chunks: 0,
+                staged_bytes: 0,
+                frame_done: false,
+                message: Some(String::from("the refresh mode has no vendor mode id")),
+            }),
+        );
+    };
+    let staged = match prepare.prepare(mode_id) {
+        Ok(count) => count,
+        Err(message) => {
+            return no_drive(
+                drive_kind,
+                real_waveform,
+                Some(HwReport {
+                    mode_id,
+                    staged_chunks: 0,
+                    staged_bytes: 0,
+                    frame_done: false,
+                    message: Some(String::from(message)),
+                }),
+            );
+        }
+    };
+    compositor
+        .backend_mut()
+        .set_frame_tail(FrameTail::Count(staged.max(1)));
+
     // Drive: the compositor's own refresh, with the panel as the backend.
-    let _ = compositor.refresh(RefreshIntent::Quality);
-    let writes = compositor.backend().hal().writes().to_vec();
+    let driven = compositor.refresh(RefreshIntent::Quality);
+    let writes = compositor.backend().hal().trace().to_vec();
     // The status the driver saw is the frame-done bit the factory's IRQ
     // handler acks; the HAL reports it directly.
     let irq_status = regs::IRQ_FRAME_DONE;
+
+    // What the hardware reported — only when the panel was really driven.
+    let hw = if drive_kind == PanelDrive::Mmio {
+        Some(HwReport {
+            mode_id,
+            staged_chunks: staged,
+            staged_bytes: staged * 64,
+            frame_done: driven.is_ok(),
+            message: driven.err().map(|error| format!("{error:?}")),
+        })
+    } else {
+        None
+    };
 
     PanelProbe {
         sequence_ok: is_factory_sequence(&writes, image_address),
@@ -308,6 +549,27 @@ pub fn drive_panel_with(
         phases: phases as u32,
         window_word: WinDsp::tb176fl().registers()[2].1,
         real_waveform,
+        drive: drive_kind,
+        hw,
+    }
+}
+
+/// The probe for a drive that did not happen.
+fn no_drive(drive: PanelDrive, real_waveform: bool, hw: Option<HwReport>) -> PanelProbe {
+    PanelProbe {
+        writes: Vec::new(),
+        status: 0,
+        sequence_ok: false,
+        words: 0,
+        width: PANEL_WIDTH,
+        height: PANEL_HEIGHT,
+        image_address_ok: false,
+        code_bytes: 0,
+        phases: 0,
+        window_word: 0,
+        real_waveform,
+        drive,
+        hw,
     }
 }
 
@@ -484,5 +746,59 @@ mod tests {
         // The panel is blank, so everything the book draws is a change —
         // and that is the book's own ink.
         assert_eq!(probe.changed_pixels, u64::from(reader.ink_pixels));
+    }
+
+    /// The frame's ending follows the factory's **runtime** rule.
+    ///
+    /// The factory has two endings, and which one it writes depends on the
+    /// number of 64-byte chunks it put into the EBC's own memory — not on the
+    /// mode id (`research/unknown-aspects-wave2/EBC-DSP-0x1000.md` §4–§5).
+    /// A whole page (64 chunks) gives the mode-group form; a shorter table
+    /// gives the count form. The mode this kernel drives at 22 °C has ten
+    /// phases, so the frame must end in the count form.
+    #[test]
+    fn the_frame_ends_with_the_count_the_factory_would_use() {
+        let (app, _) = reader::build(panel_geometry()).expect("the reader must build");
+        let probe = drive_panel(&app, 22);
+        assert_eq!(probe.drive, PanelDrive::Recorded);
+
+        let phases = u32::from(
+            texet_platform_rk29::waveform::vendor_phase_count(2, 22).expect("the vendor's table"),
+        );
+        assert!(phases > 0);
+
+        // `REG 0x3C` — the count form: `(count << 9) | 0x28`.
+        let irq = probe
+            .writes
+            .iter()
+            .rev()
+            .find(|(offset, _)| *offset == regs::IRQ_STATUS)
+            .map(|(_, value)| *value)
+            .expect("the frame must end with a status write");
+        assert_eq!(irq, (phases << 9) | 0x28);
+
+        // `REG 0x00` — the count form: `((count - 1) << 2) | 1`.
+        let top = probe
+            .writes
+            .iter()
+            .rev()
+            .find(|(offset, _)| *offset == regs::TOP_CTRL)
+            .map(|(_, value)| *value)
+            .expect("the frame must end with a top-control write");
+        assert_eq!(top, ((phases - 1) << 2) | 1);
+    }
+
+    /// A whole page of phase blocks is the mode-group form — the same bytes.
+    ///
+    /// `count = 64` gives `(64 << 9) | 0x28 == 0x8028` and
+    /// `((64 - 1) << 2) | 1 == 0xFD`, which are exactly the factory's
+    /// full-page words (`E-239`). So one expression covers both endings, and
+    /// the recorded golden — the factory's own full-page sequence — stays
+    /// valid.
+    #[test]
+    fn a_whole_page_is_the_factorys_mode_group_form() {
+        let whole_page: u32 = 64;
+        assert_eq!((whole_page << 9) | 0x28, 0x8028);
+        assert_eq!(((whole_page - 1) << 2) | 1, 0xFD);
     }
 }

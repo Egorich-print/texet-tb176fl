@@ -44,6 +44,7 @@ use texet_diagnostics::{BootLog, CollectingSink, Milestone};
 use texet_kernel::bootinfo;
 use texet_kernel::display;
 use texet_kernel::heap;
+use texet_kernel::loader_reboot;
 use texet_kernel::reader;
 use texet_kernel::trace;
 #[cfg(not(feature = "rk2918"))]
@@ -528,33 +529,49 @@ pub extern "C" fn rust_boot_main(r0: u32, r1: u32, r2: u32) -> ! {
     {
         let mut console = make_console_raw();
         let mut w = UartWriter::new(&mut console);
-        let _ = w.write_str("panel: ");
-        let _ = write_dec(&mut w, panel.writes.len() as u32);
-        let _ = w.write_str(" writes seq=");
-        let _ = w.write_str(if panel.sequence_ok {
-            "factory"
-        } else {
-            "MISMATCH"
-        });
-        let _ = w.write_str(" offs=");
-        for (index, (offset, _)) in panel.writes.iter().enumerate() {
-            if index > 0 {
-                let _ = w.write_str(",");
+        if panel.drive == display::PanelDrive::Mmio {
+            // The panel was driven over the **real** registers: there is no
+            // recorded sequence to show, only what the hardware said.
+            let _ = w.write_str("panel: hw=mmio");
+            if let Some(report) = &panel.hw {
+                let _ = w.write_str(" ");
+                let _ = w.write_str(&report.describe());
             }
-            let mut buf = [0u8; 2];
-            let v = *offset;
-            buf[0] = b"0123456789abcdef"[(v >> 4) as usize & 0xF];
-            buf[1] = b"0123456789abcdef"[v as usize & 0xF];
-            let _ = w.write_str(core::str::from_utf8(&buf).unwrap_or("??"));
-        }
-        // Which waveform the panel was driven with: the panel's own container
-        // (parsed out of the EBC window on the board) or the synthetic fallback.
-        let _ = w.write_str(if panel.real_waveform {
-            " waveform=container"
+            let _ = w.write_str(if panel.real_waveform {
+                " waveform=container"
+            } else {
+                " waveform=synthetic"
+            });
+            let _ = w.write_str("\n");
         } else {
-            " waveform=synthetic"
-        });
-        let _ = w.write_str("\n");
+            let _ = w.write_str("panel: ");
+            let _ = write_dec(&mut w, panel.writes.len() as u32);
+            let _ = w.write_str(" writes seq=");
+            let _ = w.write_str(if panel.sequence_ok {
+                "factory"
+            } else {
+                "MISMATCH"
+            });
+            let _ = w.write_str(" offs=");
+            for (index, (offset, _)) in panel.writes.iter().enumerate() {
+                if index > 0 {
+                    let _ = w.write_str(",");
+                }
+                let mut buf = [0u8; 2];
+                let v = *offset;
+                buf[0] = b"0123456789abcdef"[(v >> 4) as usize & 0xF];
+                buf[1] = b"0123456789abcdef"[v as usize & 0xF];
+                let _ = w.write_str(core::str::from_utf8(&buf).unwrap_or("??"));
+            }
+            // Which waveform the panel was driven with: the panel's own container
+            // (parsed out of the EBC window on the board) or the synthetic fallback.
+            let _ = w.write_str(if panel.real_waveform {
+                " waveform=container"
+            } else {
+                " waveform=synthetic"
+            });
+            let _ = w.write_str("\n");
+        }
     }
     {
         let mut console = make_console_raw();
@@ -607,9 +624,36 @@ pub extern "C" fn rust_boot_main(r0: u32, r1: u32, r2: u32) -> ! {
         );
     }
 
-    // 10. Idle loop. A real board would enter the scheduler here.
+    // 10. Watch the console for the loader command.
+    //
+    // The owner can put the book into the Rockchip loader **without touching
+    // it**: the magic line on the console makes this kernel write the boot
+    // reason and the boot mode and then reset the SoC, and the ROM starts
+    // the loader's USB function instead of the NAND
+    // (`firmware/kernel/src/loader_reboot.rs`).
+    watch_for_loader_command(&mut console);
+}
+
+/// Watches the console for the loader command, and hands the board over.
+///
+/// The command is the line `reboot loader` on the console. When it arrives,
+/// the banner is printed **first** — the board disappears right after, and a
+/// silent console must not be mistaken for a hang — and then the SoC is reset
+/// with the boot mode set to "boot from USB".
+fn watch_for_loader_command(console: &mut Console) -> ! {
+    let mut matcher = loader_reboot::TriggerMatcher::new();
     loop {
-        core::hint::spin_loop();
+        if loader_reboot::poll_uart_trigger(console, &mut matcher) {
+            {
+                let mut w = UartWriter::new(&mut *console);
+                let _ = loader_reboot::write_banner(&mut w);
+            }
+            // SAFETY: the board build. The CRU, the GRF, timer 0 and the
+            // always-on SRAM are mapped in this firmware's address space (no
+            // MMU), and nothing else touches them.
+            let mut bus = unsafe { loader_reboot::MmioBus::new() };
+            loader_reboot::enter_loader_mode(&mut bus)
+        }
     }
 }
 

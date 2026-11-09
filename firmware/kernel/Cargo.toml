@@ -103,6 +103,23 @@ atag-block = []
 # off by default (ADR 0009).
 rk2918 = []
 
+# Drive the panel over the **real** registers.
+#
+# With this feature the kernel brings the panel up (the EBC's bus clock, the
+# bus mux, the panel's power lines — `E-241`), stages the mode's phase table
+# into the EBC's own DSP RAM aperture, writes the frame's registers and waits
+# for the frame-done bit (`firmware/kernel/src/panel_hw.rs`).
+#
+# The addresses it writes are this board's **physical** ones, taken from the
+# factory kernel's own iomap table and its disassembly — the factory's
+# `0xFED0_xxxx` are its virtual addresses, and this kernel runs without an
+# MMU.
+#
+# It is **off** by default, and it must stay off in the QEMU build: there the
+# MMIO addresses are not mapped, and a write to them would fault instead of
+# reaching a chip.
+panel-hw = []
+
 [dependencies]
 texet-common = { path = "../../crates/common", default-features = false }
 texet-diagnostics = { path = "../../crates/diagnostics", default-features = false }
