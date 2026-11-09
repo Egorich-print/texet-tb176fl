@@ -3,12 +3,37 @@
 //! These are **host** tests: they run the sequence against a recording bus
 //! and look at what was written. No MMIO happens here — the fake bus is
 //! plain memory — so nothing here can touch the board.
+//!
+//! # How this file is compiled
+//!
+//! The file is a **module of the library**, not a standalone integration
+//! test: `src/loader_reboot.rs` pulls it in with
+//! `#[path = "../tests/loader_reboot.rs"]`, so `cargo test --lib` — the gate
+//! that actually runs (`scripts/check-kernel-tests.sh`) — executes it.
+//!
+//! The reason is mechanical. As a standalone integration test the file
+//! cannot be built for the host:
+//!
+//! * cargo builds the package's binary targets for an integration test, and
+//!   `tb176fl-kernel` is ARMv7-A code — it does not compile for
+//!   `aarch64-apple-darwin`;
+//! * and the library, compiled as a *dependency*, installs the bare-metal
+//!   bump allocator as the global allocator (`src/heap.rs`), whose 16-byte
+//!   alignment ceiling the host's own allocator cannot live with.
+//!
+//! Inside the library's own test build both problems are gone: `cfg(test)`
+//! brings in `std` and leaves the global allocator to the test harness.
+//! That is also why the import below says `crate::` and not `texet_kernel::`:
+//! inside the library, the library **is** `crate`.
 
-use texet_kernel::loader_reboot::{
+use crate::loader_reboot::{
     BOOT_MODE_OFFSET, BOOT_MODE_USB, BOOT_REASON_MAGIC, BOOT_REASON_OFFSET, Block, Bus,
     CMDLINE_TOKEN, CRU_SOFTRST0_ASSERT, CRU_SOFTRST0_OFFSET, CRU_SOFTRST1_OFFSET,
-    CRU_SOFTRST2_FIRST, CRU_SOFTRST2_OFFSET, TIMER0_CLEAR_OFFSET, TIMER0_COUNTER_OFFSET,
-    TriggerMatcher, UART_TRIGGER, prepare_loader_entry, should_enter_loader_mode, write_banner,
+    CRU_SOFTRST2_FIRST, CRU_SOFTRST2_OFFSET, GPIO_EXT_PORT_OFFSET, POWER_KEY_DEBOUNCE_SAMPLES,
+    POWER_KEY_GPIO_NUMBER, POWER_KEY_GPIO_PIN, POWER_KEY_GPIO_PORT, POWER_KEY_LEVEL_ADDRESS,
+    POWER_KEY_MASK, PowerKeyTrigger, TIMER0_CLEAR_OFFSET, TIMER0_COUNTER_OFFSET, TriggerMatcher,
+    UART_TRIGGER, prepare_loader_entry, read_power_key_pressed, should_enter_loader_mode,
+    write_banner,
 };
 
 /// One recorded register write.
@@ -27,6 +52,8 @@ struct RecordingBus {
     /// The value every read returns — the fake models the always-on SRAM's
     /// two aliases as the same word.
     read_value: u32,
+    /// The value the GPIO port answers with — the power key's level word.
+    gpio_level: u32,
 }
 
 impl RecordingBus {
@@ -34,7 +61,14 @@ impl RecordingBus {
         RecordingBus {
             writes: Vec::new(),
             read_value,
+            gpio_level: 0,
         }
+    }
+
+    /// The level word GPIO 6 answers with.
+    fn with_gpio_level(mut self, level: u32) -> Self {
+        self.gpio_level = level;
+        self
     }
 }
 
@@ -47,8 +81,11 @@ impl Bus for RecordingBus {
         });
     }
 
-    fn read32(&mut self, _block: Block, _offset: u16) -> u32 {
-        self.read_value
+    fn read32(&mut self, block: Block, _offset: u16) -> u32 {
+        match block {
+            Block::Gpio6 => self.gpio_level,
+            _ => self.read_value,
+        }
     }
 }
 
@@ -386,4 +423,176 @@ fn the_banner_says_what_is_happening() {
     write_banner(&mut text).expect("the banner is written");
     assert!(text.contains("loader"));
     assert!(text.ends_with('\n'), "the banner is a whole line");
+}
+
+// --- the power key ----------------------------------------------------------
+
+#[test]
+fn the_power_key_is_gpio_199() {
+    // The factory's own `gpio-keys` table (file `0x4E5CA0`): the power key
+    // is `gpio = 199`, `active_low = 1`.
+    assert_eq!(POWER_KEY_GPIO_NUMBER, 199);
+    assert_eq!(POWER_KEY_GPIO_PORT, 6);
+    assert_eq!(POWER_KEY_GPIO_PIN, 7);
+    // The factory numbers a pin `port * 32 + pin`.
+    assert_eq!(
+        POWER_KEY_GPIO_NUMBER as u32,
+        POWER_KEY_GPIO_PORT as u32 * 32 + POWER_KEY_GPIO_PIN as u32
+    );
+    // The bit of pin 7 inside the port's level word.
+    assert_eq!(POWER_KEY_MASK, 0x80);
+}
+
+#[test]
+fn the_level_comes_from_the_gpio_s_ext_port() {
+    // `ldr r3, [r3, #0x50]` — the factory's `rk29_gpiolib_get`.
+    assert_eq!(GPIO_EXT_PORT_OFFSET, 0x50);
+    // GPIO 6's base (`0x2003_E000`) plus `EXT_PORT`'s `0x50`.
+    assert_eq!(POWER_KEY_LEVEL_ADDRESS, 0x2003_E050);
+}
+
+#[test]
+fn a_cleared_bit_is_a_pressed_key() {
+    // The key is active low: the bit SET is released, the bit CLEARED is
+    // pressed.
+    let mut bus = RecordingBus::new(0).with_gpio_level(POWER_KEY_MASK);
+    assert!(
+        !read_power_key_pressed(&mut bus),
+        "the bit set is the released key"
+    );
+
+    let mut bus = RecordingBus::new(0).with_gpio_level(0);
+    assert!(
+        read_power_key_pressed(&mut bus),
+        "the bit cleared is pressed"
+    );
+
+    // The other pins of the port do not matter.
+    let mut bus = RecordingBus::new(0).with_gpio_level(POWER_KEY_MASK | 0x01);
+    assert!(!read_power_key_pressed(&mut bus));
+}
+
+#[test]
+fn a_clean_press_fires_the_trigger() {
+    let mut trigger = PowerKeyTrigger::new();
+    assert!(!trigger.sample(false), "the release only arms the trigger");
+    assert!(trigger.is_armed());
+
+    for _ in 0..POWER_KEY_DEBOUNCE_SAMPLES - 1 {
+        assert!(!trigger.sample(true), "the window is not reached yet");
+    }
+    assert!(trigger.sample(true), "the last sample fires");
+}
+
+#[test]
+fn a_short_glitch_does_not_fire_the_trigger() {
+    let mut trigger = PowerKeyTrigger::new();
+    trigger.sample(false);
+
+    // One sample short of the window, and then the key is back.
+    for _ in 0..POWER_KEY_DEBOUNCE_SAMPLES - 1 {
+        assert!(!trigger.sample(true), "a short glitch does not fire");
+    }
+    assert!(!trigger.sample(false), "the glitch is over");
+
+    // The trigger is still alive and the next press works.
+    for _ in 0..POWER_KEY_DEBOUNCE_SAMPLES - 1 {
+        assert!(!trigger.sample(true));
+    }
+    assert!(trigger.sample(true), "a real press still fires");
+}
+
+#[test]
+fn a_pin_stuck_low_from_the_start_never_fires() {
+    // The fail-safe rule: a pin that has never been seen **released** can
+    // never trigger — a wrong mux reads garbage and produces no reboot, not
+    // a random one.
+    let mut trigger = PowerKeyTrigger::new();
+    assert!(!trigger.is_armed());
+
+    for _ in 0..10 * POWER_KEY_DEBOUNCE_SAMPLES {
+        assert!(
+            !trigger.sample(true),
+            "a pin stuck low must never fire the trigger"
+        );
+    }
+    assert!(!trigger.is_armed(), "the trigger is still not armed");
+}
+
+#[test]
+fn a_release_re_arms_the_trigger() {
+    let mut trigger = PowerKeyTrigger::new();
+
+    // A press before any release: nothing happens, and the trigger is not
+    // armed.
+    assert!(!trigger.sample(true));
+    assert!(!trigger.is_armed());
+
+    // The release arms it.
+    assert!(!trigger.sample(false));
+    assert!(trigger.is_armed());
+
+    // And now a full press fires.
+    let mut fired = false;
+    for _ in 0..POWER_KEY_DEBOUNCE_SAMPLES {
+        fired |= trigger.sample(true);
+    }
+    assert!(fired, "the armed trigger fires on a full press");
+}
+
+#[test]
+fn the_debounce_window_is_respected() {
+    let mut trigger = PowerKeyTrigger::new();
+    trigger.sample(false);
+
+    // One sample short of the window: nothing fires.
+    for _ in 0..POWER_KEY_DEBOUNCE_SAMPLES - 1 {
+        assert!(!trigger.sample(true), "the window is not reached yet");
+    }
+    assert_eq!(
+        trigger.pressed_samples(),
+        POWER_KEY_DEBOUNCE_SAMPLES - 1,
+        "every sample is counted"
+    );
+
+    // The window's last sample fires — and not one sample earlier.
+    assert!(trigger.sample(true));
+
+    // A held key fires **once**, not once per window.
+    for _ in 0..2 * POWER_KEY_DEBOUNCE_SAMPLES {
+        assert!(!trigger.sample(true), "one press fires once");
+    }
+
+    // A release re-arms the trigger for the next press.
+    assert!(!trigger.sample(false));
+    for _ in 0..POWER_KEY_DEBOUNCE_SAMPLES - 1 {
+        assert!(!trigger.sample(true));
+    }
+    assert!(trigger.sample(true), "the next press fires again");
+}
+
+#[test]
+fn the_trigger_counts_only_consecutive_samples() {
+    let mut trigger = PowerKeyTrigger::new();
+    trigger.sample(false);
+
+    // Half a window, then a release, then half a window again: the count
+    // restarts every time, so nothing fires.
+    for _ in 0..POWER_KEY_DEBOUNCE_SAMPLES / 2 {
+        assert!(!trigger.sample(true));
+    }
+    assert!(!trigger.sample(false), "the key was released");
+    assert_eq!(trigger.pressed_samples(), 0, "the count restarts");
+    for _ in 0..POWER_KEY_DEBOUNCE_SAMPLES / 2 {
+        assert!(!trigger.sample(true));
+    }
+    assert!(!trigger.sample(false));
+    assert_eq!(trigger.pressed_samples(), 0, "the count restarts again");
+}
+
+#[test]
+fn a_fresh_trigger_is_not_armed() {
+    let trigger = PowerKeyTrigger::new();
+    assert!(!trigger.is_armed());
+    assert_eq!(trigger.pressed_samples(), 0);
 }

@@ -63,19 +63,48 @@
 //!
 //! # What the caller must do
 //!
-//! The entry is triggered from the **console**: the owner types
+//! There are **two** ways in, and both end in the same hand-over:
 //!
-//! ```text
-//! reboot loader
-//! ```
+//! * the **console**: the owner types
 //!
-//! and the kernel matches it ([`TriggerMatcher`]). The kernel has no shell,
-//! so the matching is a plain byte-stream match over the console's receive
-//! path — see [`poll_uart_trigger`].
+//!   ```text
+//!   reboot loader
+//!   ```
+//!
+//!   and the kernel matches it ([`TriggerMatcher`]). The kernel has no
+//!   shell, so the matching is a plain byte-stream match over the console's
+//!   receive path — see [`poll_uart_trigger`];
+//!
+//! * the **power key**: the owner holds the key down on a running kernel and
+//!   the board drops into the loader by itself — see
+//!   [`PowerKeyTrigger`] and [`poll_power_key`].
 //!
 //! Before the reset the kernel should print [`LOADER_ENTRY_BANNER`]; on the
 //! Mac the board then re-enumerates as a Rockchip device (VID `0x2207`) and
 //! `rkflashtool v` answers.
+//!
+//! # The power key
+//!
+//! The **power key** of this board is GPIO **199** — port 6, pin 7
+//! (`GPIO6_A7`) — and the factory reads it **active low**, so a press is the
+//! bit **CLEARED** (`VERIFIED`, `E-247`: the factory's own `gpio-keys` table
+//! at file `0x4E5CA0`, its GPIO chip table at `0x4E46BC` and
+//! `rk29_gpiolib_get` at `0xC0441470`).
+//!
+//! The trigger reads the level and **nothing else**: no GRF write, no
+//! direction change, no pull. That is deliberate, because the **iomux** of
+//! `GPIO6_A7` on this board is **UNKNOWN** — the factory's `mux_config` table
+//! was never found in the binary, and our boot path never runs the factory's
+//! board init — so the pin may not even be muxed as a GPIO when our kernel
+//! runs. The trigger is therefore built to be **safe when it is wrong**:
+//!
+//! * it **arms** only after the **released** level (the bit SET) has been
+//!   observed at least once — a pin that never reads high can never trigger
+//!   (`PowerKeyTrigger`);
+//! * it needs [`POWER_KEY_DEBOUNCE_SAMPLES`] **consecutive** pressed samples
+//!   before it fires, so a single noisy sample does nothing.
+//!
+//! A wrong mux therefore produces **no reboot**, not a random one.
 //!
 //! # Safety of the MMIO
 //!
@@ -87,6 +116,7 @@
 
 use core::fmt::Write;
 
+use texet_platform_rk29::bringup::{self, GpioPin};
 use texet_platform_rk29::mmio::MmioWindow;
 
 use crate::uart::Uart;
@@ -95,7 +125,7 @@ use crate::uart::Uart;
 // The register blocks
 // ---------------------------------------------------------------------------
 
-/// The register blocks the loader entry touches.
+/// The register blocks this module touches.
 ///
 /// The bases are **physical** — this kernel runs without an MMU, so a
 /// virtual address would be a write into nothing.
@@ -133,6 +163,19 @@ pub enum Block {
     /// `0x01EA94`), so virtual `0xFEF031CC` is physical `0x0000_31CC`.
     /// `VERIFIED` (the board's own factory kernel binary).
     SramLow,
+    /// **GPIO port 6** — physical `0x2003_E000`.
+    ///
+    /// The power key lives here: GPIO 199 = port 6, pin 7 (`GPIO6_A7`).
+    /// The base is **not** restated in this module — it is the platform
+    /// crate's own declaration
+    /// ([`texet_platform_rk29::bringup::Block::Gpio6`]), so the address is
+    /// written down once in the tree. `VERIFIED` (the factory's `gpio6` chip
+    /// record at file `0x4E48CC` gives the virtual `0xFED3E000`; the
+    /// physical twin is the factory iomap row `0x1EA28`).
+    ///
+    /// This block is **read only** here: the power key's level is sampled,
+    /// nothing is ever written to it.
+    Gpio6,
 }
 
 impl Block {
@@ -144,6 +187,7 @@ impl Block {
             Block::Timer0 => 0x2003_8000,
             Block::Sram => 0x1013_0000,
             Block::SramLow => 0x0000_0000,
+            Block::Gpio6 => bringup::Block::Gpio6.base(),
         }
     }
 
@@ -158,6 +202,7 @@ impl Block {
             Block::Grf => 0x0000_4000,
             Block::Timer0 => 0x0000_2000,
             Block::Sram | Block::SramLow => 0x0000_4000,
+            Block::Gpio6 => bringup::Block::Gpio6.size(),
         }
     }
 }
@@ -172,6 +217,7 @@ const _: () = {
     assert!(Block::Timer0 as usize == 2);
     assert!(Block::Sram as usize == 3);
     assert!(Block::SramLow as usize == 4);
+    assert!(Block::Gpio6 as usize == 5);
 };
 
 /// The register bus the loader entry writes through.
@@ -191,7 +237,7 @@ pub trait Bus {
 /// This is the module's only path to device memory.
 #[derive(Debug)]
 pub struct MmioBus {
-    windows: [MmioWindow; 5],
+    windows: [MmioWindow; 6],
 }
 
 impl MmioBus {
@@ -204,7 +250,9 @@ impl MmioBus {
     ///
     /// The bases are the factory kernel's own: the CRU at `0x2000_0000`
     /// (`0xC091E7C4`), the GRF at `0x2000_8000` (the loader's literal) and
-    /// timer 0 at `0x2003_8000` (`0xC091E854`).
+    /// timer 0 at `0x2003_8000` (`0xC091E854`). The sixth window is GPIO
+    /// port 6 — the platform crate's own block, at `0x2003_E000` — and it is
+    /// only ever **read** (the power key's level).
     #[allow(unsafe_code)]
     pub const unsafe fn new() -> Self {
         MmioBus {
@@ -216,6 +264,7 @@ impl MmioBus {
                 unsafe { MmioWindow::with_size(Block::Timer0.base(), Block::Timer0.size()) },
                 unsafe { MmioWindow::with_size(Block::Sram.base(), Block::Sram.size()) },
                 unsafe { MmioWindow::with_size(Block::SramLow.base(), Block::SramLow.size()) },
+                unsafe { MmioWindow::with_size(Block::Gpio6.base(), Block::Gpio6.size()) },
             ],
         }
     }
@@ -509,6 +558,238 @@ pub fn should_enter_loader_mode(cmdline: &str) -> bool {
 pub const CMDLINE_TOKEN: &str = "reboot=loader";
 
 // ---------------------------------------------------------------------------
+// The power key — the second way in
+// ---------------------------------------------------------------------------
+
+/// The **power key**'s GPIO number — **199**.
+///
+/// `VERIFIED` (`E-247`): the factory kernel's own `gpio-keys` table (file
+/// `0x4E5CA0`, vaddr `0xC08EDCA0`) holds two 32-byte
+/// `struct rk29_keys_button` records; the first is the **power** key:
+/// `code = 116` (`KEY_POWER`), `code_long_press = 0`, **`gpio = 199`**,
+/// `adc_value = 0`, `adc_state = 0`, **`active_low = 1`**, `desc = "Power"`,
+/// `wakeup = 1`. The second record is the **back** key (`gpio = 70`).
+pub const POWER_KEY_GPIO_NUMBER: u16 = 199;
+
+/// The **port** the power key is on — **6**.
+///
+/// The factory numbers a pin `port * 32 + pin` (`VERIFIED`), so
+/// `199 = 6 * 32 + 7`.
+pub const POWER_KEY_GPIO_PORT: u8 = 6;
+
+/// The **pin inside the port** — **7** (`GPIO6_A7`).
+pub const POWER_KEY_GPIO_PIN: u8 = 7;
+
+/// The power key as the platform crate describes a pin.
+///
+/// The **block** comes from the platform crate, so the address of GPIO 6 is
+/// stated once in the tree and not twice.
+const POWER_KEY_PIN: GpioPin = GpioPin {
+    number: POWER_KEY_GPIO_NUMBER as u8,
+    block: bringup::Block::Gpio6,
+    pin: POWER_KEY_GPIO_PIN,
+};
+
+/// The number really is `port * 32 + pin` — the factory's own numbering.
+const _: () = assert!(
+    POWER_KEY_GPIO_NUMBER as u32 == POWER_KEY_GPIO_PORT as u32 * 32 + POWER_KEY_GPIO_PIN as u32
+);
+
+/// The mask of the power key's bit inside the port's level register — `0x80`.
+///
+/// `VERIFIED`: the factory masks the pin number with `0x1F` and shifts the
+/// level word by it — `and r1, r1, #0x1f` @ `0xC0441488` and
+/// `ands r2, r3, r2, lsl r1` @ `0xC0441490` (`rk29_gpiolib_get`, factory
+/// vaddr `0xC0441470`) — so the bit of pin 7 is `1 << 7`.
+pub const POWER_KEY_MASK: u32 = 1 << POWER_KEY_PIN.pin;
+
+/// Offset of a GPIO port's **external port** register (`EXT_PORT`) — the
+/// register that holds the **level** of the port's pins.
+///
+/// `VERIFIED`: the factory's `rk29_gpiolib_get` (`0xC0441470`) reads the
+/// level with `ldr r3, [r3, #0x50]` @ `0xC0441484` — the word at the port's
+/// base plus `0x50`.
+pub const GPIO_EXT_PORT_OFFSET: u16 = 0x50;
+
+/// The **physical** address of the power key's level register —
+/// **`0x2003_E050`**.
+///
+/// GPIO 6's base is `0x2003_E000` (the platform crate's
+/// [`bringup::Block::Gpio6`]; `VERIFIED` — the factory's `gpio6` chip
+/// record at file `0x4E48CC` gives the virtual `0xFED3E000`, and the
+/// physical twin is the factory iomap row `0x1EA28`), and `EXT_PORT` is
+/// `0x50` into it.
+pub const POWER_KEY_LEVEL_ADDRESS: u32 = bringup::Block::Gpio6.base() + GPIO_EXT_PORT_OFFSET as u32;
+
+/// How many **consecutive** samples of the pressed level the trigger needs
+/// before it fires: **50**.
+///
+/// With the nominal sample interval of [`POWER_KEY_SAMPLE_INTERVAL_US`] that
+/// is ≈0.5 s of holding the key down — long enough that a single noisy
+/// sample (or a key that bounces) does nothing, short enough that the owner
+/// does not have to hold the key for a minute.
+///
+/// What is fixed is the **number of samples**, not a duration: the length of
+/// the sample interval on this SoC is **UNKNOWN** (the CPU clock was never
+/// measured, and the factory's `LOOPS_PER_USEC = 13` calibration comes from
+/// the public RK29 SDK, not from a measurement on this board), so the window
+/// in wall-clock terms is `INFERRED` — see [`POWER_KEY_SAMPLE_INTERVAL_US`].
+pub const POWER_KEY_DEBOUNCE_SAMPLES: u32 = 50;
+
+/// The nominal interval between two samples of the power key: **10 ms**.
+///
+/// The wait is a **spin loop** calibrated from the factory's own
+/// `LOOPS_PER_USEC = 13` (`mach/cru.h`, and the factory's delays: `mov r3,
+/// #0x82` = 130 = 10 µs, `movw r3, #0x514` = 1300 = 100 µs). `VERIFIED` for
+/// the factory's loop; `INFERRED` for this one, because this kernel's delay
+/// uses `core::hint::spin_loop()` and the SoC's clock was never measured —
+/// so the real interval is somewhere around the nominal value, not exactly
+/// it.
+///
+/// The interval exists so that the debounce window is a window in **time**
+/// and not in "loop iterations": the watch loop is otherwise a tight spin,
+/// and a count of samples taken in a tight spin is not a debounce at all.
+pub const POWER_KEY_SAMPLE_INTERVAL_US: u32 = 10_000;
+
+/// The factory's delay-loop calibration: **13** iterations per microsecond.
+///
+/// `LOOPS_PER_USEC 13` — the public RK29 tree's `mach/cru.h:306`, and the
+/// factory's own delays use it. `VERIFIED` (the constant), `INFERRED` (that
+/// it holds on this SoC — the CPU clock was never measured).
+const LOOPS_PER_USEC: u32 = 13;
+
+/// The trigger of the **power key** — a pure state machine.
+///
+/// It consumes **sampled levels** and nothing else: no register, no clock,
+/// no allocation. That is what makes it checkable on the host
+/// (`firmware/kernel/tests/loader_reboot.rs`).
+///
+/// # The fail-safe rule
+///
+/// The trigger **arms** only after the **released** level (the bit SET) has
+/// been observed at least once. A pin that never reads high — a pin that is
+/// not muxed as a GPIO, a pin that is stuck low, a pin that is not wired —
+/// therefore **cannot** trigger: the worst a wrong pin can do is *nothing*.
+///
+/// # The debounce
+///
+/// A press has to be seen [`POWER_KEY_DEBOUNCE_SAMPLES`] times **in a row**
+/// before the trigger fires. One noisy sample does nothing, and a key that
+/// bounces (pressed, released, pressed …) never reaches the window either,
+/// because every release restarts the count.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct PowerKeyTrigger {
+    /// Whether the **released** level has been seen at least once.
+    armed: bool,
+    /// How many **consecutive** pressed samples have been seen.
+    pressed: u32,
+    /// Whether the trigger has fired and is now waiting for a release.
+    fired: bool,
+}
+
+impl PowerKeyTrigger {
+    /// A trigger that has seen nothing yet — **not armed**.
+    pub const fn new() -> Self {
+        PowerKeyTrigger {
+            armed: false,
+            pressed: 0,
+            fired: false,
+        }
+    }
+
+    /// Feeds one sample; `true` when the trigger fires.
+    ///
+    /// `pressed` is the **pressed** level of the key (the bit CLEAR — see
+    /// [`read_power_key_pressed`]).
+    ///
+    /// * a **released** sample arms the trigger and restarts the count;
+    /// * a **pressed** sample counts, but only fires when the trigger is
+    ///   armed and the count reaches [`POWER_KEY_DEBOUNCE_SAMPLES`];
+    /// * a press that fires latches until the key is released again, so one
+    ///   press fires **once**.
+    pub fn sample(&mut self, pressed: bool) -> bool {
+        if !pressed {
+            // The released level: the pin is alive, and the count restarts.
+            self.armed = true;
+            self.pressed = 0;
+            self.fired = false;
+            return false;
+        }
+        if self.fired || !self.armed {
+            // Either the trigger has already fired and waits for a release,
+            // or the pin has never been seen released — and a pin that
+            // never reads high must never fire.
+            return false;
+        }
+        self.pressed = self.pressed.saturating_add(1);
+        if self.pressed >= POWER_KEY_DEBOUNCE_SAMPLES {
+            self.pressed = 0;
+            self.fired = true;
+            true
+        } else {
+            false
+        }
+    }
+
+    /// Whether the trigger has seen the **released** level at least once.
+    ///
+    /// `false` means the pin has never read high: the trigger can never
+    /// fire, and the most likely reason is that the pin is not muxed as a
+    /// GPIO on this board.
+    pub const fn is_armed(&self) -> bool {
+        self.armed
+    }
+
+    /// How many **consecutive** pressed samples have been seen so far.
+    pub const fn pressed_samples(&self) -> u32 {
+        self.pressed
+    }
+}
+
+/// Reads the power key's level out of GPIO 6's `EXT_PORT`.
+///
+/// `true` = **pressed**.
+///
+/// The key is **active low** — the factory's key table says `active_low = 1`
+/// — so a press is the bit **CLEARED** and a release is the bit SET.
+///
+/// The read is **read-only**: nothing is written to the GPIO block, no
+/// direction is changed and no pull is touched. The **iomux** of `GPIO6_A7`
+/// on this board is `UNKNOWN`, so a pin that is not muxed as a GPIO reads
+/// whatever its pad happens to read — which is why the trigger only arms
+/// after it has seen the released level once.
+pub fn read_power_key_pressed(bus: &mut impl Bus) -> bool {
+    let level = bus.read32(Block::Gpio6, GPIO_EXT_PORT_OFFSET);
+    level & POWER_KEY_MASK == 0
+}
+
+/// Samples the power key and reports whether the hand-over should start.
+///
+/// The sample comes from [`read_power_key_pressed`] and is fed to the
+/// [`PowerKeyTrigger`] state machine; `true` means the trigger fired.
+///
+/// The call **paces itself**: it waits [`POWER_KEY_SAMPLE_INTERVAL_US`]
+/// microseconds before it returns, so that the debounce window is a window
+/// in time. The wait happens **after** the sample, so the first sample is
+/// taken at once.
+pub fn poll_power_key(bus: &mut impl Bus, trigger: &mut PowerKeyTrigger) -> bool {
+    let pressed = read_power_key_pressed(bus);
+    let fired = trigger.sample(pressed);
+    delay_microseconds(POWER_KEY_SAMPLE_INTERVAL_US);
+    fired
+}
+
+/// Waits for roughly `microseconds` microseconds.
+///
+/// The wait is the factory's own delay loop — a plain decrement loop — with
+/// the factory's own calibration of 13 iterations per microsecond. `INFERRED`
+/// in its duration: the calibration comes from the public RK29 SDK and this
+/// SoC's clock was never measured.
+fn delay_microseconds(microseconds: u32) {
+    delay(microseconds.saturating_mul(LOOPS_PER_USEC));
+}
+
+// ---------------------------------------------------------------------------
 // The sequence
 // ---------------------------------------------------------------------------
 
@@ -756,3 +1037,32 @@ fn delay(iterations: u32) {
         core::hint::spin_loop();
     }
 }
+
+// ---------------------------------------------------------------------------
+// The host tests
+// ---------------------------------------------------------------------------
+
+/// The **host** tests of this module.
+///
+/// The test file lives in `tests/` — next to the crate's other integration
+/// tests — and is pulled in here as a **module**, so that the gate that
+/// actually runs (`cargo test --lib`, `scripts/check-kernel-tests.sh`)
+/// executes it.
+///
+/// The reason is mechanical. As a **standalone** integration test the file
+/// cannot be built for the host:
+///
+/// * cargo builds the package's binary targets for an integration test, and
+///   `tb176fl-kernel` is ARMv7-A code — it does not compile for
+///   `aarch64-apple-darwin`;
+/// * and the library, compiled as a *dependency*, installs the bare-metal
+///   bump allocator as the global allocator
+///   ([`crate::heap`]), whose 16-byte alignment ceiling the host's own
+///   allocator cannot live with.
+///
+/// Inside the library's own test build both problems are gone: `cfg(test)`
+/// brings in `std` and leaves the global allocator to the test harness.
+/// The file's own header says the same thing from the other side.
+#[cfg(test)]
+#[path = "../tests/loader_reboot.rs"]
+mod loader_reboot_tests;

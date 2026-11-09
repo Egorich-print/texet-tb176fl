@@ -624,37 +624,82 @@ pub extern "C" fn rust_boot_main(r0: u32, r1: u32, r2: u32) -> ! {
         );
     }
 
-    // 10. Watch the console for the loader command.
+    // 10. Watch for the loader command.
     //
     // The owner can put the book into the Rockchip loader **without touching
     // it**: the magic line on the console makes this kernel write the boot
     // reason and the boot mode and then reset the SoC, and the ROM starts
     // the loader's USB function instead of the NAND
     // (`firmware/kernel/src/loader_reboot.rs`).
+    //
+    // The **power key** is the second way in: hold it down on a running
+    // kernel and the board drops into the loader by itself.
     watch_for_loader_command(&mut console);
 }
 
-/// Watches the console for the loader command, and hands the board over.
+/// Watches the console and the power key for the loader command, and hands
+/// the board over.
 ///
 /// The command is the line `reboot loader` on the console. When it arrives,
 /// the banner is printed **first** — the board disappears right after, and a
 /// silent console must not be mistaken for a hang — and then the SoC is reset
 /// with the boot mode set to "boot from USB".
+///
+/// The **power key** is watched alongside it: [`loader_reboot::poll_power_key`]
+/// samples the key's level (GPIO 199, `GPIO6_A7`) and asks the trigger
+/// state machine whether the hand-over should start. The sample is
+/// **read-only** — no GRF write, no direction change — and the trigger arms
+/// only after the key has been seen **released**, so a pin that never reads
+/// high can never reboot the board.
+///
+/// The key is watched **only on the board**: the GPIO block is not mapped in
+/// the QEMU model, and a read of an unmapped address is a data abort. The
+/// console trigger is unchanged either way.
 fn watch_for_loader_command(console: &mut Console) -> ! {
     let mut matcher = loader_reboot::TriggerMatcher::new();
+    // The power key's trigger. Its state machine is pure, so it exists in
+    // every build; only the *sampling* of the GPIO is board-only.
+    #[cfg(all(feature = "rk2918", not(feature = "qemu")))]
+    let mut key = loader_reboot::PowerKeyTrigger::new();
+    // SAFETY: the board build. The CRU, the GRF, timer 0, the always-on
+    // SRAM and GPIO 6 are mapped in this firmware's address space (no
+    // MMU), and nothing else touches them. Constructing the bus touches no
+    // memory — only using it does — and it is used only when a trigger
+    // fires.
+    let mut bus = unsafe { loader_reboot::MmioBus::new() };
     loop {
         if loader_reboot::poll_uart_trigger(console, &mut matcher) {
-            {
-                let mut w = UartWriter::new(&mut *console);
-                let _ = loader_reboot::write_banner(&mut w);
+            hand_over_to_loader(console, &mut bus);
+        }
+        // The power key: the second way into the loader.
+        #[cfg(all(feature = "rk2918", not(feature = "qemu")))]
+        {
+            let was_armed = key.is_armed();
+            if loader_reboot::poll_power_key(&mut bus, &mut key) {
+                hand_over_to_loader(console, &mut bus);
             }
-            // SAFETY: the board build. The CRU, the GRF, timer 0 and the
-            // always-on SRAM are mapped in this firmware's address space (no
-            // MMU), and nothing else touches them.
-            let mut bus = unsafe { loader_reboot::MmioBus::new() };
-            loader_reboot::enter_loader_mode(&mut bus)
+            if !was_armed && key.is_armed() {
+                // The pin has been seen **released**: the key is live. If it
+                // never arms, the console says so by *not* saying this.
+                let mut w = UartWriter::new(&mut *console);
+                let _ = w.write_str("power-key: armed (gpio199=gpio6_a7, level 0x2003e050)\n");
+            }
         }
     }
+}
+
+/// Prints the banner and hands the board over to the Rockchip loader.
+///
+/// The banner comes **first**: the board disappears right after it, and a
+/// silent console must not be mistaken for a hang. The hand-over itself is
+/// the module's own sequence — the console trigger and the power key both
+/// come through here, so there is exactly **one** way into the loader.
+fn hand_over_to_loader(console: &mut Console, bus: &mut loader_reboot::MmioBus) -> ! {
+    {
+        let mut w = UartWriter::new(&mut *console);
+        let _ = loader_reboot::write_banner(&mut w);
+    }
+    loader_reboot::enter_loader_mode(bus)
 }
 
 /// Enables the FPU.
