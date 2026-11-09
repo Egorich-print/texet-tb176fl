@@ -51,11 +51,14 @@ const TEMPERATURE_C: i32 = 22;
 
 /// A **fixed** image address for the golden.
 ///
-/// On the board this is the driver's own DSP buffer; on the host it would be
-/// a heap address, which changes from run to run. `0x1000_0000` is a usable
-/// address (`image_address_is_usable`) and therefore a constant one — the
-/// factory *adds* the frame-start flag to it rather than OR-ing it in.
-const IMAGE_ADDRESS: u32 = 0x1000_0000;
+/// On the board this is the driver's own DSP buffer — a kernel-heap address
+/// in System RAM; on the host it would be a heap address, which changes from
+/// run to run. `0x6044_F330` is a usable address
+/// (`image_address_is_usable`: it lies in System RAM) and therefore a
+/// constant one. It is written to `REG 0x24` **as it is**: the factory's
+/// `+0xA0000000` is its own virtual→physical conversion, and this kernel is
+/// linked at a physical address (E-239).
+const IMAGE_ADDRESS: u32 = 0x6044_F330;
 
 /// The repository's golden directory — the same one the rasterer's corpus
 /// uses, because the two kinds of golden belong together.

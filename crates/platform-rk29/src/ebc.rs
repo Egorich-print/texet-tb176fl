@@ -190,43 +190,61 @@ pub fn pack_gray4_frame(src: &[u8], width: usize, height: usize, dst: &mut [u16]
     true
 }
 
-/// The value the factory **adds** to the frame's address to start a frame.
+/// The factory kernel's **virtual→physical** conversion.
 ///
-/// `ebc_frame_start` (@`0xC05A27BC`) does
-/// `add r1, r1, #0xA000_0000` and writes the result to `REG 0x24`: the two
-/// high bits are the EBC's "go" signal. It is an **addition**, not a bitwise
-/// OR — and the difference is not cosmetic. The factory's own instruction is
-/// `add r1, r1, #0xA000_0000` (`0xE281120A` at `0xC05A2820`), so a frame
-/// address that already has bit 29 or bit 31 set loses the corresponding flag
-/// bit: an address with bit 29 set gives `0xC000_0000` for `0x2000_0000`
-/// (the flag's bit 29 is gone), and an address with bit 31 set carries
-/// straight out of the 32-bit result. The EBC's frame address therefore has
-/// to be a word with bits 29 and 31 clear.
-/// Evidence: factory disassembly.
-pub const FRAME_START_FLAG: u32 = 0xA000_0000;
+/// `ebc_frame_start` (`0xC05A2820`) does `add r1, r1, #0xA000_0000` and writes
+/// the result to `REG 0x24`. That addition is **not** a "frame-start flag" —
+/// it is this kernel's address translation. The factory kernel maps RAM at
+/// physical `0x6000_0000` under `PAGE_OFFSET 0xC000_0000`, so `VA = PA +
+/// 0x6000_0000` and therefore
+///
+/// ```text
+/// VA + 0xA000_0000 ≡ PA   (mod 2³²)
+/// ```
+///
+/// — the word the EBC receives is the **physical** address of the image
+/// buffer. The same addition is applied to the DSP buffer pool's base, and
+/// that base is then handed to `remap_pfn_range` as a page frame number,
+/// which only means anything if it is physical.
+///
+/// **This kernel has no virtual layer.** It is linked at the physical address
+/// `0x60408000` (`firmware/kernel/linker/board.ld`), so the address it holds
+/// *is* physical and the conversion must **not** be applied: adding
+/// `0xA000_0000` to `0x60A0_0000` yields `0x00A0_0000`, which is not RAM on
+/// this board.
+///
+/// Evidence: factory disassembly (`0x19A820`/`0x19A82C`), corroborated by the
+/// independent route through the buffer pool's page frame number.
+/// `research/eink/wave3/EBC-IMAGE-BUFFER.md` §0,
+/// `research/eink/wave3/EBC-REGISTER-VALUES.md` §3.
+pub const VA_TO_PHYSICAL_OFFSET: u32 = 0xA000_0000;
 
 /// Whether an address can be handed to the EBC as a frame's image address.
 ///
-/// The factory **adds** [`FRAME_START_FLAG`] to the address, so the two high
-/// bits of the word are the "start" signal — and the addition only leaves
-/// them set if the address itself had them clear.
+/// The factory's word in `REG 0x24` is the **physical** address of a
+/// kernel-heap buffer in System RAM — the EBC reads the frame from there by
+/// DMA (`research/eink/wave3/EBC-IMAGE-BUFFER.md` §0). So the constraint is
+/// the plain one: the address must lie in the board's System RAM,
+/// `0x6000_0000..0x6BDFFFFF` (190 MiB, `E-181`/`E-182`).
 ///
-/// * an address with **bit 29** set loses the flag's bit 29
-///   (`0x2000_0000 + 0xA000_0000 = 0xC000_0000` — no carry, but the flag
-///   is no longer `1010`);
-/// * an address with **bit 31** set carries out of the 32-bit result
-///   entirely (`0x8000_0000 + 0xA000_0000 = 0x2000_0000`).
-///
-/// So the address must have bits 29 and 31 clear. That is stricter than
-/// "below `0x2000_0000`" but not the same rule: `0x4000_0000` is usable
-/// (`+ 0xA0000000 = 0xE0000000`, both flag bits set, no carry).
-///
-/// The board's `win1 buf` framebuffer window (`0x6BF00000`) has bit 29 set,
-/// so it **cannot** be the EBC's image address. The EBC reads from the
-/// driver's own DSP buffer instead (the buffer queue of the factory driver,
-/// `research/eink/EBC-PANEL-INTERFACE.md` §12).
+/// **The earlier rule — "bits 29 and 31 must be clear" — was wrong.** It was
+/// read off the `add #0xA0000000` as if it were a flag; it is the address
+/// translation above. The rule rejected the factory's own values too (a
+/// physical address around `0x60xx_xxxx` has bit 29 set), which is how the
+/// board came to print `img=BAD` for a buffer that was perfectly usable.
 pub const fn image_address_is_usable(address: u32) -> bool {
-    address & FRAME_START_FLAG == 0
+    let ram = crate::handover::SYSTEM_RAM;
+    image_address_is_in_ram(address, ram.start as u32, ram.size as u32)
+}
+
+/// Whether an address lies inside a RAM window of `ram_size` bytes at
+/// `ram_base`.
+///
+/// The board's window is its System RAM (`0x6000_0000` + 190 MiB, `E-182`);
+/// a model of the board has its own window, and the caller knows which one it
+/// is running in.
+pub const fn image_address_is_in_ram(address: u32, ram_base: u32, ram_size: u32) -> bool {
+    address >= ram_base && address < ram_base.wrapping_add(ram_size)
 }
 
 /// The **scan parameters** the factory writes to `REG 0x0C`…`0x1C` before
@@ -573,20 +591,24 @@ impl EbcDriver {
         hal.write_reg(regs::DSP_CTRL, DspCtrl::new(field_a, field_b).bits())
     }
 
-    /// **Starts a frame**: writes the image address with the start flag set
-    /// and zeroes the second address word.
+    /// **Starts a frame**: points the EBC at the frame's physical address and
+    /// zeroes the second address word.
     ///
-    /// `ebc_frame_start` (@`0xC05A2820`) does
-    /// `address | 0xA000_0000 -> REG 0x24` and `0 -> REG 0x28` — the flag in
-    /// the address word is what tells the EBC's DSP to start driving the
-    /// panel. Writing the plain address (as `program_image_addr` does) only
-    /// *points* the EBC at the frame.
+    /// `ebc_frame_start` (`0xC05A2820`) loads the image buffer's **kernel
+    /// virtual** address, adds `0xA000_0000` — this kernel's virtual→physical
+    /// conversion, see [`VA_TO_PHYSICAL_OFFSET`] — and writes the result to
+    /// `REG 0x24`, then writes `0` to `REG 0x28`.
+    ///
+    /// This kernel is linked at a **physical** address, so the address it
+    /// holds is already physical: the conversion must not be applied again.
+    /// The word written here is the address the EBC's DSP reads the drive
+    /// codes from.
     pub fn program_frame_start<H: EbcHal>(
         &self,
         hal: &mut H,
         address: u32,
     ) -> Result<(), H::Error> {
-        hal.write_reg(regs::IMAGE_ADDR, address.wrapping_add(FRAME_START_FLAG))?;
+        hal.write_reg(regs::IMAGE_ADDR, address)?;
         hal.write_reg(regs::IMAGE_ADDR_2, 0)
     }
 
@@ -652,17 +674,27 @@ impl EbcDriver {
     /// is rewritten with the shadow value, the top control register `REG
     /// 0x00` gets the "go" word, the line count is written, and the tail
     /// (`REG 0x3C` and `REG 0x00` again) closes it.
+    ///
+    /// **The values are the factory's, on this board** (`E-239`):
+    ///
+    /// * `REG 0x3C` — the factory writes `0x8028` on the full-page branch
+    ///   (`0x19AAF4`), which is the branch a full-frame refresh takes; the
+    ///   `0x28` form is the *tail* branch's `(count << 9) | 0x28`.
+    /// * `REG 0x00` — the factory's "go" word is its shadow `| 0xFC | 1`
+    ///   (`0x19AB3C`/`0x19AB74`), i.e. `0xFD` when the shadow's other bits
+    ///   are zero. The `0x01` this driver used is the *convergence* path's
+    ///   word, the form of the modes 0/9/11/12 — not this mode's.
     pub fn program_frame_go<H: EbcHal>(
         &self,
         hal: &mut H,
         dsp_shadow: u32,
         tail: FrameTail,
     ) -> Result<(), H::Error> {
-        hal.write_reg(regs::IRQ_STATUS, regs::IRQ_CTRL_BASE)?;
+        hal.write_reg(regs::IRQ_STATUS, regs::IRQ_CTRL_GROUP)?;
         hal.write_reg(regs::DSP_CTRL, dsp_shadow | ModeId::OP10_ARG3)?;
-        hal.write_reg(regs::TOP_CTRL, regs::TOP_CTRL_GO)?;
+        hal.write_reg(regs::TOP_CTRL, regs::TOP_CTRL_GO_ALT)?;
         self.program_line_count(hal)?;
-        hal.write_reg(regs::TOP_CTRL, regs::TOP_CTRL_GO)?;
+        hal.write_reg(regs::TOP_CTRL, regs::TOP_CTRL_GO_ALT)?;
         hal.write_reg(regs::IRQ_STATUS, tail.irq_control())?;
         hal.write_reg(regs::TOP_CTRL, tail.top_control())
     }

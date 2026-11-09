@@ -26,6 +26,10 @@
 //! # Layout
 //!
 //! * [`regs`] — the verified constant map.
+//! * [`handover`] — the board's **handover contract** in Vivanta's shape:
+//!   the memory map, the MMIO regions and the interrupt controller of this
+//!   board, each entry citing the evidence ID it was measured from
+//!   (ADR 0013, phase 1).
 //! * [`mode`] — the 13 refresh-mode ids and their dispatch evidence.
 //! * [`ebc`] — typed register values and the driver core, exercised through
 //!   the [`ebc::EbcHal`] seam.
@@ -60,6 +64,7 @@ extern crate std;
 pub mod backend;
 pub mod board;
 pub mod ebc;
+pub mod handover;
 pub mod lutcodec;
 pub mod mmio;
 pub mod mode;

@@ -117,9 +117,10 @@ pub struct Rk29Panel<H, W> {
     /// The address the EBC reads the frame from.
     ///
     /// This is the **DSP buffer** the driver hands to the EBC — not the
-    /// framebuffer window the frame is composed in. The factory's
-    /// `ebc_frame_start` *adds* `0xA0000000` to this address, so the two
-    /// high bits must be clear in it; see
+    /// framebuffer window the frame is composed in. It is the buffer's
+    /// **physical** address: the EBC reads the frame from a kernel-heap
+    /// buffer in System RAM by DMA, and this kernel is linked at a physical
+    /// address, so no translation is applied; see
     /// [`texet_platform_rk29::ebc::image_address_is_usable`].
     image_address: u32,
     /// The scan parameters the EBC is programmed with (`REG 0x0C`…`0x1C`).
@@ -127,12 +128,6 @@ pub struct Rk29Panel<H, W> {
     /// The factory computes these from the board's own `ebc_info` block; the
     /// values here are that block's, so they are the panel's own.
     scan: PanelScan,
-    /// The count the factory's frame path ends with.
-    ///
-    /// The factory reads it from its own structure (`ebc_info[4]`) at run
-    /// time and what it counts is not settled statically, so the caller
-    /// supplies it. `INFERRED`.
-    frame_count: u32,
 }
 
 impl<H, W> Rk29Panel<H, W> {
@@ -151,16 +146,7 @@ impl<H, W> Rk29Panel<H, W> {
             window,
             image_address,
             scan: PanelScan::tb176fl(),
-            frame_count: 1,
         }
-    }
-
-    /// Sets the count the factory's frame path ends with.
-    ///
-    /// The value the factory uses is a run-time one of its own; this is
-    /// `INFERRED` until the driver is seen doing a real frame.
-    pub fn set_frame_count(&mut self, count: u32) {
-        self.frame_count = count;
     }
 
     /// The hardware abstraction the driver programs.
@@ -251,16 +237,18 @@ impl<H: EbcHal<Error: core::fmt::Debug>, W: WaveformSource> Rk29Panel<H, W> {
         self.driver
             .program_line_count(&mut self.hal)
             .map_err(|e| BackendError::Transport(format!("{e:?}")))?;
-        // The frame starts when the image address is written with the start
-        // flag set - the factory's `ebc_frame_start` does exactly that.
+        // The frame starts when the image address is written: the factory's
+        // `ebc_frame_start` points the EBC at the frame's buffer (E-239).
         self.driver
             .program_frame_start(&mut self.hal, self.image_address)
             .map_err(|e| BackendError::Transport(format!("{e:?}")))?;
-        let tail = if mode_id.in_mask_op14() {
-            FrameTail::ModeGroup
-        } else {
-            FrameTail::Count(self.frame_count)
-        };
+        // The frame path's tail. The factory writes `0x3C = 0x8028` and
+        // `0x00 = 0xFD` on its **full-page** branch — the branch a full-frame
+        // refresh takes — and the `(count << 9) | 0x28` form only on the
+        // *tail* branch, which copies a partial frame (E-239,
+        // `research/eink/wave3/EBC-REGISTER-VALUES.md` §2). This driver
+        // always refreshes the whole window, so it is the full-page branch.
+        let tail = FrameTail::ModeGroup;
         self.driver
             .program_frame_go(&mut self.hal, dsp_word, tail)
             .map_err(|e| BackendError::Transport(format!("{e:?}")))?;
@@ -408,7 +396,6 @@ mod tests {
     use alloc::vec::Vec;
     use texet_common::Rect;
     use texet_eink_core::{MechanismProfile, WaveformProfile};
-    use texet_platform_rk29::ebc::FRAME_START_FLAG;
     use texet_platform_rk29::regs;
 
     /// A HAL that records every register write, so the driver's sequence can
@@ -526,11 +513,14 @@ mod tests {
                 regs::LINE_COUNT, // 0x50 completion
             ]
         );
-        // the image address is the framebuffer window, with the start flag
-        // the factory driver sets in `ebc_frame_start`
-        assert!(hal.writes.iter().any(|(o, v)| {
-            *o == regs::IMAGE_ADDR && *v == 0x6BF0_0000u32.wrapping_add(FRAME_START_FLAG)
-        }));
+        // the image address is the buffer's **physical** address, written as
+        // it is — the factory's `+0xA0000000` is its own virtual→physical
+        // conversion, and this kernel has no virtual layer (E-239).
+        assert!(
+            hal.writes
+                .iter()
+                .any(|(o, v)| *o == regs::IMAGE_ADDR && *v == 0x6BF0_0000u32)
+        );
         // the second address word is zero, as the factory writes it
         assert!(
             hal.writes

@@ -45,7 +45,7 @@ use texet_eink_core::{Frame, PixelFormat, RefreshIntent, RefreshMode};
 use texet_eink_simulator::{SimulatedPanel, vendor_phase_counts};
 use texet_firmware_drivers::WaveformSource;
 use texet_firmware_drivers::{CodeBuffer, RecordingHal, Rk29Panel, SyntheticWaveform, Window};
-use texet_platform_rk29::ebc::{FRAME_START_FLAG, WinDsp, image_address_is_usable};
+use texet_platform_rk29::ebc::{WinDsp, image_address_is_in_ram};
 use texet_platform_rk29::regs;
 use texet_platform_rk29::waveform::{self, WaveformBlob};
 use texet_reader_app::ReaderApp;
@@ -79,9 +79,8 @@ pub struct PanelProbe {
     /// The panel geometry the EBC was programmed with.
     pub width: u32,
     pub height: u32,
-    /// Whether the EBC's image address satisfies the factory's constraint
-    /// (the two high bits must be clear, because the factory *adds* the
-    /// frame-start flag to the address).
+    /// Whether the EBC's image address lies in RAM — the factory's own
+    /// constraint on it (the buffer is read by DMA from RAM).
     pub image_address_ok: bool,
     /// How many bytes of drive codes the host-side transformation produced
     /// (one per source word, per phase).
@@ -203,12 +202,13 @@ pub fn drive_panel_with(
     // --- the EBC's image buffer ---------------------------------------------
     //
     // The EBC does **not** read the framebuffer window the frame is composed
-    // in: the factory adds `0xA0000000` to this address to start the frame,
-    // so the two high bits must be clear in it. The board's `win1 buf`
-    // window (`0x6BF00000`) has bit 29 set and therefore cannot be used
-    // here — the buffer is the driver's own DSP buffer, and it has to live
-    // in the low memory. The heap is low memory, so the buffer is allocated
-    // there.
+    // in: it reads a **kernel-heap buffer in System RAM, by DMA**, and the
+    // address it is given in `REG 0x24` is that buffer's **physical** address
+    // (`research/eink/wave3/EBC-IMAGE-BUFFER.md` §0). This kernel is linked at
+    // a physical address, so the address it holds already *is* physical — the
+    // factory's `+0xA0000000` is its own virtual→physical conversion and must
+    // not be applied here. The only constraint left is the plain one: the
+    // buffer must lie in System RAM. The heap does.
     //
     // What the EBC reads there are the **drive codes**: one byte per source
     // word, per phase. The factory's host-side transformation produces them
@@ -299,7 +299,11 @@ pub fn drive_panel_with(
         words: words as u32,
         width: PANEL_WIDTH,
         height: PANEL_HEIGHT,
-        image_address_ok: image_address_is_usable(image_address),
+        image_address_ok: image_address_is_in_ram(
+            image_address,
+            crate::heap::heap_base() as u32,
+            (crate::heap::heap_end() - crate::heap::heap_base()) as u32,
+        ),
         code_bytes: code_buffer.len() as u32,
         phases: phases as u32,
         window_word: WinDsp::tb176fl().registers()[2].1,
@@ -312,10 +316,10 @@ pub fn drive_panel_with(
 /// The factory driver *prepares* the panel (the five scan parameters, the
 /// line count, the scan control, the window/DSP geometry, the line count
 /// again) and then *updates* it (the DSP word, the image address pair, the
-/// address with the start flag, and the control words that end the frame).
+/// address of the frame's buffer, and the control words that end the frame).
 /// The order is the factory's, register by register — see
-/// `research/eink/EBC-FACTORY-DRIVER.md` — and so are the flags: the image
-/// address carries `0xA0000000`, which is what starts the frame.
+/// `research/eink/EBC-FACTORY-DRIVER.md` — and so are the values: the image
+/// address is the buffer's **physical** address (`E-239`).
 ///
 /// The factory does **not** clear the border registers: its
 /// `ebc_border_set` is never called, so neither does this driver.
@@ -360,10 +364,11 @@ fn is_factory_sequence(writes: &[(u16, u32)], expected_image_address: u32) -> bo
             return false;
         }
     }
-    // The image address starts the frame — the factory *adds* the flag to the
-    // address, carry included — and the second word is zero.
+    // The image address is the frame buffer's **physical** address — this
+    // kernel has no virtual layer, and the factory's `+0xA0000000` is its own
+    // address translation, not a flag (E-239). The second word is zero.
     let image = writes[18].1;
-    if image != expected_image_address.wrapping_add(FRAME_START_FLAG) {
+    if image != expected_image_address {
         return false;
     }
     if writes[19].1 != 0 {
@@ -453,13 +458,13 @@ mod tests {
         // words.
         assert_eq!(probe.words, 600 * 800 / 4);
         // The image address is **not** checked here: it is the driver's
-        // buffer in the heap, and the factory's constraint on it ("the two
-        // high bits must be clear, because the factory *adds* the
-        // frame-start flag") is a property of **where the heap lives** —
-        // a property of the target's memory map, not of the code. On the
-        // host the heap is wherever the test harness puts it; on the board
-        // it is low memory. The QEMU smoke test checks it on the emulated
-        // board, where the answer is the one that matters.
+        // buffer in the heap, and the factory's constraint on it ("the buffer
+        // must lie in RAM, because the EBC reads it by DMA") is a property of
+        // **where the heap lives** — a property of the target's memory map,
+        // not of the code. On the host the heap is wherever the test harness
+        // puts it; on the board it is in System RAM. The QEMU smoke test
+        // checks it on the emulated board, where the answer is the one that
+        // matters.
         //
         // The window register carries the factory's own word: the low half
         // is the number of scan lines and the high half the pixels per

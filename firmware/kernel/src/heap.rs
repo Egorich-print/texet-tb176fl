@@ -64,6 +64,24 @@ pub const MAX_ALIGN: usize = 16;
 
 static HEAP_USED: AtomicUsize = AtomicUsize::new(0);
 
+/// The heap's first byte — the lowest address the allocator hands out.
+///
+/// The heap is a static array, so its address is fixed at link time: on the
+/// board it sits in System RAM (`0x6044_F330`, `linker/board.ld`), in the
+/// QEMU model it sits in the model's RAM (which starts at zero).
+///
+/// It is published because the EBC's image address must be a **RAM** address
+/// (`E-239`), and "inside our own heap" is the statement the kernel can
+/// actually make about itself.
+pub fn heap_base() -> usize {
+    core::ptr::addr_of!(HEAP) as usize
+}
+
+/// The heap's last byte, exclusive.
+pub fn heap_end() -> usize {
+    heap_base() + HEAP_SIZE
+}
+
 /// The bump allocator.
 #[derive(Debug)]
 pub struct BumpAllocator;
