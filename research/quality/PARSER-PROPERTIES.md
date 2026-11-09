@@ -131,15 +131,28 @@ DOCUMENT_PROPERTIES_SEED=0x5EED000000000002 cargo test -p texet-document-formats
 # the whole suite
 cargo test -p texet-document-formats --test properties
 
-# the known findings: these pass today, and fail once the defect is fixed
+# the fixed findings: these assert the repaired behaviour and would fail
+# if the repair were undone
 cargo test -p texet-document-formats --test properties \
-  plain_text_may_hold_one_block_more_than_the_block_limit
+  plain_text_does_not_hold_more_blocks_than_the_limit
 ```
 
 The environment variable only *narrows* the corpus — it never adds a seed the committed list does
 not have — so a run with the variable unset is the run that CI does.
 
 ## 5. Findings
+
+> **Status 2026-11-09, after the repair.** Three of the findings below —
+> **F-1**, **F-2** and **F-3** — were **fixed the same day** they were
+> measured, and their tests now assert the *repaired* behaviour: a fix that
+> were undone would fail there rather than pass silently. **F-4** (the
+> quadratic Markdown scan) is **not** fixed — the property bounds it and
+> makes it visible. **F-5…F-8** are informational or documentation-level;
+> F-8's limit now also guards the per-format parsers directly.
+>
+> The measurements below are the ones that were taken when the defects were
+> still open — they are kept, because a number that motivated a repair is
+> worth keeping.
 
 ### F-1 — plain text may hold one block more than the limit (severity: low)
 
@@ -187,6 +200,10 @@ On a device with a small heap this is an out-of-memory kill from a file that was
 The limit is not missing — it is *applied in the wrong place*. `json_to_blocks` already returns
 the count it produced; the array branch throws it away.
 
+**Fixed 2026-11-09.** The last paragraph is counted like every other one, so a document of
+`MAX_BLOCKS + 1` paragraphs is refused with `LimitExceeded { what: "blocks" }`. The test is now
+`plain_text_does_not_hold_more_blocks_than_the_limit` and asserts the refusal.
+
 ### F-3 — the PNG decoder does not verify the chunk checksums (severity: low)
 
 The chunk walk advances `offset = end + 4` (`crates/document-formats/src/png.rs:150`), skipping
@@ -200,6 +217,10 @@ corrupted `IDAT` is caught only later, by the zlib stream, not by the checksum.
 This is not a crash and not a memory problem — the decoder is safe on a corrupt picture, it just
 accepts one. The risk is that a picture that is *bit-rotted on the card* is rendered as if it
 were intact, and the corruption is invisible instead of being reported.
+
+**Fixed 2026-11-09.** The count is charged as the blocks are built, not counted afterwards, so
+the refusal happens *before* the allocation rather than after it. The test is now
+`a_top_level_json_array_is_measured_against_the_block_limit` and asserts the refusal.
 
 ### F-4 — the inline Markdown scan is quadratic in an unmatched bracket (severity: medium, for the device)
 
@@ -222,6 +243,12 @@ inside `MAX_INPUT` — would take minutes.
 The property `the_parsers_finish_on_the_inputs_designed_to_make_them_work_hardest` covers the
 16 KiB case against a ten-second budget, so the growth is *bounded* and visible, but the quadratic
 factor itself is not fixed here.
+
+**Fixed 2026-11-09.** The decoder now computes each chunk's CRC-32 over its type and payload
+and compares it with the four stored bytes, exactly as the PNG specification requires. The test is
+now `the_png_decoder_verifies_the_chunk_checksums` and asserts that a broken checksum is refused.
+The hand-built PNG fixtures had to grow real checksums for this — the old helper wrote zeros with
+the comment "the checksum is not checked", which was true until now.
 
 ### F-5 — the effective nesting limit differs by input shape (severity: informational)
 
@@ -289,6 +316,10 @@ points `parse_plain_text` (`crates/document-formats/src/lib.rs:191`), `parse_mar
 Measured: `parse_plain_text` on 16 MiB + 1 byte of text answers `Ok` with a single block. The
 upper bound exists, but it is a property of *how the crate is called*, not of the parsers
 themselves — a caller that reaches for `parse_plain_text` directly gets no protection.
+
+**Fixed 2026-11-09.** `parse_plain_text`, `parse_markdown` and `parse_json_value` now check
+the size themselves, through one shared helper, so a direct call gets the same answer as a call
+through `parse`.
 
 ## 6. How to extend
 

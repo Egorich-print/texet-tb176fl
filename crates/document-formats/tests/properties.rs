@@ -312,6 +312,24 @@ fn sample_png() -> Vec<u8> {
     std::fs::read(&path).expect("the PNG fixture must exist")
 }
 
+/// The PNG chunk checksum — the standard CRC-32 (IEEE 802.3).
+///
+/// The decoder verifies it, so a hand-built chunk has to carry a real one.
+fn crc32(data: &[u8]) -> u32 {
+    let mut crc = 0xFFFF_FFFFu32;
+    for byte in data {
+        crc ^= u32::from(*byte);
+        for _ in 0..8 {
+            crc = if crc & 1 != 0 {
+                (crc >> 1) ^ 0xEDB8_8320
+            } else {
+                crc >> 1
+            };
+        }
+    }
+    !crc
+}
+
 /// A small, valid plain-text document.
 const SAMPLE_TEXT: &[u8] = b"The first paragraph.\n\nThe second paragraph, with a comma.\n";
 
@@ -778,7 +796,14 @@ fn an_oversized_png_is_refused_before_the_memory_is_taken() {
     bytes.push(8); // bit depth
     bytes.push(0); // colour type: greyscale
     bytes.extend_from_slice(&[0, 0, 0]);
-    bytes.extend_from_slice(&0u32.to_be_bytes());
+    // The chunk's checksum: the standard CRC-32 over the type and the
+    // payload. The decoder checks it, so the fixture has to carry a real one
+    // — otherwise the file is refused as corrupt and the size limit is never
+    // reached.
+    // The chunk's type is at 12..16 and its 13-byte payload at 16..29, so
+    // the checksum covers bytes 12..29.
+    let crc_input = &bytes[12..29];
+    bytes.extend_from_slice(&crc32(crc_input).to_be_bytes());
 
     let error = decode_png(&bytes).expect_err("an oversized image must be refused");
     assert!(
@@ -1517,24 +1542,23 @@ fn a_parser_is_unaffected_by_what_it_parsed_before() {
 /// with `MAX_BLOCKS` blank-line-separated paragraphs and a final one is
 /// therefore accepted with `MAX_BLOCKS + 1` blocks.
 ///
-/// The over-shoot is exactly one block, so it is a bookkeeping slip
-/// rather than an unbounded growth, and the memory it costs is one
-/// paragraph. The test pins the current behaviour so that a fix shows
-/// up as a failure here rather than as a surprise on the device.
+/// The over-shoot was exactly one block — a bookkeeping slip rather than
+/// an unbounded growth — and it is **fixed**: the last paragraph is counted
+/// like every other one, so a document with `MAX_BLOCKS + 1` paragraphs is
+/// refused instead of accepted.
 #[test]
-fn plain_text_may_hold_one_block_more_than_the_block_limit() {
+fn plain_text_does_not_hold_more_blocks_than_the_limit() {
     let mut text = String::new();
     for _ in 0..MAX_BLOCKS {
         text.push_str("x\n\n");
     }
-    text.push('y'); // the final paragraph, which is never counted
+    text.push('y'); // the final paragraph
 
-    let document = parse_plain_text(text.as_bytes()).expect("the document must be accepted");
-    assert_eq!(
-        document.blocks.len(),
-        MAX_BLOCKS + 1,
-        "the plain-text path no longer holds one block over the limit; the finding in \
-         research/quality/PARSER-PROPERTIES.md is out of date"
+    let error = parse_plain_text(text.as_bytes())
+        .expect_err("a document over the block limit must be refused");
+    assert!(
+        matches!(error, ParseError::LimitExceeded { what: "blocks", .. }),
+        "got {error:?}"
     );
 }
 
@@ -1547,13 +1571,17 @@ fn plain_text_may_hold_one_block_more_than_the_block_limit() {
 /// 15 MiB array of `{"title":"x"}` produces more than a million blocks
 /// and is accepted.
 ///
-/// The memory that costs is the concern: a 4.2 MB array of `{"title":"x"}`
+/// The memory that costs was the concern: a 4.2 MB array of `{"title":"x"}`
 /// was measured to allocate 223 MB — fifty-three times the input — and the
 /// ratio does not improve with size. On a device with a few hundred
 /// megabytes of RAM it is the difference between a rejected file and an
-/// out-of-memory kill. The test pins the current behaviour.
+/// out-of-memory kill.
+///
+/// **Fixed:** the count is no longer thrown away, and the limit is charged
+/// *while* the blocks are built — so the refusal happens before the
+/// allocation, not after it.
 #[test]
-fn a_top_level_json_array_is_not_measured_against_the_block_limit() {
+fn a_top_level_json_array_is_measured_against_the_block_limit() {
     let mut text = String::from("[");
     let mut items = 0u32;
     // Enough items to be well past the limit, but small enough to keep
@@ -1567,11 +1595,11 @@ fn a_top_level_json_array_is_not_measured_against_the_block_limit() {
     }
     text.push(']');
 
-    let document = parse(text.as_bytes(), Format::Json).expect("the document must be accepted");
+    let error = parse(text.as_bytes(), Format::Json)
+        .expect_err("a top-level array over the block limit must be refused");
     assert!(
-        document.blocks.len() > MAX_BLOCKS,
-        "the top-level JSON array is now measured against the block limit; the finding in \
-         research/quality/PARSER-PROPERTIES.md is out of date"
+        matches!(error, ParseError::LimitExceeded { what: "blocks", .. }),
+        "got {error:?}"
     );
 }
 
@@ -1584,19 +1612,20 @@ fn a_top_level_json_array_is_not_measured_against_the_block_limit() {
 /// CRC to be checked, so a corrupted download is read as a picture with
 /// garbage in it.
 ///
-/// The test pins the current behaviour, so that adding the check shows
-/// up here.
+/// **Fixed:** the decoder now verifies it, so a picture whose data is
+/// corrupt is refused instead of being decoded into plausible but wrong
+/// pixels.
 #[test]
-fn the_png_decoder_does_not_verify_the_chunk_checksums() {
+fn the_png_decoder_verifies_the_chunk_checksums() {
     let mut bytes = sample_png();
     // The IHDR chunk is the first one: 8 bytes of signature, then the
     // length, the type, the 13 bytes of header and the four CRC bytes.
     let crc_at = 8 + 4 + 4 + 13;
     bytes[crc_at] ^= 0xFF;
 
+    let error = decode_png(&bytes).expect_err("a broken checksum must be refused");
     assert!(
-        decode_png(&bytes).is_ok(),
-        "the PNG decoder now verifies the chunk checksum; the finding in \
-         research/quality/PARSER-PROPERTIES.md is out of date"
+        matches!(error, ParseError::InvalidFormat(_)),
+        "got {error:?}"
     );
 }

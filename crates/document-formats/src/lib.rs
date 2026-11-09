@@ -47,6 +47,22 @@ pub const MAX_BLOCKS: usize = 200_000;
 /// Maximum structural nesting depth.
 pub const MAX_NESTING: usize = 64;
 
+/// Refuses an input larger than [`MAX_INPUT`].
+///
+/// The dispatchers (`parse`, `parse_model`) check the size before they
+/// dispatch, but the per-format parsers are public as well — a caller that
+/// reaches for `parse_plain_text`, `parse_markdown` or `parse_json_value`
+/// directly must get the same answer as one that goes through `parse`.
+fn check_input_size(input: &[u8]) -> Result<(), ParseError> {
+    if input.len() > MAX_INPUT {
+        return Err(ParseError::LimitExceeded {
+            what: "input size",
+            limit: MAX_INPUT as u64,
+        });
+    }
+    Ok(())
+}
+
 /// The format of a document.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Format {
@@ -189,6 +205,7 @@ pub fn parse_model(input: &[u8], format: Format) -> Result<DocumentModel, ParseE
 /// Splits plain text into paragraphs on blank lines, preserving hard line
 /// breaks inside a paragraph.
 pub fn parse_plain_text(input: &[u8]) -> Result<Document, ParseError> {
+    check_input_size(input)?;
     let text = decode_utf8(input)?;
     let mut doc = Document::new();
     doc.title = first_line_title(&text);
@@ -221,6 +238,16 @@ pub fn parse_plain_text(input: &[u8]) -> Result<Document, ParseError> {
         doc.blocks.push(Block::Paragraph {
             spans: vec![Span::plain(current)],
         });
+        // The last paragraph is pushed after the loop, so the counter has to
+        // be advanced here as well — otherwise a document with exactly
+        // `MAX_BLOCKS + 1` paragraphs passes the limit below.
+        blocks += 1;
+        if blocks > MAX_BLOCKS {
+            return Err(ParseError::LimitExceeded {
+                what: "blocks",
+                limit: MAX_BLOCKS as u64,
+            });
+        }
     }
     Ok(doc)
 }
@@ -247,6 +274,7 @@ fn decode_utf8(input: &[u8]) -> Result<String, ParseError> {
 /// unordered and ordered lists, fenced code blocks, block quotes, horizontal
 /// rules, and inline emphasis / strong / code / links.
 pub fn parse_markdown(input: &[u8]) -> Result<Document, ParseError> {
+    check_input_size(input)?;
     let text = decode_utf8(input)?;
     let mut doc = Document::new();
     doc.title = first_line_title(&text);
@@ -558,6 +586,7 @@ pub enum Json {
 
 /// Parses JSON with an explicit nesting limit.
 pub fn parse_json_value(input: &[u8]) -> Result<Json, ParseError> {
+    check_input_size(input)?;
     let text = decode_utf8(input)?;
     let mut p = JsonParser {
         chars: text.chars().collect(),
@@ -760,7 +789,11 @@ impl JsonParser {
 pub fn parse_json(input: &[u8]) -> Result<Document, ParseError> {
     let value = parse_json_value(input)?;
     let mut doc = Document::new();
-    let mut blocks = 0usize;
+    // The block budget is spent as the blocks are built, not counted
+    // afterwards: the count is the only thing standing between a small input
+    // and a large allocation, and a check that runs once the document is
+    // complete has already paid for the memory it was meant to prevent.
+    let mut budget = MAX_BLOCKS;
 
     match &value {
         Json::Object(fields) => {
@@ -782,7 +815,7 @@ pub fn parse_json(input: &[u8]) -> Result<Document, ParseError> {
                         }
                     }
                     "sections" | "content" | "blocks" | "chapters" => {
-                        blocks += json_to_blocks(v, &mut doc.blocks)?;
+                        json_to_blocks(v, &mut doc.blocks, &mut budget)?;
                     }
                     _ => {
                         doc.metadata.push((k.clone(), json_to_string(v)));
@@ -791,27 +824,42 @@ pub fn parse_json(input: &[u8]) -> Result<Document, ParseError> {
             }
         }
         Json::Array(_items) => {
-            json_to_blocks(&value, &mut doc.blocks)?;
+            json_to_blocks(&value, &mut doc.blocks, &mut budget)?;
         }
         other => {
+            charge_block(&mut budget)?;
             doc.blocks.push(Block::Paragraph {
                 spans: vec![Span::plain(json_to_string(other))],
             });
-            blocks += 1;
         }
     }
 
-    if blocks > MAX_BLOCKS {
+    Ok(doc)
+}
+
+/// Charges one block against the remaining budget.
+fn charge_block(budget: &mut usize) -> Result<(), ParseError> {
+    if *budget == 0 {
         return Err(ParseError::LimitExceeded {
             what: "blocks",
             limit: MAX_BLOCKS as u64,
         });
     }
-    Ok(doc)
+    *budget -= 1;
+    Ok(())
 }
 
-fn json_to_blocks(value: &Json, out: &mut Vec<Block>) -> Result<usize, ParseError> {
-    let mut count = 0usize;
+/// Converts a JSON document into blocks, charging every block it produces
+/// against the remaining `budget`.
+///
+/// The limit is enforced **while** the document is built. That is the whole
+/// point: a top-level array of a million items produces a million headings,
+/// and a count taken after the fact has already allocated all of them.
+fn json_to_blocks(
+    value: &Json,
+    out: &mut Vec<Block>,
+    budget: &mut usize,
+) -> Result<(), ParseError> {
     match value {
         Json::Array(items) => {
             let mut spans = Vec::new();
@@ -821,11 +869,11 @@ fn json_to_blocks(value: &Json, out: &mut Vec<Block>) -> Result<usize, ParseErro
                         for (k, v) in fields {
                             match (k.as_str(), v) {
                                 ("title" | "heading" | "name", Json::String(s)) => {
+                                    charge_block(budget)?;
                                     out.push(Block::Heading {
                                         level: 1,
                                         spans: vec![Span::plain(s.clone())],
                                     });
-                                    count += 1;
                                 }
                                 ("text" | "body" | "content", Json::String(s)) => {
                                     spans.push(Span::plain(s.clone()));
@@ -839,44 +887,44 @@ fn json_to_blocks(value: &Json, out: &mut Vec<Block>) -> Result<usize, ParseErro
                 }
             }
             if !spans.is_empty() {
+                charge_block(budget)?;
                 out.push(Block::Paragraph { spans });
-                count += 1;
             }
         }
         Json::Object(fields) => {
             for (k, v) in fields {
                 match (k.as_str(), v) {
                     ("title" | "heading", Json::String(s)) => {
+                        charge_block(budget)?;
                         out.push(Block::Heading {
                             level: 1,
                             spans: vec![Span::plain(s.clone())],
                         });
-                        count += 1;
                     }
                     ("text" | "body" | "content", Json::String(s)) => {
+                        charge_block(budget)?;
                         out.push(Block::Paragraph {
                             spans: vec![Span::plain(s.clone())],
                         });
-                        count += 1;
                     }
                     _ => {}
                 }
             }
         }
         Json::String(s) => {
+            charge_block(budget)?;
             out.push(Block::Paragraph {
                 spans: vec![Span::plain(s.clone())],
             });
-            count += 1;
         }
         other => {
+            charge_block(budget)?;
             out.push(Block::Paragraph {
                 spans: vec![Span::plain(json_to_string(other))],
             });
-            count += 1;
         }
     }
-    Ok(count)
+    Ok(())
 }
 
 fn json_to_string(value: &Json) -> String {

@@ -112,6 +112,21 @@ pub fn decode_png(input: &[u8]) -> Result<PngImage, ParseError> {
         }
         let payload = &input[start..end];
 
+        // The chunk's own checksum: the standard CRC-32 over its type and its
+        // payload, stored in the four bytes right after the payload. PNG
+        // requires the reader to check it — skipping those bytes is how a
+        // truncated file passes for a complete one.
+        let stored_crc =
+            u32::from_be_bytes([input[end], input[end + 1], input[end + 2], input[end + 3]]);
+        let mut crc_input = Vec::with_capacity(4 + payload.len());
+        crc_input.extend_from_slice(kind);
+        crc_input.extend_from_slice(payload);
+        if crc32(&crc_input) != stored_crc {
+            return Err(ParseError::InvalidFormat(
+                "a chunk checksum does not match".into(),
+            ));
+        }
+
         match kind {
             b"IHDR" => {
                 if header.is_some() || payload.len() < 13 {
@@ -470,6 +485,27 @@ fn to_four_bits(grey: u8) -> u8 {
     ((u32::from(grey) * 15 + 127) / 255) as u8
 }
 
+/// The PNG chunk checksum — the standard CRC-32 (IEEE 802.3), over the
+/// chunk's type and its payload.
+///
+/// PNG stores it after every chunk's payload, and the specification requires
+/// the reader to check it: a decoder that skips those four bytes cannot tell
+/// a truncated file from a complete one.
+fn crc32(data: &[u8]) -> u32 {
+    let mut crc = 0xFFFF_FFFFu32;
+    for byte in data {
+        crc ^= u32::from(*byte);
+        for _ in 0..8 {
+            crc = if crc & 1 != 0 {
+                (crc >> 1) ^ 0xEDB8_8320
+            } else {
+                crc >> 1
+            };
+        }
+    }
+    !crc
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -499,22 +535,6 @@ mod tests {
             b = (b + a) % 65521;
         }
         (b << 16) | a
-    }
-
-    /// The PNG chunk checksum.
-    fn crc32(data: &[u8]) -> u32 {
-        let mut crc = 0xFFFF_FFFFu32;
-        for byte in data {
-            crc ^= u32::from(*byte);
-            for _ in 0..8 {
-                crc = if crc & 1 != 0 {
-                    (crc >> 1) ^ 0xEDB8_8320
-                } else {
-                    crc >> 1
-                };
-            }
-        }
-        !crc
     }
 
     /// A PNG chunk.
@@ -706,6 +726,12 @@ mod tests {
             .expect("the header chunk")
             + 4;
         bytes[payload + 12] = 1;
+        // The chunk's checksum covers its type and its payload, so it has to
+        // be recomputed after the change. Without that the decoder — rightly —
+        // refuses the file as corrupt before it ever reaches the interlace
+        // flag, and the test would prove something else entirely.
+        let crc = crc32(&bytes[payload - 4..payload + 13]);
+        bytes[payload + 13..payload + 17].copy_from_slice(&crc.to_be_bytes());
         let err = decode_png(&bytes).unwrap_err();
         assert!(matches!(err, ParseError::Unsupported(_)), "{err:?}");
     }

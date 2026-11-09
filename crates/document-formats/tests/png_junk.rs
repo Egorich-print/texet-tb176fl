@@ -35,8 +35,28 @@ fn chunk(kind: &[u8; 4], payload: &[u8]) -> Vec<u8> {
     out.extend_from_slice(&(payload.len() as u32).to_be_bytes());
     out.extend_from_slice(kind);
     out.extend_from_slice(payload);
-    out.extend_from_slice(&0u32.to_be_bytes()); // the checksum is not checked
+    // The chunk's checksum: the standard CRC-32 over the type and the
+    // payload. The decoder checks it — a fixture has to carry a real one.
+    let mut crc_input = kind.to_vec();
+    crc_input.extend_from_slice(payload);
+    out.extend_from_slice(&crc32(&crc_input).to_be_bytes());
     out
+}
+
+/// The PNG chunk checksum — the standard CRC-32 (IEEE 802.3).
+fn crc32(data: &[u8]) -> u32 {
+    let mut crc = 0xFFFF_FFFFu32;
+    for byte in data {
+        crc ^= u32::from(*byte);
+        for _ in 0..8 {
+            crc = if crc & 1 != 0 {
+                (crc >> 1) ^ 0xEDB8_8320
+            } else {
+                crc >> 1
+            };
+        }
+    }
+    !crc
 }
 
 /// A header chunk for the given geometry and colour type.
