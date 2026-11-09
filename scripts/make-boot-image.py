@@ -214,7 +214,11 @@ def loader_check(container: bytes) -> list[tuple[str, bool, str]]:
     * the kernel must have a size at all.
     """
     checks: list[tuple[str, bool, str]] = []
-    fields = read_container_header(container)
+    try:
+        fields = read_container_header(container)
+    except ContainerError as error:
+        # A header that cannot even be read is the first rule failing.
+        return [("the container header can be read", False, str(error))]
     checks.append(("magic is one the loader accepts", container[:8] in ACCEPTED_MAGIC, container[:8].decode(errors="replace")))
 
     for name in ("kernel_addr", "ramdisk_addr"):

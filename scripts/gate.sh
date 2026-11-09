@@ -217,6 +217,13 @@ step "E-Ink benchmark suite (10 scenarios)" cargo run --release -q -p eink-bench
 step "capture path (fake device)" scripts/tests/test-adb-snapshot.sh
 step "mission rules (section 19)" scripts/check-mission-rules.sh
 
+# The boot container the loader boots — the one thing that has to be exactly
+# right before a byte is written to the board. The loader checks a SHA-1 over
+# the image's own bytes (E-230), so the container builder is held to the
+# loader's rules here: a good container passes, it survives a write and a
+# read-back, and a single altered byte or a forbidden address makes it fail.
+step "boot image container (loader rules)" python3 scripts/tests/test-boot-image.py
+
 # The board's own linker script — the RAM boot's first deliverable. It must
 # place the vector table at the handover address (E-023) inside the board's
 # System RAM (E-029d), and it must not have disturbed the QEMU script.
