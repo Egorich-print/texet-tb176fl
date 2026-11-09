@@ -1688,3 +1688,23 @@ known to be **"the book boots Android from `recovery`"** rather than a brick
 mode** (one physical step — the same step that lets the backup be taken and
 the write be done) and **the approval to write**.
 
+**The exact image, and how to recognise it.** Built from commit `d15fd9e`
+with `--features rk2918,atag-block`:
+
+```
+/tmp/ram-boot/our-boot.bin
+  size     311 296 B  = 19 whole 16 KiB blocks = 608 sectors
+  sha256   68669b8c15ae9ff3e081c6f99e82fa6a8f03c3f3c73302a47e737e4f239f1fbb
+  sha1     09b337a33efaad6e26e2d02b1065ffe423d059f1  (== the id in the header)
+```
+
+The build is deterministic — a forced rebuild reproduces the kernel byte for
+byte — so the hash above is an anchor: if the image about to be written has
+a different SHA-256, it was not built from this commit, and it is not the
+image this analysis was done on. *(One trap worth naming: the compiler lays
+the boot log's strings out as **individual immediate byte stores**
+(`mov r1, #0x54` = 'T', `mov r1, #0x42` = 'B', …), so `TB176FL-HANDOVER` does
+**not** appear as a contiguous literal in the binary. A `grep` for it finds
+nothing and says nothing about whether the print is there — the disassembly
+shows it is.)
+
