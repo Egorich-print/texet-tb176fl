@@ -1801,3 +1801,39 @@ kernel actually has today is its own six-field `BootInfo`
 `atag_addr`, `cmdline`) — enough to boot, but not yet Vivanta's shape.
 Converting it is the first concrete piece of phase-2 work.
 
+### 22.1 The next image: the panel's **own** waveform (2026-11-09, 19:40)
+
+The board's boot printed `waveform=synthetic`, and the reason is a build
+flag, not a defect: the window is read only under the `ebc-window` feature,
+and the image that was flashed was built with `rk2918,atag-block` only. The
+feature is off by default because the **QEMU model** has no window — its
+stand-in lives at `0x0400_0000`, and `firmware/kernel/src/main.rs` picks the
+address from the `qemu` feature. On the board the address is the loader's
+own `0x6BE00000` (`E-210`), and the loader has already put **this board's
+complete container** there — twice, at `+0` and `+0x40000` — byte for byte
+identical to the copy recovered from the NAND's ID blocks (`E-209`, `E-210`).
+
+So the next image reads the vendor's container **straight out of the
+loader's window**: no NAND reader, no FTL, and no vendor blob in the
+repository.
+
+```
+built with:  --features rk2918,ebc-window,atag-block
+size:        327 680 B = 20 whole 16 KiB blocks = 640 sectors
+sha256:      dd42cc964b287dace6b599a9b8a4249ad71b3cfdaa02b39cbeb229d9ffd73014
+sha1:        4bfad979539bb685d7741e6d51b9464a3554f481  (== the id in the header)
+```
+
+`scripts/check-kernel-tests.sh` now lints **that** combination, so the
+configuration that is flashed is the configuration that is checked.
+
+**What this image does not yet do.** The panel path still runs against the
+**mocked** HAL (`RecordingHal`): the register sequence is *recorded*, not
+executed, and the EBC's registers are never touched. `img=BAD` says the
+same thing from the other side — the code buffer sits on the heap at
+`0x6044f330`, whose bit 29 is set, and the factory's start flag
+(`+0xA000_0000`) needs bits 29 and 31 clear. The real E-Ink path — the
+clocks, the GRF bus mux, the panel's power line, an image buffer at an
+address the EBC accepts, and the frame-done interrupt — is the next
+milestone, and it is being researched now rather than guessed at.
+

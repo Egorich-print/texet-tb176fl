@@ -64,3 +64,10 @@ cargo clippy --bin tb176fl-kernel --target armv7a-none-eabihf \
 # actually runs on the device during the RAM boot, so it is checked like one.
 cargo clippy --bin tb176fl-kernel --target armv7a-none-eabihf \
     --features rk2918,atag-block -- -D warnings
+# The **board** configuration as the device now runs it: the RK29 console, the
+# ATAG read **and** the EBC window. That third feature is what makes the
+# kernel read the vendor's waveform container out of the loader's window
+# instead of falling back to the synthetic table (`E-210`, `E-237`) — so the
+# combination that is flashed is the combination that is linted.
+cargo clippy --bin tb176fl-kernel --target armv7a-none-eabihf \
+    --features rk2918,ebc-window,atag-block -- -D warnings
