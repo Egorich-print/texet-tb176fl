@@ -320,6 +320,74 @@ The real panel path needs the register values, the bring-up sequence
 (clocks, GRF mux, panel power) and the buffer address rule, each with its own
 evidence.
 
+## The third write: the board build with the real panel path (2026-11-09, 23:00)
+
+The image below is the first one that drives the panel **over the real
+registers** — the bring-up, the phase table in the EBC's own DSP RAM and the
+frame itself (`E-246`) — and the first one that carries a **second way into
+the loader**: the power key (`E-247`), so that after this write no further
+physical step is needed.
+
+| | |
+|---|---|
+| container | `/tmp/ram-boot/our-boot-hw2.bin` (copy: `~/backups/2026-11-09-images-and-captures/images/our-boot-hw2.bin`) |
+| size | 327 680 B = **20 blocks** = **640 sectors** |
+| SHA-256 | `8d34c64904a90488308a0763e9b36a814f6d049edfb26eed504ef8ebcab22b23` |
+| expected read-back | `3ed6d789ba3dd19dd9fb7ec2a2675e0693d9eca4854c08567e9b101cd9d627fc` (the image with every all-zero 4 KiB page replaced by `0xFF`) |
+| build | `--features rk2918,ebc-window,atag-block,panel-hw`, from commit `6f33b1d` |
+| owner approval | 2026-11-09 22:45, for the hash above |
+
+The two empty runs are the same ones as before — the container's padding
+between the header and the kernel (`0x1000..0x4000`) and the padding before
+the ramdisk (`0x4F000..0x50000`) — so the read-back is compared against the
+image **modulo the empty-page rule** (`E-238`), not by hash equality.
+
+### The backup range
+
+The second backup covered 640 sectors, so the range is unchanged — but the
+**first** backup does not describe the flash any more: the 19:00 write put
+our own first image there. The new backup's first 608 sectors must match the
+**second** backup's, not the first one's.
+
+```sh
+scripts/nand-partition-backup.py --offset-sector 0x8000 --size-sectors 640 \
+    --out "$HOME/backups/2026-11-09-nand-boot-write-hw2"
+```
+
+### Write and verify
+
+```sh
+rkflashtool w boot < ~/backups/2026-11-09-images-and-captures/images/our-boot-hw2.bin
+rkflashtool r 0x8000 640 > /tmp/ram-boot/boot-after-hw2.bin
+cmp /tmp/ram-boot/boot-after-hw2.bin \
+    ~/backups/2026-11-09-images-and-captures/images/expected-readback-hw2.bin
+```
+
+### What the boot log must say
+
+| line | expected | why |
+|---|---|---|
+| `TB176FL-HANDOVER r0=0x00000000 r1=0x00000b71 r2=0x60000800` | unchanged | the handover contract is the loader's (`E-227`) |
+| `panel-hw` lines | **new** | the bring-up, the staged phase chunks and the frame's registers, written to the chip (`E-246`) |
+| `power-key: armed (gpio199=gpio6_a7, level 0x2003e050)` | **new** | the key's pin was seen released, so the key trigger is live (`E-247`) |
+| `TB176FL_BOOT_OK` | unchanged | the twelve milestones still complete |
+
+**This write is the first that can move the panel.** Everything before it
+reached the driver; this one reaches the glass. If the panel does not move,
+the address is the first suspect — and the frame's ending (the runtime count,
+`E-245`) is the second.
+
+### After this write, no hands
+
+The image carries both triggers, so the next write needs neither the
+unplug/plug dance nor the owner's hands:
+
+```sh
+# the book drops into the loader by itself:
+printf 'reboot loader\n' > /dev/cu.wchusbserial10     # the console line
+# or the owner holds the power key for a second
+```
+
 ## See also
 
 * [`FLASHING-ROUTES.md`](FLASHING-ROUTES.md) — the four ways to flash this
