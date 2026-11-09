@@ -36,17 +36,19 @@ rkflashtool M offset nbytes   <infile  	write SDRAM
 rkflashtool B krnl_addr parm_addr      	exec SDRAM
 ```
 
-`B` takes the **kernel's address** and the **parameter block's address** — it
-is the factory handover, expressed as a command. That is exactly the shape of
-option A's first milestone (ADR-0014): the loader hands over, and the handover
-contract is already measured (`E-022` ATAG `0x60000800`, `E-023` kernel load
-`0x60408000`).
+`B` takes **two addresses** — the one the kernel is at, and a second one whose
+meaning the tool does not define. That is the factory handover, expressed as a
+command: the loader jumps, and the kernel comes up with a pointer in hand. It
+is exactly the shape of option A's first milestone (ADR-0014), and the
+addresses involved are already measured (`E-022` ATAG `0x60000800`, `E-023`
+kernel load `0x60408000`). **What the second address has to point at is the
+one open question of this brief — §6.3.**
 
-### ⚠️ The earlier route was wrong twice
+### ⚠️ The earlier route was wrong three times
 
 `docs/development/HARDWARE-BRINGUP.md` used to describe the RAM-boot path as
-*"`l`/`L` followed by `m` (read SDRAM) and `B` (exec)"*. That is wrong in two
-places, and both matter:
+*"`l`/`L` followed by `m` (read SDRAM) and `B` (exec)"*. That is wrong in three
+places, and all three matter:
 
 * **`m` reads, `M` writes.** The kernel has to be *put* into SDRAM before it
   can be jumped to — that is `M`. The old route described reading, which
@@ -78,7 +80,7 @@ does not (`E-217`):
   the bytes are read from `fd 0` in 4096-byte chunks. The usage line
   `rkflashtool l <file` is misleading in this build: passing a filename makes
   the tool print its usage and exit. The working form is
-  `rkflashtool l < ddr_init.bin`.
+  `rkflashtool l < RK29XX_DDR_USB_V2.0.dec.bin`.
 * **Nothing is decrypted.** `l` and `L` send the bytes as they are (plus a
   CRC16 the tool appends itself) with vendor control transfers `12/1137` and
   `12/1138`. The file must therefore already be the **decrypted** loader —
@@ -92,8 +94,8 @@ does not (`E-217`):
 
 | # | command | what it does | touches flash? |
 |---|---|---|---|
-| 1 | `rkflashtool l < ddr_init.bin` | load the **DDR initialiser** (Rockchip's "TPL") — `RK29XX_DDR_USB_V2.0.dec.bin`, 3 840 B, SHA-256 `da2a4aa3…`, the blob that prints `Loader DDR Init Version 2.06` (`E-074`, `E-218`). Produced by `tools/kernel-recover/recover_loader.py`; it is proprietary and therefore **not in git** — §6.1 | no — device RAM |
-| 2 | `rkflashtool L < rk29usbplug.bin` | load the **USB loader** ("SPL") — `rk29usbplug.dec.bin`, 56 204 B, SHA-256 `4eb4e884…` (`E-163`, `E-218`) | no — device RAM |
+| 1 | `rkflashtool l < RK29XX_DDR_USB_V2.0.dec.bin` | load the **DDR initialiser** (Rockchip's "TPL") — `RK29XX_DDR_USB_V2.0.dec.bin`, 3 840 B, SHA-256 `da2a4aa3…`, the blob that prints `Loader DDR Init Version 2.06` (`E-074`, `E-218`). Produced by `tools/kernel-recover/recover_loader.py`; it is proprietary and therefore **not in git** — §6.1 | no — device RAM |
+| 2 | `rkflashtool L < rk29usbplug.dec.bin` | load the **USB loader** ("SPL") — `rk29usbplug.dec.bin`, 56 204 B, SHA-256 `4eb4e884…` (`E-163`, `E-218`) | no — device RAM |
 | 3 | `rkflashtool M 0x60408000 <len> < kernel.bin` | write our kernel image into SDRAM at the handover address (`E-023`); the address is absolute, the tool subtracts the base (`E-217`) | no — device RAM |
 | 4 | `rkflashtool B <krnl_addr> <parm_addr>` | jump to it. **What the second address has to point at is the one question this brief cannot answer by itself** — §6.3 | no |
 
@@ -182,11 +184,16 @@ first.
    the one for this SoC** (F3): a DDR init written for the wrong die can hang
    the DDR controller and stress the DRAM.
 2. **A linker script for the board.** The kernel links for QEMU, whose RAM
-   starts at `0` (`firmware/kernel/linker/qemu.ld`); the board's System RAM is
-   `0x60000000`–`0x6BDFFFFF` and the handover address is `0x60408000`
-   (`E-023`). The board's script is a small, testable addition: the QEMU script
-   stays as it is, and the gate can check that the board script places the
-   vector table at the right address.
+   starts at `0` (`firmware/kernel/linker/qemu.ld`); on the board the handover
+   address is `0x60408000` (`E-023`) and the kernel-visible System RAM runs
+   `0x60000000`–`0x6BDFFFFF` — **190 MiB**, the board's own `/proc/iomem`
+   line (`E-182`), out of a 256 MiB DDR3 part (`E-092`). The board's script is
+   a small, testable addition: the QEMU script stays as it is, and the gate
+   can check that the board script places the vector table at the right
+   address. One consequence is worth naming: the image must stop **below**
+   `0x6BDFFFFF`, because the space above it is the carve-out that holds the
+   waveform container (`ebc buf` at `0x6BE00000`, `E-210`, `E-213`) — an image
+   that ran past it would overwrite the waveform it is about to use.
 3. **The handover — and one question that only the loader's bytes can
    answer.** The kernel must not depend on the factory's `ANDROID!` bootimg:
    it is jumped to directly, with a second address in hand. **What that second
@@ -230,10 +237,10 @@ are *in* the exception, because the experiment cannot happen without them.
 ## 8. Recommendation
 
 **Authorise it.** The experiment writes nothing to flash, uses the factory's
-own DDR init and parameter block, does not drive the panel, and is undone by a
-power cycle. The alternative is that the project's first kernel on real
-hardware stays unproven while every measurement of it is taken through a model
-of the machine.
+own DDR init and USB loader, does not drive the panel, and is undone by a power
+cycle. The alternative is that the project's first kernel on real hardware
+stays unproven while every measurement of it is taken through a model of the
+machine.
 
 The order is: build the three work items of §6 (§6.1–§6.3), take the §6.4
 decision, run the gate, then — with the owner present — run the experiment

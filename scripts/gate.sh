@@ -217,6 +217,15 @@ step "E-Ink benchmark suite (10 scenarios)" cargo run --release -q -p eink-bench
 step "capture path (fake device)" scripts/tests/test-adb-snapshot.sh
 step "mission rules (section 19)" scripts/check-mission-rules.sh
 
+# The board's own linker script — the RAM boot's first deliverable. It must
+# place the vector table at the handover address (E-023) inside the board's
+# System RAM (E-029d), and it must not have disturbed the QEMU script.
+# The payload check hashes the two Rockchip blobs the mask-ROM tool takes
+# (E-218); both blobs are proprietary and out of git, so on a machine without
+# them it SKIPs instead of failing.
+step "board linker script (handover address)" python3 scripts/check-board-linker.py
+step "RAM-boot loader payloads (hash-pinned)" python3 scripts/check-loader-payloads.py
+
 # The documentation must agree with the code. It drifted seventeen times
 # before this check existed (an independent audit found every one), and it
 # drifted again after the last documentation pass — so the claims are now

@@ -1407,3 +1407,44 @@ a **measurement** artefact, not the staging size.
 * Still `UNKNOWN`: the runtime quantum `desc[0x08]`, the numeric value of
   `unit`, why the ID block's useful data ends at `0xA000`, and the `m` verb's
   own implementation.
+
+## 15. The RAM boot gets its brief — and the brief gets corrected (2026-11-09)
+
+> ### ✅ The first RAM boot is written up for the owner — and four things in it were wrong
+>
+> **`docs/flashing/RAM-BOOT-BRIEF.md`** asks the owner for one written
+> exception to `AGENTS.md`'s forbidden-verb list: `l`, `L`, `M` and `B`, for a
+> single RAM boot that writes **no flash**. The brief's own claim — "it writes
+> nothing to flash, so it cannot brick the book" — is what makes the ask
+> reasonable.
+>
+> **Four facts in it were corrected against primary sources first**, and each
+> correction is now an evidence row:
+>
+> | was | is | evidence |
+> |---|---|---|
+> | the file named for `L` was `carved/rockchip_usbplug_loader.bin` | that file is the raw **encrypted** BOOT section — the payload must be the **decrypted** `rk29usbplug.dec.bin` (SHA-256 `4eb4e884…`), because the tool decrypts nothing | `E-218` |
+> | `rkflashtool l <file` | in v6.1 the parser **rejects** the argument and reads the payload from **stdin** | `E-217` |
+> | `B`'s second argument is "the parameter block's address (`E-022`)" | `0x60000800` is the **ATAG block**; what the loader wants there is an **open question** | §6.3 of the brief |
+> | the bring-up guide lists `l` as "list connected devices" | there is no such verb — `l` loads the DDR init | `E-217` |
+>
+> **The RAM extent is settled too**: the DDR *part* is 256 MiB, but the
+> **System RAM** the board's own kernel is given is **190 MiB**
+> (`0x60000000`–`0x6BDFFFFF`, the live `/proc/iomem`), and the space above it
+> holds the staged waveform container — so the kernel image must stop below
+> it (`E-029d`, `E-029e`). The board's linker script
+> (`firmware/kernel/linker/board.ld`) places the vector table at the handover
+> address `0x60408000` and is machine-checked by
+> `scripts/check-board-linker.py`, now a gate stage.
+>
+> **The AlReader APK, meanwhile, turned out to carry no ioctl layer at all**
+> (0 `ioctl`, 0 `/dev/`, 0 `0x700` hits in `classes.dex`) — what it carries is
+> the Onyx SDK as source, two ground-truth refresh command words (`98` and
+> `1`) and an independent confirmation of the 600×800 panel geometry
+> (`E-216`).
+>
+> **The energy experiment's first run is in** (`research/device/POWER-EXPERIMENT.md`
+> §5): over 75 minutes on the battery the capacity gauge never left 100 % and
+> the CPU stayed below 1 % — but the front light's own current is **below the
+> instrument's resolution** over 15-minute blocks, so a second run with a
+> control pair is under way (`E-219`).

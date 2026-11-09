@@ -308,3 +308,80 @@ budget exactly where it is.
 except the CH341A on the console pads** — the adapter stays on the Mac's USB
 (the book's 3.3 V pad must never power it), and the book's own USB cable
 stays **out**, which is exactly the state under test.
+
+## 5. The first block run — what it settled, and what it could not (2026-11-09)
+
+Five 15-minute blocks on the battery, the book awake the whole time
+(`clock_sleep` is `00:00:00` in every sample), the front light stepped through
+the vendor's own `rk28_bl` driver with the brightness **read back** after
+every step: `0 → 255 → 0 → 255 → 130`, sampled every 30 s (31 samples per
+block).
+
+| block | front light | samples | V mean (mV) | V min…max (mV) | V slope (mV/h) | capacity % | CPU busy (% of wall) |
+|---|---|---|---|---|---|---|---|
+| `block0` | 0 | 31 | 4172.32 | 4167…4179 | +16.84 | 100 → 100 | 0.681 |
+| `block1` | 255 | 31 | 4171.45 | 4169…4177 | +0.82 | 100 → 100 | 0.831 |
+| `block2` | 0 | 31 | 4171.55 | 4169…4179 | −2.23 | 100 → 100 | 0.677 |
+| `block3` | 255 | 31 | 4167.90 | 4155…4175 | −62.95 | 100 → 100 | 0.732 |
+| `block4` | 130 | 31 | 4150.52 | 4145…4157 | −25.89 | 100 → 100 | 0.427 |
+
+Every cell is recomputed from the raw samples by
+`scripts/energy-report.py --in research/device/uart/live/energy-blocks.jsonl`,
+which also cross-checks them against the block tool's own `summary` records
+(agreement).
+
+### 5.1 What the run settles
+
+* **The floor.** Over 75 minutes on the battery — half of it with the front
+  light at 255 — the capacity gauge **never left 100 %**, the terminal voltage
+  moved by ~22 mV in total, and the CPU was busy **0.43–0.83 %** of wall time.
+  The rest of the book is silent. This is the quantitative half of §4's
+  argument: a GPU could only ever move a term that is already below 1 %.
+* **The instrument is the limit, not the board.** The voltage handle carries
+  ±5 mV of gauge noise (§3), and the terminal voltage **drifted down through
+  the run regardless of the light** — the decline starts in block 3 and
+  *continues* in block 4, where the light is dimmed to 130. A signal smaller
+  than the drift cannot be attributed to the light.
+
+### 5.2 What it does not settle
+
+**The run does not put a number on the front light's current**, and it must
+not be read as "the light is cheap": the sensitivity of the measurement is
+the binding constraint, not the size of the effect. Two readings fit the data
+equally well:
+
+* *the light loads the cell* — block 3's steep slope is the light at 255, and
+  block 4's shallower slope is half the light at 130;
+* *the cell simply drifts* — both slopes are the cell's own discharge, and
+  the light's share is below the noise floor.
+
+The CPU column cannot arbitrate either: the light's **control** cost is one
+`sysfs` write per block, while the column's own variation across blocks
+(0.43 % … 0.83 %, i.e. 3.8 s … 7.5 s of busy time in 900 s) is twice the
+difference one would attribute to the light — and that variation tracks the
+reader's own activity, not the brightness.
+
+**⇒ The honest result of run A: the front light's current is below this
+instrument's resolution over 15-minute blocks.** Run B (§5.3) attacks the
+drift directly.
+
+### 5.3 Run B — the same measurement with a control pair
+
+Run A's two readings cannot be separated because the cell drifted. Run B
+repeats the design with the light **off for two blocks in a row** first:
+
+```bash
+python3 scripts/frontlight-energy.py \
+    --blocks 0:900,0:900,255:900,255:900 \
+    --interval 30 \
+    --label energy-on-battery-b \
+    --out research/device/uart/live/energy-blocks-b.jsonl
+```
+
+The two leading off blocks measure the **drift with the light out of the
+picture**; the two 255 blocks measure the light on top of it. The comparison
+is the first one this project can make that separates "the light" from "the
+cell".
+
+*(run B's numbers are appended below when it completes)*
+
