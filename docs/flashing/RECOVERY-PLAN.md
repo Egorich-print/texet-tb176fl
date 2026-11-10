@@ -611,6 +611,7 @@ by the tools, rather than by the board.
 | `vcom-probe: chip echoed vcom1=0xD6 vcom2=0x41 → code=470` | **new** | the read-back proves the I²C path end to end |
 | `vcom-probe: code=470 (4700 mV, UNCONFIRMED) — rail up, measure now` | **new** | the line to measure against — the voltage is still unverified |
 | `vcom-probe: rail down` | **new** | the rail is taken down again |
+| `panel: hw=mmio … waveform=container` | **new** | the loader staged this board's own waveform container into the EBC window (`0x6BE00000`, `E-210`), so the panel has its **own** phase tables. `waveform=synthetic` would mean the container was missing on this path — the panel could then never be driven with the panel's own table, and the next image would have to chase that instead of the EBC's control words |
 | the `panel-hw` lines | **absent** | the probe replaces the panel drive — the glass is not excited |
 | `TB176FL_BOOT_OK` | unchanged | the twelve milestones still complete |
 
