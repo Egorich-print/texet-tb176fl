@@ -277,6 +277,15 @@ fn main() -> ExitCode {
     );
     println!("margin      : {} px", options.margin);
     println!("pages       : {}", pages.len());
+    // What this preview is, and what it is not: the **page**, drawn by the
+    // same renderer the device draws it with, and then pushed through the
+    // panel model — so the ghost and the refresh plan below are the ones the
+    // glass would show. The reader's **screen** (the system header and the
+    // panels around the page) is a different picture, and the desktop
+    // companion renders that one.
+    println!(
+        "preview     : the page through the panel model — the reader's screen is the desktop companion's view"
+    );
 
     // The search runs on the *reflowable* document, which is where the text
     // lives. A picture has nothing to search.
