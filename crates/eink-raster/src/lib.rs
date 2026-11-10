@@ -101,14 +101,25 @@ fn draw_spans(
         for ch in span.text.chars() {
             let g = font::glyph(ch);
             let inverted = span.style.bold;
+            // A bold span is **the glyph knocked out of a filled cell**:
+            // the cell takes the ink tone and the glyph is drawn in the
+            // opposite one - white on black on a white page.
+            //
+            // It used to be the other way round: the cell was filled with
+            // the *opposite* tone (white) and the glyph was drawn in the
+            // ink (black). On a white page that is **nothing at all** - a
+            // white block under a black glyph - and the rendered page came
+            // out byte-for-byte the page of the same text without the
+            // bold. The test that pinned it only asked for "some black and
+            // some white", which every page has, so the no-op passed the
+            // gate.
+            let ink = if inverted { invert(tone) } else { tone };
             if inverted {
-                // A bold span is **white on a black block**: the block is
-                // the glyph's own cell, filled with the opposite tone.
-                //
-                // Inverting the glyph alone would be invisible — the glyph
-                // would be white on a white page. The block is what makes
-                // the weight legible.
-                for col in 0..g.width {
+                // The cell is the glyph's **advance**, not just its ink: the
+                // extra column is the gap after the letter, and filling it
+                // makes a bold *word* one continuous band instead of a row
+                // of separate badges.
+                for col in 0..g.width + 1 {
                     for row in 0..font::GLYPH_HEIGHT {
                         let px = x + col * scale;
                         let py = y + row * scale;
@@ -116,7 +127,7 @@ fn draw_spans(
                             for sx in 0..scale {
                                 let p = Point::new(px + sx, py + sy);
                                 if p.x < dims.width && p.y < dims.height {
-                                    frame.set(p, invert(tone));
+                                    frame.set(p, tone);
                                 }
                             }
                         }
@@ -133,7 +144,7 @@ fn draw_spans(
                             for sx in 0..scale {
                                 let p = Point::new(px + sx, py + sy);
                                 if p.x < dims.width && p.y < dims.height {
-                                    frame.set(p, tone);
+                                    frame.set(p, ink);
                                 }
                             }
                         }
@@ -336,25 +347,58 @@ mod tests {
         assert_eq!(pgm.len(), 13 + 400);
     }
 
+    /// The bold text must be **visible as bold**.
+    ///
+    /// Bold is a legible stand-in for weight in a bitmap face: the glyph's
+    /// cell is filled with the ink tone and the glyph itself is drawn in the
+    /// opposite one — white on black on a white page.
+    ///
+    /// The test used to ask only for "some black and some white" in the
+    /// frame. Every page has both — the paper is white and the text is
+    /// black — so the assertion held while the bold was a **no-op**: the
+    /// cell was filled white and the glyph drawn black, which on a white
+    /// page is exactly the plain text, byte for byte. The two checks below
+    /// are the ones that can fail.
     #[test]
     fn bold_is_white_on_a_black_block() {
         let mut page = page_with("A");
         page.lines[0].spans[0].style.bold = true;
-        let r = rasterize_page(&page, Dimensions::new(40, 12));
-        // Bold is a legible stand-in for weight in a bitmap face: the
-        // glyph's cell is filled black and the glyph itself is drawn white.
-        //
-        // It used to invert the glyph *alone*, which is white on a white
-        // page — the text was simply invisible, and the test that pinned it
-        // asserted that no black was painted.
-        let has_black = (0..12)
-            .flat_map(|y| (0..40).map(move |x| (x, y)))
-            .any(|(x, y)| r.frame.get(Point::new(x, y)) == Some(Gray::BLACK));
-        let has_white = (0..12)
-            .flat_map(|y| (0..40).map(move |x| (x, y)))
-            .any(|(x, y)| r.frame.get(Point::new(x, y)) == Some(Gray::WHITE));
-        assert!(has_black, "the bold block must be painted");
-        assert!(has_white, "the bold glyph must be drawn in white on it");
+        let bold = rasterize_page(&page, Dimensions::new(40, 40));
+        let plain = rasterize_page(&page_with("A"), Dimensions::new(40, 40));
+
+        assert_ne!(
+            bold.frame.data(),
+            plain.frame.data(),
+            "the bold text must not be drawn exactly like the plain text"
+        );
+
+        // Inside the glyph's cell the bold frame is exactly the **inverse**
+        // of the plain one: the cell is filled with the ink and the glyph's
+        // own strokes are knocked out of it. The cell is the glyph's box,
+        // which is narrower than its advance - the gap after the letter
+        // stays paper.
+        let glyph = font::glyph('A');
+        let scale = 2;
+        // The cell is the glyph's advance: the ink plus the gap after it,
+        // so a bold word is one continuous band.
+        let cell_width = (glyph.width + 1) * scale;
+        let cell_height = font::GLYPH_HEIGHT * scale;
+        for y in 2..2 + cell_height {
+            for x in 0..cell_width {
+                let point = Point::new(x, y);
+                let bold_tone = bold.frame.get(point).unwrap();
+                let plain_tone = plain.frame.get(point).unwrap();
+                let expected = if plain_tone == Gray::BLACK {
+                    Gray::WHITE
+                } else {
+                    Gray::BLACK
+                };
+                assert_eq!(
+                    bold_tone, expected,
+                    "the bold cell must be the inverse of the plain text at ({x}, {y})"
+                );
+            }
+        }
     }
 
     /// The whole document path: a parsed document -> drawable pages -> pixels.

@@ -218,6 +218,12 @@ fi
 COMPANION="apps/desktop-companion"
 if [ "${#WORKSPACE_ARGS[@]}" -eq 0 ]; then
     step "companion Rust side (cargo check)" cargo check -p desktop-companion
+    # The companion's window is a deliverable too. `cargo tauri dev` runs
+    # `cargo run` in the package, and a package with two binaries makes that
+    # refuse to start — the window never opened and the gate stayed green,
+    # because building and checking every binary succeeds. The config has to
+    # name the app's binary; this step keeps that name honest.
+    step "companion launch (the window can start)" python3 scripts/check-tauri-launch.py
 else
     skip "desktop companion" "pnpm or WebKit/Tauri system libraries not found"
 fi

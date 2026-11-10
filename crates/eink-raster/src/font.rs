@@ -232,6 +232,25 @@ mod tests {
         assert!(lower.cols.iter().any(|c| *c != 0));
     }
 
+    /// The rouble sign is drawn, not boxed.
+    ///
+    /// The euro sign next to it was covered and the rouble sign was not, so
+    /// a Russian price came out with an empty box in it — found by reading a
+    /// real document, not by a test.
+    #[test]
+    fn the_rouble_sign_is_drawn() {
+        let g = glyph('\u{20BD}');
+        assert!(
+            g.cols.iter().any(|c| *c != 0),
+            "the rouble sign (U+20BD) has no ink"
+        );
+        assert_ne!(
+            g.cols,
+            &FALLBACK_COLS[..],
+            "the rouble sign (U+20BD) is the fallback box"
+        );
+    }
+
     #[test]
     fn a_russian_word_is_wider_than_nothing() {
         assert!(text_width("Привет", 1) > 0);

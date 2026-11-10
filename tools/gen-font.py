@@ -25,7 +25,7 @@ Coverage
 --------
 ASCII `0x20..=0x7E`, Latin-1 `0xA0..=0xFF`, Cyrillic `0x400..=0x45F`, and the
 typographic marks the document formats actually emit (dashes, quotes, the
-bullet, the ellipsis, the euro sign, the numero sign).
+bullet, the ellipsis, the euro sign, the rouble sign, the numero sign).
 
 Provenance
 ----------
@@ -73,6 +73,7 @@ RANGES = [
     (0x2020, 0x2022),  # dagger, dagger double, bullet
     (0x2026, 0x2026),  # ellipsis
     (0x20AC, 0x20AC),  # euro
+    (0x20BD, 0x20BD),  # rouble sign
     (0x2116, 0x2116),  # numero
     (0x2122, 0x2122),  # trademark
 ]
@@ -82,7 +83,7 @@ RANGES = [
 BAND_SAMPLE = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
 BAND_SAMPLE += "0123456789.,:;!?()[]{}<>/\\|@#$%&*+-=_~"
 BAND_SAMPLE += "АБВГДЕЁЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯабвгдеёжзийклмнопрстуфхцчшщъыьэюя"
-BAND_SAMPLE += "«»—–…•°§№€"
+BAND_SAMPLE += "«»—–…•°§№€₽"
 
 CANVAS_W, CANVAS_H = 32, 24
 FALLBACK_WIDTH = 5

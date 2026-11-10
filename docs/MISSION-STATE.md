@@ -3296,3 +3296,97 @@ The captures are the device's own data and are **not** in the repository
 happens to hold and takes pasted text for everything else. The name a capture
 is read by is checked: it must be a plain file name, so the console cannot be
 talked into reading something else.
+
+---
+
+## 41. The window opens, and a real document in Russian says what it says (2026-11-10, 21:05–22:20)
+
+The question was simple: **is there a GUI, and what does it do with a real
+Russian `.md`?** The answer turned into three fixes, because the way to
+find out was to open the window and read a document with it.
+
+### 41.1 The window could not be opened at all
+
+`cargo tauri dev` runs `cargo run` inside the companion's package, and the
+package builds **two** binaries — the app and `dump-eink-facts`, the tool
+that regenerates the browser's mock dataset. `cargo run` refuses to choose
+between them and exits. The gate never noticed, because `cargo build` and
+`cargo check` build **every** binary in a package and report success, and no
+stage had ever *launched* the window.
+
+Fixed by naming the binary twice — `default-run` in the manifest (what
+`cargo run` reads) and `mainBinaryName` in the Tauri config (what the
+bundler reads) — and by a new gate stage,
+`scripts/check-tauri-launch.py`, which reads the config and the package's
+real binary targets out of `cargo metadata` and fails if the name is missing
+or names nothing. The guard was **proved able to fail**: with the key
+removed it fails twice, on the missing name and on the ambiguous package.
+
+### 41.2 What the reader does with a Russian document
+
+A real `.md` (`tests/fixtures/cyrillic-doc.md`) went through the whole
+chain — the Markdown parser, the layout, the face, the rasteriser — and
+through the **companion's live backend**, which is the same code the
+firmware runs.
+
+**Cyrillic is drawn.** Every Russian letter is a glyph, `Ё`/`ё` included,
+`«»`, `—`, `…` and `№` with it. The face covers U+0400–U+045F and the
+typographic marks, and the tests ask for ink rather than for the fallback
+box.
+
+**The panel is sixteen-level grey; our *face* is what has no anti-aliasing.**
+The driver's own frame format is 4 bits per pixel and the `0xD1` waveform row
+the compositor's full and partial refreshes use drives **all sixteen
+levels** (`E-280`). The owner's photographs of the device agree — grey-shaded
+covers on the library screen, a continuous-tone picture on the bare panel —
+and they corrected an assumption of this very section, which had claimed the
+panel could not show grey at all. What is 1-bit is **our face**: the glyphs
+come from a 12 px bitmap and are painted in pure black, so our *text* has no
+anti-aliased edge, while a picture on the same page carries its greys into
+the frame as real tones. The frame format would not have to change for an
+anti-aliased face. The text size is an *integer scale* of one 12 px bitmap
+face — there is no glyph between the steps, and no hinting.
+
+**Two defects, both found by reading rather than by testing:**
+
+* **Bold was a no-op.** The cell was filled with the opposite tone and the
+  glyph with the ink, so a bold word came out byte-for-byte identical to
+  the plain text — and the test that pinned it only asked for "some black
+  and some white", which every page has. Bold is now the glyph knocked out
+  of a filled cell (white on black), one continuous band over the word; the
+  test now asserts that the bold frame *differs* from the plain one and that
+  the cell is its inverse. The `markdown` and `docx-sample` goldens moved by
+  exactly the bold runs and by nothing else (`E-285`).
+* **The rouble sign was a hole in the face.** `U+20BD` was not covered, so
+  every Russian price came out with an empty box in it. It is in the face
+  now, and the face is regenerated from the **sha-pinned** DejaVu release by
+  `tools/gen-font.py`, which reproduces the committed table byte for byte —
+  so the coverage change is a reviewable diff of one range and one glyph,
+  and the ink band did not move (`E-286`).
+
+### 41.3 The greys are the panel's, and the face's are missing
+
+The `THRESHOLD` and `DITHER` modes of the console are **not** the panel
+being two-level: they model how a grey target is driven by the **two-level**
+waveform (`0x111`, mode 12 `EPD_A2`) — the fast monochrome path.
+`GRAYSCALE` is the faithful view of the sixteen-level path.
+
+What this leaves open is the *text*: our pages are 1-bit where the device
+can show sixteen, so if the factory reader anti-aliases its text, our pages
+will look heavier than the device's. That is `UNKNOWN` until the book is
+back — but it is now a **named** question, not a silent assumption.
+
+### 41.4 The corpus grew a frame
+
+`golden_cyrillic_markdown` renders the real `.md` through the whole chain
+and pins it. The `russian` golden above it builds its blocks by hand, so it
+pins the **face**; the new one pins the **chain** — and its bold word is
+only visible if every step agrees.
+
+### 41.5 What is still open
+
+The face remains a bitmap at one size with no shaping, no kerning and no
+hinting; the rouble sign is the last coverage hole found, and nothing
+promises it is the only one. Nothing here has run on the physical device:
+the Cyrillic and the bold are the renderer's output, and the panel that
+will show them is `BLOCKED_HARDWARE` until the book is back.

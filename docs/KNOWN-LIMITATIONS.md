@@ -253,10 +253,46 @@ DocumentIR — see ADR 0003. Their renderer does not exist yet.
 ## 6. Typography
 
 The face is a **bitmap subset of DejaVu Sans Mono 12 px**, renamed "Texet
-Mono" (`docs/THIRD-PARTY-LICENSES.md`), covering ASCII, Latin-1 and
-**Cyrillic**. It replaced a Menlo-based ASCII-only face that drew every
-Russian letter as a box — on a reader whose formats, search and encodings
-are all Cyrillic-aware.
+Mono" (`docs/THIRD-PARTY-LICENSES.md`), covering ASCII, Latin-1, **Cyrillic**
+and the typographic marks the document formats emit (dashes, quotes, the
+bullet, the ellipsis, the euro sign, the **rouble sign** and the numero
+sign). It replaced a Menlo-based ASCII-only face that drew every Russian
+letter as a box — on a reader whose formats, search and encodings are all
+Cyrillic-aware.
+
+**The panel is sixteen-level grey — the text is what has no anti-aliasing.**
+The driver's own frame format is **4 bits per pixel** (`PixelFormat::Gray4`,
+greys 0…15 packed four to a word), and the `0xD1` waveform row the
+compositor's full and partial refreshes use drives **all sixteen levels**
+(`crates/platform-rk29/src/mode.rs`, `E-280`). The owner's photographs of the
+device agree: the library screen shows grey-shaded covers, and the bare
+panel shows a continuous-tone picture.
+
+What is 1-bit is **our face**, not the panel. Our glyphs come from a bitmap
+subset and are painted in pure black, so our *text* has no anti-aliased
+edge — while a picture on the same page (`DrawOp::Image`) carries its 4-bit
+greys straight into the frame and reaches the glass as real tones. The frame
+format would not have to change for an anti-aliased face: the rasteriser is
+the seam, and only the glyph source and the measurer would move.
+
+The console's `THRESHOLD` and `DITHER` view modes are **not** the panel
+being two-level: they model how a grey target is driven by the
+**two-level** waveform (`0x111`, mode 12 `EPD_A2`) — the fast monochrome
+path. `GRAYSCALE` is the faithful view of the sixteen-level path.
+
+This is also why the golden corpus is compared with **zero** tolerance: the
+renderer is fully deterministic (a fixed bitmap face, integer metrics, no
+floating point), so any differing pixel is a real change.
+
+**Bold is reverse video, not a heavier stroke.** A bitmap face has no bold
+weight to draw, so a bold run is the glyph **knocked out of a filled cell** —
+white on black on a white page, one continuous band over the word. It used to
+be a **no-op**: the cell was filled with the opposite tone and the glyph was
+drawn in the ink, which on a white page is exactly the plain text, byte for
+byte — and the test that pinned it only asked for "some black and some
+white", which every page has. The test now asks for the bold frame to
+*differ* from the plain one and for the cell to be the plain frame's
+inverse.
 
 What is still missing:
 
@@ -264,9 +300,18 @@ What is still missing:
   scale* of the face (1×, 2×, 3×, 4×), not a smooth slider: there is no
   glyph between the steps. A real device would want either several rasterised
   sizes or a scalable face.
+* **The face has no grey levels**, so the text on our pages is 1-bit while
+  the panel can show sixteen. If the factory reader draws its text with
+  anti-aliased edges, our pages will look heavier than the device's — a
+  difference we can only settle on the hardware.
 * **No shaping and no kerning**, so Latin, Cyrillic and mixed-script text
   all use the same naive advance. Nothing in the pipeline needs more yet.
 * **No hinting**, so the small sizes are not optically optimised.
+* **The rouble sign was missing** until 2026-11-10: it came out as the
+  fallback box in every Russian price. It is in the face now, and the face
+  is regenerated from the **sha-pinned** DejaVu release by
+  `tools/gen-font.py`, which reproduces the committed table byte for byte —
+  so a coverage change is a reviewable diff, not a mystery.
 
 The rasteriser is the seam where a scalable face would go: a `TextMeasurer`
 and a glyph source are the only two things that would change.

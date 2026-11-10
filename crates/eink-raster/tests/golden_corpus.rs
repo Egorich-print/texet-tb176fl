@@ -240,6 +240,32 @@ fn golden_russian() {
     );
 }
 
+/// A Cyrillic **Markdown** document - the whole chain at once: the Markdown
+/// parser, the layout, the face, the rasteriser.
+///
+/// The `russian` golden above builds its blocks by hand, so it pins the
+/// **face**. This one goes through the parser the reader actually uses, so
+/// it pins the *chain*: a Russian book in Markdown has to draw the same way
+/// on the device as it does on the host. The bold word in it is knocked out
+/// of a filled cell, and that is only visible if every step of the chain
+/// agrees - a bold that renders as plain text still produces a frame, and
+/// the frame would look almost right.
+#[test]
+fn golden_russian_markdown() {
+    let document = texet_document_formats::parse(
+        &fixture("cyrillic-doc.md"),
+        texet_document_formats::Format::Markdown,
+    )
+    .expect("the Russian Markdown fixture must parse");
+    let frame = render(document, Dimensions::new(480, 640));
+    check_golden(
+        "cyrillic-markdown",
+        &frame_to_pgm(&frame),
+        frame.dims().width,
+        frame.dims().height,
+    );
+}
+
 #[test]
 fn golden_ui_home() {
     let frame = ui_screen(Screen::Home);

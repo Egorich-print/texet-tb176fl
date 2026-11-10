@@ -23,7 +23,7 @@ pub struct Range {
 }
 
 /// The covered codepoint ranges.
-pub const RANGES: [Range; 10] = [
+pub const RANGES: [Range; 11] = [
     Range { first: 0x0020, last: 0x007E, first_glyph: 0 },
     Range { first: 0x00A0, last: 0x00FF, first_glyph: 95 },
     Range { first: 0x0400, last: 0x045F, first_glyph: 191 },
@@ -32,12 +32,13 @@ pub const RANGES: [Range; 10] = [
     Range { first: 0x2020, last: 0x2022, first_glyph: 301 },
     Range { first: 0x2026, last: 0x2026, first_glyph: 304 },
     Range { first: 0x20AC, last: 0x20AC, first_glyph: 305 },
-    Range { first: 0x2116, last: 0x2116, first_glyph: 306 },
-    Range { first: 0x2122, last: 0x2122, first_glyph: 307 },
+    Range { first: 0x20BD, last: 0x20BD, first_glyph: 306 },
+    Range { first: 0x2116, last: 0x2116, first_glyph: 307 },
+    Range { first: 0x2122, last: 0x2122, first_glyph: 308 },
 ];
 
-pub const NUM_GLYPHS: usize = 308;
-pub const WIDTHS: [u8; 308] = [
+pub const NUM_GLYPHS: usize = 309;
+pub const WIDTHS: [u8; 309] = [
     4, 2, 3, 7, 5, 7, 7, 2, 2, 3, 5, 6, 2, 3, 2, 5,
     5, 5, 5, 5, 6, 5, 5, 5, 5, 5, 2, 2, 6, 6, 5, 4,
     7, 7, 6, 5, 5, 5, 6, 5, 5, 5, 5, 6, 6, 7, 5, 6,
@@ -57,10 +58,10 @@ pub const WIDTHS: [u8; 308] = [
     5, 5, 6, 6, 5, 6, 5, 6, 7, 7, 6, 5, 4, 7, 5, 6,
     6, 5, 5, 5, 5, 5, 5, 4, 7, 7, 5, 6, 5, 6, 5, 3,
     3, 7, 7, 7, 7, 2, 2, 2, 2, 5, 5, 5, 5, 5, 5, 3,
-    7, 6, 7, 7,
+    7, 6, 6, 7, 7,
 ];
 
-pub const OFFSETS: [u16; 309] = [
+pub const OFFSETS: [u16; 310] = [
     0, 4, 6, 9, 16, 21, 28, 35, 37, 39, 42, 47, 53, 55, 58, 60,
     65, 70, 75, 80, 85, 91, 96, 101, 106, 111, 116, 118, 120, 126, 132, 137,
     141, 148, 155, 161, 166, 171, 176, 182, 187, 192, 197, 202, 208, 214, 221, 226,
@@ -80,10 +81,10 @@ pub const OFFSETS: [u16; 309] = [
     1354, 1359, 1364, 1370, 1376, 1381, 1387, 1392, 1398, 1405, 1412, 1418, 1423, 1427, 1434, 1439,
     1445, 1451, 1456, 1461, 1466, 1471, 1476, 1481, 1485, 1492, 1499, 1504, 1510, 1515, 1521, 1526,
     1529, 1532, 1539, 1546, 1553, 1560, 1562, 1564, 1566, 1568, 1573, 1578, 1583, 1588, 1593, 1598,
-    1601, 1608, 1614, 1621, 1628,
+    1601, 1608, 1614, 1620, 1627, 1634,
 ];
 
-pub const COLS: [u16; 1628] = [
+pub const COLS: [u16; 1634] = [
     0x0000, 0x0000, 0x0000, 0x0000, 0x0DF8, 0x0000, 0x0038, 0x0000,
     0x0038, 0x0200, 0x0E40, 0x03C0, 0x0A70, 0x07C0, 0x0270, 0x0240,
     0x0460, 0x08B0, 0x3FF8, 0x0910, 0x0F20, 0x0030, 0x0148, 0x0048,
@@ -285,9 +286,10 @@ pub const COLS: [u16; 1628] = [
     0x0038, 0x0000, 0x0018, 0x0030, 0x0020, 0x0020, 0x1FF8, 0x0020,
     0x0020, 0x0420, 0x0420, 0x1FF8, 0x0420, 0x0420, 0x01C0, 0x01C0,
     0x01C0, 0x0C00, 0x0C00, 0x0000, 0x0C00, 0x0000, 0x0C00, 0x0C00,
-    0x0140, 0x03E0, 0x0770, 0x0948, 0x0848, 0x0808, 0x0800, 0x07F8,
-    0x01E0, 0x0FF0, 0x0018, 0x0B00, 0x0B00, 0x0008, 0x0038, 0x0008,
-    0x0038, 0x0010, 0x0018, 0x0038,
+    0x0140, 0x03E0, 0x0770, 0x0948, 0x0848, 0x0808, 0x0780, 0x0FF8,
+    0x0208, 0x0288, 0x00F0, 0x0060, 0x0800, 0x07F8, 0x01E0, 0x0FF0,
+    0x0018, 0x0B00, 0x0B00, 0x0008, 0x0038, 0x0008, 0x0038, 0x0010,
+    0x0018, 0x0038,
 ];
 
 pub const FALLBACK_WIDTH: u32 = 5;

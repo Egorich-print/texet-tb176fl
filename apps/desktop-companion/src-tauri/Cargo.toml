@@ -1,5 +1,11 @@
 [package]
 name = "desktop-companion"
+# The package builds a second binary on purpose (`dump-eink-facts`, the tool
+# that regenerates the browser's mock dataset). Without this key `cargo run`
+# refuses to choose between them, and `cargo tauri dev` runs exactly that —
+# so the companion's window never opened. scripts/check-tauri-launch.py keeps
+# both this key and the Tauri config's `mainBinaryName` honest.
+default-run = "desktop-companion"
 version = "0.1.0"
 edition = "2024"
 rust-version = "1.99"
