@@ -146,6 +146,21 @@ step "firmware portability (no_std ARMv7-A)" scripts/check-firmware-portability.
 # facts the QEMU smoke test checks on the booted kernel, from the other
 # end.
 step "kernel unit tests (host)" scripts/check-kernel-tests.sh
+
+# The board image itself.
+#
+# The kernel's own cargo config links the QEMU model, whose ORIGIN is 0. A
+# board build without the `board.ld` override is a well-formed image whose
+# every absolute address is 16 MiB too low — the stack pointer lands outside
+# DRAM and the board hangs with no output at all (`E-266`). Nothing else in
+# the gate links the board image, so this stage does, and it refuses an image
+# whose layout is not the board's.
+#
+# The **release** profile, because that is the artifact that goes on the
+# device: the dev profile's ELF carries no exception vector table at all
+# (`firmware/kernel/src/vectors.rs`), and a board image without one is not a
+# board image.
+step "board image (link base)" scripts/build-board-image.sh
 # QEMU boot smoke test.
 if command -v qemu-system-arm >/dev/null 2>&1; then
     step "QEMU boot smoke (12 milestones)" scripts/run-qemu-smoke.sh

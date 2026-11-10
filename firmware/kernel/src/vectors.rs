@@ -33,6 +33,19 @@
 
 use core::arch::global_asm;
 
+// The table lives in a section of its own, and the **linker script** is what
+// puts it at the handover address (`firmware/kernel/linker/board.ld`).
+//
+// One thing about the block is worth knowing, because it is invisible until
+// it is fatal: the `.section` directive below is honoured by the **release**
+// profile (LTO) and **not** by the dev profile, where the block does not
+// reach the object file's section list at all and the dev ELF carries no
+// table. The dev build is not broken for its own purpose — QEMU jumps to
+// the ELF's entry point and never reads a reset vector — but a dev build is
+// **not** a board image, and the difference is silent.
+//
+// So the board image is always the **release** one, and
+// `scripts/build-board-image.sh` is the only way to make it.
 global_asm!(
     ".section .vector_table, \"ax\"",
     ".align 2",

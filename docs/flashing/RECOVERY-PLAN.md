@@ -439,7 +439,8 @@ reachable without the owner's hands**.
 | SHA-256 | `19210a91155a63168004556c3421e686e04e39ef4f457cd134b7d8264f4e745e` |
 | expected read-back | `652fb701c25f306c4245b2168e3003f5311af82e6cbf6d4cabafcbffac665027` (every empty page erased) — but the **page-wise** check decides, not a hash (`E-263`) |
 | build | `--features rk2918,ebc-window,atag-block,panel-hw,vcom-probe`, from commit `ec07266` |
-| owner approval | **pending** |
+| owner approval | **given** 2026-11-10 ("Я одобряю") — the write was performed |
+| outcome | the write and the read-back **succeeded** (byte for byte), the loader verified the image and jumped to `0x60408000` — and **the board said nothing**. The cause was the image's **link base**, not the hardware: this image was linked with the **QEMU** script, so its stack pointer was `0x0105D480` — outside DRAM (`E-266`, `research/boot/BOARD-LINK-BASE.md`). The book is wedged and needs the owner's cold start (below). |
 
 ### What this image does — and does not
 
@@ -488,6 +489,107 @@ python3 scripts/boot-readback-verify.py \
 And on `reboot loader`, the ten `loader-reboot:` lines of
 `research/boot/LOADER-HANDOVER-FIX.md` §4 — the measurement that says
 whether the factory's stub really landed in the SRAM.
+
+## The fifth write: the same image, linked for the board (2026-11-10)
+
+The fourth image never ran, because it was linked with the **QEMU** linker
+script (`linker/qemu.ld`, `ORIGIN = 0`). Every absolute address in it was
+16 MiB below the handover address, so the kernel's very first store — the
+return address on the stack — went outside DRAM and the CPU stalled on the
+bus with no exception and no output (`E-266`, `research/boot/BOARD-LINK-BASE.md`).
+
+**This write is the fourth image's content, linked for the board.** Nothing
+about the hardware changes; what changes is that the image can now be
+*built*, and that a wrong one cannot be built by accident.
+
+| | |
+|---|---|
+| container | `~/backups/2026-11-10-board5-linkbase-fix/our-boot.bin` |
+| size | 360 448 B = **22 blocks** = **704 sectors** (the kernel grew by 11.7 KiB since the fourth image) |
+| SHA-256 | `b632d4a8e02b2d8c7b9f6846067afab14ec7e42c528ee7b39c1975ca114837c3` |
+| flat kernel | `~/backups/2026-11-10-board5-linkbase-fix/tb176fl-kernel.bin`, SHA-256 `514411c162494c83b22ce6e8b457d20fb02cc0dd691002e4f03023b9fdd87c29` |
+| build | `scripts/build-board-image.sh` — the **only** way to make a board image |
+| owner approval | **pending** |
+
+### What makes this image different from the fourth
+
+Only the **link base**, and the checks that go with it:
+
+| | fourth image | fifth image |
+|---|---|---|
+| linker script | `linker/qemu.ld` (`ORIGIN = 0`) | `linker/board.ld` (`ORIGIN = 0x60408000`) |
+| `.vector_table` | `0x00000000` | `0x60408000` |
+| `__stack_top` | `0x0105D480` (**outside DRAM**) | `0x614681C0` (inside System RAM) |
+| heap (16 MiB) | `0x0004D470`–`0x0104D480` (**outside DRAM**) | `0x604581B0`–`0x614581C0` |
+| SP literal in the image | `0x0105D480` | `0x614681C0` |
+
+`scripts/ram-boot-image.py --board` **refuses** an image whose layout is not
+the board's — the vector table's address, the stack, the heap, the image's
+end, and the SP literal read out of the image against the linker's symbol.
+The gate runs that check on every build (stage "board image (link base)").
+
+### Before the write: a **cold** start
+
+The fourth attempt's loader ran a **warm** DDR init (no
+`RSLR=0x0 RDGR=0x5A..DDR3..` line) and its microsecond counter was not
+reset — the board had come back from the `b` (RESETDEVICE) with the
+always-on SRAM's state intact (`research/boot/BOARD-LINK-BASE.md` §6). The
+owner should therefore bring the book back with the **power off**:
+
+1. disconnect the micro-USB (the battery is connected, so the book stays on
+   until the USB is gone — hold **POWER** to switch it off first);
+2. hold **HOME** («вход в главное меню»);
+3. reconnect the micro-USB, directly into the Mac, no hub;
+4. keep holding HOME until the Mac enumerates `0x2207:0x290a`;
+5. release HOME.
+
+### The backup range
+
+The image is 704 sectors, so the backup must cover **704** sectors from
+`0x8000` — 32 more than the last one.
+
+```sh
+scripts/nand-partition-backup.py --offset-sector 0x8000 --size-sectors 704 \
+    --out "$HOME/backups/2026-11-10-nand-boot-write-board5"
+```
+
+The **current** content of that range is the broken fourth image; the
+backup of it is already on disk at
+`~/backups/2026-11-10-nand-boot-write-probe/`, and this new backup is the
+pre-write state of the next write.
+
+### Build, write and verify
+
+```sh
+# build (the only path to a board image)
+OUT_DIR=/tmp/board5 scripts/build-board-image.sh
+
+# write (destructive, owner-approved)
+rkflashtool w boot < ~/backups/2026-11-10-board5-linkbase-fix/our-boot.bin
+
+# verify, page-wise (E-263)
+rkflashtool r 0x8000 704 > /tmp/board5/boot-after.bin
+python3 scripts/boot-readback-verify.py \
+    --image ~/backups/2026-11-10-board5-linkbase-fix/our-boot.bin \
+    --readback /tmp/board5/boot-after.bin
+```
+
+### What the boot log must say
+
+| line | expected | why |
+|---|---|---|
+| `RSLR=0x0 RDGR=0x5A..DDR3..bus width=16 col=10 bank=8 row=14 CS=1` | **present** | the loader's DDR init ran its full path — the cold start worked |
+| `BUILD=====9` | **present** | the loader's counter was reset, i.e. a cold boot, not a warm one |
+| `TB176FL-HANDOVER r0=0x00000000 r1=0x00000b71 r2=0x60000800` | **new** | our kernel reached its own console — the first line of the fourth attempt, and the one that was missing |
+| `vcom-probe: rail up (ENABLE 0x20 → 0xAF)` | **new** | the rail came up (`E-261`) |
+| `vcom-probe: chip echoed vcom1=0xD6 vcom2=0x41 → code=470` | **new** | the read-back proves the I²C path end to end |
+| `vcom-probe: code=470 (4700 mV, UNCONFIRMED) — rail up, measure now` | **new** | the line to measure against — the voltage is still unverified |
+| `vcom-probe: rail down` | **new** | the rail is taken down again |
+| the `panel-hw` lines | **absent** | the probe replaces the panel drive — the glass is not excited |
+| `TB176FL_BOOT_OK` | unchanged | the twelve milestones still complete |
+
+If `TB176FL-HANDOVER` is missing again, the image is still wrong — and the
+gate's check is where to look first.
 
 ## See also
 

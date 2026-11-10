@@ -56,8 +56,16 @@ QEMU_LD_SHA256 = "f9df2487b890ca6b0b9eff2e6088c341b8e9ee8ffdb19d3af29be9113a60d0
 BOARD_LD = Path("firmware/kernel/linker/board.ld")
 QEMU_LD = Path("firmware/kernel/linker/qemu.ld")
 
-# Where a board-linked ELF may live, for the optional "does it fit" check.
-ELF_CANDIDATES = (
+# The board's own ELF — the one `scripts/build-board-image.sh` produces and
+# the only one a board image may be built from. It has its own target
+# directory, because the QEMU smoke test rebuilds the *same* target in
+# release with `linker/qemu.ld`, and the two artifacts used to fight over
+# one path.
+BOARD_ELF = "firmware/kernel/target/board/armv7a-none-eabihf/release/tb176fl-kernel"
+
+# The QEMU model's ELFs. They are *supposed* to be linked at 0, so their
+# base says nothing about the board.
+QEMU_ELF_CANDIDATES = (
     "firmware/kernel/target/armv7a-none-eabihf/release/tb176fl-kernel",
     "firmware/kernel/target/armv7a-none-eabihf/debug/tb176fl-kernel",
 )
@@ -258,35 +266,55 @@ def check_qemu_ld(root: Path) -> str:
 
 
 def check_built_image(root: Path, origin: int, length: int):
-    """Optional: if a board-linked ELF exists, it must fit the region."""
-    for rel in ELF_CANDIDATES:
-        path = root / rel
-        if not path.is_file():
-            continue
-        low, high, first = elf_alloc_regions(path)
-        if low == 0:
-            return (
-                "SKIP",
-                f"{rel} is the QEMU-linked image ({first} at 0) — build it with "
-                "linker/board.ld to check it here",
-            )
+    """The board's ELF must be board-linked — and a wrong one is a FAILURE.
+
+    This used to be a soft check: an ELF whose first allocatable section was
+    at 0 was reported as a SKIP ("it is the QEMU-linked image"), and the
+    gate went on to say that everything had passed. That is how a board
+    image linked for the QEMU model reached the device and hung the board in
+    silence (`E-266`, `research/boot/BOARD-LINK-BASE.md`): the gate's own
+    build of the board image was overwritten by the QEMU smoke test's build,
+    and the check that should have caught it reported a skip.
+
+    So the board's ELF is now **required** to be board-linked, and the QEMU
+    model's own ELFs are only mentioned for the record.
+    """
+    board = root / BOARD_ELF
+    if board.is_file():
+        low, high, first = elf_alloc_regions(board)
         if low != origin:
             raise Fail(
-                f"{rel} starts at {low:#010x} (first allocatable section "
+                f"{BOARD_ELF} starts at {low:#010x} (first allocatable section "
                 f"{first!r}), not at the handover address {origin:#010x} — it "
-                "was not linked with linker/board.ld"
+                "was not linked with linker/board.ld. A board image built "
+                "from it would store its first return address outside DRAM "
+                "and hang the board in silence (E-266)."
             )
         if high > origin + length:
             raise Fail(
-                f"{rel} runs to {high:#010x}, past the end of the declared "
-                f"region ({origin + length:#010x})"
+                f"{BOARD_ELF} runs to {high:#010x}, past the end of the "
+                f"declared region ({origin + length:#010x})"
             )
         return (
             "PASS",
-            f"{rel}: {first} at {low:#010x}, image spans {low:#010x}.."
+            f"{BOARD_ELF}: {first} at {low:#010x}, image spans {low:#010x}.."
             f"{high - 1:#010x} ({high - low} bytes), inside the declared region",
         )
-    return "SKIP", "no board-linked ELF found"
+
+    for rel in QEMU_ELF_CANDIDATES:
+        path = root / rel
+        if path.is_file():
+            low, _high, first = elf_alloc_regions(path)
+            return (
+                "SKIP",
+                f"no board-linked ELF yet — {rel} is the QEMU model's image "
+                f"({first} at {low:#010x}); build one with "
+                "scripts/build-board-image.sh",
+            )
+    return (
+        "SKIP",
+        "no board-linked ELF found — build one with scripts/build-board-image.sh",
+    )
 
 
 def main() -> int:
