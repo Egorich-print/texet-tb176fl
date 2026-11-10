@@ -2504,13 +2504,153 @@ though the branch folds away, so that variant was measured and discarded.
   anything built before. The fifth write uses the **archived** file; the
   sixth is built. For the record: this branch's **probe** variant (the
   fifth image's content, rebuilt at the canonical path) hashes to
-  `43d60508…af98` — **not** to the archived `b632d4a8…837c3`, because the
-  phase-table fix changed `crates/platform-rk29/src/waveform.rs`, and that
-  file is in the probe image too (`E-271`). That is exactly why the fifth
-  write uses the archive and not a rebuild.
+  `e8ff6444…779a` — **not** to the archived `b632d4a8…837c3`, because the
+  phase-table fix changed `crates/platform-rk29/src/waveform.rs` and the
+  table's fingerprint changed `firmware/kernel/src/display.rs` and
+  `firmware/kernel/src/panel_hw.rs` — and all of them are in the probe image
+  too (`E-271`, `E-276`). That is exactly why the fifth write uses the
+  archive and not a rebuild.
 * **The glass has still never moved.** Everything the driver does is now the
   factory's own bytes (`VERIFIED` instruction by instruction: the ending,
   the acknowledge, the table), and the one thing that is still
   `BLOCKED_HARDWARE` is whether that is enough. If the sixth write leaves
   the glass still, the next place to look is what the factory does between
   the table and the frame — not the table.
+
+## 31. What a grep of the image cannot see (2026-11-10, 10:30–11:10)
+
+### 31.1 The console lines are immediate byte stores, not literals
+
+Counting bytes in the approved fifth image (`our-boot.bin`, SHA-256
+`b632d4a8…837c3`) gives **0 hits** for `TB176FL-HANDOVER`, `r0=0x`,
+`panel: hw=mmio` and `panel: `, and 1 hit for `TB176FL_BOOT_OK`. Read as
+"the image does not print the handover", that is wrong — and the handover
+line was printed in every earlier boot (`E-237`, `E-242`, `E-244`, `E-258`).
+
+The board ELF's disassembly settles it. `rust_boot_main` (`0x60409bb0`)
+writes the line **one byte at a time** (verbatim excerpt, the whole one in
+`research/boot/CONSOLE-LINES-IMMEDIATE.md`):
+
+```
+60409cbc: e3a01054     	mov	r1, #84
+60409cc0: e58d4018     	str	r4, [sp, #0x18]
+60409cc4: eb0014a0     	bl	0x6040ef4c <…Uart10write_byte>
+60409cc8: e1a00005     	mov	r0, r5
+60409ccc: e3a01042     	mov	r1, #66
+60409cd0: eb00149d     	bl	0x6040ef4c <…Uart10write_byte>
+```
+
+`#84` = 'T', `#66` = 'B' — the handover line
+`TB176FL-HANDOVER r0=0x r1=0x r2=0x`, one byte at a time. The same pattern
+spells `panel: hw=mmio ` and `panel: geometry=…`. The trap is
+**selective**: the probe's longer lines *are* literals
+(`vcom-probe: rail up (ENABLE 0x20 → 0xAF)` — 11 hits in the same image).
+
+⇒ **A `grep` over an image is not a check of what it will print. The
+disassembly is** (`E-274`). The trap was named in §21 and met again while
+checking the fifth image — hence the entry in the evidence index, with the
+addresses that settle it.
+
+### 31.2 The fifth image's `panel:` lines are the probe's
+
+Under `vcom-probe` the panel is never driven: `vcom_hw::drive_with_rail`
+drops it (`let _ = panel;`), `panel_hw::drive` finds no frame and returns
+`failed("the frame was never driven")`, and every counter comes back zero.
+So the fifth image's log must read:
+
+```
+panel: hw=mmio mode=0 chunks=0 bytes=0 frame=NO-DONE error=the frame was never driven waveform=container
+panel: geometry=600x800 words=0 irq=0x00000000 img=BAD codes=0/0ph win=0x00000000
+```
+
+`img=BAD` and `frame=NO-DONE` are the **expected** readings there, not
+defects: no frame was composed, so the EBC's image address was never
+programmed. `waveform=container` — and not `synthetic` — says the loader
+staged this board's own container into the EBC window (`0x6BE00000`,
+`E-210`) and that the parse succeeded (`E-275`). Both tables in
+`docs/flashing/RECOVERY-PLAN.md` now say this in full.
+
+### 31.3 Where the fifth write stands
+
+The preflight was run against the archived image, without a device:
+
+```
+PASS  image sha256     b632d4a8e02b2d8c7b9f6846067afab14ec7e42c528ee7b39c1975ca114837c3
+PASS  loader's rules   magic, addresses, page size, SHA-1 — kernel_size=328208
+PASS  kernel layout    stack=0x61468220 (inside System RAM), reset vector is a branch
+----  write range      sectors 0x8000..0x82bf (704 sectors, 360448 bytes)
+FAIL  rollback         no backup covers 704 sectors; the largest on disk is 672
+----  loader mode      no (no 2207/290a/Rockchip in the USB tree)
+```
+
+The image itself is clean. What is missing is on the **host and the
+book**: a backup of **704** sectors (the one on disk covers 672) and the
+book in loader mode. The book has been hung since the fourth write's
+failed boot — it needs the owner's hands: hold **POWER** until it is off,
+unplug the micro-USB, hold **HOME** («вход в главное меню»), plug the
+micro-USB straight into the Mac (no hub) and keep holding HOME until the
+Mac enumerates `0x2207:0x290a`.
+
+The fifth image still needs its **own** approval: the owner's approval of
+2026-11-10 04:45 was spent on the **fourth** image (the one that hung on
+its link base), and an approval is bound to a hash.
+
+## 32. The log can now tell the factory's table from the zeros (2026-11-10, 11:10–12:00)
+
+### 32.1 The gap
+
+The sixth image carries the **phase table** — the fix this whole session was
+about (`E-273`). The board reported how many bytes went into the EBC's own
+memory (`bytes=640`) and **nothing about what they were**. The old rule's
+table and the factory's table have the *same length*: 640 bytes, of which
+640 or 18 carry a code. From the outside, through the console, they are the
+same line.
+
+So the sixth write — the one-shot write that carries the fix — would have
+produced a log that was **silent about the fix**. It would have said "640
+bytes went in, the frame finished" whether the table was the factory's or a
+run of zeros.
+
+### 32.2 The fingerprint
+
+The board now measures the table it is about to stage and says so:
+
+```
+panel: hw=mmio mode=2 chunks=10 bytes=640 nz=18 crc=0x8a3288db frame=done waveform=container
+```
+
+* **`nz`** — how many of the staged bytes carry a code.
+* **`crc`** — the **vendor's own** CRC-32 over them (`crc32_vendor`, the
+  factory's own algorithm), so there is no second opinion to argue with.
+
+The two readings are unmistakable:
+
+| table | bytes | nz | crc |
+|---|---|---|---|
+| the factory's (mode 2, band 7) | 640 | **18** | **`0x8a3288db`** |
+| the old rule's, for the same record | 640 | **0** | **`0x00000000`** |
+
+The vendor's CRC starts at zero and is not inverted, so a table of zeros
+hashes to zero: `crc=0x00000000` in the log means *there was no table there*.
+
+Where it is measured: `BoardPreparation::prepare` measures
+`image.table()` **before** `dspram::write_page` puts it into the aperture —
+so the number describes the bytes that actually went in. The implementation
+is `TableFingerprint` and `fingerprint()` in
+`crates/platform-rk29/src/waveform.rs`; the report is `HwReport.table` and
+`HwReport::describe()` in `firmware/kernel/src/display.rs`.
+
+The number is pinned twice: by the test
+`the_fingerprint_tells_the_real_table_from_the_zeros` (which asserts
+`18` / `0x8a3288db` and that the two tables are distinguishable), and by an
+independent implementation of the same polynomial, which gives the same
+`0x8a3288db` over the same pinned fixture (`E-276`).
+
+### 32.3 What it changes
+
+Nothing about the driver: the table that goes in is the same table. It
+changes what the **write can prove**. Before the sixth write, the evidence
+for the phase table was the code and the tests; after it, the board's own
+console says which table it staged. A log that reads `nz=0 crc=0x00000000`
+would send us straight back to the decoder — and would do so in thirty
+seconds, instead of after another round of disassembly.

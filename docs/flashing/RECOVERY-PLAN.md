@@ -659,12 +659,22 @@ by the tools, rather than by the board.
 | `vcom-probe: chip echoed vcom1=0xD6 vcom2=0x41 → code=470` | **new** | the read-back proves the I²C path end to end |
 | `vcom-probe: code=470 (4700 mV, UNCONFIRMED) — rail up, measure now` | **new** | the line to measure against — the voltage is still unverified |
 | `vcom-probe: rail down` | **new** | the rail is taken down again |
-| `panel: hw=mmio … waveform=container` | **new** | the loader staged this board's own waveform container into the EBC window (`0x6BE00000`, `E-210`), so the panel has its **own** phase tables. `waveform=synthetic` would mean the container was missing on this path — the panel could then never be driven with the panel's own table, and the next image would have to chase that instead of the EBC's control words |
-| the `panel-hw` lines | **absent** | the probe replaces the panel drive — the glass is not excited |
+| `panel: hw=mmio mode=0 chunks=0 bytes=0 frame=NO-DONE error=the frame was never driven waveform=container` | **new** | the **probe** ran, and nothing else: under `vcom-probe` the frame path is unreachable, so the panel was never driven and every counter is zero **on purpose** (`E-275`). `waveform=container` — and not `waveform=synthetic` — says the loader staged this board's own container into the EBC window (`0x6BE00000`, `E-210`), so the next image can drive the panel with the panel's **own** phase table |
+| `panel: geometry=600x800 words=0 irq=0x00000000 img=BAD codes=0/0ph win=0x00000000` | **new** | the same zeroed frame counters, on the second line. `img=BAD` here is **expected**, not a defect: no frame was composed, so the EBC's image address was never programmed (`E-275`) |
+| `vcom-probe: …` | **present** | the probe's own story — the rows above |
 | `TB176FL_BOOT_OK` | unchanged | the twelve milestones still complete |
 
-If `TB176FL-HANDOVER` is missing again, the image is still wrong — and the
-gate's check is where to look first.
+> **A grep of the image says nothing about what it will print.** The compiler
+> lays these short console strings out as **individual immediate byte stores**
+> (`mov r1, #84` = 'T', `mov r1, #66` = 'B', …), so `TB176FL-HANDOVER`,
+> `panel: hw=mmio` and `r0=0x` are **absent from the image's bytes** — 0 hits,
+> counted by byte — while the lines themselves are in the binary, and they were
+> printed in every earlier boot (`E-237`, `E-242`, `E-244`, `E-258`). The
+> disassembly is what shows them (`E-274`). Read the table above as *what the
+> console must say*, not as *what to search for in the file*.
+
+If `TB176FL-HANDOVER` is missing **from the log**, the image is still wrong —
+and the gate's check is where to look first.
 
 ## The sixth image: the panel, driven for real (2026-11-10)
 
@@ -732,17 +742,24 @@ write (above), with the range taken from the new image's size.
 
 | line | expected | why |
 |---|---|---|
-| `panel: hw=mmio mode=2 chunks=10 bytes=640 frame=done waveform=container` | **present** | the panel was driven for real, in mode 2, with 10 phases of 64 bytes — the board's own table |
-| the `panel-hw` register lines | **present** | the probe is not in this image, so the drive happened |
+| `panel: hw=mmio mode=2 chunks=10 bytes=640 nz=18 crc=0x8a3288db frame=done waveform=container` | **present** | the panel was driven for real, in mode 2, with 10 phases of 64 bytes — the board's own table. **`nz=18 crc=0x8a3288db` is the proof that the table is the factory's**: the vendor's CRC-32 over the exact 640 bytes that went into the EBC's own memory. `nz=0 crc=0x00000000` would mean the zeros are still on the board (`E-276`) |
+| `panel: geometry=600x800 words=120000 irq=0x… img=ok codes=1200000/10ph win=0x02580320` | **present** | the frame's own counters. `img=ok` and `frame=done` are the two that matter: the EBC's image address checked out and the frame **finished** (`E-269`, `E-270`). The numbers themselves were already seen on the board in the third write (`E-258`) — the geometry, the word count and the window word are the board's own |
 | `vcom-probe: …` | **absent** | the probe is not in this image |
 | `TB176FL-HANDOVER r0=… r1=… r2=0x60000800` | **present** | our kernel reached its own console |
 | `TB176FL_BOOT_OK` | **present** | the twelve milestones still complete |
 
-**What the log cannot show:** the console reports the phase table's **size**
-(`bytes=640`), not its content — 640 zero bytes and 640 real bytes look the
-same from the outside. That the table is the board's real one is pinned by
-the code (`crates/platform-rk29/src/waveform_vectors.rs`, `E-273`), not by
-the log.
+The same trap as in the fifth write applies here: these lines are **immediate
+byte stores** in the binary, not literals (`E-274`) — read them in the
+**log**, not with a `grep` over the image.
+
+**What the log shows now:** the phase table's **size** (`bytes=640`) *and its
+content* (`nz=18 crc=0x8a3288db`) — the vendor's CRC-32 over the 640 bytes
+that went into the EBC's own memory. Before this, the console could not tell
+640 zero bytes from 640 real ones, so the sixth write would have said
+**nothing** about the phase table — the very thing it carries. The number is
+pinned by the code (`crates/platform-rk29/src/waveform_vectors.rs`, `E-273`)
+and by the test `the_fingerprint_tells_the_real_table_from_the_zeros`
+(`E-276`).
 
 **What the sixth write is for:** the glass. Everything so far says the
 driver *should* move it — the ending, the acknowledge and the phase table
