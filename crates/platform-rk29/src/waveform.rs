@@ -710,6 +710,78 @@ pub fn waveform_moves(mode_id: u8, target: u8, current: u8) -> bool {
     pairs[target as usize] & (1 << current) == 0
 }
 
+/// How many of a frame's pixels the board's own table actually **moves**.
+///
+/// `source` is the packed source window (four greys per 16-bit word) and
+/// `lanes` the lane array the driver carries for it — both in the EBC's
+/// packing, so pixel `i` is nibble `i % 4` of word `i / 4` in each, and the
+/// two agree about which pixel is which.
+///
+/// This is the device's own answer to "how much of the panel did this
+/// refresh actually move", and it is what the **full** refresh's lane array
+/// is built to make maximal: a pixel whose drive balances out keeps its tone
+/// — ghost included — so a refresh that moved few pixels drew few pixels,
+/// and the image would come out half-drawn.
+///
+/// The count is the **table's** answer, not the driver's: it says what the
+/// waveform does with the (target, carried tone) pair the driver looked up.
+/// The bytes the driver stages are the same table's answer, read out one
+/// phase at a time.
+pub fn moved_pixels(source: &[u16], lanes: &[u16], mode_id: u8) -> u32 {
+    if source.len() != lanes.len() {
+        return 0;
+    }
+    let mut moved = 0u32;
+    for (word, lane_word) in source.iter().zip(lanes.iter()) {
+        let greys = crate::ebc::PixelWord::from_bits(*word).unpack();
+        for (pixel, grey) in greys.iter().enumerate() {
+            let lane = ((lane_word >> (4 * pixel)) & 0xF) as u8;
+            if waveform_moves(mode_id, *grey, lane) {
+                moved += 1;
+            }
+        }
+    }
+    moved
+}
+
+/// How many pixels the **staged drive codes** would move.
+///
+/// The codes are the driver's own output: one byte per source word, per
+/// phase, four 2-bit codes per byte. A pixel moves when the two polarities
+/// do not cancel over the phases — the balance the board's own table was
+/// measured by (`E-282`), and the same count [`balance_of`] makes.
+///
+/// This reads the **bytes the driver wrote**, so it is the truth for
+/// whichever waveform drove the panel: the board's own container moves the
+/// whole picture, while the synthetic fallback — a broadcast, every lane
+/// carrying the same code — moves **none** of it. That is the difference
+/// between "the table says so" and "the bytes say so", and only the second
+/// one is what the glass will do.
+///
+/// `words` is the number of source words (four pixels each); `phases` is how
+/// many phases the buffer holds.
+pub fn moved_pixels_from_codes(codes: &[u8], phases: usize, words: usize) -> u32 {
+    if words == 0 || phases == 0 || codes.len() < words * phases {
+        return 0;
+    }
+    // One signed counter per pixel: the balance of the two polarities.
+    let mut balance = alloc::vec![0i8; words * 4];
+    for phase in 0..phases {
+        let slice = &codes[phase * words..(phase + 1) * words];
+        for (word, byte) in slice.iter().enumerate() {
+            for (pixel, slot) in balance[word * 4..word * 4 + 4].iter_mut().enumerate() {
+                let delta = match (byte >> (2 * pixel)) & 0x3 {
+                    1 => 1i8,
+                    2 => -1i8,
+                    _ => 0i8,
+                };
+                *slot += delta;
+            }
+        }
+    }
+    balance.iter().filter(|b| **b != 0).count() as u32
+}
+
 /// The balance of the compositor's three refresh modes' tables.
 ///
 /// The full and the partial refresh read the **same** family (the `0xD1`

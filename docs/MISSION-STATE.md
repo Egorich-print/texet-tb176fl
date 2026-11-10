@@ -3165,3 +3165,62 @@ Nothing here needs the book. The seventh image still waits for the owner's
 hands; the eighth image's lane array is already built. What changed is that
 the host side can now be **trusted about the glass**: it keeps its ghost, it
 reports the device's own cost, and it exercises the modes §16.3 lists.
+
+---
+
+## 39. The picture's completeness is now a number the board prints (2026-11-10, 20:10–21:20)
+
+§38 gave the host side a glass that remembers. This one is about the **device**:
+the eighth image's whole point is that a full refresh must **draw the whole
+picture**, and nothing in the boot log said so — the fourth write failed in
+silence for exactly that reason.
+
+### 39.1 The defect, in numbers
+
+The board's own table says which pixels a refresh moves (`E-282`): where the
+drive balances out, the pixel keeps its tone, ghost included. The lane array
+decides the pairs the driver looks up (`E-281`). So the same frame, the same
+table and the same driver give two different pictures depending on the array:
+
+| lane array | the codes move (of 4 black pixels) |
+|---|---:|
+| the zero array the kernel used to carry | **0** |
+| the opposite extreme the kernel carries now | **4** |
+
+Measured **from the staged bytes** — what the driver actually writes into the
+EBC's image buffer — with this board's own container and the project's own
+decoder (`firmware/drivers/tests/panel_refresh.rs`,
+`the_staged_codes_move_every_pixel`). The mask level agrees: the full
+refresh's lane array puts **every** pixel on a pair the table moves, so the
+count is **480 000 of 480 000** at the panel's geometry.
+
+### 39.2 What the board now says
+
+```
+panel: moved=480000/480000
+```
+
+One short line, on the device, in the boot log. It is the number whose absence
+let the fourth write fail quietly: if the eighth image's lane array ever
+regresses, the line says so instead of the picture coming out half-drawn.
+
+The QEMU smoke test asserts it **on the booted kernel**, so a regression
+stops the gate rather than the board.
+
+### 39.3 What the number is, and what it is not
+
+It is the board's own table's answer for the pairs the driver looked up — the
+balance of the two polarities, measured on this board's container (`E-282`) —
+and the host test proves that the **bytes the driver writes** agree with it.
+
+It is not a measurement of the glass: the two codes' **meanings** (which
+polarity darkens) and the per-phase **amplitudes** are still `UNKNOWN`, so
+"balanced" means *the codes cancel*, not *the panel does not move*. That is
+the same limit `E-282` names, and it is `BLOCKED_HARDWARE` until the panel is
+in front of us.
+
+### 39.4 The handover
+
+The eighth image now carries a **checkable** claim: it will print how much of
+the picture it moved. The owner will see `moved=480000/480000` — or something
+smaller, which is the defect talking.

@@ -13,7 +13,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use tauri::command;
 
 use texet_common::{Dimensions, Gray, Point, Rect};
@@ -237,6 +237,45 @@ pub struct ExportedFrames {
     pub target: String,
     /// The directory they were written to.
     pub directory: String,
+}
+
+/// One hardware test, as the suite's manifest states it.
+#[derive(Serialize)]
+pub struct HardwareTest {
+    pub id: String,
+    pub category: String,
+    pub title: String,
+    /// `PASS`, `PARTIAL` or `NOT RUN — HARDWARE REQUIRED`.
+    pub status: String,
+    /// What the test probes.
+    pub probes: String,
+    /// How it is run — the procedure, in words.
+    pub how: String,
+    /// The open questions it would settle.
+    pub settles: Vec<String>,
+    /// The result, when the test has one.
+    pub result: Option<String>,
+}
+
+/// The manifest, as it is on disk.
+#[derive(Deserialize)]
+struct TestManifest {
+    tests: Vec<ManifestTest>,
+}
+
+/// One test in the manifest.
+#[derive(Deserialize)]
+struct ManifestTest {
+    id: String,
+    category: String,
+    title: String,
+    status: String,
+    probes: String,
+    how: String,
+    #[serde(default)]
+    settles: Vec<String>,
+    #[serde(default)]
+    result: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -1050,6 +1089,40 @@ fn export_frames_to(
     })
 }
 
+/// The **hardware-test suite**: what has been run, and what still needs the
+/// book.
+///
+/// This is the checklist for the session with the device: the tests that are
+/// still `NOT RUN — HARDWARE REQUIRED` are the ones the book can answer, and
+/// each carries the procedure in words — what it probes, how it is run and
+/// which open question it would settle.
+///
+/// The suite's own rules are machine-checked (`scripts/check-hardware-tests.py`),
+/// so a test may claim a result only with evidence — and never the other way
+/// round. The manifest is the suite's single source of truth, and the console
+/// reads it rather than keeping a second copy.
+#[command]
+fn read_hardware_tests() -> Result<Vec<HardwareTest>, String> {
+    let path = repo_root().join("research/device/hardware-tests.json");
+    let bytes = std::fs::read(&path).map_err(|e| format!("cannot read {}: {e}", path.display()))?;
+    let manifest: TestManifest =
+        serde_json::from_slice(&bytes).map_err(|e| format!("the manifest is not readable: {e}"))?;
+    Ok(manifest
+        .tests
+        .into_iter()
+        .map(|test| HardwareTest {
+            id: test.id,
+            category: test.category,
+            title: test.title,
+            status: test.status,
+            probes: test.probes,
+            how: test.how,
+            settles: test.settles,
+            result: test.result,
+        })
+        .collect())
+}
+
 /// The on-device interface's layout: the twelve screens and their panels.
 ///
 /// The model is the crate the firmware would use, so the companion shows the
@@ -1499,6 +1572,7 @@ pub fn run() {
             run_refresh_queue,
             export_frames,
             read_hardware_facts,
+            read_hardware_tests,
             board_eink_facts,
             read_boot_milestones,
             read_ui_layout,
@@ -1936,6 +2010,28 @@ mod tests {
         assert_eq!(glass.len(), 15 + 600 * 800);
 
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The hardware-test suite is read from its **manifest** — the suite's
+    /// single source of truth, and the one the machine check reads too
+    /// (`scripts/check-hardware-tests.sh`). A second copy in the console
+    /// would drift, and the drift would be invisible: the suite's status is
+    /// what the owner's session with the book is planned from.
+    #[test]
+    fn the_hardware_tests_come_from_the_manifest() {
+        let tests = read_hardware_tests().expect("the manifest must be readable");
+        assert!(!tests.is_empty(), "the suite has tests");
+        for test in &tests {
+            assert!(!test.probes.is_empty(), "{} probes nothing", test.id);
+            assert!(!test.how.is_empty(), "{} says nothing about how", test.id);
+        }
+        // And the suite says which of them still need the book — that is the
+        // list the session with the device is planned from.
+        let pending = tests
+            .iter()
+            .filter(|t| t.status.contains("NOT RUN"))
+            .count();
+        assert!(pending > 0, "some tests still need the device");
     }
 
     /// The E-Ink facts are **this board's own**: the panel the container

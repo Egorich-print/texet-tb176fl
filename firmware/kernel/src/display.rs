@@ -46,7 +46,9 @@ use texet_eink_core::{Frame, PixelFormat, RefreshIntent, RefreshMode};
 use texet_eink_simulator::{SimulatedPanel, vendor_phase_counts};
 use texet_firmware_drivers::WaveformSource;
 use texet_firmware_drivers::mode_id_for;
-use texet_firmware_drivers::{CodeBuffer, RecordingHal, Rk29Panel, SyntheticWaveform, Window};
+use texet_firmware_drivers::{
+    CodeBuffer, FrameSink, RecordingHal, Rk29Panel, SyntheticWaveform, Window,
+};
 use texet_platform_rk29::backend::MmioBackend;
 use texet_platform_rk29::ebc::{
     EbcHal, FrameTail, WinDsp, image_address_is_in_ram, refresh_footprint_bytes, source_words,
@@ -92,6 +94,15 @@ pub struct PanelProbe {
     pub code_bytes: u32,
     /// How many phases the buffer holds.
     pub phases: u32,
+    /// How many pixels of the picture the board's own table actually
+    /// **moves**.
+    ///
+    /// This is the number that says whether the image was **drawn**: a pixel
+    /// whose drive balances out keeps its tone — ghost included — so a
+    /// refresh that moved few pixels drew few pixels, and the picture came
+    /// out half-drawn (`E-282`). A full refresh carries the opposite extreme
+    /// of every target so that this is the whole picture.
+    pub moved_pixels: u32,
     /// The window register the EBC was programmed with.
     ///
     /// The factory's own word for this board is `0x0258_0320`: the low half
@@ -558,6 +569,20 @@ where
             }),
         );
     };
+    // **How much of the picture the panel actually moves.**
+    //
+    // The board's own table says which pixels a refresh moves: where the
+    // drive balances out, the pixel keeps its tone — ghost included — so a
+    // refresh that moved few pixels **drew** few pixels, and the image came
+    // out half-drawn. The full refresh carries the opposite extreme of every
+    // target precisely so that this number is the whole picture (`E-282`).
+    //
+    // It is the number the fourth write's failure did **not** have: the
+    // image came out half-drawn and the board said nothing about it. Now it
+    // says so — in the log, on the device.
+    let source = source_window.window();
+    let moved_pixels = waveform::moved_pixels(&source[..words], &lanes, mode_id);
+
     let staged = match prepare.prepare(mode_id) {
         Ok(count) => count,
         Err(message) => {
@@ -617,6 +642,7 @@ where
         ),
         code_bytes: code_buffer.len() as u32,
         phases: phases as u32,
+        moved_pixels,
         window_word: WinDsp::tb176fl().registers()[2].1,
         real_waveform,
         drive: drive_kind,
@@ -636,6 +662,7 @@ fn no_drive(drive: PanelDrive, real_waveform: bool, hw: Option<HwReport>) -> Pan
         image_address_ok: false,
         code_bytes: 0,
         phases: 0,
+        moved_pixels: 0,
         window_word: 0,
         real_waveform,
         drive,
@@ -794,6 +821,35 @@ mod tests {
         // The full refresh reads the `0xD1` GC16 row: 54 phases at 22 °C.
         assert_eq!(probe.phases, 54);
         assert_eq!(probe.code_bytes, (600 * 800 / 4) as u32 * 54);
+    }
+
+    /// **The picture is drawn.** A pixel the board's own table leaves alone
+    /// keeps its tone — ghost included — so a refresh that moved few pixels
+    /// *drew* few pixels, and the image came out half-drawn. That is what the
+    /// fourth write did (`E-280`), and the board said nothing about it.
+    ///
+    /// The full refresh carries the opposite extreme of every target
+    /// precisely so that this number is the whole picture, and the number is
+    /// now in the boot log — on the device, in the line that says
+    /// `moved=480000/480000`.
+    #[test]
+    fn the_full_refresh_moves_the_whole_picture() {
+        let path = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../research/eink/artifacts/waveform-tb176fl-board.rkf"
+        );
+        let Ok(bytes) = std::fs::read(path) else {
+            eprintln!("skipped: this board's waveform artefact is not present");
+            return;
+        };
+        let waveform = waveform_from_window(&bytes).expect("the window's bytes are the container");
+        let (app, _) = reader::build(panel_geometry()).expect("the reader must build");
+        let probe = drive_panel_with(&app, 22, Some(waveform));
+        assert_eq!(
+            probe.moved_pixels,
+            PANEL_WIDTH * PANEL_HEIGHT,
+            "the full refresh must move every pixel of the picture"
+        );
     }
 
     /// The panel is programmed with the panel's **own** geometry.

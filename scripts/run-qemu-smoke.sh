@@ -136,6 +136,23 @@ if ! grep -q "win=0x02580320" "$LOG"; then
     exit 1
 fi
 
+# The panel must have **moved** every pixel of the picture. A pixel the
+# board's own table leaves alone keeps its tone - ghost included - so a
+# refresh that moved few pixels *drew* few pixels, and the image came out
+# half-drawn. That is what the fourth write did, and the board said nothing
+# about it (E-282). The number is in the boot log for exactly this.
+MOVED="$(grep -o 'panel: moved=[0-9]*/[0-9]*' "$LOG" | head -1 || true)"
+if [ -z "$MOVED" ]; then
+    echo "FAIL: the panel milestone did not report how many pixels it moved" >&2
+    grep -o "panel: .*" "$LOG" >&2 || true
+    exit 1
+fi
+if ! printf '%s' "$MOVED" | grep -q "moved=480000/480000"; then
+    echo "FAIL: the panel did not move the whole picture: $MOVED" >&2
+    grep -o "panel: .*" "$LOG" >&2 || true
+    exit 1
+fi
+
 # The reader must have drawn a **book**, not a placeholder: the store holds
 # one book, it was parsed into more than one page, its outline has entries,
 # the find path found the probe word, and the frame carries ink. A boot that

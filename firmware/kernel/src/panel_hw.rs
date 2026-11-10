@@ -279,6 +279,7 @@ fn failed(message: &str, real_waveform: bool) -> PanelProbe {
         image_address_ok: false,
         code_bytes: 0,
         phases: 0,
+        moved_pixels: 0,
         window_word: 0,
         real_waveform,
         drive: PanelDrive::Mmio,

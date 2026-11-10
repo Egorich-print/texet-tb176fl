@@ -260,6 +260,88 @@ fn the_real_container_drives_a_refresh() {
     assert!(!panel.hal().writes.is_empty());
 }
 
+/// **The codes the driver stages move every pixel.**
+///
+/// This is the eighth image's whole fix, checked against the **bytes** the
+/// driver writes — not against the table's masks. The fourth write staged
+/// codes that balanced out on every black pixel, so the panel was told to
+/// lighten the whites and nothing else, and the image came out half-drawn
+/// (`E-280`, `E-282`).
+///
+/// The comparison is the one that matters: the same frame, the same table,
+/// the same driver — and the **old** lane array against the new one.
+#[test]
+fn the_staged_codes_move_every_pixel() {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../research/eink/artifacts/waveform-tb176fl-board.rkf");
+    let Ok(blob) = std::fs::read(&path) else {
+        eprintln!("skipped: this board's waveform artefact is not present");
+        return;
+    };
+    let parsed = texet_platform_rk29::waveform::WaveformBlob::parse(&blob)
+        .expect("the container passes the kernel's checks");
+
+    // The full refresh reads the `0xD1` GC16 row: 54 phases at 22 °C.
+    const MODE: u8 = 3;
+    const TEMP_C: i32 = 22;
+    let phases =
+        texet_platform_rk29::waveform::vendor_phase_count(MODE, TEMP_C).expect("the mode's count");
+    let table = parsed
+        .phase_table(MODE, TEMP_C)
+        .expect("the mode has a table at this temperature");
+    assert!(
+        table.len() >= phases as usize * 64,
+        "the table must hold one 64-byte block per phase"
+    );
+
+    // A frame of four black pixels — the case the defect broke.
+    let dims = Dimensions::new(4, 1);
+    let mut frame = Frame::new(dims, PixelFormat::Gray4);
+    frame.fill(Gray::BLACK);
+    let words = (dims.width as usize * dims.height as usize) / 4;
+
+    let mut source = vec![0u16; words];
+    assert!(texet_platform_rk29::ebc::pack_gray4_frame(
+        frame.data(),
+        dims.width as usize,
+        dims.height as usize,
+        &mut source
+    ));
+
+    // --- the array the kernel used to carry: every pixel in lane 0 ---------
+    let zero = vec![0u16; words];
+    let mut codes = vec![0u8; words * phases as usize];
+    assert!(texet_platform_rk29::waveform::apply_phase_table(
+        &source,
+        &zero,
+        table,
+        phases as usize,
+        &mut codes
+    ));
+    assert_eq!(
+        texet_platform_rk29::waveform::moved_pixels_from_codes(&codes, phases as usize, words),
+        0,
+        "the zero array's codes balance out on every black pixel — the image \
+         would have come out half-drawn"
+    );
+
+    // --- the array the kernel carries now: the opposite extreme -------------
+    let lanes = texet_firmware_drivers::full_refresh_lanes(&frame).expect("the lanes are built");
+    let mut codes = vec![0u8; words * phases as usize];
+    assert!(texet_platform_rk29::waveform::apply_phase_table(
+        &source,
+        &lanes,
+        table,
+        phases as usize,
+        &mut codes
+    ));
+    assert_eq!(
+        texet_platform_rk29::waveform::moved_pixels_from_codes(&codes, phases as usize, words),
+        4,
+        "the opposite extreme's codes move every pixel of the picture"
+    );
+}
+
 /// The `+0xA0000000` in `ebc_frame_start` is the factory kernel's
 /// **virtual→physical** conversion, not a frame-start flag.
 ///

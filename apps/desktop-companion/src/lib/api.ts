@@ -158,6 +158,29 @@ export interface RefreshReport {
 	stats_partial_refreshes: number;
 }
 
+/**
+ * One hardware test, as the suite's manifest states it.
+ *
+ * The manifest is the suite's single source of truth and is machine-checked
+ * (`scripts/check-hardware-tests.py`): a test may claim a result only with
+ * evidence, and never the other way round.
+ */
+export interface HardwareTest {
+	id: string;
+	category: string;
+	title: string;
+	/** `PASS`, `PARTIAL` or `NOT RUN — HARDWARE REQUIRED`. */
+	status: string;
+	/** What the test probes. */
+	probes: string;
+	/** How it is run — the procedure, in words. */
+	how: string;
+	/** The open questions it would settle. */
+	settles: string[];
+	/** The result, when the test has one. */
+	result: string | null;
+}
+
 /** One step of the refresh queue. */
 export interface QueueStep {
 	/** The refresh intent the step runs with. */
@@ -320,6 +343,29 @@ const MOCK_PAGES: PageSummary[] = [
 			{ y: 84, height: 14, size_pt: 2, text: 'PARTIAL REFRESHES ARE FAST.' },
 			{ y: 102, height: 14, size_pt: 2, text: 'FULL REFRESHES CLEAR GHOSTING.' },
 		],
+	},
+];
+
+const MOCK_HARDWARE_TESTS: HardwareTest[] = [
+	{
+		id: 'H-001',
+		category: 'uart',
+		title: 'the console',
+		status: 'PASS',
+		probes: "The console's real parameters, and whether the board's pads carry a usable console.",
+		how: 'Plug a 3.3 V USB-TTL adapter into the console pads. 115200 8N1.',
+		settles: ['Q-001', 'Q-002'],
+		result: 'PASSED 2026-11-08 — the console pads carry a working console.',
+	},
+	{
+		id: 'H-002',
+		category: 'epd',
+		title: 'the glass',
+		status: 'NOT RUN — HARDWARE REQUIRED',
+		probes: 'Whether the panel moves at all, and what the residue looks like.',
+		how: 'Flash the image that drives the panel and look at the glass.',
+		settles: ['Q-004'],
+		result: null,
 	},
 ];
 
@@ -583,6 +629,17 @@ export const api = {
 		),
 
 	readHardwareFacts: () => invoke<Fact[]>('read_hardware_facts', {}, () => MOCK_FACTS),
+
+	/**
+	 * The hardware-test suite: what has been run, and what still needs the
+	 * book.
+	 *
+	 * This is the checklist for the session with the device — the tests that
+	 * are still `NOT RUN — HARDWARE REQUIRED` are the ones the book can
+	 * answer.
+	 */
+	readHardwareTests: () =>
+		invoke<HardwareTest[]>('read_hardware_tests', {}, () => MOCK_HARDWARE_TESTS),
 
 	/**
 	 * This board's E-Ink facts: the panel's identity, the waveform

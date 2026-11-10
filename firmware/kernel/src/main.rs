@@ -594,6 +594,22 @@ pub extern "C" fn rust_boot_main(r0: u32, r1: u32, r2: u32) -> ! {
         let _ = write_hex(&mut w, panel.window_word);
         let _ = w.write_str("\n");
     }
+    {
+        // **How much of the picture the panel actually moves.**
+        //
+        // A pixel the board's own table leaves alone keeps its tone — ghost
+        // included — so a refresh that moved few pixels *drew* few pixels,
+        // and the image came out half-drawn. That is what the fourth write
+        // did, and the board said nothing about it (`E-282`). This line is
+        // the number that would have said so.
+        let mut console = make_console_raw();
+        let mut w = UartWriter::new(&mut console);
+        let _ = w.write_str("panel: moved=");
+        let _ = write_dec(&mut w, panel.moved_pixels);
+        let _ = w.write_str("/");
+        let _ = write_dec(&mut w, panel.width * panel.height);
+        let _ = w.write_str("\n");
+    }
     // The EBC sequence check belongs to the **display** milestone — it is
     // the panel answering. It used to be reported under `InputProbe`, whose
     // meaning is "the touch controller answered a probe", so the boot log

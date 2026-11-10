@@ -150,6 +150,11 @@ impl PixelWord {
     pub const fn bits(self) -> u16 {
         self.0
     }
+
+    /// A word from its raw form — the inverse of [`PixelWord::bits`].
+    pub const fn from_bits(bits: u16) -> Self {
+        PixelWord(bits)
+    }
 }
 
 /// The number of **source words** a frame of this geometry occupies.
@@ -281,6 +286,18 @@ pub fn pack_gray4_lanes(
         }
     }
     true
+}
+
+/// The lane the driver carries for one pixel of a lane array.
+///
+/// The inverse of [`pack_gray4_lanes`]: pixel `index` lives in word
+/// `index / 4`, nibble `index % 4` — the same place the source window keeps
+/// that pixel's grey, which is what makes the two agree about which pixel is
+/// which.
+pub fn lane_for_pixel(lanes: &[u16], index: usize) -> Option<u8> {
+    let word = lanes.get(index / PixelWord::PIXELS)?;
+    let shift = 4 * (index % PixelWord::PIXELS);
+    Some(((word >> shift) & 0xF) as u8)
 }
 
 /// The factory kernel's **virtual→physical** conversion.

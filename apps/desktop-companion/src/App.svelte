@@ -7,8 +7,9 @@
 	import BootDiag from './lib/BootDiag.svelte';
 	import Interface from './lib/Interface.svelte';
 	import EinkFacts from './lib/EinkFacts.svelte';
+	import HardwareTests from './lib/HardwareTests.svelte';
 
-	type View = 'preview' | 'panel' | 'reader' | 'interface' | 'system' | 'boot';
+	type View = 'preview' | 'panel' | 'reader' | 'interface' | 'system' | 'boot' | 'tests';
 
 	let view = $state<View>('preview');
 	let fixtures = $state<FixtureSummary[]>([]);
@@ -30,6 +31,11 @@
 		},
 		{ id: 'system', label: 'SYSTEM', hint: 'hardware facts with confidence' },
 		{ id: 'boot', label: 'BOOT', hint: 'milestone protocol' },
+		{
+			id: 'tests',
+			label: 'HARDWARE TESTS',
+			hint: 'the suite — what has been run, and what still needs the book',
+		},
 	];
 
 	$effect(() => {
@@ -92,8 +98,10 @@
 			<Interface />
 		{:else if view === 'system'}
 			<SystemInfo />
-		{:else}
+		{:else if view === 'boot'}
 			<BootDiag />
+		{:else}
+			<HardwareTests />
 		{/if}
 	</section>
 

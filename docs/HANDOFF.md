@@ -257,6 +257,16 @@ The simulator's residue curve is still a **calibration**, not a measurement
 (`docs/KNOWN-LIMITATIONS.md` §4): the *shape* comes from the board's own
 waveform tables (`E-280`…`E-282`), the absolute values do not.
 
+3. **The board now says how much of the picture it moved**
+   (`E-284`). The eighth image prints `panel: moved=480000/480000`: a pixel
+   the board's own table leaves alone keeps its tone, so a refresh that moved
+   few pixels *drew* few pixels — and the fourth write failed **in silence**
+   because nothing said so. The QEMU smoke test asserts the number on the
+   **booted** kernel, so a regression in the lane array stops the gate rather
+   than the board. Measured from the **staged bytes** with this board's own
+   container: the old zero array moves **0 of 4** black pixels, the opposite
+   extreme moves **4 of 4**.
+
 ---
 
 ## 5. How the project is organised
