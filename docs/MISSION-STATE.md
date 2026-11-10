@@ -2170,3 +2170,117 @@ names, not millivolts (`research/unknown-aspects-wave2/VCOM-VOLTAGE-AND-I2C-CLOC
 Until it is measured — a DC scope on the TPS65185's VCOM pin, never on
 VGH/VGL — the kernel's 4700 mV stays an **unconfirmed candidate**, and the
 next image is built to **fail closed** rather than to guess.
+
+## 27. The fourth write went in, and the board went quiet (2026-11-10, 04:53–05:00)
+
+### 27.1 The write itself was perfect
+
+The fourth image — the VCOM probe and the factory's own hand-over — went into
+the `boot` partition exactly as planned: 672 sectors backed up first, the
+read-back **byte for byte** equal to the image (79 pages with content, 3 empty
+pages erased, 0 half-written, `E-263`), and the loader took it, verified it
+and jumped.
+
+The capture of that boot is short and unambiguous:
+
+```
+[15293.882s]  ..Loader DDR Init Version 2.06..
+[15294.297s]  BUILD=====16873209..
+[15294.378s]  OK! 16953463..unsigned!..SecureBoot En = 0..
+[15294.456s]  wav = 9714..start_linux=====17032811..
+[15294.494s]   17069402 Starting kernel...@0x60408000....
+```
+
+`OK!` and **no** `SHA ERROR!` — the loader's own SHA-1 over the loaded bytes
+**matched**, so the RAM copy was byte-exact. Then nothing: no
+`TB176FL-HANDOVER`, no milestone, no exception report, for minutes. The book
+stopped answering on USB (our kernel has no USB stack — that absence is the
+proof it was running) and never said a word on the console.
+
+**⇒ the loader's half was right and the kernel's half was wrong.**
+
+### 27.2 The cause is one number
+
+The reset trampoline is `ldr sp, =__stack_top; bl rust_boot_main`. The value
+the CPU loads is the literal pool's:
+
+| image | SP literal | where that is |
+|---|---|---|
+| third (worked) | `0x61462F00` | inside the board's System RAM |
+| fourth (silent) | `0x0105D480` | **outside DRAM** |
+
+The ELF says why: the fourth image's `.vector_table` is at `0x00000000`, its
+16 MiB heap at `0x0004D470` and its stack at `0x0104D480` — the whole image
+sits **16 MiB below** the handover address the loader jumps to. It was linked
+with **`linker/qemu.ld`** (the QEMU model's RAM, `ORIGIN = 0`), because the
+board's `linker/board.ld` is selected by `RUSTFLAGS`, and `RUSTFLAGS`
+**replaces** the `rustflags` in `firmware/kernel/.cargo/config.toml` instead
+of adding to them.
+
+The first store of the return address then went to an address that decodes to
+nothing, and the CPU **stalled on the bus**: no exception (the vector table is
+installed later), no console (the console is later still), no second loader
+banner. Total silence, exactly as observed (`E-266`,
+`research/boot/BOARD-LINK-BASE.md`).
+
+### 27.3 How it passed the gate
+
+The gate **had** a linker check — and it was **soft**: an ELF linked for the
+QEMU model produced a `SKIP`, not a failure. Worse, the QEMU smoke test
+rebuilds the *same* release ELF with `qemu.ld`, so it replaced the board's
+artifact before the check looked at it. A board image linked for the wrong
+memory could therefore reach the device with a green gate.
+
+A second, quieter difference of the same family: the **dev** profile's ELF
+carries **no exception vector table at all** — without LTO the `global_asm!`
+block's `.section` directive is not honoured. QEMU never notices (it jumps to
+the ELF's entry point); a board does (the CPU reads the reset vector from the
+load address itself).
+
+### 27.4 What is now impossible
+
+* `scripts/build-board-image.sh` is the **only** way to make a board image: it
+  always sets `linker/board.ld`, builds into a target directory of its own
+  (the smoke test cannot overwrite it), and applies the loader's own rules to
+  the container.
+* `scripts/ram-boot-image.py --board` **refuses** an image whose vector table
+  is not at `0x60408000`, whose stack or 16 MiB heap fall outside the System
+  RAM, or whose SP literal disagrees with the linker. Run against the broken
+  fourth ELF it says all three and writes no file.
+* `scripts/check-board-linker.py` now **fails** on a QEMU-linked board ELF
+  (checked: rc = 1) instead of skipping it.
+* The gate gained the stage **"board image (link base)"**, which builds the
+  artifact the device gets and checks it.
+
+### 27.5 Two facts closed on the side
+
+* **The always-on SRAM has no clock gate** (`E-267`). The CRU's 118 gate ids
+  are covered completely by the factory's own clock table and none is a
+  CPU-SRAM clock; the factory copies into the SRAM *before* it configures any
+  clock; and the table at `0xC0920328` is a cache/MMU hook table whose entry
+  `[0]` is the factory's `flush_cache_all()`. The hand-over's byte-level
+  sequence is unchanged, but the **cache clean now happens before the copy**,
+  where the factory's does.
+* **VCOM is programmed in exactly one place** (`E-268`): the TPS65185 PMIC
+  over I²C. `papyrus_hw_setreg(3/4, …)` is an I²C write, not an EBC write, and
+  the EBC has **no** VCOM register — offset `0x03` is never accessed by any
+  code in the factory kernel. Our implementation is byte-for-byte the
+  factory's, so a "missing second VCOM write" is ruled out.
+
+### 27.6 The state right now
+
+The book is wedged in our (broken) kernel and only the owner can bring the
+loader back: **power off, hold HOME, plug the micro-USB into the Mac, keep
+holding until `0x2207:0x290a` appears**. The UART capture and the USB watcher
+are running and will record it.
+
+The fifth image is built, archived with a SHA-256 manifest, and checked by
+the loader's own eight rules: `b632d4a8…837c3`, 360 448 B = **704 sectors**,
+`scripts/build-board-image.sh` is the only way to reproduce it. It waits for
+the owner's approval and for the loader.
+
+There is no cheaper rehearsal: the RAM boot was tried on 2026-11-09 and
+**does not boot** — the loader's `EXECUTESDRAM` arm parks the two addresses
+and returns without jumping (`E-222`). The flash write is the only route,
+which is why the image's layout is now checked by the tools rather than by
+the board.
