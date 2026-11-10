@@ -50,16 +50,29 @@
 //! # What the content is
 //!
 //! The aperture receives the **phase table** — the buffer the waveform
-//! container decodes into — and this repository already produces that buffer
-//! byte for byte: [`crate::waveform::expand_rst`] is a port of the factory's
-//! `rst_format_change` and was checked against the kernel's own code
-//! (SHA-256 identical on a real 125-phase record, `E-119`). The bytes this
-//! module stages are therefore **the factory's bytes**, in the factory's
-//! order.
+//! container decodes into — and this repository produces that buffer the
+//! way the factory does: the **slot** the mode dispatches to decides the
+//! record's decode length and its expansion ([`crate::waveform::LutSlot`]).
+//!
+//! * `VERIFIED` — the RST form (slot 1, mode 5): [`crate::waveform::expand_rst`]
+//!   is a port of the factory's `rst_format_change` and was checked against
+//!   the kernel's own code (SHA-256 identical on a real 125-phase record,
+//!   `E-119`).
+//! * `VERIFIED` — the direct slots (2, 3, 5, 6 — modes 0, 1, 2, 3, 4, 7, 8, 9,
+//!   11, 12): the decoded bytes **are** the table, byte for byte (`lsl r6, r6,
+//!   #6` @ `0xC05A0DD8`; the board's own mode-2 record decodes into a 640-byte
+//!   table with 18 non-zero bytes, `E-273`).
+//! * `VERIFIED` — the gray-2 form (slot 4, mode 6): [`crate::waveform::expand_gray2`]
+//!   is a port of `gray2_data_change` @ `0xC05A0768`.
+//!
+//! ⚠ **One rule does not serve every mode.** The factory has **six** record
+//! formats. Using slot 1's rule for every mode staged an **all-zero** table
+//! for the modes this board drives (2 and 12) — the reason the glass did not
+//! move (`research/eink/EBC-PHASE-TABLE.md`, `E-273`).
 //!
 //! * `VERIFIED` — the aperture's address, size and the copy loop
 //!   (`research/unknown-aspects-wave2/EBC-DSP-0x1000.md` §4, §6).
-//! * `VERIFIED` — the phase table's bytes and their order (`E-119`).
+//! * `VERIFIED` — the phase table's bytes and their order (`E-119`, `E-273`).
 //! * `INFERRED` — that the buffer the factory copies is the same buffer the
 //!   host-side transform indexes (`ldr r8,[r3,#0x13c] ; add r5,r8,r5,lsl
 //!   #6`, `0x199F00`/`0x199F08`) and that it is the one the container
@@ -95,10 +108,10 @@
 //!   — `REG 0x3C`, `REG 0x08`, `REG 0x00`, `REG 0x50` — belongs to
 //!   [`crate::ebc::EbcDriver`], and this module only says which form the
 //!   factory uses (see [`PageTail`]).
-//! * It does not resolve the layout *inside* the phase table. `E-119`
-//!   measures the buffer as `[group][level][phase]`, while the host-side
-//!   transform's indexing (`base + phase * 64`, `base + grey * 4`) reads it
-//!   as phase-major; the two readings disagree and the difference is
+//! * It does not resolve the layout *inside* the phase table. For the RST
+//!   form `E-119` measures the buffer as `[group][level][phase]`, while the
+//!   host-side transform's indexing (`base + phase * 64`, `base + grey * 4`)
+//!   reads it as phase-major; the two readings disagree and the difference is
 //!   `UNKNOWN`. It does not affect this module: the bytes staged here are
 //!   the factory's own bytes, copied verbatim.
 
