@@ -423,6 +423,72 @@ printf 'reboot loader\n' > /dev/cu.wchusbserial10     # the console line
 # or the owner holds the power key for a second
 ```
 
+## The fourth write: the VCOM probe and a hand-over that works (2026-11-10)
+
+The image below is the first one that **does not touch the glass**: the
+VCOM voltage is still `UNKNOWN` (4700 mV is an unconfirmed default), and
+the project's own P1 forbids driving the panel with an unverified bias. It
+brings the **rail** up alone, so the voltage can finally be measured — and
+it carries the fixed loader hand-over, so **after this write the loader is
+reachable without the owner's hands**.
+
+| | |
+|---|---|
+| container | `~/backups/2026-11-10-images-and-captures/images/our-boot-probe.bin` |
+| size | 344 064 B = **21 blocks** = **672 sectors** |
+| SHA-256 | `19210a91155a63168004556c3421e686e04e39ef4f457cd134b7d8264f4e745e` |
+| expected read-back | `652fb701c25f306c4245b2168e3003f5311af82e6cbf6d4cabafcbffac665027` (every empty page erased) — but the **page-wise** check decides, not a hash (`E-263`) |
+| build | `--features rk2918,ebc-window,atag-block,panel-hw,vcom-probe`, from commit `ec07266` |
+| owner approval | **pending** |
+
+### What this image does — and does not
+
+* **The panel is not touched.** The `vcom-probe` mode *replaces* the panel
+  drive: the rail comes up alone, the VCOM code is programmed, the chip is
+  read back, the rail is held for the measurement window and taken down
+  again. No power lines, no EBC write, no frame — the glass is not excited
+  at all (`E-261`).
+* **The hand-over works.** `reboot loader` (or the power key) now installs
+  the factory's own reset stub in the always-on CPU SRAM and enters the
+  factory's reset routine (`E-262`), so the next write needs neither the
+  unplug/plug dance nor the owner's hands.
+
+### The backup range
+
+The image is 672 sectors, so the backup must cover 672 sectors from
+`0x8000` — one block more than the last backup (640).
+
+```sh
+scripts/nand-partition-backup.py --offset-sector 0x8000 --size-sectors 672 \
+    --out "$HOME/backups/2026-11-10-nand-boot-write-probe"
+```
+
+### Write and verify
+
+```sh
+rkflashtool w boot < ~/backups/2026-11-10-images-and-captures/images/our-boot-probe.bin
+rkflashtool r 0x8000 672 > /tmp/ram-boot/boot-after-probe.bin
+python3 scripts/boot-readback-verify.py \
+    --image ~/backups/2026-11-10-images-and-captures/images/our-boot-probe.bin \
+    --readback /tmp/ram-boot/boot-after-probe.bin
+```
+
+### What the boot log must say
+
+| line | expected | why |
+|---|---|---|
+| `vcom-probe: rail up (ENABLE 0x20 → 0xAF)` | **new** | the rail came up (`E-261`) |
+| `vcom-probe: chip id=0x1A` | **new** | the chip answered over `i2c-1` (`E-260`) |
+| `vcom-probe: chip echoed vcom1=0xD6 vcom2=0x41 → code=470` | **new** | the read-back proves the I²C path end to end |
+| `vcom-probe: code=470 (4700 mV, UNCONFIRMED) — rail up, measure now` | **new** | the line to measure against — the voltage is still unverified |
+| `vcom-probe: rail down` | **new** | the rail is taken down again |
+| the `panel-hw` lines | **absent** | the probe replaces the panel drive — the glass is not excited |
+| `TB176FL_BOOT_OK` | unchanged | the twelve milestones still complete |
+
+And on `reboot loader`, the ten `loader-reboot:` lines of
+`research/boot/LOADER-HANDOVER-FIX.md` §4 — the measurement that says
+whether the factory's stub really landed in the SRAM.
+
 ## See also
 
 * [`FLASHING-ROUTES.md`](FLASHING-ROUTES.md) — the four ways to flash this
