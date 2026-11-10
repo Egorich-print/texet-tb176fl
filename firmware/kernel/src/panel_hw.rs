@@ -136,10 +136,14 @@ pub fn drive(
     // frame, the rail down, the panel's power lines down — the factory's
     // order on both edges.
     //
-    // ⚠ The voltage is the project's own **unconfirmed** default: the
-    // factory's is not a constant in its kernel and stays UNKNOWN
-    // (`research/unknown-aspects-wave2/VCOM-ORDER.md` §5).
-    let outcome = vcom_hw::drive_with_rail(&mut rail, &mut preparation, vcom_hw::VCOM_MV_DEFAULT);
+    // The voltage is the one **this image was built with**
+    // (`vcom_hw::VCOM_MV`): the **measured** voltage when the build was
+    // given one — and the project's own **unconfirmed** default otherwise,
+    // because the factory's is not a constant in its kernel and stays
+    // UNKNOWN (`research/unknown-aspects-wave2/VCOM-ORDER.md` §5). A
+    // panel-driving image cannot be built without a measured voltage at
+    // all (`vcom_hw`'s own guard).
+    let outcome = vcom_hw::drive_with_rail(&mut rail, &mut preparation, vcom_hw::VCOM_MV);
 
     match outcome {
         Ok(()) => preparation

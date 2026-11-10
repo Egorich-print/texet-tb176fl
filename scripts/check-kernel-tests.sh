@@ -33,6 +33,19 @@ fi
 echo "==> kernel unit tests (host: ${HOST})"
 cargo test --lib --target "$HOST"
 
+# The same tests **with a measured VCOM voltage** in the build.
+#
+# The voltage is a **build-time** input: the kernel reads it from the
+# environment while it is compiled (`option_env!` in
+# `firmware/kernel/src/vcom_hw.rs`), so the console line that reports the
+# voltage says `MEASURED …` in that build and `UNCONFIRMED` in the one
+# above. The tests hold in both, and the second run is what checks the
+# "measured" wording — the probe image itself carries the unconfirmed
+# default.
+echo "==> kernel unit tests (host: with a measured VCOM voltage)"
+TEXET_VCOM_MV=4800 TEXET_VCOM_MEASURED=gate-check \
+    cargo test --lib --target "$HOST"
+
 # The kernel is a **separate workspace**, so the repository's root
 # `cargo fmt --all --check` never sees it — and the drift that followed from
 # that was real: the kernel carried rustfmt violations for several waves
@@ -75,7 +88,13 @@ cargo clippy --bin tb176fl-kernel --target armv7a-none-eabihf \
 # window **and the real panel path**. This is the build that goes into the
 # flash, so it is linted like one — the panel path was never linted before,
 # and a warning in it only showed up when the image was built.
-cargo clippy --bin tb176fl-kernel --target armv7a-none-eabihf \
+# The **panel** configuration drives the glass — and a panel-driving image
+# may only be built with a **measured** voltage: the kernel refuses the
+# build otherwise (`firmware/kernel/src/vcom_hw.rs`), because an unconfirmed
+# bias on the glass is what this project's own P1 forbids. The lint is not
+# an image, so it is linted with a stand-in measurement.
+TEXET_VCOM_MV=4700 TEXET_VCOM_MEASURED=gate-stand-in \
+    cargo clippy --bin tb176fl-kernel --target armv7a-none-eabihf \
     --features rk2918,ebc-window,atag-block,panel-hw -- -D warnings
 # The **probe** configuration: the same, plus the VCOM probe that replaces the
 # panel drive. This is the next image on the board, and it is linted too.
@@ -102,5 +121,26 @@ for feature in rk2918 panel-hw vcom-probe ebc-window atag-block; do
     fi
 done
 if [ "$BOARD_ONLY_FAILED" -ne 0 ]; then
+    exit 1
+fi
+
+# A **panel-driving** image may only be built with a **measured** voltage.
+#
+# The probe (`vcom-probe`) replaces the panel drive, so it may carry the
+# project's own unconfirmed default — measuring the voltage is its whole
+# job. The panel drive puts the bias on the glass, so the kernel refuses
+# that configuration outright when the build carries no measurement
+# (`firmware/kernel/src/vcom_hw.rs`). The refusal is checked here: the
+# build must fail **with that message**, and it must fail when the
+# environment is clean.
+echo "==> a panel-driving image needs a measured VCOM voltage"
+PANEL_OUTPUT="$(env -u TEXET_VCOM_MV -u TEXET_VCOM_MEASURED \
+    cargo build --lib --target armv7a-none-eabihf \
+    --features rk2918,ebc-window,atag-block,panel-hw 2>&1 || true)"
+if printf '%s' "$PANEL_OUTPUT" | grep -q "needs a measured VCOM voltage"; then
+    echo "    PASS: the panel configuration is refused without a measured voltage"
+else
+    echo "    FAIL: the panel configuration built without a measured voltage" >&2
+    printf '%s\n' "$PANEL_OUTPUT" | tail -20 >&2
     exit 1
 fi

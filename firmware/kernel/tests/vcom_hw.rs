@@ -26,8 +26,9 @@
 //! brings in `std` and leaves the global allocator to the test harness.
 
 use crate::vcom_hw::{
-    I2C_SOURCE_HZ_DEFAULT, I2C_TARGET_HZ, ProbeRail, VCOM_MV_DEFAULT, VcomHw, VcomHwError,
-    drive_with_rail, open_i2c1_clock_gate, spin_iterations, vcom_code, vcom_level, vcom_probe,
+    I2C_SOURCE_HZ_DEFAULT, I2C_TARGET_HZ, ProbeRail, VCOM_MEASUREMENT, VCOM_MV, VCOM_MV_DEFAULT,
+    VCOM_MV_INPUT, VcomHw, VcomHwError, drive_with_rail, open_i2c1_clock_gate, spin_iterations,
+    vcom_code, vcom_level, vcom_probe,
 };
 use texet_platform_rk29::bringup::{self, Block};
 use texet_platform_rk29::i2c::{clock_divider, scl_hz};
@@ -379,13 +380,18 @@ fn the_probe_reads_the_chip_back_and_holds_the_rail_up() {
     // The measurement window: six five-second steps.
     assert_eq!(delay.slept_ms, vec![5_000; 6]);
 
-    // What it says — the literal lines the owner reads on the console.
+    let voltage_line = expected_voltage_line(470, 470);
+
+    // What it says — the literal lines the owner reads on the console. The
+    // voltage line is the one **this build** renders: the measurement it
+    // carries, or the project's own unconfirmed default.
     assert_eq!(
         out,
-        "vcom-probe: rail up (ENABLE 0x20 → 0xAF)\n\
+        format!(
+            "vcom-probe: rail up (ENABLE 0x20 → 0xAF)\n\
 vcom-probe: chip id=0x1A\n\
 vcom-probe: chip echoed vcom1=0xD6 vcom2=0x41 → code=470\n\
-vcom-probe: code=470 (4700 mV, UNCONFIRMED) — rail up, measure now\n\
+{voltage_line}\
 vcom-probe: holding the rail up ~30 s (a calibrated spin: the window is approximate — INFERRED)\n\
 vcom-probe: ... ~30 s left\n\
 vcom-probe: ... ~25 s left\n\
@@ -394,6 +400,7 @@ vcom-probe: ... ~15 s left\n\
 vcom-probe: ... ~10 s left\n\
 vcom-probe: ... ~5 s left\n\
 vcom-probe: rail down\n"
+        )
     );
 }
 
@@ -444,6 +451,116 @@ fn the_probe_says_when_the_chip_does_not_hold_the_code_that_was_written() {
     assert!(
         out.contains("vcom-probe: code=16 (160 mV, UNCONFIRMED) — rail up, measure now"),
         "the chip's own code is the one that is printed: {out}"
+    );
+}
+
+/// The build-time voltage is the one the build was given — and a voltage
+/// and a measurement always come together.
+#[test]
+fn the_build_time_voltage_is_the_measured_one_or_the_unconfirmed_default() {
+    match VCOM_MV_INPUT {
+        // No build-time voltage: the project's own **unconfirmed** default,
+        // and no measurement — which is what the probe image is.
+        None => {
+            assert_eq!(VCOM_MV, VCOM_MV_DEFAULT);
+            assert_eq!(VCOM_MV, 4700);
+            assert!(VCOM_MEASUREMENT.is_none());
+        }
+        // A build-time voltage: exactly what the build gave, a whole
+        // number of the chip's 10 mV steps inside the part's range, and a
+        // measurement that names it.
+        Some(raw) => {
+            let millivolts: u16 = raw.parse().expect("the build-time voltage is a number");
+            assert_eq!(VCOM_MV, millivolts);
+            assert_eq!(VCOM_MV % 10, 0, "the code is the voltage in units of 10 mV");
+            assert!(
+                (10..=5110).contains(&VCOM_MV),
+                "the TPS65185's VCOM amplifier spans 10 – 5110 mV"
+            );
+            let measurement = VCOM_MEASUREMENT.expect("a measured voltage has a measurement");
+            assert!(!measurement.is_empty(), "the measurement names the voltage");
+        }
+    }
+}
+
+/// The voltage line **this build** renders.
+///
+/// It is written out here rather than taken from the kernel, so the test
+/// says what the line must be and not what the code happens to produce.
+/// The measurement is the build's own: a build that carries one says
+/// `MEASURED <what>`, a build without one says `UNCONFIRMED` — and a chip
+/// that holds another code is not at the measured voltage, so it says
+/// `UNCONFIRMED` either way.
+fn expected_voltage_line(echoed: u16, written: u16) -> String {
+    let measurement = if echoed == written {
+        VCOM_MEASUREMENT
+    } else {
+        None
+    };
+    match measurement {
+        Some(measurement) => format!(
+            "vcom-probe: code={echoed} ({} mV, MEASURED {measurement}) — rail up, measure now\n",
+            echoed * 10
+        ),
+        None => format!(
+            "vcom-probe: code={echoed} ({} mV, UNCONFIRMED) — rail up, measure now\n",
+            echoed * 10
+        ),
+    }
+}
+
+/// The voltage's own line is truthful: it names the measurement **this
+/// build** carries, and it claims none it does not have.
+#[test]
+fn the_voltage_line_says_whether_the_voltage_was_measured() {
+    let log: Log = Rc::new(RefCell::new(Vec::new()));
+    let mut rail = RecordingRail::new(Rc::clone(&log));
+    let mut delay = FakeDelay::default();
+    let mut out = String::new();
+
+    vcom_probe(&mut rail, &mut delay, &mut out, VCOM_MV_DEFAULT).expect("the probe runs");
+
+    // The line is the one this build's own measurement renders.
+    assert!(
+        out.contains(&expected_voltage_line(470, 470)),
+        "the line names the build's own measurement: {out}"
+    );
+
+    // A measured voltage is never called unconfirmed, and an unmeasured one
+    // never claims a measurement.
+    if VCOM_MEASUREMENT.is_some() {
+        assert!(
+            !out.contains("UNCONFIRMED"),
+            "a measured voltage is not called unconfirmed: {out}"
+        );
+    } else {
+        assert!(
+            !out.contains("MEASURED"),
+            "an unmeasured voltage claims no measurement: {out}"
+        );
+    }
+}
+
+/// A chip that holds another code is **not** at the measured voltage — so
+/// no measurement is claimed for it.
+#[test]
+fn a_chip_that_holds_another_code_is_not_at_the_measured_voltage() {
+    let log: Log = Rc::new(RefCell::new(Vec::new()));
+    let mut rail = RecordingRail::new(Rc::clone(&log));
+    // A chip that holds a different code: VCOM1 = 0x10, VCOM2 = 0x00.
+    rail.echoed = (0x10, 0x00);
+    let mut delay = FakeDelay::default();
+    let mut out = String::new();
+
+    vcom_probe(&mut rail, &mut delay, &mut out, VCOM_MV_DEFAULT).expect("the probe runs");
+
+    // The write did not take: the rail is at whatever the chip holds, not
+    // at the voltage this image was built with — so the line must not
+    // claim the measurement for it, in a measured build as much as in an
+    // unmeasured one.
+    assert!(
+        out.contains("vcom-probe: code=16 (160 mV, UNCONFIRMED) — rail up, measure now"),
+        "the rail is not at the measured voltage, so no measurement is claimed: {out}"
     );
 }
 

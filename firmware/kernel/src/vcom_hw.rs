@@ -55,6 +55,29 @@
 //! register code is the voltage in units of 10 mV, nine bits wide
 //! (`texet_platform_rk29::vcom`).
 //!
+//! # The voltage is a **build-time** input
+//!
+//! The voltage that reaches the glass is a **measurement**, and a
+//! measurement is taken on the rail — not in the source tree. So the
+//! voltage is read from the environment **while the kernel is compiled**
+//! ([`VCOM_MV`], from `TEXET_VCOM_MV`): the image carries the number the
+//! owner measured, and there is nothing to configure on the device.
+//!
+//! * **without** `TEXET_VCOM_MV` the image keeps the project's own
+//!   **unconfirmed default** ([`VCOM_MV_DEFAULT`]) — which is what the
+//!   **probe** image needs, since its whole job is to *measure* the
+//!   voltage;
+//! * **with** it, the console says the voltage is **measured** and names
+//!   the measurement ([`VCOM_MEASUREMENT`], from `TEXET_VCOM_MEASURED`) —
+//!   a voltage without its measurement is refused at compile time, because
+//!   a number nobody can trace is not a measurement;
+//! * a value the chip **cannot hold** — not a whole number of 10 mV steps,
+//!   zero, or outside the part's range — is refused at compile time too
+//!   (the parser below), never rounded;
+//! * and a **panel-driving** image (the one that puts the bias on the
+//!   glass) cannot be built at all without a measured voltage — see the
+//!   guard below [`VCOM_MV`].
+//!
 //! # The clock the bus needs
 //!
 //! **The controller's `"i2c"` clock must be running.** The factory's probe
@@ -167,6 +190,132 @@ pub const I2C_TARGET_HZ: u32 = i2c::BOARD_SCL_HZ;
 /// the voltage in units of 10 mV, so 4700 mV is the code 470 — VCOM1
 /// `0xD6`, VCOM2 `0x01`.
 pub const VCOM_MV_DEFAULT: u16 = 4700;
+
+/// The build-time **VCOM voltage**, in millivolts — the measured one.
+///
+/// `option_env!` reads the environment **while this crate is compiled**, so
+/// the voltage is a **constant in the image**: the build script hands the
+/// kernel the measurement the owner took, and the kernel programs exactly
+/// that — there is nothing to configure on the device and nothing to
+/// forget.
+///
+/// `None` when the build was given no voltage. The image then keeps the
+/// project's own **unconfirmed default** ([`VCOM_MV_DEFAULT`]) — which is
+/// what the **probe** image needs: its whole job is to *measure* the
+/// voltage.
+pub const VCOM_MV_INPUT: Option<&str> = option_env!("TEXET_VCOM_MV");
+
+/// The build-time **measurement** — what the voltage was, and where it came
+/// from.
+///
+/// It is the provenance of [`VCOM_MV_INPUT`]: a date, a note, anything that
+/// says where the number came from. A voltage **without** it is refused
+/// while the crate is compiled: a number nobody can trace is not a
+/// measurement.
+const VCOM_MEASURED_INPUT: Option<&str> = option_env!("TEXET_VCOM_MEASURED");
+
+/// The voltage this image programs, in millivolts.
+///
+/// The **measured** voltage when the build was given one, the project's own
+/// **unconfirmed default** ([`VCOM_MV_DEFAULT`]) when it was not.
+///
+/// A value the chip cannot hold is **refused while the crate is compiled**
+/// (the parser below) — so a malformed voltage never reaches the silicon.
+pub const VCOM_MV: u16 = match VCOM_MV_INPUT {
+    None => VCOM_MV_DEFAULT,
+    Some(raw) => parse_vcom_mv(raw),
+};
+
+/// The measurement this image was built with — `None` when the voltage is
+/// the project's own **unconfirmed default**.
+///
+/// The console names it, so the voltage's own line says **which** number it
+/// is and **where** that number came from.
+pub const VCOM_MEASUREMENT: Option<&str> = match (VCOM_MV_INPUT, VCOM_MEASURED_INPUT) {
+    (None, None) => None,
+    (None, Some(_)) => panic!(
+        "TEXET_VCOM_MEASURED is set but TEXET_VCOM_MV is not: a measurement without a voltage says nothing"
+    ),
+    (Some(_), None) => panic!(
+        "TEXET_VCOM_MV is set but TEXET_VCOM_MEASURED is not: a voltage without its measurement is not a measurement"
+    ),
+    (Some(_), Some(measurement)) => Some(measurement),
+};
+
+/// The TPS65185's VCOM amplifier: **10 – 5110 mV**.
+///
+/// The code is nine bits wide and the voltage in units of 10 mV, so the
+/// part covers codes 1 – 511 (`texet_platform_rk29::vcom`).
+const VCOM_MV_MIN: u16 = 10;
+const VCOM_MV_MAX: u16 = 5110;
+
+/// Parses the build-time voltage — and **refuses** what the chip cannot
+/// hold.
+///
+/// This runs while the crate is **compiled** (its caller is a `const`), so
+/// a malformed voltage is a **build error** and not a runtime surprise: a
+/// value that is not a whole number of 10 mV steps, is zero, or is outside
+/// the part's range never reaches the silicon, and it is never rounded.
+///
+/// The arithmetic is the factory's own: the register code is the voltage in
+/// units of 10 mV, nine bits wide, so the part's amplifier covers
+/// **10 – 5110 mV**.
+const fn parse_vcom_mv(raw: &str) -> u16 {
+    let mut rest = raw.as_bytes();
+    if rest.is_empty() {
+        panic!("TEXET_VCOM_MV is empty: it must hold the measured VCOM voltage in millivolts");
+    }
+    let mut millivolts: u32 = 0;
+    while let Some((&byte, tail)) = rest.split_first() {
+        if !byte.is_ascii_digit() {
+            panic!("TEXET_VCOM_MV must be a whole number of millivolts — digits only");
+        }
+        millivolts = millivolts * 10 + (byte - b'0') as u32;
+        if millivolts > VCOM_MV_MAX as u32 {
+            panic!("TEXET_VCOM_MV is outside the TPS65185's VCOM range (10 – 5110 mV)");
+        }
+        rest = tail;
+    }
+    let millivolts = millivolts as u16;
+    if millivolts == 0 {
+        panic!("TEXET_VCOM_MV is zero: the TPS65185's VCOM amplifier spans 10 – 5110 mV");
+    }
+    if !millivolts.is_multiple_of(10) {
+        panic!(
+            "TEXET_VCOM_MV must be a whole number of 10 mV steps: the chip's code is the voltage in units of 10 mV"
+        );
+    }
+    if millivolts < VCOM_MV_MIN || millivolts > VCOM_MV_MAX {
+        panic!("TEXET_VCOM_MV is outside the TPS65185's VCOM range (10 – 5110 mV)");
+    }
+    millivolts
+}
+
+/// A **panel-driving** image may only be built with a **measured** voltage.
+///
+/// The probe (`vcom-probe`) **replaces** the panel drive: it brings the
+/// rail up and holds it for a measurement, and the glass is never touched —
+/// so it may carry the project's own unconfirmed default, which is exactly
+/// what it measures. The panel drive does not: it puts the high-voltage
+/// bias on the glass, and a wrong bias can damage a panel (the project's
+/// own P1, `docs/flashing/IRREVERSIBLE-FAILURES.md`).
+///
+/// So the configuration that **drives the panel** fails **closed** unless
+/// the build was given a measured voltage: an image that drives the glass
+/// with an unconfirmed bias cannot be built at all.
+/// `scripts/build-board-image.sh` (`BOARD_VARIANT=panel`) refuses the same
+/// build before it starts; this is the same rule inside the kernel, so it
+/// holds however the image is built.
+#[cfg(all(feature = "panel-hw", not(feature = "vcom-probe")))]
+const _: () = {
+    if VCOM_MEASUREMENT.is_none() {
+        panic!(
+            "a panel-driving image needs a measured VCOM voltage: build it with \
+             TEXET_VCOM_MV and TEXET_VCOM_MEASURED set (scripts/build-board-image.sh, \
+             BOARD_VARIANT=panel)"
+        );
+    }
+};
 
 /// The settle time between the rail's two power-off writes: **100 ms**.
 ///
@@ -483,7 +632,9 @@ pub const PROBE_HOLD_STEP_MS: u32 = 5_000;
 ///
 /// 1. the **rail up** — the factory's own order (`ENABLE 0x20` → `ENABLE
 ///    0xAF`), which also probes the chip and reads its id;
-/// 2. the **VCOM code** — the unconfirmed default ([`VCOM_MV_DEFAULT`]);
+/// 2. the **VCOM code** — the voltage this image was built with
+///    ([`VCOM_MV`]): the **measured** one when the build was given a
+///    measurement, the project's own **unconfirmed** default otherwise;
 /// 3. the **read-back** — the chip's own VCOM1 and VCOM2, which is what
 ///    proves the I²C path end to end;
 /// 4. the **measurement window** — the rail held up, with a countdown;
@@ -497,7 +648,8 @@ pub const PROBE_HOLD_STEP_MS: u32 = 5_000;
 ///
 /// A code the chip does **not** hold is not a failure but a loud warning:
 /// the measurement is still worth taking, and the printed line says which
-/// code the chip really holds.
+/// code the chip really holds. Such a chip is **not** at the voltage this
+/// image was built with, so no measurement is claimed for it.
 pub fn vcom_probe<R, D, W>(
     rail: &mut R,
     delay: &mut D,
@@ -563,12 +715,32 @@ where
     }
 
     // 4. The measurement window. The code is in units of 10 mV (the
-    //    factory's own arithmetic), and the voltage is **unconfirmed**.
-    let _ = writeln!(
-        out,
-        "vcom-probe: code={echoed} ({} mV, UNCONFIRMED) — rail up, measure now",
-        echoed * 10
-    );
+    //    factory's own arithmetic), and the line says whether the voltage
+    //    is a **measured** one or the project's own unconfirmed default.
+    //    A chip that holds another code is **not** at the voltage this
+    //    image was built with — the write did not take — so no measurement
+    //    is claimed for it.
+    //
+    // ⚠ The line is written **here** and not in a helper of its own, on
+    //    purpose: the probe image's bytes are the **approved fifth
+    //    image's** bytes (`E-272`), and a helper function changes the
+    //    compiled code by twenty bytes even where the branch folds away.
+    match VCOM_MEASUREMENT {
+        Some(measurement) if echoed == written => {
+            let _ = writeln!(
+                out,
+                "vcom-probe: code={echoed} ({} mV, MEASURED {measurement}) — rail up, measure now",
+                echoed * 10
+            );
+        }
+        _ => {
+            let _ = writeln!(
+                out,
+                "vcom-probe: code={echoed} ({} mV, UNCONFIRMED) — rail up, measure now",
+                echoed * 10
+            );
+        }
+    }
     let _ = writeln!(
         out,
         "vcom-probe: holding the rail up ~{} s (a calibrated spin: the window is approximate — INFERRED)",

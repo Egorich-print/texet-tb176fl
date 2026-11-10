@@ -28,11 +28,38 @@
 #     rules to the container that wraps the kernel.
 #
 # Usage:
-#   scripts/build-board-image.sh              # the release image
+#   scripts/build-board-image.sh              # the probe image (default)
 #   OUT_DIR=~/somewhere scripts/build-board-image.sh
 #
 # This script never talks to the device. Writing the image is a separate,
 # owner-approved step (`docs/flashing/RECOVERY-PLAN.md`).
+#
+# # The two variants
+#
+# `BOARD_VARIANT` picks what the image does with the panel:
+#
+#   BOARD_VARIANT=probe  (the **default**) — the **fifth** image: the VCOM
+#       probe *replaces* the panel drive. The rail comes up, the VCOM code is
+#       programmed, the chip is read back, the rail is held up for a
+#       measurement and taken down again — and the **panel is never
+#       touched**. The voltage is the project's own **unconfirmed** default
+#       (4700 mV), because the probe's whole job is to *measure* the
+#       voltage.
+#
+#   BOARD_VARIANT=panel — the **sixth** image: the panel is driven for real.
+#       It may only be built with a **measured** voltage. The build is
+#       refused here without `TEXET_VCOM_MV` and `TEXET_VCOM_MEASURED`,
+#       and the **kernel** refuses the same build — a panel-driving image
+#       cannot be built with an unconfirmed voltage at all
+#       (`firmware/kernel/src/vcom_hw.rs`).
+#
+# The voltage is a **build-time** input: the kernel reads it from the
+# environment while it is compiled (`option_env!`), so the measurement the
+# owner took is a constant in the image and there is nothing to configure on
+# the device.
+#
+#   TEXET_VCOM_MV=4700 TEXET_VCOM_MEASURED=2026-11-10 \
+#     BOARD_VARIANT=panel scripts/build-board-image.sh
 #
 # # The image's SHA-256 depends on **where the repository sits**
 #
@@ -52,15 +79,134 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+
+# --- the variant -----------------------------------------------------------
+#
+# The refusal happens **here**, before anything is built: a build that is
+# going to be refused must not build half an image first.
+
+# The features that make the image a **board** image: the real panel
+# registers, the board's console, the ATAG block the loader hands over and
+# the EBC window the waveform lives in.
+BASE_FEATURES="rk2918,ebc-window,atag-block,panel-hw"
+
+BOARD_VARIANT="${BOARD_VARIANT:-probe}"
+case "$BOARD_VARIANT" in
+    probe)
+        # The VCOM probe: it replaces the panel drive, so the glass is not
+        # excited and the rail can be measured.
+        FEATURES="$BASE_FEATURES,vcom-probe"
+        VARIANT_REASON="the VCOM probe replaces the panel drive — the rail is measured and the glass is NOT touched"
+        ;;
+    panel)
+        # The panel drive: the glass is excited, so the voltage must be a
+        # measured one.
+        FEATURES="$BASE_FEATURES"
+        VARIANT_REASON="the panel is driven for real — the glass is excited"
+        ;;
+    *)
+        echo "build-board-image: unknown BOARD_VARIANT '${BOARD_VARIANT}' — it is 'probe' or 'panel'" >&2
+        exit 2
+        ;;
+esac
+
+# --- the voltage -----------------------------------------------------------
+#
+# The millivolts the kernel programs, and the measurement they came from.
+VCOM_MV="${TEXET_VCOM_MV:-}"
+VCOM_MEASURED="${TEXET_VCOM_MEASURED:-}"
+
+# A voltage and a measurement always come together: one without the other
+# says nothing, and the kernel refuses the build (`vcom_hw.rs`).
+if [ -n "$VCOM_MV" ] && [ -z "$VCOM_MEASURED" ]; then
+    echo "build-board-image: TEXET_VCOM_MV is set but TEXET_VCOM_MEASURED is not: a voltage without its measurement is not a measurement" >&2
+    exit 2
+fi
+if [ -z "$VCOM_MV" ] && [ -n "$VCOM_MEASURED" ]; then
+    echo "build-board-image: TEXET_VCOM_MEASURED is set but TEXET_VCOM_MV is not: a measurement without a voltage says nothing" >&2
+    exit 2
+fi
+
+if [ "$BOARD_VARIANT" = "panel" ] && [ -z "$VCOM_MV" ]; then
+    cat >&2 <<'EOF'
+build-board-image: BOARD_VARIANT=panel needs a **measured** VCOM voltage.
+
+  TEXET_VCOM_MV        the voltage in millivolts — a whole number of the
+                       chip's 10 mV steps, inside its range (10 … 5110 mV)
+  TEXET_VCOM_MEASURED  the measurement it came from — a date, a note
+
+  For example:
+
+    TEXET_VCOM_MV=4700 TEXET_VCOM_MEASURED=2026-11-10 \
+      BOARD_VARIANT=panel scripts/build-board-image.sh
+
+The probe image (BOARD_VARIANT=probe, the default) needs neither: measuring
+the voltage is its whole job.
+EOF
+    exit 2
+fi
+
+# The chip's code is the voltage in units of 10 mV, so the value must be a
+# whole number of those steps, and inside the part's range. The kernel
+# refuses the build if one of these is broken (`vcom_hw.rs`); this is the
+# early, readable refusal.
+check_vcom_mv() {
+    local millivolts="$1"
+    case "$millivolts" in
+        ''|*[!0-9]*)
+            echo "build-board-image: TEXET_VCOM_MV must be a whole number of millivolts (digits only): '${millivolts}'" >&2
+            return 1
+            ;;
+    esac
+    if [ "${#millivolts}" -gt 6 ]; then
+        echo "build-board-image: TEXET_VCOM_MV is outside the TPS65185's VCOM range (10 … 5110 mV): '${millivolts}'" >&2
+        return 1
+    fi
+    local value=$((10#$millivolts))
+    if [ "$value" -eq 0 ]; then
+        echo "build-board-image: TEXET_VCOM_MV is zero: the TPS65185's VCOM amplifier spans 10 … 5110 mV" >&2
+        return 1
+    fi
+    if [ $((value % 10)) -ne 0 ]; then
+        echo "build-board-image: TEXET_VCOM_MV must be a whole number of 10 mV steps — the chip's code is the voltage in units of 10 mV: '${millivolts}'" >&2
+        return 1
+    fi
+    if [ "$value" -lt 10 ] || [ "$value" -gt 5110 ]; then
+        echo "build-board-image: TEXET_VCOM_MV is outside the TPS65185's VCOM range (10 … 5110 mV): '${millivolts}'" >&2
+        return 1
+    fi
+    return 0
+}
+
+VCOM_VALUE=""
+if [ -n "$VCOM_MV" ]; then
+    check_vcom_mv "$VCOM_MV" || exit 2
+    VCOM_VALUE=$((10#$VCOM_MV))
+fi
+
+# The kernel's own default — read out of its source, so the log cannot
+# name a voltage the kernel does not program.
+DEFAULT_MV="$(sed -n 's/^pub const VCOM_MV_DEFAULT: u16 = \([0-9][0-9]*\);/\1/p' \
+    "$ROOT/firmware/kernel/src/vcom_hw.rs")"
+if [ -z "$DEFAULT_MV" ]; then
+    echo "build-board-image: cannot read VCOM_MV_DEFAULT out of the kernel's source" >&2
+    exit 1
+fi
+
+# The kernel sees the measurement: the environment is what it reads while it
+# is compiled. An **empty** variable is not the same thing as an absent one,
+# so a build without a measurement must see no variable at all.
+if [ -n "$VCOM_MV" ]; then
+    export TEXET_VCOM_MV="$VCOM_MV"
+    export TEXET_VCOM_MEASURED="$VCOM_MEASURED"
+else
+    unset TEXET_VCOM_MV TEXET_VCOM_MEASURED
+fi
+
 cd "$ROOT/firmware/kernel"
 
 OUT_DIR="${OUT_DIR:-/tmp/ram-boot}"
 mkdir -p "$OUT_DIR"
-
-# The features that make the image a **board** image: the real panel
-# registers, the board's console, the ATAG block the loader hands over, the
-# EBC window the waveform lives in, and the VCOM probe.
-FEATURES="rk2918,ebc-window,atag-block,panel-hw,vcom-probe"
 
 # The board's ELF gets its **own target directory**. It must: the QEMU smoke
 # test builds the *same* target in release with `linker/qemu.ld`, and the two
@@ -77,6 +223,14 @@ mkdir -p "$BOARD_TARGET_DIR"
 # script and the map file are both named here.
 export RUSTFLAGS="-C link-arg=-Tlinker/board.ld -C link-arg=-Map=$BOARD_TARGET_DIR/tb176fl-kernel.map"
 export CARGO_TARGET_DIR="$BOARD_TARGET_DIR"
+
+echo "==> board image: variant ${BOARD_VARIANT} — ${VARIANT_REASON}"
+echo "==> board image: features ${FEATURES}"
+if [ -n "$VCOM_VALUE" ]; then
+    echo "==> board image: VCOM ${VCOM_VALUE} mV (code $((VCOM_VALUE / 10))), measured ${VCOM_MEASURED}"
+else
+    echo "==> board image: VCOM ${DEFAULT_MV} mV (code $((DEFAULT_MV / 10))), UNCONFIRMED — the project's own default, not a factory value"
+fi
 
 echo "==> board image: building the kernel (release)"
 cargo build --release --target armv7a-none-eabihf --features "$FEATURES"
