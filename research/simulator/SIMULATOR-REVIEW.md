@@ -388,7 +388,7 @@ A correctness pass over the simulator, on the owner's instruction to make it
 
 | # | item | why not |
 |---|---|---|
-| P1.1 | **"fix the mode→phase-row mapping"** | **the mapping was already right.** The review repeated the *stale* reading that `research/eink/EPD-ABI-AND-MODES.md` §7.2 and `E-193` had already corrected: the mode → row dispatch is the driver's own (`ModePath::for_mode_id`, replayed under Unicorn), and the *row labels* were what had been wrong. "Fixing" it would have replaced a verified fact with a misreading — and the review's own conclusion ("a full refresh must not be planned with fewer phases than a partial one") is exactly the cross-family comparison `E-193` forbids. **The inversion was in the *model*, not in the table** — and that is what was fixed. |
+| P1.1 | **"fix the mode→phase-row mapping"** | **the dispatch was already right.** The review repeated the *stale* reading that `research/eink/EPD-ABI-AND-MODES.md` §7.2 and `E-193` had already corrected: the mode → row dispatch is the driver's own (`ModePath::for_mode_id`, replayed under Unicorn), and the *row labels* were what had been wrong. "Fixing" it would have replaced a verified fact with a misreading — and the review's own conclusion ("a full refresh must not be planned with fewer phases than a partial one") is exactly the cross-family comparison `E-193` forbids. **The inversion was in the *model*, not in the table** — and that is what was fixed. *(Follow-up, 2026-11-10: the dispatch was indeed right, but the *choice* of mode was not — see the addendum's second part below, `E-280`.)* |
 | P1.2 | **"make the ghosting model reach the scheduler"** | **the plan must be the device's plan.** The device refreshes the framebuffer's changed region — the glass cannot be read back — so a simulator that planned against the residual image would predict a *different* refresh than the book performs. The residual belongs in the picture, not in the plan. The seam is there anyway (`PanelBackend::visible_content`), the CLI measures the ghost with it (`ghost pixels : N`), and the decision is pinned by a test (`the_plan_ignores_the_residual_image`). |
 | P3.8 | **"make the residual accumulate"** | the tone *relaxes* toward the target — the du waveform's own behaviour — and the residual persists at the mode's residue level rather than compounding without bound. The **scheduler's** escalation is the counter the device has (`max_partials_before_full`), and the age-based half of it is inert until something ticks the clock — the device has no tick source yet (`Milestone::TimerReady` is pending). That is now said where the knob lives. |
 | P3.13 | **"add a rotation model at the fb→panel seam"** | the firmware drives the EBC in **panel coordinates** and never through fb0, so the rotation does not touch this project; it matters only for the Android/legacy path the simulator does not cover. It is now named in the crate doc as something the model does not do. |
@@ -402,3 +402,38 @@ A correctness pass over the simulator, on the owner's instruction to make it
 * the **waveform inside the tables** — the counts are this board's own
   (`E-209`), but the waveforms in those tables are the RK2906 reference
   file's, and this reader's own may differ.
+
+### The second part (2026-11-10, later the same day): the tables were measured, and the *choice* of mode was wrong
+
+The first part of this addendum refused P1.1 on the grounds that the mode →
+row dispatch is the driver's own and verified. **That part stands.** But the
+refusal rested on a question nobody had asked: *what does each table drive?*
+Measuring it (`E-280`, `research/eink/WAVEFORM-TABLE-CONTENT.md`) answered:
+
+| the compositor's mode | the vendor mode it asked for | the table | grey levels driven |
+|---|---|---|---:|
+| full | `EPD_FULL_GC16` (mode 2) | the `0x111` default row | **2** |
+| partial | `EPD_PART_GC16` (mode 7) | the `0xD1` GC16 row | **16** |
+| fast mono | `EPD_A2` (mode 12) | the `0x111` default row | **2** |
+
+So the mode this kernel called *full* read the **two-level** waveform — the
+same one the fast monochrome pass reads — and under the driver's own lane
+array a black pixel got **no drive code at all** out of it (0 of 10 phases;
+mode 7 gives 46 of 54). The dispatch was right; the *choice* was wrong.
+
+**What changed:**
+
+* the firmware's full refresh reads `EPD_FULL_GL16` (mode 3) — the
+  sixteen-level row, the same one the partial refresh reads, so what
+  separates the two is **how much of the panel was driven**;
+* the simulator's two-level fast pass is now **read out of the board's
+  table** (`texet_eink_simulator::levels_driven`) instead of being assumed
+  from the mode's name;
+* the simulator's residue order (full < partial < fast) now has a structural
+  basis: the full and the partial read one family, and the fast pass reads a
+  waveform that cannot clean the panel and cannot show grey.
+
+**What the review got right, and this part does not undo:** the review's
+complaint that the model compared two families was correct, and the model was
+repaired at the model. The *mode choice* was a separate defect, one layer
+down, and it only became visible once the tables were measured.

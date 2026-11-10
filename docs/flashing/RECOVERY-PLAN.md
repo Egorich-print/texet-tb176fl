@@ -868,18 +868,24 @@ write (above), with the range taken from the new image's size.
 
 | line | expected | why |
 |---|---|---|
-| `panel: hw=mmio mode=2 chunks=10 bytes=640 nz=18 crc=0x8a3288db frame=done waveform=container` | **present** | the panel was driven for real, in mode 2, with 10 phases of 64 bytes — the board's own table. **`nz=18 crc=0x8a3288db` is the proof that the table is the factory's**: the vendor's CRC-32 over the exact 640 bytes that went into the EBC's own memory. `nz=0 crc=0x00000000` would mean the zeros are still on the board (`E-276`) |
-| `panel: geometry=600x800 words=120000 irq=0x… img=ok codes=1200000/10ph win=0x02580320` | **present** | the frame's own counters. `img=ok` and `frame=done` are the two that matter: the EBC's image address checked out and the frame **finished** (`E-269`, `E-270`). The numbers themselves were already seen on the board in the third write (`E-258`) — the geometry, the word count and the window word are the board's own |
+| `panel: hw=mmio mode=3 chunks=54 bytes=3456 nz=3361 crc=0x0aac1d35 frame=done waveform=container` | **present** | the panel was driven for real, in **mode 3** (`EPD_FULL_GL16`), with the board's own **sixteen-level** table — 54 phases of 64 bytes. **`nz=3361 crc=0x0aac1d35` is the proof that the table is the factory's**: the vendor's CRC-32 over the exact 3456 bytes that went into the EBC's own memory. `nz=0 crc=0x00000000` would mean the zeros are still on the board (`E-276`) |
+| `panel: geometry=600x800 words=120000 irq=0x… img=ok codes=6480000/54ph win=0x02580320` | **present** | the frame's own counters. `img=ok` and `frame=done` are the two that matter: the EBC's image address checked out and the frame **finished** (`E-269`, `E-270`). The numbers themselves were already seen on the board in the third write (`E-258`) — the geometry, the word count and the window word are the board's own. The **code buffer is 6.5 MB** — one byte per source word per phase (`E-142`) — and the kernel **refuses** a refresh that does not fit the 16 MiB heap rather than dying of an out-of-memory |
 | `vcom-probe: …` | **absent** | the probe is not in this image |
 | `TB176FL-HANDOVER r0=… r1=… r2=0x60000800` | **present** | our kernel reached its own console |
 | `TB176FL_BOOT_OK` | **present** | the twelve milestones still complete |
+
+⚠ **The mode changed on 2026-11-10 (`E-280`).** The eighth image drives the
+panel in **mode 3**, not mode 2: the board's own table for mode 2 drives only
+**two** of the sixteen grey levels, and out of it a black pixel gets **no
+drive code at all** — a refresh on it cannot darken anything. Mode 3 reads
+the sixteen-level `0xD1` table, the same one the partial refresh reads.
 
 The same trap as in the fifth write applies here: these lines are **immediate
 byte stores** in the binary, not literals (`E-274`) — read them in the
 **log**, not with a `grep` over the image.
 
-**What the log shows now:** the phase table's **size** (`bytes=640`) *and its
-content* (`nz=18 crc=0x8a3288db`) — the vendor's CRC-32 over the 640 bytes
+**What the log shows now:** the phase table's **size** (`bytes=3456`) *and its
+content* (`nz=3361 crc=0x0aac1d35`) — the vendor's CRC-32 over the 3456 bytes
 that went into the EBC's own memory. Before this, the console could not tell
 640 zero bytes from 640 real ones, so that write would have said
 **nothing** about the phase table — the very thing it carries. The number is

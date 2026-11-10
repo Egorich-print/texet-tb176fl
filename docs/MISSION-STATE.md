@@ -2905,3 +2905,85 @@ The simulator's golden frames now pin **three** cycles: the structural
 estimate, the board's own phase counts at the coldest band, and the
 behavioural contracts — a full refresh lands cleaner than a partial one, and
 a partial leaves a ghost that the glass can be asked about.
+
+---
+
+## 36. The board's own waveforms, and the full refresh that could not darken (2026-11-10, 15:00–17:30)
+
+The book went home with the owner; the work continued on the simulator. The
+simulator's correctness pass led to a question the project had never asked of
+the waveform: **what does the board's own table actually drive?**
+
+### 36.1 The measurement
+
+The container does not hold one waveform per mode. It holds **five tables**,
+and the thirteen modes pick among them by the driver's dispatch
+(`ModePath::for_mode_id`, replayed under Unicorn — `E-193`). What the tables
+*drive* had never been measured; only how many phases they run
+(`VENDOR_PHASE_COUNTS`, `E-209`).
+
+Measuring it (`research/eink/WAVEFORM-TABLE-CONTENT.md`, `E-280`):
+
+| mode | vendor name | table | phases @22 °C | grey levels driven |
+|---:|---|---|---:|---:|
+| 2 | `EPD_FULL_GC16` | `0x111` default | 10 | **2** |
+| 3 | `EPD_FULL_GL16` | `0xD1` GC16 | 54 | **16** |
+| 7 | `EPD_PART_GC16` | `0xD1` GC16 | 54 | **16** |
+| 12 | `EPD_A2` | `0x111` default | 10 | **2** |
+
+The **default** row is a **two-level** waveform: of the sixteen grey levels,
+only black and white carry a drive code. Rockchip's own RK2906 OEM reference
+packet — a different panel, the same file format — shows the same structure,
+so this is the file's shape, not this board's quirk.
+
+### 36.2 The consequence
+
+The driver's lane array is the one the factory derives (`E-143`, all zeros),
+and the two-level table holds its black code in a lane the black pixels are
+not in. Running the project's own `apply_phase_table` over the board's own
+table:
+
+| mode | a black pixel gets a drive code in |
+|---|---|
+| 2 (`EPD_FULL_GC16`) | **0 of 10 phases** |
+| 7 (`EPD_PART_GC16`) | **46 of 54 phases** |
+| 12 (`EPD_A2`) | **0 of 10 phases** |
+
+**⇒ the mode this kernel used for a *full* refresh could not darken a black
+pixel at all**, while the mode it used for a *partial* one could. The panel
+would have been told to lighten the whites and nothing else.
+
+### 36.3 What changed
+
+* **the firmware's choice of mode** (`firmware/drivers/src/mode_map.rs`): the
+  full refresh reads `EPD_FULL_GL16` (mode 3) — the sixteen-level row. The
+  partial keeps mode 7 (the same row), and the fast monochrome pass keeps
+  mode 12 (the two-level row, which is what `EPD_A2` is for). The *dispatch*
+  — which mode reads which row — is untouched: that is the driver's own and
+  was verified by replay.
+* **the memory the refresh costs**: the drive codes are one byte per source
+  word **per phase** (`E-142`), so 54 phases is **6.5 MB** of the 16 MiB
+  heap. The kernel now **refuses** a refresh that does not fit
+  (`firmware/kernel/src/display.rs`) — an out-of-memory there would take the
+  kernel down instead of the panel.
+* **the simulator**: the fast monochrome pass's two-level property is read
+  out of the board's own table (`levels_driven`) instead of being assumed
+  from the mode's name; and the full and partial refreshes are one family,
+  so what separates them in the model is *how much of the panel was driven*.
+* **`E-141`'s scope was too broad**: the *broadcast* claim holds for the RST
+  row (mode 5) and was generalised. The tables the compositor drives are not
+  broadcasts, so the zero lane array is a property of the test fixture, not
+  a promise about the codes.
+
+### 36.4 The handover
+
+The book is at home; the seventh image (the VCOM probe with the fixed I²C
+wait) is built, archived and **waiting for the owner's hands**
+(`~/backups/2026-11-10-board7-i2c-event/our-boot.bin`, sha256
+`6b6377c5…01fa`). The eighth image — the panel one — is fail-closed until the
+VCOM rail is measured, and it now carries the sixteen-level full refresh.
+
+**What the simulator can do meanwhile:** plan, lay out and predict the book's
+own pages and refreshes — with the margin the book uses (24 px, not the
+preview's 8), with the phase counts the board's own tables give, and with the
+two-level fast pass derived from the board's table rather than assumed.

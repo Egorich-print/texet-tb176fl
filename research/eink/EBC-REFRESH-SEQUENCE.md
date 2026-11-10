@@ -366,9 +366,21 @@ it.
 
 ⇒ what the field *means* (the pixel's position in the DSP group, a timing
 slot, a mask of which pixels take part in the update) is still `INFERRED` —
-but it no longer matters for the codes: the expanded waveform table is a
+and it no longer matters **for the RST row**: that row's expanded table is a
 **broadcast**, so every 2-bit field of a level's word holds the same code and
 the substitution cannot change the result (`E-141`).
+
+⚠ **That was over-generalised (`E-280`, 2026-11-10).** The broadcast property
+was established on the **RST** row — the only row that goes through
+`rst_format_change` — and it does **not** hold for the tables the compositor
+actually drives: measured on this board's own container, the `0xD1` GC16 row
+drives all sixteen grey levels **with a code per lane**, and the `0x111`
+default row is a two-level table whose black and white codes sit in two
+different lanes. So the second array's values **can** change the codes, and
+the driver's zero-filled array is what the factory's own derived pattern
+amounts to (`E-143`) — not a neutral choice. The claim "no panel data is
+needed for the host-side transformation" still stands as far as it goes: the
+array is derived, not read from the panel.
 
 The first eight bytes of both arrays are a header the driver skips (+8).
 

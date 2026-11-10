@@ -212,10 +212,9 @@ impl<H, W> Rk29Panel<H, W> {
     /// the count from the vendor's own phase count for the mode
     /// ([`texet_platform_rk29::waveform::vendor_phase_count`]).
     ///
-    /// For the mode this firmware drives — `Full` (`EPD_FULL_GC16`, mode 2) —
-    /// that count is **10** phases, both at the driver's default 20 °C and at
-    /// the golden's 22 °C, so that frame takes the **count** ending:
-    /// [`FrameTail::Count(10)`].
+    /// For the mode this firmware drives — `Full` (`EPD_FULL_GL16`, mode 3) —
+    /// that count is **54** phases at 22 °C, so that frame takes the **count**
+    /// ending: [`FrameTail::Count(54)`.
     ///
     /// `FrameTail::Count(64)` is the whole-page form byte for byte
     /// (`(64 << 9) | 0x28 == 0x8028` and `((64 - 1) << 2) & 0xFF == 0xFC`), so
@@ -383,11 +382,14 @@ impl<H: EbcHal<Error: core::fmt::Debug>, W: WaveformSource> Rk29Panel<H, W> {
     /// @`0xC05A1EA8`).
     ///
     /// `lanes` is the per-source-word lane array — one 16-bit word per
-    /// source word. **It does not change the codes**: the expanded waveform
-    /// table is a broadcast (every lane of a level's word holds the same
-    /// code), so the `2 × lane` shift cannot change the result. It is still
-    /// part of the factory's call, and the panel's real values are panel
-    /// data (`E-141`).
+    /// source word. **Whether it changes the codes depends on the table:**
+    /// the **RST** row's expanded table is a broadcast (every lane of a
+    /// level's word holds the same code, `E-141`), but the tables the
+    /// compositor drives are **not** broadcasts — the board's own `0xD1`
+    /// table drives all sixteen levels with a code per lane (`E-280`).
+    /// The driver passes the array the factory derives (`E-143`), which is
+    /// what the factory itself does; what the DSP *means* by the codes is
+    /// still `UNKNOWN`.
     pub fn transform<Sink: FrameSink, Codes: CodeSink>(
         &self,
         frame: &Frame,
@@ -552,7 +554,9 @@ mod tests {
 
     #[test]
     fn the_driver_writes_the_factory_sequence() {
-        let mut panel = Rk29Panel::new(FakeHal::default(), OneMode(2), window(), 0x6BF0_0000);
+        // Mode 3 is `EPD_FULL_GL16` — the sixteen-level GC16 waveform the
+        // full refresh reads (`E-280`).
+        let mut panel = Rk29Panel::new(FakeHal::default(), OneMode(3), window(), 0x6BF0_0000);
         panel
             .drive(&plan(RefreshMode::Full))
             .expect("the refresh runs");

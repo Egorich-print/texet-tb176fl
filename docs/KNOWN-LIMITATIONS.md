@@ -172,11 +172,39 @@ and the glass's content is readable through
 `PanelBackend::visible_content`, so a caller can *measure* the residual
 image instead of guessing at it.
 
+*Updated 2026-11-10 (`E-280`):* **the order now has a structural basis, and
+the firmware's mode choice changed with it.** The board's own waveform tables
+were measured for the first time — not how many phases they run, but **what
+they drive**: the `0x111` default row drives **two of the sixteen** grey
+levels (black and white), and the `0xD1` GC16 row drives **all sixteen**. The
+compositor's *full* refresh used to read the default row — a two-level
+waveform, out of which a black pixel gets **no drive code at all** under the
+driver's own lane array — so it could not show grey, let alone clean the
+panel. The full refresh now reads the sixteen-level row
+(`EPD_FULL_GL16`, mode 3), the partial keeps the same row (mode 7) and the
+fast monochrome pass keeps the two-level one (mode 12), which is what
+`EPD_A2` is for. In the simulator, the two-level property is **read out of
+the board's table** rather than assumed from the mode's name, and the full
+and partial refreshes are one family — so what separates them is **how much
+of the panel was driven**, not a third unrelated constant.
+
+⚠ **The lane array is still a simplification.** The driver builds it from
+zeros because the factory derives it (`E-143`) and because the RST row's
+table is a broadcast (`E-141`). The tables the compositor drives are **not**
+broadcasts, so the zero lane array is a property of the test fixture and not
+a promise about the codes — and what the DSP *means* by the two codes is
+still `UNKNOWN`.
+
 ⚠ **The plan still does not see the residual image, on purpose.** The device
 refreshes the framebuffer's changed region — the glass cannot be read back —
 so a simulator that planned against the residual would predict a **different**
 refresh than the book performs. The residual belongs in the picture, not in
 the plan (`crates/eink-compositor`, `the_plan_ignores_the_residual_image`).
+
+*Updated 2026-11-10:* the preview's layout is now the **book's**: the margin
+is the device's own reader margin (24 px, `ReaderSettings::default`), not the
+preview's 8 — so `pages` and `region` are the numbers the book produces.
+`--margin` tightens it when a denser preview is wanted.
 
 ---
 

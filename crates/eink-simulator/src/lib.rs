@@ -45,11 +45,39 @@
 //!   more phases and cleans better, and no family's count is ever compared
 //!   with another's.
 //!
+//! # What the board's own waveforms say (`E-280`)
+//!
+//! The residue constants above are a **calibration**; the *structure* is not.
+//! Measured on this board's own waveform container, the three modes' tables
+//! are:
+//!
+//! | mode | table | phases at 22 °C | grey levels driven |
+//! |---|---|---:|---|
+//! | full | the `0xD1` GC16 row | 54 | **16** |
+//! | partial | the `0xD1` GC16 row | 54 | **16** |
+//! | fast mono | the default row | 10 | **2** (black, white) |
+//!
+//! Two facts follow, and the model takes them as given:
+//!
+//! * the fast monochrome pass is a **two-level** waveform — the board's own
+//!   table drives black and white and nothing between, so the model
+//!   quantises its target before driving it ([`levels_driven`]);
+//! * the full and the partial refresh read the **same** waveform, so what
+//!   separates them is not the waveform but **how much of the panel was
+//!   driven** — a full refresh drives all of it, a partial one a region.
+//!   That is why the full refresh is the cleaner of the two.
+//!
+//! The two-level row is also why the full refresh may **not** read it: out of
+//! that table a black pixel gets **no drive code at all** under the driver's
+//! own lane array, so a refresh on it cannot darken anything
+//! (`crates/platform-rk29/src/waveform.rs`).
+//!
 //! # What the model does **not** do
 //!
-//! * it does not apply the vendor's **phase table** — the real chain is
-//!   frame → `apply_phase_lut` → drive codes → EBC, and the blend here is
-//!   in grey space;
+//! * it does not apply the vendor's **phase table** to the frame — the real
+//!   chain is frame → `apply_phase_lut` → drive codes → EBC, and the blend
+//!   here is in grey space; what the model takes from the table is its
+//!   *shape* (how many levels it drives), not its bytes;
 //! * it does not model the **register sequence** (28 registers — that lives
 //!   in `texet-platform-rk29::ebc` and in `firmware/drivers`);
 //! * it does not model the **frontlight** (the device has one:
@@ -67,10 +95,10 @@
 //! # The waveforms the board has
 //!
 //! The compositor plans with three of the vendor's thirteen modes:
-//! `EPD_FULL_GC16` (mode 2), `EPD_PART_GC16` (mode 7) and `EPD_A2`
-//! (mode 12). **All three have a waveform on this board** — the first and
-//! the third read the container's *default* table and the second its
-//! `0xD1` table (`E-209`). The one mode with **no** waveform is
+//! `EPD_FULL_GL16` (mode 3), `EPD_PART_GC16` (mode 7) and `EPD_A2`
+//! (mode 12). **All three have a waveform on this board** — the first two
+//! read the container's `0xD1` table and the third its `0x111` table
+//! (`E-209`, `E-280`). The one mode with **no** waveform is
 //! `EPD_PART_GLD16` (mode 10): this board's container leaves that path
 //! empty, every band declaring zero phases — and the compositor never
 //! plans it.
@@ -107,6 +135,18 @@ pub const NOMINAL_TEMPERATURE_C: i32 = 22;
 /// partial's `0.10`, chosen as the **geometric mean** of the two
 /// (`√(0.02 × 0.55) = 0.105`): the order (full < partial < fast) is what
 /// the model is for, and the absolute values are **not** measurements.
+///
+/// The order has a **structural** basis in the board's own waveforms
+/// (`E-280`), which is what makes it more than a preference:
+///
+/// * the full and the partial refresh read the **same** sixteen-level GC16
+///   waveform, so what separates them is **how much of the panel was
+///   driven** — a full refresh drives all of it and cleans; a partial one
+///   drives a region and leaves the rest;
+/// * the fast monochrome pass reads a **two-level** waveform (the board's
+///   own table drives black and white only), so it cannot clean the panel
+///   and cannot show grey at all — it is the dirtiest of the three by
+///   construction, not by calibration.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct GhostingModel {
     /// The residue a **full** refresh leaves.
@@ -170,11 +210,11 @@ impl Default for GhostingModel {
 ///
 /// The vendor waveform carries the phase count in every record, so the count
 /// is a fact about the panel - and it depends on the temperature. **Mind the
-/// family**: the compositor's full refresh (`EPD_FULL_GC16`, mode 2) reads the
-/// default waveform table (20 phases at 3 °C, 10 at 22 °C; 22 is the count of
-/// the coldest band, 0…2 °C) while its partial
-/// refresh (`EPD_PART_GC16`, mode 7) reads the `0xD1` table (85 phases at
-/// 3 °C, 54 at 22 °C; 119 is its coldest band's count) - so a *bigger* phase
+/// family**: the fast monochrome pass (`EPD_A2`, mode 12) reads the default
+/// waveform table (20 phases at 3 °C, 10 at 22 °C; 22 is the count of
+/// the coldest band, 0…2 °C) while the full and the partial refreshes read
+/// the `0xD1` table (85 phases at 3 °C, 54 at 22 °C; 119 is its coldest
+/// band's count) - so a *bigger* phase
 /// count does **not** mean a
 /// cleaner update across families, and the residual model below must not be
 /// compared across them (see `docs/KNOWN-LIMITATIONS.md`, `E-193`).
@@ -203,9 +243,9 @@ pub fn vendor_phase_counts(temp_c: i32) -> texet_eink_core::PhaseCounts {
 /// `reference / phases` is a statement about **one** waveform table.
 ///
 /// `VERIFIED` — the mode → family dispatch is the driver's own
-/// (`ModePath::for_mode_id`, replayed under Unicorn): the full refresh and
-/// the fast monochrome read the **default** table and the partial one the
-/// **`0xD1`** table (`E-193`).
+/// (`ModePath::for_mode_id`, replayed under Unicorn): the fast monochrome
+/// read the **default** table and the full and the partial ones the
+/// **`0xD1`** table (`E-193`, `E-280`).
 pub fn reference_phases(mode: RefreshMode) -> u8 {
     phases_at(mode, NOMINAL_TEMPERATURE_C)
 }
@@ -217,6 +257,25 @@ pub fn reference_phases(mode: RefreshMode) -> u8 {
 /// driver's (`ModePath::for_mode_id`, `E-193`).
 pub fn phases_at(mode: RefreshMode, temp_c: i32) -> u8 {
     vendor_phase_counts(temp_c).for_mode(mode)
+}
+
+/// How many of the panel's sixteen grey levels a mode's own waveform drives.
+///
+/// `VERIFIED` — measured from **this board's** waveform container (`E-280`):
+/// the full and the partial refresh read the `0xD1` GC16 row, which drives
+/// all sixteen levels, while the fast monochrome pass reads the default row,
+/// which drives **two** — black and white.
+///
+/// This is why the model quantises the fast monochrome target before
+/// driving it: the mode's waveform cannot ask for a grey, so asking for one
+/// would be a lie about what the panel is told.
+pub fn levels_driven(mode: RefreshMode) -> u8 {
+    let (full, partial, fast) = texet_platform_rk29::waveform::compositor_table_shapes();
+    match mode {
+        RefreshMode::Full => full.levels_driven,
+        RefreshMode::Partial => partial.levels_driven,
+        RefreshMode::FastMono => fast.levels_driven,
+    }
 }
 
 /// One recorded refresh event.
@@ -359,7 +418,11 @@ impl PanelBackend for SimulatedPanel {
         // is driven as the level the waveform can actually reach. (The
         // *glass* may still carry a grey afterwards — that is the residual
         // image, and the panel's sixteen levels are physical.)
-        let two_level = plan.mode == RefreshMode::FastMono;
+        //
+        // The two-level property is not an assumption: it is what the
+        // board's own table for this mode drives (`E-280`,
+        // [`levels_driven`]).
+        let two_level = levels_driven(plan.mode) <= 2;
         let r = plan.region.clip_to(self.dims.width, self.dims.height);
         for y in r.y..r.bottom() {
             for x in r.x..r.right() {
@@ -498,17 +561,32 @@ mod tests {
             panel.refresh(&frame, &plan).unwrap();
             panel.tone(Point::new(5, 5)).unwrap().0
         };
-        let ghost = tone_after(RefreshMode::Partial, 54);
-        let cleaned = tone_after(RefreshMode::Full, 10);
+        let ghost = tone_after(RefreshMode::Partial, reference_phases(RefreshMode::Partial));
+        let cleaned = tone_after(RefreshMode::Full, reference_phases(RefreshMode::Full));
         assert!(
             ghost > cleaned,
             "a partial leaves a ghost ({ghost}) that a full refresh does not ({cleaned})"
         );
 
-        // and the counts really do come from the vendor table, per temperature
+        // The counts really do come from the vendor table, per temperature.
         let cold = vendor_phase_counts(0);
         let warm = vendor_phase_counts(45);
         assert!(cold.full > warm.full, "cold {cold:?} vs warm {warm:?}");
+
+        // **Each mode's count is its own family's** (`E-193`): the fast
+        // monochrome pass reads the default row, the full and the partial
+        // ones the `0xD1` row. A count from another family must never be
+        // fed into the refinement — it would say nothing about the update.
+        assert_eq!(
+            reference_phases(RefreshMode::FastMono),
+            10,
+            "the fast monochrome pass reads the default row"
+        );
+        assert_eq!(
+            reference_phases(RefreshMode::Full),
+            reference_phases(RefreshMode::Partial),
+            "the full and the partial refreshes read the same row"
+        );
     }
 
     #[test]

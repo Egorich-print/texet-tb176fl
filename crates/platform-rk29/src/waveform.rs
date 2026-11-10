@@ -206,16 +206,18 @@ pub const fn seed_pair(magic: Magic) -> (u32, u32) {
 ///
 /// The vendor has five `EPD_FULL_*` and five `EPD_PART_*` waveform families.
 /// The compositor's three-mode vocabulary maps onto the **GC16** family
-/// (`EPD_FULL_GC16`, mode 2) for a full refresh and `EPD_PART_GC16` (mode 7)
+/// (`EPD_FULL_GL16`, mode 3) for a full refresh and `EPD_PART_GC16` (mode 7)
 /// for a partial one, with `EPD_A2` (mode 12) for the fast monochrome pass.
 ///
-/// **The two GC16 modes read different waveform tables**, so they are not
-/// comparable by phase count: `EPD_FULL_GC16` reads the default path
-/// (temp table `0x111` — **20** phases at 3 °C and **10** at 22 °C; **22** is
-/// the count of the coldest band, 0…2 °C) while `EPD_PART_GC16` reads the
-/// `0xD1` path (**85** phases at 3 °C and **54** at 22 °C; **119** is its
-/// coldest band's count). The phase count is a property of the vendor's
-/// *waveform table*, not a
+/// **The full and the partial refresh now read the *same* waveform table**
+/// (the `0xD1` GC16 path — **85** phases at 3 °C and **54** at 22 °C; **119**
+/// is its coldest band's count), so the two are comparable by phase count
+/// after all. The full refresh used to read `EPD_FULL_GC16` (mode 2), which
+/// reads the *default* path (temp table `0x111` — **20** phases at 3 °C and
+/// **10** at 22 °C) — and that table turned out to be a **two-level**
+/// waveform, driving black and white only (`E-280`).
+///
+/// The phase count is a property of the vendor's *waveform table*, not a
 /// measure of how clean an update is — see the warning on
 /// [`VENDOR_PHASE_COUNTS`] and `E-193`. The other families are not
 /// equivalent in cost either, so the exact family remains the HAL's choice at
@@ -232,12 +234,229 @@ pub struct VendorPhaseCounts {
 
 /// The phase counts of the compositor's three refresh modes at a panel
 /// temperature, from the measured [`VENDOR_PHASE_COUNTS`] table.
+///
+/// **The full refresh reads the same waveform family as the partial one.**
+/// It used to read the *default* row (`0x111`), and that row turned out to
+/// hold a **two-level** waveform — the board's own table drives only black
+/// and white there (`E-280`) — so a "full" refresh on it could not show grey
+/// at all, let alone clean the panel. The full refresh therefore reads the
+/// `0xD1` GC16 row (`EPD_FULL_GL16`, mode 3), which drives all sixteen levels;
+/// the fast monochrome pass keeps the default row (`EPD_A2`, mode 12), whose
+/// two-level waveform is exactly what that mode is for.
 pub fn compositor_phase_counts(temp_c: i32) -> VendorPhaseCounts {
     VendorPhaseCounts {
-        full: vendor_phase_count(2, temp_c).unwrap_or(0),
+        full: vendor_phase_count(3, temp_c).unwrap_or(0),
         partial: vendor_phase_count(7, temp_c).unwrap_or(0),
         fast_mono: vendor_phase_count(12, temp_c).unwrap_or(0),
     }
+}
+
+/// The shape of one mode's waveform table on this board.
+///
+/// The table is `phases × 64` bytes: sixteen grey levels, each with a u32 of
+/// sixteen 2-bit lane codes. What the table *does* — which levels it drives
+/// and with which polarity — is a fact about the board's own waveform, and it
+/// is what tells a two-level waveform from a greyscale one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TableShape {
+    /// Phases the table runs at 22 °C.
+    pub phases_at_22c: u8,
+    /// How many of the sixteen grey levels carry a drive code.
+    pub levels_driven: u8,
+    /// How many drive codes the table holds, by code value.
+    ///
+    /// The two codes are the two polarities the controller drives; **which**
+    /// of them darkens is still `UNKNOWN` (the DSP's meaning of the bytes),
+    /// so they are counted, not named.
+    pub code_one: u16,
+    pub code_two: u16,
+}
+
+/// The shape of every mode's table on **this board's** container, at 22 °C.
+///
+/// Measured from the board's own waveform (`E-209`) on 2026-11-10 (`E-280`).
+/// The vendor container is third-party and is **not committed**, so the facts
+/// are pinned here as numbers; the test
+/// `the_board_tables_have_the_shape_we_pinned` checks them against the blob
+/// whenever it is present.
+///
+/// The two facts that matter to the firmware:
+///
+/// * the **default** row — read by `EPD_FULL_GC16` (mode 2) and `EPD_A2`
+///   (mode 12) — drives **two** of the sixteen levels: black and white. It
+///   is a *two-level* waveform, and a black pixel gets **no drive code at
+///   all** out of it under the driver's own lane array;
+/// * the **`0xD1`** row — read by eight modes, including `EPD_PART_GC16`
+///   (mode 7) and `EPD_FULL_GL16` (mode 3) — drives **all sixteen** levels,
+///   with a symmetric mix of the two polarities. That is a greyscale
+///   waveform, and it is the one a greyscale panel needs.
+pub const BOARD_TABLE_SHAPES: [(u8, TableShape); 13] = [
+    // EPD_AUTO — the 0xD1 row, merged with the 0x191 record (slot 5).
+    (
+        0,
+        TableShape {
+            phases_at_22c: 54,
+            levels_driven: 16,
+            code_one: 5826,
+            code_two: 5902,
+        },
+    ),
+    // EPD_OVERLAY — the 0xD1 row, decoded directly.
+    (
+        1,
+        TableShape {
+            phases_at_22c: 54,
+            levels_driven: 16,
+            code_one: 5970,
+            code_two: 5970,
+        },
+    ),
+    // EPD_FULL_GC16 — the **default** row: a two-level waveform.
+    (
+        2,
+        TableShape {
+            phases_at_22c: 10,
+            levels_driven: 2,
+            code_one: 9,
+            code_two: 9,
+        },
+    ),
+    // EPD_FULL_GL16 — the 0xD1 row: all sixteen levels.
+    (
+        3,
+        TableShape {
+            phases_at_22c: 54,
+            levels_driven: 16,
+            code_one: 5970,
+            code_two: 5970,
+        },
+    ),
+    // EPD_FULL_GLR16 — the 0xD1 row.
+    (
+        4,
+        TableShape {
+            phases_at_22c: 54,
+            levels_driven: 16,
+            code_one: 5970,
+            code_two: 5970,
+        },
+    ),
+    // EPD_FULL_GLD16 — the 0x91 row, expanded from the RST form.
+    (
+        5,
+        TableShape {
+            phases_at_22c: 157,
+            levels_driven: 16,
+            code_one: 15360,
+            code_two: 15360,
+        },
+    ),
+    // EPD_FULL_GCC16 — the 0x191 row, expanded from the gray-2 form.
+    (
+        6,
+        TableShape {
+            phases_at_22c: 22,
+            levels_driven: 16,
+            code_one: 204,
+            code_two: 198,
+        },
+    ),
+    // EPD_PART_GC16 — the 0xD1 row.
+    (
+        7,
+        TableShape {
+            phases_at_22c: 54,
+            levels_driven: 16,
+            code_one: 5970,
+            code_two: 5970,
+        },
+    ),
+    // EPD_PART_GL16 — the 0xD1 row.
+    (
+        8,
+        TableShape {
+            phases_at_22c: 54,
+            levels_driven: 16,
+            code_one: 5970,
+            code_two: 5970,
+        },
+    ),
+    // EPD_PART_GLR16 — the 0xD1 row.
+    (
+        9,
+        TableShape {
+            phases_at_22c: 54,
+            levels_driven: 16,
+            code_one: 5970,
+            code_two: 5970,
+        },
+    ),
+    // EPD_PART_GLD16 — the 0x151 row: **empty** on this board (E-209).
+    (
+        10,
+        TableShape {
+            phases_at_22c: 0,
+            levels_driven: 0,
+            code_one: 0,
+            code_two: 0,
+        },
+    ),
+    // EPD_PART_GCC16 — the 0xD1 row.
+    (
+        11,
+        TableShape {
+            phases_at_22c: 54,
+            levels_driven: 16,
+            code_one: 5970,
+            code_two: 5970,
+        },
+    ),
+    // EPD_A2 — the **default** row: the same two-level waveform as mode 2.
+    (
+        12,
+        TableShape {
+            phases_at_22c: 10,
+            levels_driven: 2,
+            code_one: 9,
+            code_two: 9,
+        },
+    ),
+];
+
+/// The shape of a mode's table on this board, if its container has one.
+pub fn board_table_shape(mode_id: u8) -> Option<TableShape> {
+    BOARD_TABLE_SHAPES
+        .iter()
+        .find(|(id, _)| *id == mode_id)
+        .map(|(_, shape)| *shape)
+}
+
+/// The shape of the compositor's three refresh modes' tables.
+///
+/// The full and the partial refresh read the **same** family (the `0xD1`
+/// GC16 row, sixteen levels); the fast monochrome pass reads the default
+/// row, which is a **two-level** waveform.
+pub fn compositor_table_shapes() -> (TableShape, TableShape, TableShape) {
+    (
+        board_table_shape(3).unwrap_or(TableShape {
+            phases_at_22c: 0,
+            levels_driven: 0,
+            code_one: 0,
+            code_two: 0,
+        }),
+        board_table_shape(7).unwrap_or(TableShape {
+            phases_at_22c: 0,
+            levels_driven: 0,
+            code_one: 0,
+            code_two: 0,
+        }),
+        board_table_shape(12).unwrap_or(TableShape {
+            phases_at_22c: 0,
+            levels_driven: 0,
+            code_one: 0,
+            code_two: 0,
+        }),
+    )
 }
 
 /// The vendor's CRC-32, as the factory kernel computes it.
@@ -1315,6 +1534,143 @@ mod tests {
         assert_eq!(out.as_slice(), &BOARD_MODE2_TABLE[..]);
         // and it is not the zeros: 18 bytes carry a code
         assert_eq!(out.iter().filter(|&&b| b != 0).count(), 18);
+    }
+
+    /// Counts what a table drives: how many **distinct** of the sixteen grey
+    /// levels carry a code, and how the codes split between the two values
+    /// across the whole table.
+    fn shape_of(table: &[u8]) -> (usize, u16, u16) {
+        let mut driven = [false; 16];
+        let mut one = 0u16;
+        let mut two = 0u16;
+        for block in table.chunks(64) {
+            for grey in 0..16usize {
+                let word = u32::from_le_bytes([
+                    block[grey * 4],
+                    block[grey * 4 + 1],
+                    block[grey * 4 + 2],
+                    block[grey * 4 + 3],
+                ]);
+                if word == 0 {
+                    continue;
+                }
+                driven[grey] = true;
+                for lane in 0..16 {
+                    match (word >> (2 * lane)) & 3 {
+                        1 => one += 1,
+                        2 => two += 1,
+                        _ => {}
+                    }
+                }
+            }
+        }
+        (driven.iter().filter(|d| **d).count(), one, two)
+    }
+
+    /// **The board's own table for the default row is a two-level waveform.**
+    ///
+    /// It is pinned in this file (`BOARD_MODE2_TABLE`), so the fact does not
+    /// need the vendor blob: of the sixteen grey levels, only **black and
+    /// white** carry a drive code (`E-280`).
+    ///
+    /// This is the table `EPD_FULL_GC16` (mode 2) and `EPD_A2` (mode 12)
+    /// read — the fast monochrome waveform. It is **not** a greyscale
+    /// waveform, and it is not the one a full refresh may use.
+    #[test]
+    fn the_default_row_drives_two_levels_only() {
+        let (levels, one, two) = shape_of(&BOARD_MODE2_TABLE);
+        assert_eq!(levels, 2, "only black and white carry a code");
+        assert_eq!((one, two), (9, 9), "nine phases drive each way");
+    }
+
+    /// **The consequence: a black pixel gets no drive code out of that
+    /// table.** The two-level table holds the black code in a single lane,
+    /// and under the driver's own lane array (the lane word the factory
+    /// derives — `E-143`) a black pixel is not in that lane — so the panel
+    /// is never told to darken it.
+    ///
+    /// This is the reason the full refresh may not read the default row
+    /// (`E-280`): it is not a "cleaning greyscale update", it is a waveform
+    /// that does not darken.
+    #[test]
+    fn the_two_level_table_gives_a_black_pixel_no_drive_code() {
+        let phases = 10usize;
+        // one source word, four black pixels
+        let source = [0u16; 1];
+        // the lane array the driver builds today: all zeros
+        let lanes = [0u16; 1];
+        let mut codes = vec![0u8; source.len() * phases];
+        assert!(apply_phase_table(
+            &source,
+            &lanes,
+            &BOARD_MODE2_TABLE,
+            phases,
+            &mut codes
+        ));
+        for (phase, code) in codes.iter().enumerate() {
+            assert_eq!(
+                *code, 0,
+                "phase {phase}: a black pixel must be driven, but the two-level table \
+                 gives it no code"
+            );
+        }
+    }
+
+    /// The board's own tables have the shape we pinned (`E-280`).
+    ///
+    /// The vendor container is third-party and not committed, so this test
+    /// **skips** when the artefact is absent — and the facts themselves are
+    /// pinned in [`BOARD_TABLE_SHAPES`].
+    #[test]
+    fn the_board_tables_have_the_shape_we_pinned() {
+        let Some(blob) = board_blob() else {
+            eprintln!("skipped: the vendor waveform artefact is not present");
+            return;
+        };
+        let parsed = WaveformBlob::parse(&blob).expect("the board's container parses");
+        for (mode, shape) in BOARD_TABLE_SHAPES {
+            let Some(table) = parsed.phase_table(mode, 22) else {
+                assert_eq!(shape.phases_at_22c, 0, "mode {mode}: no table");
+                continue;
+            };
+            assert_eq!(
+                table.len() / 64,
+                usize::from(shape.phases_at_22c),
+                "mode {mode}: phases"
+            );
+            let (levels, one, two) = shape_of(table);
+            assert_eq!(
+                levels,
+                usize::from(shape.levels_driven),
+                "mode {mode}: levels"
+            );
+            assert_eq!(one, shape.code_one, "mode {mode}: code 1");
+            assert_eq!(two, shape.code_two, "mode {mode}: code 2");
+        }
+    }
+
+    /// The compositor's full and partial refreshes read the **same**
+    /// sixteen-level family; the fast monochrome pass reads the two-level
+    /// one (`E-280`).
+    #[test]
+    fn the_compositor_modes_read_the_families_they_should() {
+        let (full, partial, fast) = compositor_table_shapes();
+        assert_eq!(
+            full.levels_driven, 16,
+            "the full refresh drives all sixteen levels"
+        );
+        assert_eq!(
+            partial.levels_driven, 16,
+            "the partial refresh drives all sixteen levels"
+        );
+        assert_eq!(
+            fast.levels_driven, 2,
+            "the fast monochrome pass is the two-level waveform"
+        );
+        assert_eq!(
+            full.phases_at_22c, partial.phases_at_22c,
+            "the full and the partial refresh read the same row"
+        );
     }
 
     /// The rule this driver used — slot 1's, applied to every mode — would

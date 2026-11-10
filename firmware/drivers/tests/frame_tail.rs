@@ -24,7 +24,7 @@
 //! register's value (`research/eink/wave3/EBC-IRQ.md`, `E-270`) — and then
 //! writes `REG 0x50 = 0xFFFF`.
 //!
-//! The mode this firmware drives (`Full`, `EPD_FULL_GC16`) runs **10** phases
+//! The mode this firmware drives (`Full`, `EPD_FULL_GL16`) runs **54** phases
 //! at the panel's temperature, so it takes the count ending. The driver
 //! therefore has to be able to state the ending — while its **default** stays
 //! the whole-page form.
@@ -33,7 +33,7 @@
 //!
 //! * the default ending writes the factory's whole-page words, write for
 //!   write, in the factory's order;
-//! * `set_frame_tail(FrameTail::Count(10))` writes the count form instead,
+//! * `set_frame_tail(FrameTail::Count(54))` writes the count form instead,
 //!   write for write;
 //! * the `REG 0x00` word appears **twice**, and the first one has bit 0
 //!   clear;
@@ -47,10 +47,10 @@ use texet_firmware_drivers::{RecordingHal, Rk29Panel, SyntheticWaveform};
 use texet_platform_rk29::ebc::{FrameTail, WinDsp};
 use texet_platform_rk29::regs;
 
-/// The count of the mode this firmware drives: `Full` runs 10 phases at the
-/// panel's temperature (`texet_platform_rk29::waveform::VENDOR_PHASE_COUNTS`,
-/// the default path's row).
-const FULL_PHASE_COUNT: u32 = 10;
+/// The count of the mode this firmware drives: `Full` reads the `0xD1` GC16
+/// row, whose count at the panel's temperature is **54** phases
+/// (`texet_platform_rk29::waveform::VENDOR_PHASE_COUNTS`, `E-280`).
+const FULL_PHASE_COUNT: u32 = 54;
 
 /// A fixed, usable image address — the same one the golden uses.
 const IMAGE_ADDRESS: u32 = 0x6044_F330;
@@ -74,15 +74,15 @@ const WHOLE_PAGE_ENDING: [(u16, u32); 5] = [
     (regs::TOP_CTRL, 0x0000_00FD),
 ];
 
-/// The factory's **count** ending for a count of 10, write for write
-/// (`E-269`): `(10 << 9) | 0x28 == 0x1428` and `((10 - 1) << 2) & 0xFF ==
-/// 0x24`, then that word with bit 0 set — `0x25`.
+/// The factory's **count** ending for a count of 54, write for write
+/// (`E-269`): `(54 << 9) | 0x28 == 0x6C28` and `((54 - 1) << 2) & 0xFF ==
+/// 0xD4`, then that word with bit 0 set — `0xD5`.
 const COUNT_ENDING: [(u16, u32); 5] = [
-    (regs::IRQ_STATUS, 0x0000_1428),
+    (regs::IRQ_STATUS, 0x0000_6C28),
     (regs::DSP_CTRL, 0xF003_0000),
-    (regs::TOP_CTRL, 0x0000_0024),
+    (regs::TOP_CTRL, 0x0000_00D4),
     (regs::LINE_COUNT, 0x0000_FFFF),
-    (regs::TOP_CTRL, 0x0000_0025),
+    (regs::TOP_CTRL, 0x0000_00D5),
 ];
 
 /// The factory's **acknowledge** for the whole-page ending: five writes to
@@ -102,14 +102,14 @@ const WHOLE_PAGE_ACK: [(u16, u32); 5] = [
     (regs::IRQ_STATUS, 0x0000_81E8),
 ];
 
-/// The factory's **acknowledge** for the count ending with a count of 10:
-/// the same five writes, on the shadow `0x1428` (`E-270`).
+/// The factory's **acknowledge** for the count ending with a count of 54:
+/// the same five writes, on the shadow `0x6C28` (`E-270`).
 const COUNT_ACK: [(u16, u32); 5] = [
-    (regs::IRQ_STATUS, 0x0000_1468),
-    (regs::IRQ_STATUS, 0x0000_14E8),
-    (regs::IRQ_STATUS, 0x0000_15E8),
-    (regs::IRQ_STATUS, 0x0000_15F8),
-    (regs::IRQ_STATUS, 0x0000_15E8),
+    (regs::IRQ_STATUS, 0x0000_6C68),
+    (regs::IRQ_STATUS, 0x0000_6CE8),
+    (regs::IRQ_STATUS, 0x0000_6DE8),
+    (regs::IRQ_STATUS, 0x0000_6DF8),
+    (regs::IRQ_STATUS, 0x0000_6DE8),
 ];
 
 /// The compositor's plan for a **full** refresh.
@@ -206,9 +206,9 @@ fn the_count_ending_can_be_selected() {
 
     panel.drive(&full_plan()).expect("the refresh drives");
 
-    // (10 << 9) | 0x28 == 0x1428, and ((10 - 1) << 2) & 0xFF == 0x24
-    assert_eq!((FULL_PHASE_COUNT << 9) | 0x28, 0x1428);
-    assert_eq!(((FULL_PHASE_COUNT - 1) << 2) & 0xFF, 0x24);
+    // (54 << 9) | 0x28 == 0x6C28, and ((54 - 1) << 2) & 0xFF == 0xD4
+    assert_eq!((FULL_PHASE_COUNT << 9) | 0x28, 0x6C28);
+    assert_eq!(((FULL_PHASE_COUNT - 1) << 2) & 0xFF, 0xD4);
 
     let writes = panel.hal().writes();
     assert_eq!(
@@ -218,7 +218,7 @@ fn the_count_ending_can_be_selected() {
     );
     assert_eq!(
         last_write(writes, regs::IRQ_STATUS),
-        Some(0x15E8),
+        Some(0x6DE8),
         "REG 0x3C ends with the acknowledge's last word"
     );
 }
@@ -231,7 +231,7 @@ fn the_top_control_word_is_written_twice_bit_zero_clear_first() {
         (FrameTail::ModeGroup, [0x0000_00FCu32, 0x0000_00FD]),
         (
             FrameTail::Count(FULL_PHASE_COUNT),
-            [0x0000_0024, 0x0000_0025],
+            [0x0000_00D4, 0x0000_00D5],
         ),
     ] {
         let mut panel = panel();
@@ -327,7 +327,7 @@ fn only_the_ending_moves() {
     );
     assert_eq!(
         writes_to(count_writes, regs::TOP_CTRL),
-        vec![0x24, 0x25],
+        vec![0xD4, 0xD5],
         "the count ending writes REG 0x00 twice"
     );
     // REG 0x3C carries the ending's control word and then the acknowledge's
@@ -339,7 +339,7 @@ fn only_the_ending_moves() {
     );
     assert_eq!(
         writes_to(count_writes, regs::IRQ_STATUS),
-        vec![0x1428, 0x1468, 0x14E8, 0x15E8, 0x15F8, 0x15E8],
+        vec![0x6C28, 0x6C68, 0x6CE8, 0x6DE8, 0x6DF8, 0x6DE8],
         "the count ending and its acknowledge"
     );
 }
@@ -375,4 +375,19 @@ fn the_panel_is_the_factorys_own() {
     // the panel's dimensions are the factory's: 600 × 800
     let dims: Dimensions = texet_eink_compositor::PanelBackend::dims(&panel);
     assert_eq!((dims.width, dims.height), (600, 800));
+}
+
+/// The count this file uses is the **vendor's own** count for the mode the
+/// driver actually asks for — so it cannot drift away from the waveform the
+/// panel is driven with (`E-280`).
+#[test]
+fn the_count_is_the_vendors_count_for_the_mode_we_drive() {
+    let mode = texet_firmware_drivers::mode_id_for(RefreshMode::Full).expect("a mode");
+    let count = texet_platform_rk29::waveform::vendor_phase_count(mode, 22)
+        .expect("the vendor's table has the mode");
+    assert_eq!(
+        u32::from(count),
+        FULL_PHASE_COUNT,
+        "mode {mode} runs {count} phases at 22 °C"
+    );
 }

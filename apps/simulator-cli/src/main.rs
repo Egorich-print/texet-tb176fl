@@ -47,6 +47,13 @@ struct Options {
     ascii: bool,
     /// The reader's text size — the **model's** names, not a raw scale.
     size: TextSize,
+    /// The margin around the text, in pixels.
+    ///
+    /// The **device's** margin by default (`ReaderSettings::default`): the
+    /// simulator's job is to predict the book, and a preview margin of its
+    /// own would make `pages` and `region` the preview's numbers instead of
+    /// the book's.
+    margin: u32,
     width: u32,
     height: u32,
     intent: RefreshIntent,
@@ -65,6 +72,8 @@ impl Default for Options {
             pgm: None,
             ascii: false,
             size: TextSize::Normal,
+            // The device's own reader margin (24 px) — see `ReaderSettings`.
+            margin: ReaderSettings::default().margin,
             // The panel's real geometry (E-043b): 600x800 - portrait.
             width: 600,
             height: 800,
@@ -113,6 +122,12 @@ fn parse_args() -> Result<Options, String> {
                 o.size = TextSize::from_name(&v)
                     .ok_or_else(|| format!("unknown size: {v} (small, normal, large, huge)"))?;
             }
+            "--margin" => {
+                let v = args.next().ok_or("--margin needs a value")?;
+                o.margin = v
+                    .parse()
+                    .map_err(|_| "--margin needs a number".to_string())?;
+            }
             "--width" => {
                 let v = args.next().ok_or("--width needs a value")?;
                 o.width = v
@@ -153,10 +168,11 @@ fn parse_args() -> Result<Options, String> {
 fn print_usage() {
     println!(
         "tb176fl-sim <file> [--format txt|md|json|csv|epub|fb2|docx|png] \
-         [--page N] [--pgm out.pgm] [--ascii] [--size NAME] [--width W] \
-         [--height H] [--intent fast|interactive|quality|full] [--temp C] \
-         [--search TEXT]\n\n     The format is taken from the file's extension when \
-         --format is not given."
+         [--page N] [--pgm out.pgm] [--ascii] [--size NAME] [--margin PX] \
+         [--width W] [--height H] [--intent fast|interactive|quality|full] \
+         [--temp C] [--search TEXT]\n\n     The format is taken from the file's extension when \
+         --format is not given.\n     The margin is the device's own reader margin (24 px) \
+         unless --margin says otherwise."
     );
 }
 
@@ -226,13 +242,14 @@ fn main() -> ExitCode {
 
     let dims = Dimensions::new(options.width, options.height);
     // The layout comes from the **model's** settings, so the preview shows
-    // the book at the size the device shows it at. The margin is the
-    // preview's own — a preview wants more text on the screen — but the
-    // text size is the reader's.
+    // the book at the size the device shows it at — and the margin is the
+    // **device's** own reader margin, so `pages` and `region` are the book's
+    // numbers and not a preview's.  `--margin` tightens it when a denser
+    // preview is wanted.
     let settings = ReaderSettings {
         size: options.size,
-        margin: 8,
-        leading: 4,
+        margin: options.margin,
+        leading: ReaderSettings::default().leading,
     };
     let config = settings.to_layout_config(font::GLYPH_HEIGHT);
 
@@ -258,6 +275,7 @@ fn main() -> ExitCode {
         options.size.title(),
         options.size.body_scale()
     );
+    println!("margin      : {} px", options.margin);
     println!("pages       : {}", pages.len());
 
     // The search runs on the *reflowable* document, which is where the text

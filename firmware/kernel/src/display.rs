@@ -438,6 +438,35 @@ where
     // reset at every phase boundary — so the buffer is
     // `phases × bytes-per-frame` long.
     let words = (PANEL_WIDTH as usize * PANEL_HEIGHT as usize) / 4;
+
+    // Whether this HAL writes to the chip or only records what would be
+    // written to it.
+    let drive_kind = if hal.is_hardware() {
+        PanelDrive::Mmio
+    } else {
+        PanelDrive::Recorded
+    };
+    // The waveform source: the panel's **own** container when the loader
+    // staged one in the EBC window (`E-210`), and the synthetic table
+    // otherwise. Both are the same trait, so the driver does not care.
+    let real_waveform = matches!(source, Source::Container(_));
+
+    // **What the refresh costs in memory — checked before it is taken.**
+    //
+    // The drive codes are one byte per source word **per phase** (the
+    // factory's own buffer shape, `E-142`), so the code buffer is
+    // `phases × words` bytes: **6.5 MB** for the GC16 waveform's 54 phases
+    // at 22 °C, plus the source window and the lane array. The heap is
+    // 16 MiB and its allocator is a **bump allocator that never frees**
+    // (`firmware/kernel/src/heap.rs`), so a refresh that does not fit has
+    // to be **refused** — an out-of-memory here would take the kernel
+    // down instead of the panel.
+    let needed = words * phases + words * 2 * 2;
+    let free = crate::heap::HEAP_SIZE.saturating_sub(crate::heap::heap_used());
+    if needed > free {
+        return no_drive(drive_kind, real_waveform, None);
+    }
+
     let mut source_window = Window::new(words);
     let mut code_buffer = CodeBuffer::new(words * phases);
     let image_address = code_buffer.address();
@@ -447,23 +476,11 @@ where
     // The compositor drives the panel directly here — not the simulator. The
     // backend *is* the driver, so `refresh()` plans the update and programs
     // the EBC in one step, exactly as it will on the board.
-    // The waveform source: the panel's **own** container when the loader
-    // staged one in the EBC window (`E-210`), and the synthetic table
-    // otherwise. Both are the same trait, so the driver does not care.
-    let real_waveform = matches!(source, Source::Container(_));
     let panel = Rk29Panel::new(hal, source, WinDsp::tb176fl(), image_address);
     let mut compositor = Compositor::new(panel, dims, PixelFormat::Gray4);
     compositor.set_phase_counts(counts);
     draw_reader(compositor.frame_mut(), reader);
     compositor.invalidate(Rect::new(0, 0, dims.width, dims.height));
-
-    // Whether this HAL writes to the chip or only records what would be
-    // written to it.
-    let drive_kind = if compositor.backend().hal().is_hardware() {
-        PanelDrive::Mmio
-    } else {
-        PanelDrive::Recorded
-    };
 
     // --- the driver's side ----------------------------------------------------
     //
@@ -476,10 +493,11 @@ where
     // (`check_auto_image_sARM` @`0xC05A5540`): each of the four nibbles is
     // taken from a 16-bit field of the DSP buffer descriptor, which the
     // factory itself sets to 0x0000 or 0x0001 (`E-143`). So there is no
-    // panel data to wait for — and the values cannot change the codes
-    // anyway: the expanded waveform table is a broadcast, so every 2-bit
-    // field of a level's word holds the same code (`E-141`). Zeros stand in
-    // for the factory's pattern.
+    // panel data to wait for. Whether the values change the codes depends
+    // on the table: the RST row's expanded table is a broadcast (`E-141`),
+    // but the tables the compositor drives are **not** — the board's own
+    // `0xD1` table drives all sixteen levels with a code per lane
+    // (`E-280`). Zeros are what the factory's own pattern amounts to.
     let lanes = alloc::vec![0u16; words];
     let transformed = compositor.backend_mut().transform(
         &frame,
@@ -754,9 +772,9 @@ mod tests {
             "the register sequence is not the factory's: {:?}",
             probe.writes
         );
-        // The full refresh reads the default path's table: 10 phases at 22 °C.
-        assert_eq!(probe.phases, 10);
-        assert_eq!(probe.code_bytes, (600 * 800 / 4) as u32 * 10);
+        // The full refresh reads the `0xD1` GC16 row: 54 phases at 22 °C.
+        assert_eq!(probe.phases, 54);
+        assert_eq!(probe.code_bytes, (600 * 800 / 4) as u32 * 54);
     }
 
     /// The panel is programmed with the panel's **own** geometry.
@@ -812,8 +830,13 @@ mod tests {
         let probe = drive_panel(&app, 22);
         assert_eq!(probe.drive, PanelDrive::Recorded);
 
+        // The count is the **mode the driver asks for**'s own phase count —
+        // not a number written here, so the ending cannot drift away from
+        // the waveform the kernel actually drives.
+        let mode = mode_id_for(RefreshMode::Full).expect("the full refresh has a mode");
         let phases = u32::from(
-            texet_platform_rk29::waveform::vendor_phase_count(2, 22).expect("the vendor's table"),
+            texet_platform_rk29::waveform::vendor_phase_count(mode, 22)
+                .expect("the vendor's table"),
         );
         assert!(phases > 0);
 

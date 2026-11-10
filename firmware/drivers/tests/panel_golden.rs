@@ -44,9 +44,10 @@ const PANEL_HEIGHT: u32 = 800;
 
 /// The panel temperature the golden is taken at.
 ///
-/// 22 °C is the temperature the factory's own capture was read at, and the
-/// band it lands in is the one with **10 phases** in the board's default
-/// path — the count the kernel prints in its boot trace.
+/// 22 °C is the temperature the factory's own capture was read at. The full
+/// refresh reads the `0xD1` GC16 row, whose band at 22 °C runs **54**
+/// phases (`E-209`, `E-280`) — the count the kernel prints in its boot
+/// trace.
 const TEMPERATURE_C: i32 = 22;
 
 /// A **fixed** image address for the golden.
@@ -297,9 +298,12 @@ fn the_packed_frame_and_drive_codes_are_pinned() {
 
     let mut window = Window::new(words);
     let mut codes = CodeBuffer::new(words * phases);
-    // The lane array carries the panel's own data (`E-141`); the expanded
-    // table is a broadcast, so the codes do not depend on it — and the
-    // golden therefore does not depend on values nobody has measured yet.
+    // The lane array is the one the driver builds — the factory derives it
+    // (`E-143`), and the driver uses zeros. The **synthetic** table used
+    // here is a broadcast, so the codes do not depend on the lane values;
+    // the board's own tables are **not** broadcasts for the modes the
+    // compositor drives (`E-280`), so that is a property of this fixture,
+    // not a promise about the driver.
     let lanes = vec![0u16; words];
     assert!(
         panel.transform(&frame, &lanes, &mut window, &mut codes, &plan),

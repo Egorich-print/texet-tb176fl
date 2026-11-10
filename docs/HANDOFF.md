@@ -417,15 +417,19 @@ corrected facts, the references and the acceptance criteria). Summary:
   hardware's real modes — in particular the datasheet's distinction between
   **direct/LUT** and **full/differential**, and **single-phase vs
   multi-phase** waveforms.
-* The ghosting model's *shape* is already waveform-derived (`floor + span /
-  phases`). The **calibration is done** (2026-11-04): the RK2906 OEM packet's
-  `waveform.rkf` was validated by the kernel's own CRC, decoded record by
-  record, and the **per-mode phase counts are measured** - a full refresh runs
-  49...145 phases, a partial one 10...22, and the count changes with the panel
-  temperature. They ship as `waveform::VENDOR_PHASE_COUNTS` in the HAL crate and
-  the compositor's panel state carries them (`PhaseCounts`).
-  What is still open is the *physical* half (what a phase does to the glass),
-  which needs the panel controller itself.
+* The ghosting model's *shape* is already waveform-derived. The **calibration
+  is done** (2026-11-04): the RK2906 OEM packet's `waveform.rkf` was validated
+  by the kernel's own CRC, decoded record by record, and the **per-mode phase
+  counts are measured** — they ship as `waveform::VENDOR_PHASE_COUNTS` in the
+  HAL crate and the compositor's panel state carries them (`PhaseCounts`).
+  *Updated 2026-11-09 (`E-209`, `E-280`):* the counts now come from **this
+  board's own** container, and **what each table drives** was measured too:
+  the `0x111` default row drives **two** of the sixteen grey levels and the
+  `0xD1` GC16 row drives **all sixteen** — so the full refresh reads the
+  sixteen-level row (`EPD_FULL_GL16`, mode 3) and the fast monochrome pass
+  the two-level one (`EPD_A2`, mode 12). What is still open is the
+  *physical* half (what a phase does to the glass), which needs the panel
+  controller itself.
 * Keep scheduler *policy* (when to force a full refresh) separate from
   *mechanism* (which waveform the panel accepts).
 * Golden-frame tests over the real waveform set.
