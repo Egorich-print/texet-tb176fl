@@ -360,6 +360,7 @@ impl WaveformBlob {
         let mut tables: Vec<[Option<Vec<u8>>; Self::BANDS]> = Vec::new();
         for mode_id in 0..=12u8 {
             let view = ModeView::for_mode_id(blob, mode_id);
+            let slot = LutSlot::for_mode_id(mode_id);
             let mut row: [Option<Vec<u8>>; Self::BANDS] = [const { None }; Self::BANDS];
             for band in 0..Self::BANDS {
                 // the lower boundary of the band (band 0 covers 0..=2 °C,
@@ -376,12 +377,44 @@ impl WaveformBlob {
                     continue;
                 };
                 let mut intermediate = Vec::new();
-                if crate::lutcodec::decode(stream, &tree, record.decoded_len(), &mut intermediate)
-                    .is_err()
+                // The **slot** decides the record's format — its decode
+                // length and its expansion. The mode id reaches it through
+                // the factory's dispatch table (`E-273`).
+                let phases = record.phase_count();
+                if crate::lutcodec::decode(
+                    stream,
+                    &tree,
+                    slot.decode_len(phases),
+                    &mut intermediate,
+                )
+                .is_err()
                 {
                     continue;
                 }
-                row[band] = expand_rst(&intermediate, record.phase_count());
+                let Some(mut table) = slot.expand(&intermediate, phases) else {
+                    continue;
+                };
+                // Slot 5's **second** record: the `0x191` table is walked
+                // again and its codes are merged into the first table's words
+                // (`0xC05A0C48`–`0xC05A0D44`).
+                if let Some(secondary_base) = slot.secondary_temp_base() {
+                    let secondary = ModeView::for_temp_base(blob, secondary_base);
+                    let Some(record) = secondary.record_for_temp(temp) else {
+                        continue;
+                    };
+                    let Some(stream) = record.stream(blob) else {
+                        continue;
+                    };
+                    let mut merged = Vec::new();
+                    let phases = record.phase_count();
+                    if crate::lutcodec::decode(stream, &tree, phases * 8, &mut merged).is_err() {
+                        continue;
+                    }
+                    if !merge_gray2(&mut table, &merged, phases) {
+                        continue;
+                    }
+                }
+                row[band] = Some(table);
             }
             tables.push(row);
         }
@@ -564,6 +597,106 @@ pub fn expand_rst(intermediate: &[u8], phases: usize) -> Option<alloc::vec::Vec<
     Some(out)
 }
 
+/// Expand a decoded record into the driver's final LUT buffer — the port of
+/// `gray2_data_change` @ `0xC05A0768`.
+///
+/// The intermediate is **eight bytes per phase** (`lsl r7, r6, #3` @
+/// `0xC05A0B4C`): two u32 words per phase. The factory walks the phases and
+/// writes **64 bytes per phase** — sixteen u32 words, one per lane:
+///
+/// ```text
+/// w0 = intermediate[phase * 8 .. phase * 8 + 4]      (little endian)
+/// w1 = intermediate[phase * 8 + 4 .. phase * 8 + 8]
+/// word[lane] = ((w0 >> (2 * lane)) & 3) | (((w1 >> (2 * lane)) & 3) << 30)
+/// ```
+///
+/// — the factory's own arithmetic, read instruction by instruction: `asr
+/// r8, r6, r3` with `and r8, r8, #3` takes the field of `w0`, `asr sl, r5,
+/// r3` with `orr r8, r8, sl, lsl #30` puts the field of `w1` into the top
+/// pair of the same word, and the store advances by four bytes
+/// (`add r0, r0, #4`) sixteen times per phase.
+///
+/// **What the two codes mean is still `UNKNOWN`** — this is a faithful port
+/// of the instruction sequence, not an interpretation of the DSP's format.
+/// Only mode 6 (`EPD_FULL_GCC16`) reads this slot.
+///
+/// Returns `None` when the intermediate is too short for the phase count.
+pub fn expand_gray2(intermediate: &[u8], phases: usize) -> Option<alloc::vec::Vec<u8>> {
+    if phases == 0 || intermediate.len() < phases * 8 {
+        return None;
+    }
+    let mut out = alloc::vec![0u8; phases * 64];
+    for phase in 0..phases {
+        let base = phase * 8;
+        let mut low = [0u8; 4];
+        let mut high = [0u8; 4];
+        low.copy_from_slice(&intermediate[base..base + 4]);
+        high.copy_from_slice(&intermediate[base + 4..base + 8]);
+        let w0 = u32::from_le_bytes(low);
+        let w1 = u32::from_le_bytes(high);
+        for lane in 0..16usize {
+            let word = ((w0 >> (2 * lane)) & 3) | (((w1 >> (2 * lane)) & 3) << 30);
+            let off = phase * 64 + lane * 4;
+            out[off..off + 4].copy_from_slice(&word.to_le_bytes());
+        }
+    }
+    Some(out)
+}
+
+/// Merge a second record's codes into a decoded table — the port of slot 5's
+/// second stage (`0xC05A0CF8`–`0xC05A0D44`).
+///
+/// Slot 5 decodes the `0xD1` record into the table and then reads a
+/// **second** record from the `0x191` table. The second record's
+/// intermediate holds **eight bytes per phase** — two u32 words — and for
+/// each of its phases the factory rewrites the first table's **64 bytes**
+/// (sixteen u32 words): the word's **bottom pair** (bits 0-1) and its **top
+/// pair** (bits 30-31) are **replaced** by the second record's codes, and
+/// bits 2-29 are left alone:
+///
+/// ```text
+/// word = (word & !0xC000_0003) | ((w0 >> (2 * lane)) & 3) | (((w1 >> (2 * lane)) & 3) << 30)
+/// ```
+///
+/// — `bic r8, r8, #0xc0000003` clears the two pairs and the two `orr`s put
+/// the new codes in.
+///
+/// The factory walks **the second record's** phase count (`cmp ip, r6`), so
+/// a table whose second record has fewer phases is merged only in part —
+/// exactly as the factory does it.
+///
+/// Returns `false` when the intermediate is too short or the table is
+/// smaller than the merge needs.
+pub fn merge_gray2(table: &mut [u8], intermediate: &[u8], phases: usize) -> bool {
+    if phases == 0 || intermediate.len() < phases * 8 {
+        return false;
+    }
+    for phase in 0..phases {
+        let src = phase * 8;
+        let dst = phase * 64;
+        if dst + 64 > table.len() {
+            return false;
+        }
+        let mut low = [0u8; 4];
+        let mut high = [0u8; 4];
+        low.copy_from_slice(&intermediate[src..src + 4]);
+        high.copy_from_slice(&intermediate[src + 4..src + 8]);
+        let w0 = u32::from_le_bytes(low);
+        let w1 = u32::from_le_bytes(high);
+        for lane in 0..16usize {
+            let off = dst + lane * 4;
+            let mut bytes = [0u8; 4];
+            bytes.copy_from_slice(&table[off..off + 4]);
+            let mut word = u32::from_le_bytes(bytes);
+            word &= !0xC000_0003;
+            word |= (w0 >> (2 * lane)) & 3;
+            word |= ((w1 >> (2 * lane)) & 3) << 30;
+            table[off..off + 4].copy_from_slice(&word.to_le_bytes());
+        }
+    }
+    true
+}
+
 /// The 256 de-obfuscated weights at blob+0x6D0, plus the tag that decides
 /// which seed pair de-obfuscates them.
 ///
@@ -657,6 +790,160 @@ impl ModePath {
     }
 }
 
+/// The factory's **six** LUT formats — the "slots" of `epd_lut_data_get`.
+///
+/// The driver does not have one record format: it has **six**, and it picks
+/// one at run time by a slot number. `epd_lut_data_get` (`0xC05A0840`, file
+/// `0x198840`) selects the block with `sub r6, r6, #1` (`0x1988B0`) and
+/// `ldrls pc, [pc, r6, lsl #2]` (`0x1988D0`), and **each block has its own
+/// temperature table, its own decode length and its own expansion**:
+///
+/// | slot | block | temperature table | decoded | expansion |
+/// |---|---|---|---|---|
+/// | 1 | `0xC05A08F0` | `0x91` | `(phases + 3) / 4` bytes | [`expand_rst`] |
+/// | 2 | `0xC05A09D0` | `0xD1` | `phases * 64` bytes | none |
+/// | 3 | `0xC05A0A58` | `0x151` | `phases * 64` bytes | none |
+/// | 4 | `0xC05A0AD8` | `0x191` | `phases * 8` bytes | [`expand_gray2`] |
+/// | 5 | `0xC05A0BA0` | `0xD1` | `phases * 64` bytes | none |
+/// | 6 | `0xC05A0D54` | `0x111` | `phases * 64` bytes | none |
+///
+/// The slot comes from the **mode id** through the thirteen-entry dispatch
+/// table at file `0x19A1E4` (`ebc_register_update`, `0xC05A2130`): each
+/// mode's block loads the slot into `r1`, and the slot is what the LUT call
+/// receives.
+///
+/// **Only mode 5 uses the RST form.** Modes 2 and 12 — the modes this board
+/// drives — use slot 6 and decode the table **directly**. Applying slot 1's
+/// rule to them yields three bytes and an all-zero table, which is what this
+/// driver used to stage into the controller's DSP aperture
+/// (`research/eink/EBC-PHASE-TABLE.md`, `E-273`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LutSlot {
+    /// Slot 1 — `0xC05A08F0`: the RST form.
+    Slot1,
+    /// Slot 2 — `0xC05A09D0`: direct.
+    Slot2,
+    /// Slot 3 — `0xC05A0A58`: direct.
+    Slot3,
+    /// Slot 4 — `0xC05A0AD8`: the gray-2 form.
+    Slot4,
+    /// Slot 5 — `0xC05A0BA0`: direct.
+    Slot5,
+    /// Slot 6 — `0xC05A0D54`: direct.
+    Slot6,
+}
+
+/// What the factory does with a decoded record.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LutExpansion {
+    /// The decoded bytes **are** the phase table.
+    None,
+    /// `rst_format_change` @ `0xC05A06E0` — see [`expand_rst`].
+    Rst,
+    /// `gray2_data_change` @ `0xC05A0768` — see [`expand_gray2`].
+    Gray2,
+}
+
+impl LutSlot {
+    /// The slot the factory dispatches a refresh-mode id to.
+    ///
+    /// The map is the thirteen-entry jump table at file `0x19A1E4`
+    /// (`ebc_register_update` @ `0xC05A2130`), read instruction by
+    /// instruction: the table's entries are the per-mode blocks, and each
+    /// block loads the slot into `r1`.
+    ///
+    /// | mode | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 |
+    /// |---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+    /// | slot | 5 | 2 | 6 | 2 | 2 | 1 | 4 | 2 | 2 | 2 | 3 | 2 | 6 |
+    ///
+    /// A mode id outside 0…12 falls into the default path, exactly as
+    /// [`ModePath::for_mode_id`] does.
+    pub const fn for_mode_id(id: u8) -> Self {
+        match id {
+            0 => Self::Slot5,
+            5 => Self::Slot1,
+            6 => Self::Slot4,
+            10 => Self::Slot3,
+            1 | 3 | 4 | 7 | 8 | 9 | 11 => Self::Slot2,
+            // modes 2 (EPD_FULL_GC16) and 12 (EPD_A2), and anything outside
+            // the range the factory knows
+            _ => Self::Slot6,
+        }
+    }
+
+    /// The temperature-boundary table this slot scans.
+    ///
+    /// The relation to the offset table is `word_base = temp_base − 0x1D`.
+    pub const fn temp_base(self) -> usize {
+        match self {
+            Self::Slot1 => 0x91,
+            Self::Slot2 | Self::Slot5 => 0xD1,
+            Self::Slot3 => 0x151,
+            Self::Slot4 => 0x191,
+            Self::Slot6 => 0x111,
+        }
+    }
+
+    /// The number of bytes the factory decodes out of this slot's record.
+    ///
+    /// * slot 1 — `add r7, r6, #3` + `asr r7, r7, #2` @ `0xC05A0964`;
+    /// * slot 4 — `lsl r7, r6, #3` @ `0xC05A0B4C`;
+    /// * slots 2, 3, 5, 6 — `lsl r6, r6, #6` @ `0xC05A0A50` / `0xC05A0DD8`.
+    pub const fn decode_len(self, phases: usize) -> usize {
+        match self {
+            Self::Slot1 => phases.div_ceil(4),
+            Self::Slot4 => phases * 8,
+            Self::Slot2 | Self::Slot3 | Self::Slot5 | Self::Slot6 => phases * 64,
+        }
+    }
+
+    /// The expansion the factory applies to the decoded record.
+    pub const fn expansion(self) -> LutExpansion {
+        match self {
+            Self::Slot1 => LutExpansion::Rst,
+            Self::Slot4 => LutExpansion::Gray2,
+            Self::Slot2 | Self::Slot3 | Self::Slot5 | Self::Slot6 => LutExpansion::None,
+        }
+    }
+
+    /// The slot's **second** record, if it has one.
+    ///
+    /// Slot 5 reads **two** records: it decodes the `0xD1` record into the
+    /// table (`phases * 64`) and then walks the `0x191` table **again**
+    /// (`0xC05A0C48`), decodes that record as `phases * 8` bytes
+    /// (`0xC05A0CE4`) and merges its codes into the first table's words
+    /// (`0xC05A0CF8`–`0xC05A0D44`). Only mode 0 (`EPD_AUTO`) dispatches to
+    /// slot 5.
+    pub const fn secondary_temp_base(self) -> Option<usize> {
+        match self {
+            Self::Slot5 => Some(0x191),
+            _ => None,
+        }
+    }
+
+    /// Turns a decoded record into the phase table the controller is driven
+    /// with — the factory's own sequence: decode, then expand.
+    ///
+    /// Returns `None` when the record declares no phases (there is no
+    /// waveform to stage) or when the decoded bytes do not have the length
+    /// the slot's expansion expects.
+    pub fn expand(self, intermediate: &[u8], phases: usize) -> Option<alloc::vec::Vec<u8>> {
+        if phases == 0 {
+            return None;
+        }
+        match self.expansion() {
+            LutExpansion::None => {
+                if intermediate.len() != phases * 64 {
+                    return None;
+                }
+                Some(alloc::vec::Vec::from(intermediate))
+            }
+            LutExpansion::Rst => expand_rst(intermediate, phases),
+            LutExpansion::Gray2 => expand_gray2(intermediate, phases),
+        }
+    }
+}
+
 /// A parsed header: magic plus the three version bytes the checksum runs
 /// over.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -729,14 +1016,19 @@ impl WaveformHeader {
 #[derive(Debug, Clone, Copy)]
 pub struct ModeView<'a> {
     blob: &'a [u8],
-    path: ModePath,
+    temp_base: usize,
 }
 
 impl RecordRef {
-    /// The number of bytes the driver decodes from this record:
-    /// `(phases + 3) / 4` (`epd_lut_data_get` @`0xC05A0964`).
-    pub const fn decoded_len(&self) -> usize {
-        (self.size as usize).div_ceil(4)
+    /// The number of bytes the factory decodes from this record — **the slot
+    /// decides**, not the record.
+    ///
+    /// Slot 1 decodes `(phases + 3) / 4` bytes (`add r7, r6, #3` + `asr r7,
+    /// r7, #2` @ `0xC05A0964`), slot 4 decodes `phases * 8` (`lsl r7, r6, #3`
+    /// @ `0xC05A0B4C`), and the direct slots decode `phases * 64` (`lsl r6,
+    /// r6, #6` @ `0xC05A0DD8`). `E-273`.
+    pub const fn decoded_len(&self, slot: LutSlot) -> usize {
+        slot.decode_len(self.phase_count())
     }
 
     /// The phase count this record declares — the `u8` the driver reads with
@@ -756,17 +1048,21 @@ impl RecordRef {
     }
 }
 
-/// One waveform record: a compressed blob whose decoded form is
-/// `size × 16 × u32` (phases × grey levels × per-level command word).
-/// The record bytes are decoded by [`crate::lutcodec`]: build the tree from
-/// [`weights`] and run [`crate::lutcodec::decode`] over
-/// [`RecordRef::stream`].
+/// One waveform record: a compressed blob whose decoded form is the mode's
+/// phase table. The record bytes are decoded by [`crate::lutcodec`]: build
+/// the tree from [`weights`] and run [`crate::lutcodec::decode`] over
+/// [`RecordRef::stream`] with the length the **slot** prescribes
+/// ([`RecordRef::decoded_len`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RecordRef {
-    /// Offset of the record's `u32` size field within the blob.
+    /// Offset of the record's head within the blob.
     pub offset: usize,
-    /// The record's declared compressed size in bytes (the low byte of the
-    /// size word; the driver reads it with `ldrb`, so < 256).
+    /// The record's **phase count** — the low byte of the head word, which
+    /// the driver reads with `ldrb` and then scales by 64 (`lsl r6, r6, #6`
+    /// @ `0xC05A0998`) into the final LUT buffer. The same byte is the basis
+    /// of the slot's decode length, so it is a phase count and **not** a
+    /// compressed size — the two real containers agree (the OEM reference's
+    /// first record declares 101 phases, this board's declares 10).
     pub size: u8,
 }
 
@@ -775,8 +1071,16 @@ impl<'a> ModeView<'a> {
     pub fn for_mode_id(blob: &'a [u8], id: u8) -> Self {
         ModeView {
             blob,
-            path: ModePath::for_mode_id(id),
+            temp_base: ModePath::for_mode_id(id).temp_base(),
         }
+    }
+
+    /// Builds the view for a **temperature table base**.
+    ///
+    /// The factory's slots do not all read the table their mode's path
+    /// names: slot 5 reads the `0xD1` table and then the `0x191` one.
+    pub fn for_temp_base(blob: &'a [u8], temp_base: usize) -> Self {
+        ModeView { blob, temp_base }
     }
 
     /// The temperature boundary table: a 0-terminated byte list, at most 50
@@ -785,7 +1089,7 @@ impl<'a> ModeView<'a> {
     /// Returns `None` if the table is missing its terminator within the
     /// verified span.
     pub fn temp_bands(&self) -> Option<&'a [u8]> {
-        let base = self.path.temp_base();
+        let base = self.temp_base;
         let span = self.blob.get(base..base + 50)?;
         let end = span.iter().position(|&b| b == 0)?;
         Some(&span[..end])
@@ -807,7 +1111,7 @@ impl<'a> ModeView<'a> {
                 break;
             }
         }
-        let ob = self.path.offset_base() * 4;
+        let ob = (self.temp_base - 0x1D) * 4;
         let off_words = self.blob.get(ob..ob + (idx + 1) * 4)?;
         let record_off = u32::from_le_bytes([
             off_words[idx * 4],
@@ -829,6 +1133,8 @@ mod tests {
     use std::eprintln;
     use std::vec;
     use std::vec::Vec;
+
+    include!("waveform_vectors.rs");
 
     /// Builds a minimal blob with the recovered layout: header, one mode
     /// path (mode 1: offsets at 0x74, temp table at 0x91), and one record.
@@ -903,6 +1209,162 @@ mod tests {
         assert_eq!(ModePath::Mode1.offset_base(), 0x74);
         assert_eq!(ModePath::Mode2.offset_base(), 0xB4);
         assert_eq!(ModePath::Default.temp_base(), 0x111);
+    }
+
+    /// The factory dispatches each mode to one of **six** slots — and only
+    /// mode 5 uses the RST form. The map is the dispatch table at file
+    /// `0x19A1E4` (`ebc_register_update` @ `0xC05A2130`), read instruction by
+    /// instruction (`E-273`).
+    #[test]
+    fn the_slot_map_matches_the_factory() {
+        assert_eq!(LutSlot::for_mode_id(0), LutSlot::Slot5);
+        assert_eq!(LutSlot::for_mode_id(1), LutSlot::Slot2);
+        assert_eq!(LutSlot::for_mode_id(2), LutSlot::Slot6);
+        assert_eq!(LutSlot::for_mode_id(3), LutSlot::Slot2);
+        assert_eq!(LutSlot::for_mode_id(4), LutSlot::Slot2);
+        assert_eq!(LutSlot::for_mode_id(5), LutSlot::Slot1);
+        assert_eq!(LutSlot::for_mode_id(6), LutSlot::Slot4);
+        assert_eq!(LutSlot::for_mode_id(7), LutSlot::Slot2);
+        assert_eq!(LutSlot::for_mode_id(8), LutSlot::Slot2);
+        assert_eq!(LutSlot::for_mode_id(9), LutSlot::Slot2);
+        assert_eq!(LutSlot::for_mode_id(10), LutSlot::Slot3);
+        assert_eq!(LutSlot::for_mode_id(11), LutSlot::Slot2);
+        assert_eq!(LutSlot::for_mode_id(12), LutSlot::Slot6);
+    }
+
+    /// The slot and the mode path are two readings of the same dispatch, and
+    /// they must agree on **which** temperature table the record comes from —
+    /// otherwise the record and its format would come from different places.
+    #[test]
+    fn the_slot_and_the_mode_path_agree() {
+        for id in 0..=12u8 {
+            assert_eq!(
+                LutSlot::for_mode_id(id).temp_base(),
+                ModePath::for_mode_id(id).temp_base(),
+                "mode {id}"
+            );
+        }
+    }
+
+    /// The decode lengths the factory's own instructions prescribe.
+    #[test]
+    fn the_decode_lengths_match_the_factory() {
+        // slot 1: (phases + 3) / 4 — `add r7, r6, #3` + `asr r7, r7, #2`
+        assert_eq!(LutSlot::Slot1.decode_len(10), 3);
+        assert_eq!(LutSlot::Slot1.decode_len(157), 40);
+        // slot 4: phases * 8 — `lsl r7, r6, #3`
+        assert_eq!(LutSlot::Slot4.decode_len(10), 80);
+        // the direct slots: phases * 64 — `lsl r6, r6, #6`
+        assert_eq!(LutSlot::Slot2.decode_len(10), 640);
+        assert_eq!(LutSlot::Slot3.decode_len(10), 640);
+        assert_eq!(LutSlot::Slot5.decode_len(10), 640);
+        assert_eq!(LutSlot::Slot6.decode_len(10), 640);
+    }
+
+    /// **The regression this change exists for.** The board's own record for
+    /// mode 2 at 22 °C — the default path, slot 6 — decodes into the
+    /// factory's 640-byte table, byte for byte.
+    ///
+    /// The fixture is vendor-derived and pinned in `waveform_vectors.rs`; the
+    /// container itself is not committed.
+    #[test]
+    fn the_board_record_decodes_into_the_factorys_table() {
+        let tree = crate::lutcodec::build_tree(&BOARD_MODE2_WEIGHTS);
+        let mut out = Vec::new();
+        crate::lutcodec::decode(
+            &BOARD_MODE2_STREAM,
+            &tree,
+            LutSlot::Slot6.decode_len(10),
+            &mut out,
+        )
+        .expect("the record decodes with the recovered codec");
+        assert_eq!(out.len(), 640);
+        assert_eq!(out.as_slice(), &BOARD_MODE2_TABLE[..]);
+        // and it is not the zeros: 18 bytes carry a code
+        assert_eq!(out.iter().filter(|&&b| b != 0).count(), 18);
+    }
+
+    /// The rule this driver used — slot 1's, applied to every mode — would
+    /// have staged **zeros** for this very record. The slot model is what
+    /// stops that from happening again.
+    #[test]
+    fn the_old_rule_would_have_staged_zeros() {
+        let tree = crate::lutcodec::build_tree(&BOARD_MODE2_WEIGHTS);
+        let mut out = Vec::new();
+        crate::lutcodec::decode(
+            &BOARD_MODE2_STREAM,
+            &tree,
+            LutSlot::Slot1.decode_len(10),
+            &mut out,
+        )
+        .expect("the record decodes with the recovered codec");
+        assert_eq!(out.len(), 3);
+        let table = expand_rst(&out, 10).expect("the RST expansion");
+        assert_eq!(table.len(), 640);
+        assert!(
+            table.iter().all(|&b| b == 0),
+            "the old rule staged an all-zero table"
+        );
+        assert_ne!(table.as_slice(), &BOARD_MODE2_TABLE[..]);
+    }
+
+    /// The gray-2 form (slot 4, mode 6) is a port of
+    /// `gray2_data_change` @ `0xC05A0768`: two u32 words per phase in,
+    /// sixteen u32 words out.
+    #[test]
+    fn the_gray2_expansion_follows_the_factory() {
+        // one phase, two words: 0x0000_0003 and 0x0000_0000
+        let intermediate = [3u8, 0, 0, 0, 0, 0, 0, 0];
+        let table = expand_gray2(&intermediate, 1).expect("the expansion");
+        assert_eq!(table.len(), 64);
+        // lane 0 takes the low pair of the first word and the high pair of
+        // the second; lane 1 takes the next pair of the first word
+        assert_eq!(
+            u32::from_le_bytes([table[0], table[1], table[2], table[3]]),
+            3
+        );
+        assert_eq!(
+            u32::from_le_bytes([table[4], table[5], table[6], table[7]]),
+            0
+        );
+        // the second word's field lands in the top pair of lane 0
+        let mut high = [0u8; 8];
+        high[4] = 2;
+        let table = expand_gray2(&high, 1).expect("the expansion");
+        assert_eq!(
+            u32::from_le_bytes([table[0], table[1], table[2], table[3]]),
+            2 << 30
+        );
+        // a record that is too short is refused rather than read past
+        assert!(expand_gray2(&[0u8; 4], 1).is_none());
+    }
+
+    /// Slot 5's second stage: the factory's merge (`0xC05A0CF8`–`0xC05A0D44`).
+    ///
+    /// The word's **bottom pair** (bits 0-1) and its **top pair** (bits 30-31)
+    /// are replaced; bits 2-29 survive.
+    #[test]
+    fn the_merge_replaces_the_two_pairs_of_every_word() {
+        // a table of 64 bytes whose words have both pairs set
+        let mut table = vec![0xFFu8; 64];
+        // one phase of the second record: w0 = 3 (pair 0), w1 = 2 (pair 0)
+        let intermediate = [3u8, 0, 0, 0, 2, 0, 0, 0];
+        assert!(merge_gray2(&mut table, &intermediate, 1));
+        let word = |lane: usize| {
+            u32::from_le_bytes([
+                table[lane * 4],
+                table[lane * 4 + 1],
+                table[lane * 4 + 2],
+                table[lane * 4 + 3],
+            ])
+        };
+        // lane 0: bits 0-1 = 3, bits 30-31 = 2, bits 2-29 survive
+        assert_eq!(word(0), 0xBFFF_FFFF);
+        // lane 1: its pair comes from the shifted words — zero
+        assert_eq!(word(1), 0x3FFF_FFFC);
+        // a short intermediate or a short table is refused, not read past
+        assert!(!merge_gray2(&mut table, &[0u8; 4], 1));
+        assert!(!merge_gray2(&mut [0u8; 32], &intermediate, 1));
     }
 
     /// This board's **own** container, recovered from the device's NAND on
@@ -1049,7 +1511,7 @@ mod tests {
         let rec = view.record_for_temp(0).unwrap();
         assert_eq!(rec.offset, 0xAD0);
         assert_eq!(rec.size, 101);
-        assert_eq!(rec.decoded_len(), 26);
+        assert_eq!(rec.decoded_len(LutSlot::Slot1), 26);
     }
 
     #[test]
@@ -1066,7 +1528,7 @@ mod tests {
         crate::lutcodec::decode(
             rec.stream(&blob).unwrap(),
             &tree,
-            rec.decoded_len(),
+            rec.decoded_len(LutSlot::Slot1),
             &mut out,
         )
         .expect("the record decodes with the recovered codec");
@@ -1266,7 +1728,7 @@ mod tests {
         crate::lutcodec::decode(
             rec.stream(&blob).unwrap(),
             &tree,
-            rec.decoded_len(),
+            rec.decoded_len(LutSlot::Slot1),
             &mut intermediate,
         )
         .expect("the record decodes");
@@ -1346,7 +1808,7 @@ mod tests {
         crate::lutcodec::decode(
             rec.stream(&blob).unwrap(),
             &tree,
-            rec.decoded_len(),
+            rec.decoded_len(LutSlot::Slot1),
             &mut intermediate,
         )
         .expect("the record decodes");

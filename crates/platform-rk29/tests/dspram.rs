@@ -213,6 +213,17 @@ fn the_real_container_gives_a_dsp_ram_image() {
     assert_eq!(image.table(), table);
     assert_eq!(image.page(0).expect("the page").bytes, table);
 
+    // The table is the **factory's** table, not the zeros this driver used
+    // to stage: the mode-2 record is decoded directly (`lsl r6, r6, #6` @
+    // `0xC05A0DD8`), and the board's own record carries 18 non-zero bytes
+    // (`E-273`, `research/eink/EBC-PHASE-TABLE.md`).
+    assert_eq!(table.len(), 10 * PHASE_BYTES);
+    assert_eq!(
+        table.iter().filter(|&&b| b != 0).count(),
+        18,
+        "the staged phase table must be the factory's table, not zeros"
+    );
+
     // mode 7 (EPD_PART_GC16) reads the Mode2 path: 54 phases at 22 °C —
     // still one page, but a shorter one.
     let expected = waveform::vendor_phase_count(7, 22).expect("the mode is known");

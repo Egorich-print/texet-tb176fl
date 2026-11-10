@@ -160,11 +160,17 @@ confidence:
   `expand_rst()` produces (`phases × 64` bytes = 16 grey levels × 4 bytes);
   `Mode4` holds an eight-times coarser form and `Mode1` a 256-times coarser
   one. **What** the coarser forms encode is `UNKNOWN` (§6).
-* `VERIFIED` — the project's parser asks for `(phases + 3) / 4` bytes
-  (`crates/platform-rk29/src/waveform.rs`, `RecordRef::decoded_len()`), so
-  the intermediate it expands is a **prefix** of the record's real content:
-  the whole content for `Mode1`, but **1/256** of it for `Mode2`/`Default` and
-  **1/32** for `Mode4`. See §6 — this was *not* changed by this note.
+* ✅ **Resolved 2026-11-10 (`E-273`):** the third reading below was the right
+  one. The driver has **six** record formats ("slots"), and the **slot** —
+  not the path — decides the decode length and the expansion: slot 1 (mode
+  5) asks for `(phases + 3) / 4` and expands with `rst_format_change`; slot 4
+  (mode 6) asks for `phases × 8` and expands with `gray2_data_change`;
+  slots 2, 3, 5 and 6 ask for `phases × 64` and expand **not at all**; slot 5
+  asks for `phases × 64` and then **merges** a second record into the
+  result. The project's parser now asks the slot, so a `Mode2`/`Default`
+  record decodes to its **whole** content — and the board's mode-2 table at
+  22 °C is 640 bytes with 18 non-zero bytes (sha256 `f76e0e67…`), where it
+  used to be 640 zeros. See §6.2.
 
 ---
 
@@ -482,18 +488,17 @@ intermediate, so `phase_table(10, …)` is `None` — the driver **refuses** a
 mode whose path carries no waveform. That refusal is deliberate, not the
 same defect.
 
-### 6.2 ⚠️ Open: the project's parser reproduces only the `Mode1` path's table
+### 6.2 ✅ Resolved 2026-11-10: the parser now reproduces **every** path's table
 
-§2.3 measured it and §5 step 4 confirms it with the project's own code: the
-parser asks for `(phases + 3) / 4` bytes, while a `Mode2`/`Default` record
+§2.3 measured it and §5 step 4 confirmed it with the project's own code: the
+parser asked for `(phases + 3) / 4` bytes, while a `Mode2`/`Default` record
 really carries `phases × 64` bytes and a `Mode4` record `phases × 8`. The
-parsed table therefore has the **right length** (`phases × 64`, which is what
+parsed table therefore had the **right length** (`phases × 64`, which is what
 the existing tests assert) but, for every path except `Mode1`, the **wrong
-content**: it is the expansion of the first 1/256 (resp. 1/32) of the
+content**: it was the expansion of the first 1/256 (resp. 1/32) of the
 record's real data.
 
-Three readings are possible and the bytes do not decide between them
-(`UNKNOWN`):
+Three readings were possible, and the bytes did not decide between them:
 
 * the vendor driver asks for more than `(phases + 3) / 4` bytes and the
   project's `decoded_len()` is a mis-port of the disassembly;
@@ -501,16 +506,42 @@ Three readings are possible and the bytes do not decide between them
   the already-expanded table (which would make the driver's request a *cap*);
 * the five paths hold genuinely different table resolutions, and the driver
   knows each path's shape (the five selection copies at `0xC05A08B0` carry
-  per-path code, so this is plausible).
+  per-path code, so this was plausible).
 
-`HYPOTHESIS`: the second and third are the same statement seen from two
-sides. Closing it needs the instruction-level reading of the five selection
-copies and of `rst_format_change` (`0xC05A06E0`) — i.e. `epd_lut_data_get`
-re-disassembled with the record's *real* length in hand, which only this
-container can now supply. **Until that is done, the LUT the project builds for
-the `Mode2`/`Default`/`Mode4` paths should be treated as a placeholder, and
-the panel-driving work should be judged on the `Mode1` path** (mode 5), whose
-table the parser does reproduce.
+**The third one was right, and the "shape" is the *slot*, not the path.**
+Re-reading `epd_lut_data_get` (`0xC05A0840`) instruction by instruction: the
+driver picks one of **six** blocks by a slot number, and **each block has its
+own decode length and its own expansion** —
+
+| slot | modes | decode | expansion |
+|---|---|---|---|
+| 1 | 5 | `(phases + 3) / 4` | `rst_format_change` → `phases × 64` |
+| 2 | 1, 3, 4, 7, 8, 9, 11 | `phases × 64` | none |
+| 3 | 10 | `phases × 64` | none |
+| 4 | 6 | `phases × 8` | `gray2_data_change` → `phases × 64` |
+| 5 | 0 | `phases × 64` | **plus** a second record, merged in |
+| 6 | 2, 12 | `phases × 64` | none |
+
+— the mode id reaches the slot through the thirteen-entry dispatch table at
+file `0x19A1E4`. **Only mode 5 uses the RST form**; the modes this board
+drives (2 and 12) use slot 6 and decode their table **directly**. The first
+reading was therefore wrong (the project's port was not a mis-port — it was
+the *slot 1* rule applied to every mode), and the second was wrong (the
+record does **not** hold the already-expanded table: the factory expands it
+itself, in the block).
+
+`E-273`, `research/eink/EBC-PHASE-TABLE.md`. The fix is in
+`crates/platform-rk29/src/waveform.rs` (`LutSlot`, `expand_gray2`,
+`merge_gray2`) and pinned by `crates/platform-rk29/src/waveform_vectors.rs`.
+
+**What the placeholder cost:** the table the parser staged into the EBC's DSP
+aperture for the board's own refresh modes was **640 zero bytes**. With the
+slot model it is the board's real table — 640 bytes, 18 of them non-zero,
+sha256 `f76e0e6722abba36ae57209a018378a4eb4fa76ad2d52081a35c6dbdb19e3a1b`.
+
+⚠️ The note's earlier advice — *"the panel-driving work should be judged on
+the `Mode1` path (mode 5)"* — no longer holds: the modes the board drives
+are now reproduced too.
 
 ### 6.3 The rest of the open items
 
