@@ -353,7 +353,8 @@ the EPD controller.
   `E-212`): the QEMU model now boots the kernel that reads the EBC window,
   with **this board's real container** preloaded into it, and the trace reads
   `waveform=container` — the panel is driven with the panel's own phase
-  tables and the factory's 28 writes, unchanged. The one `unsafe` read in the
+  tables and the driver's 31 writes, whose closing ending and acknowledge are
+  the factory's own bytes (`E-269`, `E-270`). The one `unsafe` read in the
   kernel therefore has a test, and the whole "waveform → panel" chain is
   exercised on a real ARMv7-A core with the real bytes. The board's own
   window address (`0x6BE00000`) stays `E-210`'s measurement.

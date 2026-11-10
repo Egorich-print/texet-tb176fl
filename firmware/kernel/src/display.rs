@@ -473,13 +473,15 @@ where
     //
     // The factory's rule is a **runtime** one: the number of 64-byte chunks
     // it staged into the EBC's own memory decides which of its two endings it
-    // writes — the mode-group form (`0x3C = 0x8028`, `0x00 = 0xFD`) when a
-    // whole page went in, the count form (`0x3C = (count << 9) | 0x28`,
-    // `0x00 = ((count - 1) << 2) | 1`) when a short tail did
+    // writes — the whole-page form (`0x3C = 0x8028`, `0x00 = 0xFC` then
+    // `0xFD`) when a whole page went in, the count form
+    // (`0x3C = (count << 9) | 0x28`, `0x00 = ((count - 1) << 2) & 0xFF` then
+    // that word with bit 0 set) when a short tail did. The factory writes
+    // the `REG 0x00` word **twice**, the first time with bit 0 clear
     // (`crates/platform-rk29/src/ebc.rs`, `FrameTail`;
-    // `research/unknown-aspects-wave2/EBC-DSP-0x1000.md` §4–§5). The count
-    // comes from the preparation: on the board, from the phase table that was
-    // actually staged; on the host, from the vendor's own phase count.
+    // `research/eink/EBC-FRAME-ENDING.md`, `E-269`). The count comes from the
+    // preparation: on the board, from the phase table that was actually
+    // staged; on the host, from the vendor's own phase count.
     let Some(mode_id) = mode_id_for(plan.mode) else {
         return no_drive(
             drive_kind,
@@ -573,20 +575,25 @@ fn no_drive(drive: PanelDrive, real_waveform: bool, hw: Option<HwReport>) -> Pan
     }
 }
 
-/// Checks the recorded writes against the factory's sequence.
+/// Checks the recorded writes against the driver's expected sequence.
 ///
-/// The factory driver *prepares* the panel (the five scan parameters, the
-/// line count, the scan control, the window/DSP geometry, the line count
-/// again) and then *updates* it (the DSP word, the image address pair, the
-/// address of the frame's buffer, and the control words that end the frame).
-/// The order is the factory's, register by register — see
-/// `research/eink/EBC-FACTORY-DRIVER.md` — and so are the values: the image
+/// The driver *prepares* the panel (the five scan parameters, the line
+/// count, the scan control, the window/DSP geometry, the line count again)
+/// and then *updates* it (the DSP word, the image address pair, the address
+/// of the frame's buffer, and the control words that end the frame).
+///
+/// The **order** of the preparation writes is this project's own (the
+/// factory writes the scan/window block at probe time and `REG 0x04` at
+/// power-up, not per frame); the **ending** — five writes — and the
+/// **acknowledge** — five more — are the factory's own, byte for byte
+/// (`E-269`, `research/eink/EBC-FRAME-ENDING.md`; `E-270`,
+/// `research/eink/wave3/EBC-IRQ.md`), and so are the values: the image
 /// address is the buffer's **physical** address (`E-239`).
 ///
 /// The factory does **not** clear the border registers: its
 /// `ebc_border_set` is never called, so neither does this driver.
 fn is_factory_sequence(writes: &[(u16, u32)], expected_image_address: u32) -> bool {
-    const EXPECTED_OFFSETS: [u16; 28] = [
+    const EXPECTED_OFFSETS: [u16; 31] = [
         // prepare
         regs::SCAN_PARAM_1,
         regs::SCAN_PARAM_2,
@@ -609,13 +616,21 @@ fn is_factory_sequence(writes: &[(u16, u32)], expected_image_address: u32) -> bo
         regs::LINE_COUNT,
         regs::IMAGE_ADDR,
         regs::IMAGE_ADDR_2,
+        // the factory's ending: the control word, the DSP word, the top
+        // control word (bit 0 clear), the line count, the top control word
+        // again (bit 0 set)
         regs::IRQ_STATUS,
         regs::DSP_CTRL,
         regs::TOP_CTRL,
         regs::LINE_COUNT,
         regs::TOP_CTRL,
+        // the factory's acknowledge: five writes to REG 0x3C
         regs::IRQ_STATUS,
-        regs::TOP_CTRL,
+        regs::IRQ_STATUS,
+        regs::IRQ_STATUS,
+        regs::IRQ_STATUS,
+        regs::IRQ_STATUS,
+        // the completion write
         regs::LINE_COUNT,
     ];
     if writes.len() < EXPECTED_OFFSETS.len() {
@@ -637,7 +652,7 @@ fn is_factory_sequence(writes: &[(u16, u32)], expected_image_address: u32) -> bo
         return false;
     }
     // The completion write asks for every line.
-    writes[27].1 == regs::LINE_COUNT_ALL
+    writes[30].1 == regs::LINE_COUNT_ALL
 }
 
 #[cfg(test)]
@@ -645,13 +660,15 @@ mod tests {
     use super::*;
     use crate::reader;
 
-    /// The panel driver writes the **factory's** register sequence.
+    /// The panel driver writes the expected register sequence.
     ///
     /// The same fact the QEMU smoke test checks on the booted kernel, but
     /// here on the host: the driver is driven through a HAL that records
     /// the writes instead of touching hardware, so the sequence can be
-    /// compared with the factory's (`research/eink/EBC-REFRESH-SEQUENCE.md`)
-    /// without a device and without QEMU.
+    /// compared with the expected one (`research/eink/EBC-REFRESH-SEQUENCE.md`;
+    /// the closing ending is the factory's own — `E-269`,
+    /// `research/eink/EBC-FRAME-ENDING.md`) without a device and without
+    /// QEMU.
     #[test]
     fn the_panel_driver_writes_the_factorys_sequence() {
         let (app, _) = reader::build(panel_geometry()).expect("the reader must build");
@@ -661,17 +678,19 @@ mod tests {
             "the register sequence is not the factory's: {:?}",
             probe.writes
         );
-        // The factory's sequence, register by register: the scan block, the
+        // The driver's sequence, register by register: the scan block, the
         // line count, the scan control, the window block, the line count;
         // then the DSP word, the address pair, the address with the start
-        // flag and the control words that end the frame.
-        assert_eq!(probe.writes.len(), 28);
+        // flag, the factory's ending (five writes) and its acknowledge
+        // (five more).
+        assert_eq!(probe.writes.len(), 31);
         let offsets: Vec<u16> = probe.writes.iter().map(|(offset, _)| *offset).collect();
         assert_eq!(
             offsets,
             vec![
                 0x0c, 0x10, 0x14, 0x18, 0x1c, 0x50, 0x04, 0x20, 0x2c, 0x30, 0x34, 0x38, 0x50, 0x08,
-                0x50, 0x24, 0x28, 0x50, 0x24, 0x28, 0x3c, 0x08, 0x00, 0x50, 0x00, 0x3c, 0x00, 0x50,
+                0x50, 0x24, 0x28, 0x50, 0x24, 0x28, 0x3c, 0x08, 0x00, 0x50, 0x00, 0x3c, 0x3c, 0x3c,
+                0x3c, 0x3c, 0x50,
             ]
         );
         // The factory never clears the border registers.
@@ -767,15 +786,32 @@ mod tests {
         );
         assert!(phases > 0);
 
-        // `REG 0x3C` — the count form: `(count << 9) | 0x28`.
-        let irq = probe
+        // `REG 0x3C` — the count form: `(count << 9) | 0x28`. It is the
+        // **first** of the six writes to that register: the ending's control
+        // word, followed by the factory's acknowledge (five more, `E-270`).
+        let irq: Vec<u32> = probe
             .writes
             .iter()
-            .rev()
-            .find(|(offset, _)| *offset == regs::IRQ_STATUS)
+            .filter(|(offset, _)| *offset == regs::IRQ_STATUS)
             .map(|(_, value)| *value)
-            .expect("the frame must end with a status write");
-        assert_eq!(irq, (phases << 9) | 0x28);
+            .collect();
+        let shadow = (phases << 9) | 0x28;
+        assert_eq!(irq.len(), 6, "the control word and the acknowledge's five");
+        assert_eq!(
+            irq[0], shadow,
+            "the ending's control word is the count form"
+        );
+        assert_eq!(
+            &irq[1..],
+            &[
+                shadow | 0x40,
+                shadow | 0x40 | 0x80,
+                shadow | 0x40 | 0x80 | 0x100,
+                shadow | 0x40 | 0x80 | 0x100 | 0x10,
+                shadow | 0x40 | 0x80 | 0x100,
+            ],
+            "the acknowledge is the factory's five writes on that shadow"
+        );
 
         // `REG 0x00` — the count form: `((count - 1) << 2) | 1`.
         let top = probe

@@ -261,13 +261,14 @@ impl DspRamPage<'_> {
     ///
     /// The factory re-arms the register bank right after the copy
     /// (`research/unknown-aspects-wave2/EBC-DSP-0x1000.md` §4 for the full
-    /// page, §5 for the tail):
+    /// page, §5 for the tail; the factory's own bytes, disassembled, in
+    /// `research/eink/EBC-FRAME-ENDING.md`, `E-269`):
     ///
     /// | register | full page | tail |
     /// |---|---|---|
     /// | `REG 0x3C` | `0x8028` | `(count << 9) | 0x28` |
     /// | `REG 0x08` | the shadow with **bit 27 set** | the shadow with **bit 27 cleared** |
-    /// | `REG 0x00` | `0xfc`, then bit 0 housekeeping | `((count - 1) << 2) | low` |
+    /// | `REG 0x00` | `0xFC`, then `0xFD` | `((count - 1) << 2) & 0xFF`, then that word with bit 0 set |
     /// | `REG 0x50` | `0xFFFF` | `0xFFFF` |
     ///
     /// `count` is in 64-byte chunks — the number of phase blocks in the page.
@@ -275,10 +276,11 @@ impl DspRamPage<'_> {
     /// (`(64 << 9) | 0x28 == 0x8028`), so one form covers both, and
     /// [`crate::ebc::FrameTail::Count`] already encodes it.
     ///
-    /// ⚠ The `REG 0x08` bit-27 difference is **not** in the crate's register
-    /// model: [`crate::ebc::EbcDriver::program_frame_go`] writes the shadow
-    /// the caller gives it, with no page-valid bit of its own. Whether bit 27
-    /// is functionally "page present" is `UNKNOWN`
+    /// The `REG 0x08` bit-27 difference **is** in the crate's register
+    /// model: [`crate::ebc::FrameTail::dsp_ctrl_word`] sets the bit on the
+    /// whole-page form and clears it on the count form, and
+    /// [`crate::ebc::EbcDriver::program_frame_go`] writes that word. What
+    /// bit 27 *means* is still `UNKNOWN`
     /// (`research/unknown-aspects-wave2/EBC-DSP-0x1000.md` §7).
     pub fn tail(&self) -> crate::ebc::FrameTail {
         crate::ebc::FrameTail::Count(self.phases() as u32)

@@ -86,6 +86,24 @@ up to `0x19B9C0`; the handler then clears bit `0x10` and writes `REG 0x50 =
 frame-done flag is **bit 1**, and status bits are cleared by writing the
 software shadow (`drvdata+0x118`) back into that register.
 
+**What the shadow holds (2026-11-10, `E-270`).** It is the word the frame's
+**ending** wrote to `REG 0x3C` — the ending stages it in `drvdata+0x118` and
+then stores it to the register (file `0x19AAEC`/`0x19AAF4` for the
+whole-page form, `0x19ABCC`/`0x19ABD4` for the count form). The acknowledge
+ORs the bits `0x40`, `0x80`, `0x100` and `0x10` into it and writes the
+accumulated shadow each time, then clears `0x10` and writes once more. The
+five words therefore follow from the ending's control word:
+
+| ending | control word | the acknowledge's five words |
+|---|---|---|
+| whole page | `0x8028` | `0x8068`, `0x80E8`, `0x81E8`, `0x81F8`, `0x81E8` |
+| count = 10 | `0x1428` | `0x1468`, `0x14E8`, `0x15E8`, `0x15F8`, `0x15E8` |
+
+⚠ The whole-page shadow carries **no bit 8**, so ORing `0x100` into it gives
+`0x81E8` — not `0x90E8`. `VERIFIED` (the handler's own instructions); what
+the four acked bits *mean*, and what bit 1 means beyond "the factory tests
+it", is `UNKNOWN`.
+
 `rk29_ebc_irq_function` (file `0x19B7EC`) then sets the **completion flag
 `drvdata[0x30] = 1`** (`0x19B88C`) and calls `__wake_up_sync` on the waitqueues
 at `0xC0903C60` and `0xC0903C70` (`0x19B8C8`, `0x19B8DC`). **No semaphore, no
@@ -118,22 +136,28 @@ spsr_fsxc,r4` (`0x28B0C`), `ldm sp,{…,pc}^` (`0x28B14`).
 The factory **waits**; it never polls `REG 0x3C`, which is read exactly once
 per interrupt (the bit-1 test) and written, never read in a loop.
 
-The project's `program_frame_go` (`crates/platform-rk29/src/ebc.rs:655-668`) —
-`IRQ_STATUS` ← `0x28`, `DSP_CTRL`, `TOP_CTRL` ← `0x01`, `LINE_COUNT` ←
-`0xFFFF`, `TOP_CTRL` ← `0x01`, `IRQ_STATUS` ← tail, `TOP_CTRL` ← go word — is
-therefore a **start sequence**, not a poll loop. The poll loop is
-`MmioBackend::wait_irq` (`crates/platform-rk29/src/backend.rs:217-227`), a spin
-on `REG 0x3C` that never reads `GICC_IAR`, never writes `GICC_EOIR` and never
-acks.
+The project's `program_frame_go` (`crates/platform-rk29/src/ebc.rs`) —
+`IRQ_STATUS` ← the ending's control word, `DSP_CTRL` ← the shadowed word,
+`TOP_CTRL` ← the top control word with bit 0 clear, `LINE_COUNT` ← `0xFFFF`,
+`TOP_CTRL` ← the top control word with bit 0 set — is therefore a **start
+sequence**, not a poll loop. The poll loop is `MmioBackend::wait_irq`
+(`crates/platform-rk29/src/backend.rs`), a spin on `REG 0x3C` that never reads
+`GICC_IAR`, never writes `GICC_EOIR` and never acks.
 
 **Two corrections the factory forces on the project.** (i) The frame-done bit
-is **0x02**, not `0x10`: `regs.rs:170` names `IRQ_FRAME_DONE = 0x010`, but
+is **0x02**, not `0x10`: `regs.rs` names `IRQ_FRAME_DONE = 0x010`, but
 `0x10` is one of the *acked* bits — the repo had seen the `0x02` bit without
 naming it (`research/eink/EBC-FACTORY-DRIVER.md` item `C-4`), so the
-simulator's fabricated completion (`backend.rs:110-113`) arms the wrong bit.
-(ii) `ack_bit` (`ebc.rs:691-694`) models the shadow as "read the register", but
-the factory keeps the shadow in `drvdata+0x118` and writes *that*; the register
-read is only the bit-1 test.
+simulator's fabricated completion (`backend.rs`) arms the wrong bit.
+(ii) `ack_bit` modelled the shadow as "read the register", but the factory
+keeps the shadow in `drvdata+0x118` and writes *that*; the register read is
+only the bit-1 test.
+
+**Both corrections are made (2026-11-10).** `regs::IRQ_FRAME_DONE` is
+`0x002`, and the acknowledge now writes the **driver's own shadow** — the
+word the frame's ending wrote to `REG 0x3C` — not a fresh register read
+(`EbcDriver::acknowledge_frame`, `crates/platform-rk29/src/ebc.rs`; the
+factory's bytes are in §2 and `E-270`).
 
 **Frame duration: UNKNOWN.** The factory's only deadline is a backstop timer
 whose expiry prints `frame timeout.` and force-completes through the same
@@ -158,11 +182,19 @@ are typed-in placeholders, not measurements
    is fatal — **known, not implemented**.
 6. An EBC handler: read `REG 0x3C`, test **bit 1**, ack `0x40/0x80/0x100/0x10`
    from a driver-held shadow, write `REG 0x50 = 0xFFFF`, set a completion
-   flag, wake the waiting thread — **known, not implemented**.
+   flag, wake the waiting thread — **partly implemented** (2026-11-10,
+   `E-270`): the **acknowledge** and the completion write are the factory's
+   own bytes and are now written by the driver
+   (`EbcDriver::acknowledge_frame` in `crates/platform-rk29/src/ebc.rs`, the
+   five writes to `REG 0x3C` on the driver's own shadow, then
+   `REG 0x50 = 0xFFFF`). **Still not implemented:** the real GIC-driven
+   handler — the project still *polls* `REG 0x3C` in
+   `MmioBackend::wait_irq` instead of taking the interrupt, and there is no
+   completion flag and no thread wake-up.
 7. Replace the `wait_irq` spin with "block until the handler set the flag" —
-   **known, not implemented** (`backend.rs:217`).
-8. Rename `IRQ_FRAME_DONE` from `0x010` to `0x002` — **known, not
-   implemented** (§4).
+   **known, not implemented** (`backend.rs`).
+8. Rename `IRQ_FRAME_DONE` from `0x010` to `0x002` — **implemented**
+   (2026-11-10): `regs::IRQ_FRAME_DONE = 0x002` (§4).
 9. EBC clock gating (`aclk_lcdc`, `hclk_lcdc`, `hclk_ebook`, `dclk_ebook`) —
    **known, not implemented**; no CRU driver exists.
 10. A per-frame deadline — **unknown**; the factory has none.

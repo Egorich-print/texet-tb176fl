@@ -96,13 +96,17 @@ for m in "${EXPECTED[@]}"; do
 done
 
 # The display milestone must have driven the real panel driver, and the
-# register sequence must be the factory's, register by register: the scan
+# register sequence must be the expected one, register by register: the scan
 # block 0x0C..0x1C, the line count, the scan control, the window/DSP block,
 # the line count; then the DSP control, the line count, the image address
-# pair, the line count, the address with the start flag, and the control
-# words that end the frame. The factory does **not** clear the border
-# registers — its ebc_border_set is never called.
-EXPECTED_SEQ="0c,10,14,18,1c,50,04,20,2c,30,34,38,50,08,50,24,28,50,24,28,3c,08,00,50,00,3c,00,50"
+# pair, the line count, the address with the start flag, the frame's closing
+# ending — the factory's own five writes: the control word, the DSP word,
+# the top control word with bit 0 clear, the line count and the top control
+# word again with bit 0 set (E-269, research/eink/EBC-FRAME-ENDING.md) —
+# then the factory's acknowledge, five more writes to REG 0x3C (E-270,
+# research/eink/wave3/EBC-IRQ.md), and the completion write. The factory does
+# **not** clear the border registers — its ebc_border_set is never called.
+EXPECTED_SEQ="0c,10,14,18,1c,50,04,20,2c,30,34,38,50,08,50,24,28,50,24,28,3c,08,00,50,00,3c,3c,3c,3c,3c,50"
 SEQ="$(grep -o 'panel: [0-9]* writes seq=[a-zA-Z]* offs=[0-9a-f,]*' "$LOG" | head -1 || true)"
 if [ -z "$SEQ" ]; then
     echo "FAIL: the panel milestone did not report a register sequence" >&2

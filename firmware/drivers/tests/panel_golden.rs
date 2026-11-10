@@ -11,7 +11,7 @@
 //!
 //! | golden | what it pins |
 //! |---|---|
-//! | `panel-sequence` | the **factory's** register sequence for one full refresh — the order and the values |
+//! | `panel-sequence` | the **driver's** register sequence for one full refresh — the order and the values; its **closing ending** is the factory's own, byte for byte (`E-269`) |
 //! | `panel-frame` | the packed 4 bpp frame the EBC reads, and the 2-bit drive codes its DSP derives from it |
 //!
 //! Both live in the repository's `tests/golden/` directory, next to the
@@ -157,14 +157,26 @@ fn full_plan(dims: Dimensions) -> texet_eink_core::RefreshPlan {
         .expect("the compositor plans a full refresh")
 }
 
-/// The factory's register sequence, as the golden writes it.
+/// The driver's register sequence, as the golden writes it.
 fn sequence_text(writes: &[(u16, u32)]) -> String {
     let mut text = String::new();
-    text.push_str("# The factory's EBC register sequence for one full refresh (TB-176FL).\n");
+    text.push_str("# The DRIVER's register sequence for one full refresh (TB-176FL).\n");
     text.push_str("# One line per write, in the order the driver makes it:\n");
     text.push_str("#   <offset> <register> <value>\n");
-    text.push_str("# The order is the factory's (research/eink/EBC-REFRESH-SEQUENCE.md);\n");
-    text.push_str("# the values are this board's own EBC block.\n");
+    text.push_str("# This is *our* driver's write sequence, NOT a capture of the factory's:\n");
+    text.push_str("# the preparation writes (the scan block, the 0x04 scan-control write,\n");
+    text.push_str("# the window block, the image address pair) are ours - they are\n");
+    text.push_str("# described in crates/platform-rk29/src/ebc.rs and\n");
+    text.push_str("# research/eink/EBC-REFRESH-SEQUENCE.md.\n");
+    text.push_str("# The CLOSING ENDING (the last eleven writes: the ending, the\n");
+    text.push_str("# acknowledge and the completion) IS the factory's, byte for byte,\n");
+    text.push_str("# verified against the factory kernel's own disassembly: the\n");
+    text.push_str("# whole-page ending at factory file 0x19AAE4..0x19AB74, the count\n");
+    text.push_str("# ending at 0x19ABB4..0x19AC64\n");
+    text.push_str("# (research/eink/EBC-FRAME-ENDING.md, E-269), the interrupt\n");
+    text.push_str("# acknowledge at 0x19B918..0x19B9FC\n");
+    text.push_str("# (research/eink/wave3/EBC-IRQ.md, E-270).\n");
+    text.push_str("# The values are this board's own EBC block.\n");
     for (offset, value) in writes {
         text.push_str(&format!(
             "0x{offset:02X} {name} 0x{value:08X}\n",
@@ -226,12 +238,16 @@ fn frame_text(
     text
 }
 
-/// The factory's register sequence is pinned.
+/// The driver's register sequence is pinned.
 ///
-/// The offsets and their order are the factory's own — they come from the
-/// factory kernel, not from this project — so a golden is the right way to
-/// keep them: a refactor that reorders the writes, drops the border clear
+/// The **offsets** and their order are this driver's own — they come from
+/// this project, not from the factory kernel, so a golden is the right way
+/// to keep them: a refactor that reorders the writes, drops the border clear
 /// the factory never does, or programs a different geometry must fail here.
+///
+/// The **ending** and the **acknowledge** — the last eleven writes — are the
+/// factory's own, byte for byte (`E-269`, `E-270`), and the values are this
+/// board's own EBC block.
 #[test]
 fn the_factory_register_sequence_is_pinned() {
     let dims = Dimensions::new(PANEL_WIDTH, PANEL_HEIGHT);
@@ -247,8 +263,10 @@ fn the_factory_register_sequence_is_pinned() {
     panel.drive(&plan).expect("the refresh drives");
 
     let writes = panel.hal().writes();
-    // The factory writes 28 registers for one full refresh.
-    assert_eq!(writes.len(), 28, "the factory's sequence has 28 writes");
+    // The driver writes 31 registers for one full refresh: 13 preparing the
+    // panel, 7 pointing the EBC at the frame, 5 for the factory's ending,
+    // 5 for the factory's acknowledge and 1 to complete it.
+    assert_eq!(writes.len(), 31, "the driver's sequence has 31 writes");
     // The border registers are never cleared by the factory.
     assert!(
         !writes.iter().any(|(offset, _)| *offset == regs::BORDER),

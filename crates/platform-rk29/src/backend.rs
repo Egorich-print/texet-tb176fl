@@ -464,19 +464,20 @@ mod tests {
     #[test]
     fn driver_ack_issues_a_single_register_write() {
         let mut sim = SimulatorBackend::new();
-        sim.write_reg(crate::regs::IRQ_STATUS, 0x1D0).unwrap();
         let driver = EbcDriver::tb176fl();
-        driver.ack_bit(&mut sim, regs::IRQ_BIT_40).unwrap();
-        // One ack write on top of the setup write, carrying the toggled
-        // bit — the factory single-shadow-write pattern (no intermediate
-        // half-state reaches the hardware).
+        // The factory writes its **own** shadow — the word the frame's
+        // ending wrote to `REG 0x3C` — and never the register's own value.
+        driver.ack_bit(&mut sim, 0x1428, regs::IRQ_BIT_40).unwrap();
+        // One ack write, carrying the shadow with the bit set — the factory's
+        // single-shadow-write pattern (no intermediate half-state reaches the
+        // hardware).
         let writes: Vec<_> = sim.writes().collect();
-        assert_eq!(writes.len(), 2);
+        assert_eq!(writes.len(), 1);
         assert_eq!(
-            writes[1],
+            writes[0],
             RegWrite {
                 offset: crate::regs::IRQ_STATUS,
-                value: 0x1D0 | regs::IRQ_BIT_40,
+                value: 0x1428 | regs::IRQ_BIT_40,
             }
         );
     }

@@ -136,11 +136,11 @@ fn a_frame_becomes_register_writes_and_drive_codes() {
     assert_eq!(out[0] & 0x03, 0x01);
 
     // --- and the register sequence -------------------------------------------
-    // The sequence is the factory's, register by register: the scan block
+    // The sequence is the expected one, register by register: the scan block
     // `0x0C`..`0x1C`, the line count, the scan control, the window block
     // `0x20`..`0x38`, the line count; then the frame: the DSP word, the line
     // count, the image address pair, the line count, the address with the
-    // start flag, and the control words that end it.
+    // start flag, and the factory's ending (five writes — `E-269`).
     panel.drive(&plan).expect("the refresh drives");
     let offsets: Vec<u16> = panel.hal().writes.iter().map(|(o, _)| *o).collect();
     assert_eq!(
@@ -170,19 +170,24 @@ fn a_frame_becomes_register_writes_and_drive_codes() {
             regs::LINE_COUNT,
             regs::IMAGE_ADDR,
             regs::IMAGE_ADDR_2,
-            // and the control words: 0x3C, the shadowed DSP word, the top
-            // control register, the line count, and the closing pair
+            // and the factory's ending: the control word, the shadowed DSP
+            // word, the top control register with bit 0 clear, the line
+            // count, and the top control register again with bit 0 set
             regs::IRQ_STATUS,
             regs::DSP_CTRL,
             regs::TOP_CTRL,
             regs::LINE_COUNT,
             regs::TOP_CTRL,
+            // and the factory's acknowledge: five writes to REG 0x3C
             regs::IRQ_STATUS,
-            regs::TOP_CTRL,
+            regs::IRQ_STATUS,
+            regs::IRQ_STATUS,
+            regs::IRQ_STATUS,
+            regs::IRQ_STATUS,
             // the completion write
             regs::LINE_COUNT,
         ],
-        "the register sequence must be the factory's"
+        "the register sequence must be the expected one"
     );
     assert!(
         !offsets.contains(&regs::BORDER),

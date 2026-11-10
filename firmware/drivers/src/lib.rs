@@ -130,11 +130,12 @@ pub struct Rk29Panel<H, W> {
     scan: PanelScan,
     /// How the frame path ends — the factory's two endings.
     ///
-    /// The default is the factory's **mode-group** form (`REG 0x3C = 0x8028`,
-    /// `REG 0x00 = 0xFD`), which is what the observed full-page sequence
-    /// records (`tests/golden/panel-sequence.txt`). A caller that knows the
-    /// runtime count states the other form with
-    /// [`Self::set_frame_tail`].
+    /// The default is the factory's **whole-page** form (`REG 0x3C = 0x8028`,
+    /// `REG 0x00 = 0xFD`). The **ending** of this driver's sequence is the
+    /// factory's own bytes (`E-269`,
+    /// `research/eink/EBC-FRAME-ENDING.md`); the golden
+    /// `tests/golden/panel-sequence.txt` pins it. A caller that knows the
+    /// runtime count states the other form with [`Self::set_frame_tail`].
     frame_tail: FrameTail,
 }
 
@@ -185,21 +186,24 @@ impl<H, W> Rk29Panel<H, W> {
         }
     }
 
-    /// The frame's ending: the factory's mode-group form unless the caller
+    /// The frame's ending: the factory's whole-page form unless the caller
     /// knows the runtime count.
     ///
     /// The factory ends a frame in one of **two** ways, and which one it
     /// takes depends on the runtime chunk count it has staged
     /// (`research/unknown-aspects-wave2/EBC-DSP-0x1000.md` §4–§5; the
     /// encodings themselves live in
-    /// [`texet_platform_rk29::ebc::FrameTail`]):
+    /// [`texet_platform_rk29::ebc::FrameTail`], and the factory's own bytes
+    /// are in `research/eink/EBC-FRAME-ENDING.md`, `E-269`):
     ///
-    /// * the **mode-group** path — `REG 0x3C = 0x8028`, `REG 0x00 = 0xFD` —
-    ///   taken when the count is **greater than 64**, i.e. a whole 4 KiB page
-    ///   of the phase table was staged (`VERIFIED`);
-    /// * the **count** path — `REG 0x3C = (count << 9) | 0x28`,
-    ///   `REG 0x00 = ((count - 1) << 2) | 1` — taken when the count is **64
-    ///   or less**, i.e. a short tail was staged (`VERIFIED`).
+    /// * the **whole-page** ending — `REG 0x3C = 0x8028`, `REG 0x00 = 0xFC`
+    ///   then `0xFD` — taken when the **remaining** count is **greater than
+    ///   64**, i.e. a whole 4 KiB page of the phase table was staged
+    ///   (`VERIFIED`);
+    /// * the **count** ending — `REG 0x3C = (count << 9) | 0x28`,
+    ///   `REG 0x00 = ((count - 1) << 2) & 0xFF` then that word with bit 0
+    ///   set — taken when the count is **64 or less**, i.e. a short tail was
+    ///   staged (`VERIFIED`).
     ///
     /// The count is measured in **64-byte chunks** — one phase block each:
     /// the factory's copy loops move `count << 6` bytes, or `count << 4`
@@ -210,15 +214,14 @@ impl<H, W> Rk29Panel<H, W> {
     ///
     /// For the mode this firmware drives — `Full` (`EPD_FULL_GC16`, mode 2) —
     /// that count is **10** phases, both at the driver's default 20 °C and at
-    /// the golden's 22 °C, so that frame takes the **count** path:
+    /// the golden's 22 °C, so that frame takes the **count** ending:
     /// [`FrameTail::Count(10)`].
     ///
-    /// `FrameTail::Count(64)` is the mode-group form byte for byte
-    /// (`(64 << 9) | 0x28 == 0x8028` and `((64 - 1) << 2) | 1 == 0xFD`), so
-    /// one expression covers both paths.
+    /// `FrameTail::Count(64)` is the whole-page form byte for byte
+    /// (`(64 << 9) | 0x28 == 0x8028` and `((64 - 1) << 2) & 0xFF == 0xFC`), so
+    /// one expression covers both endings.
     ///
-    /// The default is [`FrameTail::ModeGroup`] — the factory's observed
-    /// full-page sequence (`tests/golden/panel-sequence.txt`).
+    /// The default is [`FrameTail::ModeGroup`] — the whole-page form.
     pub fn frame_tail(&self) -> FrameTail {
         self.frame_tail
     }
@@ -227,10 +230,8 @@ impl<H, W> Rk29Panel<H, W> {
     ///
     /// The caller states the ending the factory would use for the frame it is
     /// about to drive; [`Self::frame_tail`] describes the two paths and what
-    /// the count means. The default is the factory's mode-group form, and it
-    /// is what the pinned full-page sequence
-    /// (`tests/golden/panel-sequence.txt`) records — a caller that changes
-    /// it changes what the panel is told.
+    /// the count means. The default is the factory's whole-page form; a
+    /// caller that changes it changes what the panel is told.
     pub fn set_frame_tail(&mut self, tail: FrameTail) {
         self.frame_tail = tail;
     }
@@ -259,11 +260,18 @@ impl<H: EbcHal<Error: core::fmt::Debug>, W: WaveformSource> Rk29Panel<H, W> {
         // frame). This driver does the same, minus the waveform application
         // itself - the EBC's DSP does that.
         //
-        // The order is the factory's, register by register: the scan block
-        // `0x0C`..`0x1C`, the line count, the scan control, the window
-        // block `0x20`..`0x38`, the line count again - and then the frame:
-        // the DSP word, the line count, the image address pair, the line
-        // count, the address with the start flag, and the control words.
+        // The order of the writes is this project's own (the factory writes
+        // the scan/window block at probe time and `REG 0x04` at power-up,
+        // not per frame); the *registers* and their values are the factory's
+        // (`research/eink/EBC-REFRESH-SEQUENCE.md`). The frame's closing
+        // ending is the factory's byte for byte (`E-269`,
+        // `research/eink/EBC-FRAME-ENDING.md`).
+        //
+        // The order is: the scan block `0x0C`..`0x1C`, the line count, the
+        // scan control, the window block `0x20`..`0x38`, the line count
+        // again - and then the frame: the DSP word, the line count, the
+        // image address pair, the line count, the address with the start
+        // flag, and the ending's control words.
         //
         // The factory does **not** clear the border registers: its
         // `ebc_border_set` is never called, so this driver does not either.
@@ -301,14 +309,19 @@ impl<H: EbcHal<Error: core::fmt::Debug>, W: WaveformSource> Rk29Panel<H, W> {
         self.driver
             .program_frame_start(&mut self.hal, self.image_address)
             .map_err(|e| BackendError::Transport(format!("{e:?}")))?;
-        // The frame path's tail. The factory has **two** endings, chosen by
-        // the runtime chunk count (see `Self::frame_tail`): the mode-group
-        // form — `0x3C = 0x8028`, `0x00 = 0xFD` — on its **full-page**
-        // branch (a whole 4 KiB page was staged), and the count form on the
-        // *tail* branch, which copies a short frame (E-239,
-        // `research/eink/wave3/EBC-REGISTER-VALUES.md` §2). The default is
-        // the mode-group form; a caller that knows the runtime count states
-        // it with `set_frame_tail`.
+        // The frame path's ending — the factory's, five writes, byte for
+        // byte (`E-269`, `research/eink/EBC-FRAME-ENDING.md`): the control
+        // word `REG 0x3C`, the DSP word `REG 0x08`, the top control word
+        // `REG 0x00` with bit 0 **clear**, the line count `REG 0x50`, and
+        // the top control word again with bit 0 **set**. Which of the
+        // factory's two endings it is depends on the runtime chunk count
+        // (see `Self::frame_tail`): the whole-page form — `0x3C = 0x8028`,
+        // `0x00 = 0xFC` then `0xFD` — on its **full-page** branch (a whole
+        // 4 KiB page was staged), and the count form — `0x3C = (count << 9) |
+        // 0x28`, `0x00 = ((count - 1) << 2) & 0xFF` then that word with bit
+        // 0 set — on the *tail* branch, which copies a short frame. The
+        // default is the whole-page form; a caller that knows the runtime
+        // count states it with `set_frame_tail`.
         self.driver
             .program_frame_go(&mut self.hal, dsp_word, self.frame_tail)
             .map_err(|e| BackendError::Transport(format!("{e:?}")))?;
@@ -316,6 +329,16 @@ impl<H: EbcHal<Error: core::fmt::Debug>, W: WaveformSource> Rk29Panel<H, W> {
         let status = self
             .hal
             .wait_irq()
+            .map_err(|e| BackendError::Transport(format!("{e:?}")))?;
+        // The factory's **acknowledge** — five writes to `REG 0x3C`, then the
+        // completion write. The factory's interrupt handler (`rk29_ebc_irq`,
+        // file `0x19B918`…`0x19B9FC`) keeps the interrupt shadow in its own
+        // structure and writes *that* — never the register's own value; the
+        // register is read only to test the frame-done bit. The shadow is
+        // the word the ending above wrote to `REG 0x3C`, so the five words
+        // follow from it (`E-270`, `research/eink/wave3/EBC-IRQ.md`).
+        self.driver
+            .acknowledge_frame(&mut self.hal, self.frame_tail.irq_control())
             .map_err(|e| BackendError::Transport(format!("{e:?}")))?;
         self.driver
             .write_completion(&mut self.hal)
@@ -562,14 +585,21 @@ mod tests {
                 regs::LINE_COUNT,   // 0x50
                 regs::IMAGE_ADDR,   // 0x24 with the start flag
                 regs::IMAGE_ADDR_2, // 0x28
-                // and the control words that end the frame
+                // and the factory's ending: the control word, the DSP word,
+                // the top control word (bit 0 clear), the line count, and
+                // the top control word again (bit 0 set)
                 regs::IRQ_STATUS, // 0x3C
                 regs::DSP_CTRL,   // 0x08 the shadowed word
-                regs::TOP_CTRL,   // 0x00 the go
+                regs::TOP_CTRL,   // 0x00 the go, bit 0 clear
                 regs::LINE_COUNT, // 0x50
-                regs::TOP_CTRL,   // 0x00
+                regs::TOP_CTRL,   // 0x00 the go, bit 0 set
+                // and the factory's acknowledge: five writes to REG 0x3C,
+                // each carrying the accumulated shadow
                 regs::IRQ_STATUS, // 0x3C
-                regs::TOP_CTRL,   // 0x00
+                regs::IRQ_STATUS, // 0x3C
+                regs::IRQ_STATUS, // 0x3C
+                regs::IRQ_STATUS, // 0x3C
+                regs::IRQ_STATUS, // 0x3C
                 regs::LINE_COUNT, // 0x50 completion
             ]
         );

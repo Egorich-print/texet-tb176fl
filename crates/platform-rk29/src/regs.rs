@@ -230,8 +230,12 @@ pub const BORDER: u16 = 0x40;
 pub const IRQ_CTRL_BASE: u32 = 0x0000_0028;
 
 /// The `0x8028` whole-word value the factory writes to [`IRQ_STATUS`] on the
-/// mode-group path (modes 0, 9, 11, 12). Evidence: factory disassembly
-/// (file `0x19AAF4`).
+/// **whole-page** ending. It is also the word a **count of 64** gives
+/// (`(64 << 9) | 0x28`), so one expression covers both factory endings —
+/// the split is by the runtime chunk count, **not** by mode id (an earlier
+/// revision of this map attributed it to "modes 0, 9, 11, 12", which the
+/// disassembly does not support). Evidence: factory disassembly (file
+/// `0x19AAF4`).
 pub const IRQ_CTRL_GROUP: u32 = 0x0000_8028;
 
 /// Register offset `0x50` — window line count. The driver writes `0xFFFF`
