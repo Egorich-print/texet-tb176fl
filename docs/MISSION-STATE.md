@@ -2452,3 +2452,65 @@ slot's rule — decodes without a single failure.
   instruction by instruction, and the digest reproduced twice); what the
   bytes *mean* to the DSP is still `UNKNOWN`, and whether the glass now
   moves is `BLOCKED_HARDWARE`.
+
+## 30. The sixth image: the panel, driven for real (2026-11-10, 09:00–10:00)
+
+The fifth image is a **probe**: it measures the VCOM rail and never touches
+the glass. The sixth image is the one that **drives the panel**, and it
+carries the three fixes the panel drive needs — the frame's ending
+(`E-269`), its acknowledge (`E-270`) and the **phase table** (`E-273`).
+
+### 30.1 The branch
+
+`feature/sixth-image` — the merge of `feature/panel-image-vcom` (the VCOM
+build-time input, `E-272`) and `feature/phase-table-decode` (the slot model,
+`E-273`). `main` stays where it is: it must keep reproducing the approved
+fifth image (`b632d4a8…837c3`) byte for byte until that write happens.
+
+### 30.2 The voltage is a build-time input
+
+The millivolts reach the kernel **while it is compiled** (`option_env!`), so
+the measurement the owner takes is a constant in the image — nothing to
+configure on the device, nothing to forget. A voltage **without** its
+measurement is refused: a number nobody can trace is not a measurement. A
+panel-driving image (`panel-hw` **without** `vcom-probe`) **cannot be built
+at all** without a measured voltage — the kernel refuses the build, and
+`scripts/build-board-image.sh` refuses it before it starts.
+
+**The fifth image's bytes did not move** when the mechanism landed: the
+probe variant still hashed to `b632d4a8…837c3`, byte for byte. The
+machinery is compile-time only, and the console line stayed **inline** in
+`vcom_probe` — as a helper function it changed `.text` by 20 bytes even
+though the branch folds away, so that variant was measured and discarded.
+
+### 30.3 The procedure
+
+1. **Measure.** The fifth image holds the rail up for about 30 s. One probe
+   on **VCOM**, the other on **GND**. The probe's console line says which
+   voltage it *programmed*; the meter says what the rail *carries*.
+2. **Build.**
+   `TEXET_VCOM_MV=<mV> TEXET_VCOM_MEASURED=<date> BOARD_VARIANT=panel OUT_DIR=… scripts/build-board-image.sh`
+3. **Back up, preflight, write, verify** — as the fifth write, with the
+   sector count taken from the **new** image's size, not from 704.
+
+### 30.4 Where this stands
+
+* The sixth image **cannot be built yet**: the voltage has not been
+  measured, and the build fails closed until it is. That is the design, not
+  an obstacle — an unconfirmed bias on the glass is what this project's own
+  P1 forbids.
+* **The sixth image's bytes are new** — it carries the panel path and the
+  phase table, so it differs from the archived fifth image and from
+  anything built before. The fifth write uses the **archived** file; the
+  sixth is built. For the record: this branch's **probe** variant (the
+  fifth image's content, rebuilt at the canonical path) hashes to
+  `43d60508…af98` — **not** to the archived `b632d4a8…837c3`, because the
+  phase-table fix changed `crates/platform-rk29/src/waveform.rs`, and that
+  file is in the probe image too (`E-271`). That is exactly why the fifth
+  write uses the archive and not a rebuild.
+* **The glass has still never moved.** Everything the driver does is now the
+  factory's own bytes (`VERIFIED` instruction by instruction: the ending,
+  the acknowledge, the table), and the one thing that is still
+  `BLOCKED_HARDWARE` is whether that is enough. If the sixth write leaves
+  the glass still, the next place to look is what the factory does between
+  the table and the frame — not the table.

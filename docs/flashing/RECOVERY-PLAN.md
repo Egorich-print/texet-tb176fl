@@ -666,6 +666,91 @@ by the tools, rather than by the board.
 If `TB176FL-HANDOVER` is missing again, the image is still wrong — and the
 gate's check is where to look first.
 
+## The sixth image: the panel, driven for real (2026-11-10)
+
+The fifth image is a **probe**: it brings the VCOM rail up, programs the
+voltage, reads the chip back and holds the rail for about 30 seconds — and
+the glass is **not** touched. It exists to answer one question the source
+cannot: **what voltage does the rail actually carry?**
+
+The sixth image is the one that **drives the panel**. It carries the three
+fixes the panel drive needs and that the probe cannot exercise:
+
+* the EBC's frame **ending** (`E-269`) — five writes, one formula;
+* the EBC's **acknowledge** (`E-270`) — five writes on the driver's own
+  shadow;
+* the **phase table** (`E-273`) — the board's real table instead of 640
+  zeros.
+
+It cannot be built until the voltage has been **measured**: a
+panel-driving image may not carry an unconfirmed bias (`E-272`,
+`research/eink/VCOM-MEASURED-VOLTAGE.md`). The build fails closed — in the
+kernel and in the script.
+
+### What it adds to the fifth
+
+| | fifth image | sixth image |
+|---|---|---|
+| the features | `…,panel-hw,vcom-probe` | `…,panel-hw` — **no** probe |
+| the glass | **not** excited | driven for real |
+| the VCOM voltage | the project's unconfirmed default (4700 mV) | **the measured one**, a constant in the image |
+| the phase table | not staged — the probe replaces the panel drive | the board's own table, decoded by the factory's rule |
+| the frame path | not in the image at all | in the image — the factory's ending and acknowledge |
+
+### The procedure
+
+**1. Measure.** The fifth image holds the rail up for about 30 s. Put the
+meter on the rail in that window: one probe on **VCOM**, the other on
+**GND**. Write down what the meter reads — in millivolts — and the date.
+
+The probe's own console line says which voltage it *programmed*; the meter
+says what the rail *carries*. If they differ, the rail does not carry the
+programmed voltage — that is a finding, not a nuisance.
+
+**2. Build.** The voltage is a **build-time** input, and the image comes
+from the branch **`feature/sixth-image`** — the merge of the VCOM build-time
+input (`E-272`) and the factory's phase table (`E-273`):
+
+```sh
+TEXET_VCOM_MV=<millivolts> TEXET_VCOM_MEASURED=<date> \
+    BOARD_VARIANT=panel OUT_DIR=~/somewhere scripts/build-board-image.sh
+```
+
+The build **refuses** to produce a panel-driving image without a measured
+voltage — the kernel says *"a panel-driving image needs a measured VCOM
+voltage"*, and the script refuses before it starts.
+
+⚠ **The fifth image's bytes do not move; the sixth image's are new.** The
+fifth is the archived file (`b632d4a8…`); the sixth carries the panel path
+and the phase table, so it is a different image — and a different size. The
+sector count for its backup comes from the new image, **not** from 704.
+
+**3. Back up, preflight, write, verify.** The same four steps as the fifth
+write (above), with the range taken from the new image's size.
+
+### What the boot log must say
+
+| line | expected | why |
+|---|---|---|
+| `panel: hw=mmio mode=2 chunks=10 bytes=640 frame=done waveform=container` | **present** | the panel was driven for real, in mode 2, with 10 phases of 64 bytes — the board's own table |
+| the `panel-hw` register lines | **present** | the probe is not in this image, so the drive happened |
+| `vcom-probe: …` | **absent** | the probe is not in this image |
+| `TB176FL-HANDOVER r0=… r1=… r2=0x60000800` | **present** | our kernel reached its own console |
+| `TB176FL_BOOT_OK` | **present** | the twelve milestones still complete |
+
+**What the log cannot show:** the console reports the phase table's **size**
+(`bytes=640`), not its content — 640 zero bytes and 640 real bytes look the
+same from the outside. That the table is the board's real one is pinned by
+the code (`crates/platform-rk29/src/waveform_vectors.rs`, `E-273`), not by
+the log.
+
+**What the sixth write is for:** the glass. Everything so far says the
+driver *should* move it — the ending, the acknowledge and the phase table
+are the factory's own bytes (`VERIFIED` instruction by instruction) — but
+whether they do is still `BLOCKED_HARDWARE`. If the glass does not move
+after this write, the next place to look is what the factory does between
+the table and the frame, not the table itself.
+
 ## See also
 
 * [`FLASHING-ROUTES.md`](FLASHING-ROUTES.md) — the four ways to flash this
