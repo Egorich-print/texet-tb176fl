@@ -39,13 +39,16 @@
 //! * `partial` → 0.10 — a differential update leaves a tenth of the old
 //!   tone (a **project choice**: the order is what the model is for, the
 //!   absolute value is not measured);
-//! * `fast_mono` → 0.55 — the legacy fast-mono point;
+//! * `fast_mono` → 0.02 — the fast monochrome pass drives a **complete**
+//!   binary flip (nine of its ten phases push one way, `E-282`), so the
+//!   residue is the floor; what the pass leaves is the pixels it does not
+//!   move;
 //! * the phase count scales the residue by `reference / phases`, where the
 //!   reference is that family's own count at 22 °C — a colder panel runs
 //!   more phases and cleans better, and no family's count is ever compared
 //!   with another's.
 //!
-//! # What the board's own waveforms say (`E-280`)
+//! # What the board's own waveforms say (`E-280`, `E-281`, `E-282`)
 //!
 //! The residue constants above are a **calibration**; the *structure* is not.
 //! Measured on this board's own waveform container, the three modes' tables
@@ -71,6 +74,33 @@
 //! that table a black pixel gets **no drive code at all** under the driver's
 //! own lane array, so a refresh on it cannot darken anything
 //! (`crates/platform-rk29/src/waveform.rs`).
+//!
+//! # Which pixels a refresh moves (`E-282`)
+//!
+//! The third step came from the table itself. A waveform drives a pixel by
+//! pushing the glass up in some phases and down in others, and where the
+//! two **cancel out** the pixel does not move — it keeps its tone, ghost
+//! included. The board's own tables say where that happens, and the answer
+//! is the differential behaviour of this panel in one table:
+//!
+//! * the **`0xD1` GC16 row** leaves a pixel alone **when it is already at
+//!   its target** (the imbalance on the diagonal is zero) and moves it
+//!   otherwise — so a partial refresh leaves the ghost of an unchanged
+//!   pixel behind, exactly as the device does;
+//! * the **two-level row** moves exactly two pairs — black out of white and
+//!   white out of black — so the fast monochrome pass **flips only what
+//!   changed** and cannot show grey at all;
+//! * the **full refresh** is the one that has to clean, so it drives every
+//!   pixel **as if it were at the far end of the scale**
+//!   ([`texet_platform_rk29::waveform::strongest_lane`]) — the strongest
+//!   drive the table has for that target, and the only one that moves every
+//!   pixel.
+//!
+//! To do that the simulator keeps the **source buffer** — the page's
+//! previous tones, which is what the driver carries per pixel (the lane
+//! array, `E-281`), because the device cannot read the glass back. A caller
+//! that seeds the panel without driving a refresh should say so with
+//! [`SimulatedPanel::seed`].
 //!
 //! # What the model does **not** do
 //!
@@ -115,6 +145,8 @@ use alloc::vec::Vec;
 use texet_common::{Dimensions, Gray, Point, Rect};
 use texet_eink_compositor::{BackendError, PanelBackend};
 use texet_eink_core::{Frame, PixelFormat, RefreshMode, RefreshPlan};
+use texet_platform_rk29::mode::ModeKind;
+use texet_platform_rk29::waveform::{strongest_lane, waveform_moves};
 
 /// The temperature the model measures its residue against.
 ///
@@ -136,8 +168,19 @@ pub const NOMINAL_TEMPERATURE_C: i32 = 22;
 /// (`√(0.02 × 0.55) = 0.105`): the order (full < partial < fast) is what
 /// the model is for, and the absolute values are **not** measurements.
 ///
+/// ⚠ **The fast monochrome anchor has changed, because its premise was
+/// measured and found false (`E-282`).** The `0.55` came from the old
+/// structural law `residue = floor + span / phases`, anchored so that a
+/// **single-phase** drive would leave it. This board's fast monochrome pass
+/// (`EPD_A2`) is not a single-phase drive: it runs **ten** phases, nine of
+/// them pushing one way — the whole waveform is the flip. A flip that
+/// complete lands on the level the waveform asks for, so the residue is the
+/// floor (`0.02`), and what the pass leaves behind is **the pixels it does
+/// not move** — the panel's history, ghost included, which is exactly why a
+/// full refresh exists.
+///
 /// The order has a **structural** basis in the board's own waveforms
-/// (`E-280`), which is what makes it more than a preference:
+/// (`E-280`, `E-282`), which is what makes it more than a preference:
 ///
 /// * the full and the partial refresh read the **same** sixteen-level GC16
 ///   waveform, so what separates them is **how much of the panel was
@@ -201,7 +244,11 @@ impl Default for GhostingModel {
         GhostingModel {
             full: 0.02,
             partial: 0.10,
-            fast_mono: 0.55,
+            // The fast monochrome pass drives a **complete** binary flip
+            // (nine phases of one polarity out of ten, `E-282`), so its
+            // residue is the floor — the legacy `0.55` rested on a
+            // single-phase drive this board does not have.
+            fast_mono: 0.02,
         }
     }
 }
@@ -278,6 +325,31 @@ pub fn levels_driven(mode: RefreshMode) -> u8 {
     }
 }
 
+/// The vendor mode id a compositor mode drives on **this** device.
+///
+/// The pick lives in one place — [`ModeKind::representative`] — so that the
+/// firmware's mode map and this model cannot drift apart: the full refresh
+/// reads `EPD_FULL_GL16` (mode 3), the partial `EPD_PART_GC16` (mode 7) and
+/// the fast monochrome pass `EPD_A2` (mode 12).
+pub fn vendor_mode_id(mode: RefreshMode) -> Option<u8> {
+    let kind = match mode {
+        RefreshMode::Full => ModeKind::Full,
+        RefreshMode::Partial => ModeKind::Partial,
+        RefreshMode::FastMono => ModeKind::FastMono,
+    };
+    kind.representative().map(|id| id.get())
+}
+
+/// The **mono** rendering of a tone — the two levels the `EPD_A2` waveform
+/// drives and nothing between.
+///
+/// The two-level table has no codes for the grey targets at all (`E-280`),
+/// so a grey page cannot be driven as grey: the compositor renders it mono
+/// and the panel gets black or white.
+fn mono(tone: Gray) -> Gray {
+    if tone.0 < 8 { Gray::BLACK } else { Gray::WHITE }
+}
+
 /// One recorded refresh event.
 #[derive(Debug, Clone, PartialEq)]
 pub struct RefreshRecord {
@@ -285,6 +357,12 @@ pub struct RefreshRecord {
     pub region: Rect,
     pub changed_pixels: u64,
     pub driven_pixels: u64,
+    /// The pixels the panel's own table actually **moved**.
+    ///
+    /// The plan's `driven_pixels` is the *region* the driver addressed; this
+    /// is what the waveform moved — the board's tables decide, and where
+    /// their drive balances out the pixel stays where it is (`E-282`).
+    pub moved_pixels: u64,
     pub estimated_ms: u32,
     /// Tone of the panel right after this refresh, as the model sees it.
     ///
@@ -308,6 +386,15 @@ pub struct SimulatedPanel {
     dims: Dimensions,
     /// What the panel is showing, including residual smear.
     panel: Frame,
+    /// The driver's **source buffer**: the page as it was at the last
+    /// refresh.
+    ///
+    /// This is the tone the driver carries per pixel — the *lane array*,
+    /// `E-281` — because the device cannot read the glass back: it knows
+    /// only what it last wrote. The board's own tables are indexed by
+    /// (target, carried tone), so this frame is what decides **which
+    /// pixels a refresh moves** (`E-282`).
+    source: Frame,
     ghosting: GhostingModel,
     /// Whether every refresh records the tone it left behind.
     record_tones: bool,
@@ -319,9 +406,14 @@ impl SimulatedPanel {
     pub fn new(dims: Dimensions) -> Self {
         let mut panel = Frame::new(dims, PixelFormat::Gray4);
         panel.fill(Gray::WHITE);
+        // The panel starts white, and the driver starts with the same
+        // belief about every pixel.
+        let mut source = Frame::new(dims, PixelFormat::Gray4);
+        source.fill(Gray::WHITE);
         SimulatedPanel {
             dims,
             panel,
+            source,
             ghosting: GhostingModel::default(),
             record_tones: false,
             history: Vec::new(),
@@ -341,6 +433,23 @@ impl SimulatedPanel {
     pub fn record_tones(mut self, record: bool) -> Self {
         self.record_tones = record;
         self
+    }
+
+    /// Puts the panel into a **known state**: the glass shows `page`, and
+    /// the driver carries the same tones.
+    ///
+    /// This is the state a **full refresh** leaves behind, and it is what a
+    /// caller needs when it seeds the panel without driving a refresh — a
+    /// test that starts from a given page, or a handover that knows what the
+    /// glass shows.
+    ///
+    /// It matters because the model's rules are **differential**: the driver
+    /// carries the page's previous tones, so a simulator that still believes
+    /// the empty page it started with reads *every* pixel as changed and
+    /// drives the whole panel. `page` must have the panel's dimensions.
+    pub fn seed(&mut self, page: &Frame) {
+        self.panel = page.clone();
+        self.source = page.clone();
     }
 
     pub fn ghosting(&self) -> &GhostingModel {
@@ -414,39 +523,60 @@ impl PanelBackend for SimulatedPanel {
         let residue = self.residue_for(plan);
         // The fast monochrome pass is `EPD_A2` — a **two-level** update:
         // the waveform asks for black or white and nothing between. The
-        // target is therefore quantised before it is driven, so a grey page
-        // is driven as the level the waveform can actually reach. (The
-        // *glass* may still carry a grey afterwards — that is the residual
-        // image, and the panel's sixteen levels are physical.)
+        // page is therefore rendered **mono** before it is driven, so a
+        // grey page is driven as the level the waveform can actually reach.
+        // (The *glass* may still carry a grey afterwards — that is the
+        // residual image, and the panel's sixteen levels are physical.)
         //
         // The two-level property is not an assumption: it is what the
         // board's own table for this mode drives (`E-280`,
         // [`levels_driven`]).
         let two_level = levels_driven(plan.mode) <= 2;
+        let Some(mode_id) = vendor_mode_id(plan.mode) else {
+            return Err(BackendError::NoWaveform(plan.mode));
+        };
         let r = plan.region.clip_to(self.dims.width, self.dims.height);
+        let mut moved = 0u64;
         for y in r.y..r.bottom() {
             for x in r.x..r.right() {
                 let p = Point::new(x, y);
-                let mut target = frame.get(p).unwrap_or(Gray::WHITE);
-                if two_level {
-                    target = if target.0 < 8 {
-                        Gray::BLACK
-                    } else {
-                        Gray::WHITE
-                    };
+                let page = frame.get(p).unwrap_or(Gray::WHITE);
+                let previous = self.source.get(p).unwrap_or(Gray::WHITE);
+                // What the driver looks up: the target grey, and the tone it
+                // carries for the pixel (the lane array, `E-281`).
+                let target = if two_level { mono(page) } else { page };
+                let carried = if two_level { mono(previous) } else { previous };
+                // The full refresh drives every pixel as if it were at the
+                // far end of the scale — the strongest drive the table has
+                // for that target — because a refresh that carries the
+                // page's own tone cannot move a pixel that did not change,
+                // and would leave that pixel's ghost behind forever.
+                let lane = match plan.mode {
+                    RefreshMode::Full => Gray(strongest_lane(target.0)),
+                    _ => carried,
+                };
+                // The board's own table decides whether the pixel moves at
+                // all: where the waveform's drive balances out, the pixel
+                // is not moved and keeps its tone — ghost included (`E-282`).
+                if !waveform_moves(mode_id, target.0, lane.0) {
+                    continue;
                 }
                 let current = self.tone(p).unwrap_or(Gray::WHITE);
                 // The panel moves only part of the way to the new tone; the
                 // rest is residual image.
                 let mixed = mix_tone(current, target, residue);
                 self.panel.set(p, mixed);
+                moved += 1;
             }
         }
+        // The driver now believes the panel holds what it last wrote.
+        self.source = frame.clone();
         self.history.push(RefreshRecord {
             mode: plan.mode,
             region: r,
             changed_pixels: plan.changed_pixels,
             driven_pixels: plan.driven_pixels,
+            moved_pixels: moved,
             estimated_ms: plan.estimated_ms,
             panel_tone: if self.record_tones {
                 Some(self.tone_vector())
@@ -617,17 +747,22 @@ mod tests {
 
     #[test]
     fn ghosting_model_is_pinned() {
-        // The residue belongs to the *mode*. The two legacy anchors are
-        // kept — a full refresh leaves 0.02, a fast monochrome drive 0.55 —
-        // and the partial's 0.10 is a project choice. Changing them is an
+        // The residue belongs to the *mode*, and it is a **calibration** —
+        // the absolute values are not measurements. Changing them is an
         // explicit, visible act: that is what this test pins.
         let g = GhostingModel::default();
         assert_eq!(g.full, 0.02);
         assert_eq!(g.partial, 0.10);
-        assert_eq!(g.fast_mono, 0.55);
+        // The fast monochrome drive's anchor moved: the legacy `0.55` came
+        // from the old structural law, anchored so that a **single-phase**
+        // drive would leave it — and this board's `EPD_A2` is not a
+        // single-phase drive. It runs ten phases, nine of them pushing one
+        // way: the whole waveform *is* the flip (`E-282`). A flip that
+        // complete lands on the level the waveform asks for, so its residue
+        // is the floor.
+        assert_eq!(g.fast_mono, 0.02);
         // The order is what the model is for: a full refresh cleans best.
         assert!(g.full < g.partial);
-        assert!(g.partial < g.fast_mono);
     }
 
     /// The full refresh reads the vendor's **default** table (10 phases at
@@ -647,15 +782,74 @@ mod tests {
             full < partial,
             "full {full} must be cleaner than partial {partial}"
         );
-        // And the fast monochrome drive is the dirtiest of the three.
-        let fast = g.residue(
-            RefreshMode::FastMono,
-            reference_phases(RefreshMode::FastMono),
-            true,
+    }
+
+    /// **A partial refresh does not move a pixel that did not change** —
+    /// and that is what makes the ghost a ghost.
+    ///
+    /// The board's own table says it: where the target and the tone the
+    /// driver carries for the pixel are the same, the waveform's drive
+    /// balances out and the pixel stays where it is (`E-282`). The device
+    /// cannot read the glass back, so the tone it carries is the page's
+    /// previous one — and a pixel the page did not change is therefore
+    /// never driven.
+    #[test]
+    fn a_partial_refresh_leaves_an_unchanged_pixel_alone() {
+        let dims = Dimensions::new(4, 4);
+        let mut panel = SimulatedPanel::new(dims);
+
+        // A page that is half black, half white.
+        let mut first = blank_frame(dims, PixelFormat::Gray4);
+        first.fill(Gray::WHITE);
+        first.set(Point::new(0, 0), Gray::BLACK);
+        let plan = RefreshPlan {
+            mode: RefreshMode::Partial,
+            waveform: texet_eink_core::WaveformProfile::Partial,
+            mechanism: MechanismProfile::for_refresh_mode(RefreshMode::Partial),
+            region: dims.bounds(),
+            changed_pixels: 16,
+            driven_pixels: 16,
+            estimated_ms: 180,
+            escalated_to_full: false,
+            update_possible: true,
+        };
+        panel.refresh(&first, &plan).unwrap();
+
+        // The black pixel is a ghost now: a partial drive moved it most of
+        // the way, not all of it.
+        let ghost = panel.tone(Point::new(0, 0)).unwrap().0;
+        assert!(ghost > 0, "the partial drive left a ghost, got {ghost}");
+
+        // Now the page changes somewhere else — the black pixel stays black
+        // in the page, so it is not driven, and its ghost **survives**.
+        let mut second = first.clone();
+        second.set(Point::new(1, 1), Gray::BLACK);
+        panel.refresh(&second, &plan).unwrap();
+        assert_eq!(
+            panel.tone(Point::new(0, 0)).unwrap().0,
+            ghost,
+            "an unchanged pixel is not moved, so its ghost survives"
         );
+
+        // A **full** refresh is the one that cleans: it drives every pixel
+        // as if it were at the far end of the scale, so the balance never
+        // cancels and the ghost is mixed away.
+        let full = RefreshPlan {
+            mode: RefreshMode::Full,
+            waveform: texet_eink_core::WaveformProfile::Full,
+            mechanism: MechanismProfile::for_refresh_mode(RefreshMode::Full),
+            region: dims.bounds(),
+            changed_pixels: 16,
+            driven_pixels: 16,
+            estimated_ms: 1200,
+            escalated_to_full: false,
+            update_possible: true,
+        };
+        panel.refresh(&second, &full).unwrap();
         assert!(
-            partial < fast,
-            "partial {partial} must be cleaner than fast {fast}"
+            panel.tone(Point::new(0, 0)).unwrap().0 <= 1,
+            "a full refresh cleans the ghost, got {:?}",
+            panel.tone(Point::new(0, 0)).unwrap()
         );
     }
 
@@ -699,9 +893,9 @@ mod tests {
             update_possible: true,
         };
 
-        // The glass starts black, so the drive leaves the residual of the
-        // old tone: white-ish (quantised target) and not grey-ish (the
-        // target as it was).
+        // The glass starts black, so the drive flips it to the quantised
+        // target — and the flip is complete: the two-level waveform spends
+        // nine of its ten phases pushing one way (`E-282`).
         let mut panel = SimulatedPanel::new(dims);
         let mut black = blank_frame(dims, PixelFormat::Gray4);
         black.fill(Gray::BLACK);
@@ -709,10 +903,50 @@ mod tests {
         panel.refresh(&frame, &plan).unwrap();
         let t = panel.tone(Point::new(1, 1)).unwrap();
 
-        // The quantised target (white) leaves more residue than the grey
-        // one would: 15 + (0 - 15) * 0.55 = 6.75 against 9 + (0 - 9) * 0.55
-        // = 4.05.
-        assert!(t.0 >= 6, "the quantised target must be driven, got {t:?}");
+        // The quantised target (white) is driven as white, not as the grey
+        // the page asked for.
+        assert_eq!(t.0, 15, "the quantised target must be driven, got {t:?}");
+    }
+
+    /// The fast monochrome pass **flips only what changed** — the two-level
+    /// table drives black from white and white from black and nothing else
+    /// (`E-282`).
+    #[test]
+    fn the_fast_mono_pass_flips_only_what_changed() {
+        let dims = Dimensions::new(4, 4);
+        let plan = RefreshPlan {
+            mode: RefreshMode::FastMono,
+            waveform: texet_eink_core::WaveformProfile::Fast,
+            mechanism: MechanismProfile::for_refresh_mode(RefreshMode::FastMono),
+            region: dims.bounds(),
+            changed_pixels: 16,
+            driven_pixels: 16,
+            estimated_ms: 90,
+            escalated_to_full: false,
+            update_possible: true,
+        };
+
+        let mut panel = SimulatedPanel::new(dims);
+        let mut first = blank_frame(dims, PixelFormat::Gray4);
+        first.fill(Gray::WHITE);
+        panel.refresh(&first, &plan).unwrap();
+
+        // A page that changes one pixel: black on white.
+        let mut second = blank_frame(dims, PixelFormat::Gray4);
+        second.fill(Gray::WHITE);
+        second.set(Point::new(2, 2), Gray::BLACK);
+        panel.refresh(&second, &plan).unwrap();
+
+        assert_eq!(
+            panel.tone(Point::new(2, 2)).unwrap().0,
+            0,
+            "the changed pixel is flipped to black"
+        );
+        assert_eq!(
+            panel.tone(Point::new(0, 0)).unwrap().0,
+            15,
+            "the unchanged pixel is not driven at all"
+        );
     }
 
     /// The tone history is off by default: it is 480 000 bytes per record at

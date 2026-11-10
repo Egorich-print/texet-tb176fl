@@ -489,16 +489,28 @@ where
     // only then is the panel driven.
     let frame = compositor.frame().clone();
     let plan = compositor.plan(RefreshIntent::Quality);
-    // The lane array is one word per source word. The factory *builds* it
-    // (`check_auto_image_sARM` @`0xC05A5540`): each of the four nibbles is
-    // taken from a 16-bit field of the DSP buffer descriptor, which the
-    // factory itself sets to 0x0000 or 0x0001 (`E-143`). So there is no
-    // panel data to wait for. Whether the values change the codes depends
-    // on the table: the RST row's expanded table is a broadcast (`E-141`),
-    // but the tables the compositor drives are **not** — the board's own
-    // `0xD1` table drives all sixteen levels with a code per lane
-    // (`E-280`). Zeros are what the factory's own pattern amounts to.
-    let lanes = alloc::vec![0u16; words];
+    // The lane array is one word per source word, one nibble per pixel.
+    //
+    // The board's own tables are indexed by **(target grey, the tone the
+    // pixel is in now)** (`E-281`), and the imbalance of the two
+    // polarities says where the drive cancels out: on the `0xD1` GC16 row
+    // it cancels out **on the diagonal** (`E-282`) — a pixel already at its
+    // target is not moved.
+    //
+    // The **zero** array this replaces was not a neutral placeholder: it
+    // carries every pixel in lane 0, and lane 0 *is* the diagonal for a
+    // black target — so every black pixel of the image got **no drive at
+    // all** (`E-280`), and the panel would have been told to lighten the
+    // whites and nothing else. The image would have come out half-drawn.
+    //
+    // A full refresh therefore carries the **opposite extreme** of each
+    // target — the strongest drive the table has, and the only one that
+    // moves every pixel. A differential refresh would carry the page's
+    // *previous* tone, and this path has no page history: the driver
+    // refuses rather than guess.
+    let Some(lanes) = texet_firmware_drivers::lane_array(&frame, plan.mode) else {
+        return no_drive(drive_kind, real_waveform, None);
+    };
     let transformed = compositor.backend_mut().transform(
         &frame,
         &lanes,

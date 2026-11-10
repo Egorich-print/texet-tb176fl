@@ -195,6 +195,29 @@ broadcasts, so the zero lane array is a property of the test fixture and not
 a promise about the codes — and what the DSP *means* by the two codes is
 still `UNKNOWN`.
 
+*Updated 2026-11-10 (`E-281`, `E-282`):* **the model now asks the board's own
+tables which pixels a refresh moves.** The tables are indexed by (target
+grey, the pixel's *current tone*), and the imbalance of the two polarities
+says where the drive cancels out — on the diagonal of the GC16 row, and
+everywhere but the two binary flips in the two-level row. So the simulator
+keeps the page's previous tones (the source buffer the driver carries, the
+lane array) and a pixel the waveform leaves alone **keeps its tone, ghost
+included**: a partial refresh leaves the ghost of an unchanged pixel behind,
+and the fast monochrome pass flips only what changed. The full refresh is
+the one that has to clean, so it drives every pixel as if it were at the far
+end of the scale — the strongest drive the table has for that target.
+
+⚠ **Two things the new model does not settle.** The **balance** is measured
+as the *count* of the two polarities; the amplitude of each phase is the
+DSP's business, so a waveform whose effect lives in the amplitudes is
+invisible to the measure — the RST row (mode 5) balances out everywhere
+although it is a broadcast that resets the panel. And the **absolute**
+residue a drive leaves is still a calibration: `0.02` for a strong drive,
+`0.10` for a differential one, and the fast monochrome anchor moved from
+`0.55` to `0.02` because its premise — a single-phase drive — was measured
+and found false (this board's `EPD_A2` runs ten phases, nine of them
+pushing one way).
+
 ⚠ **The plan still does not see the residual image, on purpose.** The device
 refreshes the framebuffer's changed region — the glass cannot be read back —
 so a simulator that planned against the residual would predict a **different**

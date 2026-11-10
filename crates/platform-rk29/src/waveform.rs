@@ -431,6 +431,321 @@ pub fn board_table_shape(mode_id: u8) -> Option<TableShape> {
         .map(|(_, shape)| *shape)
 }
 
+/// For each target grey, the **current tones** the waveform drives at all.
+///
+/// One row per target grey; each row is a bit mask over the sixteen current
+/// tones. A set bit means: *a pixel whose target is this grey and whose
+/// current tone is this one is driven by the waveform*; a clear bit means it
+/// is not — the panel is not told to move it, so it keeps its tone.
+///
+/// **This is what makes the table a (target, current tone) table** — and the
+/// two-level row proves it (`E-281`). Measured on this board's own container:
+///
+/// * the **GC16** rows drive **every** pair — all sixteen targets, all
+///   sixteen current tones (`0xFFFF`): a greyscale waveform resets the panel
+///   and then shades it, so a pixel that is already at its target is driven
+///   too (with a net of zero);
+/// * the **two-level** row drives only two transitions: a **black** target is
+///   driven when the pixel is currently **white** (`0x8000`), a **white**
+///   target when it is currently **black** (`0x0001`), and the fourteen
+///   grey targets are **never** driven (`0x0000`). That is exactly what
+///   `EPD_A2` is for: drive what changed, leave the rest alone.
+///
+/// The vendor container is third-party and not committed, so the facts are
+/// pinned here; the test `the_board_tables_drive_the_pairs_we_pinned`
+/// re-measures them whenever the artefact is present.
+pub const BOARD_DRIVE_PAIRS: [(u8, [u16; 16]); 13] = [
+    // EPD_AUTO — the 0xD1 row, merged with the 0x191 record.
+    (0, [0xFFFF; 16]),
+    // EPD_OVERLAY — the 0xD1 row.
+    (1, [0xFFFF; 16]),
+    // EPD_FULL_GC16 — the **default** row: the two-level waveform.
+    (
+        2,
+        [
+            0x8000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000,
+            0x0000, 0x0000, 0x0000, 0x0000, 0x0001,
+        ],
+    ),
+    // EPD_FULL_GL16 — the 0xD1 row.
+    (3, [0xFFFF; 16]),
+    // EPD_FULL_GLR16 — the 0xD1 row.
+    (4, [0xFFFF; 16]),
+    // EPD_FULL_GLD16 — the 0x91 row.
+    (5, [0xFFFF; 16]),
+    // EPD_FULL_GCC16 — the 0x191 row: the extremes, and the greys only from
+    // the extremes.
+    (
+        6,
+        [
+            0x8000, 0x8001, 0x8001, 0x8001, 0x8001, 0x8001, 0x8001, 0x8001, 0x8001, 0x8001, 0x8001,
+            0x8001, 0x8001, 0x8001, 0x8001, 0x0001,
+        ],
+    ),
+    // EPD_PART_GC16 — the 0xD1 row.
+    (7, [0xFFFF; 16]),
+    // EPD_PART_GL16 — the 0xD1 row.
+    (8, [0xFFFF; 16]),
+    // EPD_PART_GLR16 — the 0xD1 row.
+    (9, [0xFFFF; 16]),
+    // EPD_PART_GLD16 — the 0x151 row: **empty** on this board.
+    (10, [0x0000; 16]),
+    // EPD_PART_GCC16 — the 0xD1 row.
+    (11, [0xFFFF; 16]),
+    // EPD_A2 — the **default** row: the same two-level waveform as mode 2.
+    (
+        12,
+        [
+            0x8000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000,
+            0x0000, 0x0000, 0x0000, 0x0000, 0x0001,
+        ],
+    ),
+];
+
+/// The drive pairs of a mode's table on this board, if its container has one.
+pub fn board_drive_pairs(mode_id: u8) -> Option<[u16; 16]> {
+    BOARD_DRIVE_PAIRS
+        .iter()
+        .find(|(id, _)| *id == mode_id)
+        .map(|(_, pairs)| *pairs)
+}
+
+/// Whether a mode's waveform drives a pixel at all.
+///
+/// `target` is the grey the page asks for, `current` the tone the glass
+/// shows. A pixel the waveform does not drive is **not** told to move, so it
+/// keeps its tone exactly — no ghost is added to it.
+///
+/// `VERIFIED` for the two-level row, `INFERRED` for the rest: the table's
+/// second index is the pixel's *current tone* (`E-281` — the two-level row
+/// drives a black target only from white and a white target only from
+/// black), and the masks are the board's own tables.
+pub fn waveform_drives(mode_id: u8, target: u8, current: u8) -> bool {
+    let Some(pairs) = board_drive_pairs(mode_id) else {
+        return false;
+    };
+    if target > 15 || current > 15 {
+        return false;
+    }
+    pairs[target as usize] & (1 << current) != 0
+}
+
+/// For each target grey, the **current tones the waveform leaves where they
+/// are** — the pairs whose drive balances out.
+///
+/// This is a different fact from [`BOARD_DRIVE_PAIRS`], and the difference
+/// matters. The drive mask says *the panel is told something* about a pixel;
+/// this mask says *the pixel ends up where it started*. A waveform drives a
+/// pixel by pushing the glass up in some phases and down in others, and the
+/// **balance** of those two polarities is what moves it: where they cancel,
+/// the pixel does not move.
+///
+/// Measured on this board's own container at 22 °C (`E-282`), the balance is
+/// a clean structure:
+///
+/// * the **`0xD1` GC16 row** (every mode the compositor's full and partial
+///   refreshes read) leaves a pixel alone **when it is already at its
+///   target** — the diagonal balances out — and moves it otherwise. That is
+///   the differential behaviour of an E-Ink panel in one number: an
+///   unchanged pixel is not touched, so **its ghost survives**;
+/// * the greys are not all distinct in this waveform: the levels collapse
+///   into eleven distinguishable states — `{0} {1} {2} {3} {4,5} {6,7}
+///   {8,9,10} {11} {12,13} {14} {15}` — so a pixel at 4 and a pixel at 5 are
+///   the same state to this waveform and neither moves the other;
+/// * the **two-level row** (`EPD_A2`, mode 12, and `EPD_FULL_GC16`, mode 2)
+///   balances out everywhere except the two binary flips: black from white
+///   and white from black. A grey target is never moved at all;
+/// * the **`0x191` row** (mode 6) balances out everywhere except the two
+///   extreme lanes — the same two flips, with more phases.
+///
+/// ⚠ **The balance is measured as the difference of the counts of the two
+/// polarities**, and that is a *proxy*: the amplitude of each phase is the
+/// DSP's business and is not in the two-bit code. The proxy is exact where
+/// the codes are balanced by design (the diagonal), and it is blind where
+/// the waveform's effect comes from the amplitudes — the **`0x91` RST row**
+/// (mode 5) is such a case: its codes balance everywhere, although that row
+/// is a **broadcast** that resets the panel (`E-141`). Read the row's answer
+/// as "the *codes* balance", not as "the panel does not reset".
+///
+/// The vendor container is third-party and not committed, so the facts are
+/// pinned here; the test `the_board_tables_balance_the_pairs_we_pinned`
+/// re-measures them whenever the artefact is present.
+pub const BOARD_STILL_PAIRS: [(u8, [u16; 16]); 13] = [
+    // EPD_AUTO — the 0xD1 row, merged with the 0x191 record.
+    (
+        0,
+        [
+            0x0000, 0x0002, 0x0004, 0x0008, 0x0030, 0x0030, 0x00C0, 0x00C0, 0x0700, 0x0700, 0x0700,
+            0x0800, 0x3000, 0x3000, 0x4000, 0x0000,
+        ],
+    ),
+    // EPD_OVERLAY — the 0xD1 row.
+    (
+        1,
+        [
+            0x0001, 0x0002, 0x0004, 0x0008, 0x0030, 0x0030, 0x00C0, 0x00C0, 0x0700, 0x0700, 0x0700,
+            0x0800, 0x3000, 0x3000, 0x4000, 0x8000,
+        ],
+    ),
+    // EPD_FULL_GC16 — the **default** row: the two-level waveform.
+    (
+        2,
+        [
+            0x7FFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF,
+            0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFE,
+        ],
+    ),
+    // EPD_FULL_GL16 — the 0xD1 row.
+    (
+        3,
+        [
+            0x0001, 0x0002, 0x0004, 0x0008, 0x0030, 0x0030, 0x00C0, 0x00C0, 0x0700, 0x0700, 0x0700,
+            0x0800, 0x3000, 0x3000, 0x4000, 0x8000,
+        ],
+    ),
+    // EPD_FULL_GLR16 — the 0xD1 row.
+    (
+        4,
+        [
+            0x0001, 0x0002, 0x0004, 0x0008, 0x0030, 0x0030, 0x00C0, 0x00C0, 0x0700, 0x0700, 0x0700,
+            0x0800, 0x3000, 0x3000, 0x4000, 0x8000,
+        ],
+    ),
+    // EPD_FULL_GLD16 — the 0x91 row: a broadcast, and its codes balance
+    // everywhere (the reset's effect is in the amplitudes, not in the codes).
+    (
+        5,
+        [
+            0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF,
+            0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF,
+        ],
+    ),
+    // EPD_FULL_GCC16 — the 0x191 row: only the two extreme lanes move.
+    (
+        6,
+        [
+            0x7FFF, 0x7FFE, 0x7FFE, 0x7FFE, 0x7FFE, 0x7FFE, 0x7FFE, 0x7FFE, 0x7FFE, 0x7FFE, 0x7FFE,
+            0x7FFE, 0x7FFE, 0x7FFE, 0x7FFE, 0xFFFE,
+        ],
+    ),
+    // EPD_PART_GC16 — the 0xD1 row.
+    (
+        7,
+        [
+            0x0001, 0x0002, 0x0004, 0x0008, 0x0030, 0x0030, 0x00C0, 0x00C0, 0x0700, 0x0700, 0x0700,
+            0x0800, 0x3000, 0x3000, 0x4000, 0x8000,
+        ],
+    ),
+    // EPD_PART_GL16 — the 0xD1 row.
+    (
+        8,
+        [
+            0x0001, 0x0002, 0x0004, 0x0008, 0x0030, 0x0030, 0x00C0, 0x00C0, 0x0700, 0x0700, 0x0700,
+            0x0800, 0x3000, 0x3000, 0x4000, 0x8000,
+        ],
+    ),
+    // EPD_PART_GLR16 — the 0xD1 row.
+    (
+        9,
+        [
+            0x0001, 0x0002, 0x0004, 0x0008, 0x0030, 0x0030, 0x00C0, 0x00C0, 0x0700, 0x0700, 0x0700,
+            0x0800, 0x3000, 0x3000, 0x4000, 0x8000,
+        ],
+    ),
+    // EPD_PART_GLD16 — the 0x151 row: **empty** on this board.
+    (10, [0xFFFF; 16]),
+    // EPD_PART_GCC16 — the 0xD1 row.
+    (
+        11,
+        [
+            0x0001, 0x0002, 0x0004, 0x0008, 0x0030, 0x0030, 0x00C0, 0x00C0, 0x0700, 0x0700, 0x0700,
+            0x0800, 0x3000, 0x3000, 0x4000, 0x8000,
+        ],
+    ),
+    // EPD_A2 — the **default** row: the same two-level waveform as mode 2.
+    (
+        12,
+        [
+            0x7FFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF,
+            0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFE,
+        ],
+    ),
+];
+
+/// The balance of a mode's table on this board, if its container has one.
+///
+/// One row per target grey; each row is a bit mask over the sixteen current
+/// tones. A set bit means: *a pixel whose target is this grey and whose
+/// current tone is this one is driven, but the drive balances out — the
+/// pixel stays where it is*.
+pub fn board_still_pairs(mode_id: u8) -> Option<[u16; 16]> {
+    BOARD_STILL_PAIRS
+        .iter()
+        .find(|(id, _)| *id == mode_id)
+        .map(|(_, pairs)| *pairs)
+}
+
+/// Whether a mode's waveform actually **moves** a pixel.
+///
+/// `target` is the grey the page asks for, `current` the tone the driver
+/// carries for the pixel (the lane array, `E-281`). A pixel the waveform
+/// leaves where it is is **not** told to move: it keeps its tone exactly,
+/// ghost included.
+///
+/// This is the simulator's movement criterion, and it is what makes a
+/// differential update behave like one: an unchanged pixel is not moved, so
+/// the ghost a partial refresh leaves **survives** until a refresh that does
+/// move it.
+///
+/// `VERIFIED` for the two-level row, `INFERRED` for the rest (the balance is
+/// the count difference of the two polarities — see [`BOARD_STILL_PAIRS`] for
+/// what that proxy can and cannot show).
+pub fn waveform_moves(mode_id: u8, target: u8, current: u8) -> bool {
+    let Some(pairs) = board_still_pairs(mode_id) else {
+        return false;
+    };
+    if target > 15 || current > 15 {
+        return false;
+    }
+    pairs[target as usize] & (1 << current) == 0
+}
+
+/// The balance of the compositor's three refresh modes' tables.
+///
+/// The full and the partial refresh read the **same** family (the `0xD1`
+/// GC16 row, sixteen levels); the fast monochrome pass reads the default
+/// row, which is a **two-level** waveform.
+pub fn compositor_still_pairs() -> ([u16; 16], [u16; 16], [u16; 16]) {
+    (
+        board_still_pairs(3).unwrap_or([0xFFFF; 16]),
+        board_still_pairs(7).unwrap_or([0xFFFF; 16]),
+        board_still_pairs(12).unwrap_or([0xFFFF; 16]),
+    )
+}
+
+/// The lane that carries the **strongest** drive for a target grey.
+///
+/// Measured on the `0xD1` GC16 row: the imbalance grows with the distance
+/// between the target and the lane, so the strongest drive for a target is
+/// the **far end of the scale** from it (`E-282`). For the greys the two ends
+/// are within a pulse of each other and the scale's middle splits them: a
+/// target of 0…7 is driven hardest from lane 15, a target of 8…15 from
+/// lane 0.
+///
+/// **What the full refresh uses it for.** A refresh that carries the page's
+/// own previous tone cannot move a pixel that did not change — the
+/// waveform's balance cancels out — so such a refresh would leave that
+/// pixel's ghost behind forever. The full refresh is the one that has to
+/// clean the panel, so it drives every pixel **as if it were at the far end
+/// of the scale**: the strongest drive the table has for that target, and
+/// a drive that moves every pixel.
+///
+/// This is a **policy**, and the firmware's eighth image has to make the
+/// same one (`docs/flashing/RECOVERY-PLAN.md`).
+pub const fn strongest_lane(target: u8) -> u8 {
+    if target <= 7 { 15 } else { 0 }
+}
+
 /// The shape of the compositor's three refresh modes' tables.
 ///
 /// The full and the partial refresh read the **same** family (the `0xD1`
@@ -1567,6 +1882,39 @@ mod tests {
         (driven.iter().filter(|d| **d).count(), one, two)
     }
 
+    /// The **balance** of a decoded table: for each target grey, the mask of
+    /// current tones whose drive cancels out (`E-282`).
+    ///
+    /// The balance is the difference of the counts of the two polarities
+    /// across the whole waveform, and a pair balances when that difference
+    /// is zero.
+    fn balance_of(table: &[u8]) -> [u16; 16] {
+        let mut still = [0u16; 16];
+        for grey in 0..16usize {
+            for lane in 0..16 {
+                let mut one = 0i32;
+                let mut two = 0i32;
+                for block in table.chunks(64) {
+                    let word = u32::from_le_bytes([
+                        block[grey * 4],
+                        block[grey * 4 + 1],
+                        block[grey * 4 + 2],
+                        block[grey * 4 + 3],
+                    ]);
+                    match (word >> (2 * lane)) & 3 {
+                        1 => one += 1,
+                        2 => two += 1,
+                        _ => {}
+                    }
+                }
+                if one == two {
+                    still[grey] |= 1 << lane;
+                }
+            }
+        }
+        still
+    }
+
     /// **The board's own table for the default row is a two-level waveform.**
     ///
     /// It is pinned in this file (`BOARD_MODE2_TABLE`), so the fact does not
@@ -1646,6 +1994,51 @@ mod tests {
             );
             assert_eq!(one, shape.code_one, "mode {mode}: code 1");
             assert_eq!(two, shape.code_two, "mode {mode}: code 2");
+        }
+    }
+
+    /// The **balance** of every mode's table — the pairs the waveform drives
+    /// to a standstill (`E-282`).
+    ///
+    /// This is the fact the simulator's movement criterion rests on, so it is
+    /// re-measured from the board's own container whenever the artefact is
+    /// present.
+    #[test]
+    fn the_board_tables_balance_the_pairs_we_pinned() {
+        let Some(blob) = board_blob() else {
+            eprintln!("skipped: the vendor waveform artefact is not present");
+            return;
+        };
+        let parsed = WaveformBlob::parse(&blob).expect("the board's container parses");
+        for (mode, still) in BOARD_STILL_PAIRS {
+            let Some(table) = parsed.phase_table(mode, 22) else {
+                assert_eq!(still, [0xFFFF; 16], "mode {mode}: no table");
+                continue;
+            };
+            assert_eq!(still, balance_of(table), "mode {mode}: balance");
+        }
+    }
+
+    /// The greys of the GC16 row collapse into eleven distinguishable states,
+    /// and a pixel at its target is never moved (`E-282`).
+    #[test]
+    fn the_gc16_row_leaves_a_pixel_at_its_target_alone() {
+        let (full, partial, fast) = compositor_still_pairs();
+        for still in [full, partial] {
+            for (grey, mask) in still.iter().enumerate() {
+                assert_ne!(
+                    mask & (1 << grey),
+                    0,
+                    "grey {grey}: the pixel at its target must stay"
+                );
+            }
+        }
+        // And the two-level row moves exactly two pairs: black from white and
+        // white from black.
+        assert_eq!(fast[0], 0x7FFF, "black is moved only from white");
+        assert_eq!(fast[15], 0xFFFE, "white is moved only from black");
+        for (grey, mask) in fast.iter().enumerate().take(15).skip(1) {
+            assert_eq!(*mask, 0xFFFF, "grey {grey} is never moved");
         }
     }
 

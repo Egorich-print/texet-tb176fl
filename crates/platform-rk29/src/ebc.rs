@@ -190,6 +190,50 @@ pub fn pack_gray4_frame(src: &[u8], width: usize, height: usize, dst: &mut [u16]
     true
 }
 
+/// Packs a frame's **lane** array — one 16-bit word per source word, one
+/// nibble per pixel, in the same order the source window uses.
+///
+/// The lane is the tone the driver carries for a pixel, and the board's own
+/// tables are indexed by (target grey, carried tone) — `E-281`. `lane_of`
+/// maps a pixel's grey to the lane it is carried in.
+///
+/// The destination length must be `width * height / 4` words.
+pub fn pack_gray4_lanes(
+    src: &[u8],
+    width: usize,
+    height: usize,
+    lane_of: impl Fn(u8) -> u8,
+    dst: &mut [u16],
+) -> bool {
+    if !width.is_multiple_of(PixelWord::PIXELS) || height == 0 {
+        return false;
+    }
+    let words_per_row = width / PixelWord::PIXELS;
+    if dst.len() < words_per_row * height {
+        return false;
+    }
+    let bytes_per_row = width.div_ceil(2);
+    for y in 0..height {
+        let row = y * bytes_per_row;
+        for w in 0..words_per_row {
+            let x = w * PixelWord::PIXELS;
+            let mut quad = [0u8; 4];
+            for (i, pixel) in quad.iter_mut().enumerate() {
+                let px = x + i;
+                let byte = src.get(row + px / 2).copied().unwrap_or(0);
+                let grey = if px.is_multiple_of(2) {
+                    byte & 0x0F
+                } else {
+                    byte >> 4
+                };
+                *pixel = lane_of(grey);
+            }
+            dst[y * words_per_row + w] = PixelWord::pack(quad).bits();
+        }
+    }
+    true
+}
+
 /// The factory kernel's **virtual→physical** conversion.
 ///
 /// `ebc_frame_start` (`0xC05A2820`) does `add r1, r1, #0xA000_0000` and writes

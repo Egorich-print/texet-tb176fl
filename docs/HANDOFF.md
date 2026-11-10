@@ -430,6 +430,15 @@ corrected facts, the references and the acceptance criteria). Summary:
   the two-level one (`EPD_A2`, mode 12). What is still open is the
   *physical* half (what a phase does to the glass), which needs the panel
   controller itself.
+  *Updated 2026-11-10 (`E-281`, `E-282`):* the tables say **which pixels a
+  refresh moves** — the tables are indexed by (target grey, the tone the
+  pixel is in now), and the imbalance of the two polarities cancels out **on
+  the diagonal**, so a pixel already at its target is not moved. The
+  simulator asks the table (`waveform_moves()`) and keeps the page's
+  previous tones as the driver's source buffer; the **kernel builds the lane
+  array** for a full refresh (`firmware/drivers/src/lanes.rs`) — the zero
+  array it used to carry would have given every black pixel of the eighth
+  image **no drive at all**.
 * Keep scheduler *policy* (when to force a full refresh) separate from
   *mechanism* (which waveform the panel accepts).
 * Golden-frame tests over the real waveform set.

@@ -373,6 +373,47 @@ register signatures, or it has not reproduced the factory behaviour.
 - Endianness and partial-page padding policy for the last page.
 - That bit 27 of `base + 0x08` is functionally "page valid" (a plausible
   name, not proven by the kernel).
+- **What the drive codes mean** (`E-280`, 2026-11-10). The host-side
+  transformation produces one 2-bit code per pixel per phase
+  (`code = (table[grey] >> (2 × lane)) & 3`), and this board's own tables
+  were measured: the `0xD1` GC16 row drives **all sixteen** grey levels
+  with a code per lane, and the `0x111` default row is a **two-level**
+  table whose black and white codes sit in two different lanes. **Which**
+  of the two codes darkens, and what the *lane* index selects, are still
+  `UNKNOWN` — the DSP's meaning of the bytes. The **lane** is the
+  sharper question now: the driver fills the array with zeros because the
+  factory derives it (`E-143`), and the derived array cannot change the
+  codes for the RST row (a broadcast, `E-141`) but **can** for the rows
+  the compositor drives. Two ways to settle it: read the factory's own
+  descriptor field in a live boot (the 16-bit word at `ebc_info + 0x24`,
+  which `E-143` says the factory sets to `0x0000` or `0x0001`), or decode
+  **the code that fills the lane array** — `ebc_frame_start` passes
+  `*(arg0 + 8)` to `full_win_mode_data_change` as the lane array
+  (`0xC05A2924`–`0xC05A292C`), so the producer is whoever fills that
+  struct; `check_auto_image_sARM` (`0xC05A5540`) is the candidate, and
+  `E-143`'s reading of it (that it substitutes the descriptor's nibbles
+  into the *source* rather than into the lane word) is exactly what has to
+  be re-read. The **code extraction** itself is not in doubt — it is the
+  factory's common `full_win_mode_data_change`
+  (`code = (table[grey] >> (2 × lane)) & 3`), and the six *slots* only
+  decide how the table is decoded.
+- **What the lane selects — answered by the tables themselves** (`E-281`,
+  `E-282`, 2026-11-10, evening). The tables' own content answers the
+  question the disassembly was being asked: the two-level row drives a
+  **black** target only out of **white** and a **white** target only out of
+  **black**, and the fourteen grey targets never — a table that flips black
+  against white and nothing else is a table whose second index is *the tone
+  the pixel is in now*. The lanes are the sixteen possible **current tones**,
+  not sixteen arbitrary codes, and the imbalance of the two polarities
+  settles where the drive cancels out: **on the diagonal of the GC16 row**
+  (a pixel already at its target is not moved) and **everywhere but the two
+  binary flips** in the two-level row. **⇒ the array the driver builds per
+  pixel is the page's previous tone** — and the eighth image has to build
+  it that way, carrying the **opposite extreme** for a full refresh, or a
+  full refresh can never move (and so never clean) a pixel that did not
+  change. What stays open is the **factory's** own rule for the array
+  (`E-143`'s descriptor nibbles, `ebc_info + 0x24`) — not the table's
+  meaning.
 
 ## 8. Required hardware step to close `C-3`
 

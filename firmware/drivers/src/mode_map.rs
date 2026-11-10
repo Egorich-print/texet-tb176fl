@@ -34,18 +34,21 @@
 //! the phase counts and the refresh time follow the family.
 
 use texet_eink_core::RefreshMode;
-use texet_platform_rk29::mode::ModeId;
+use texet_platform_rk29::mode::{ModeId, ModeKind};
 
 /// The vendor mode that represents a compositor refresh mode.
 ///
 /// * `Full` → `EPD_FULL_GL16` (mode 3) — the sixteen-level GC16 waveform
 /// * `Partial` → `EPD_PART_GC16` (mode 7) — the same row, a driven region
 /// * `FastMono` → `EPD_A2` (mode 12) — the two-level waveform
+///
+/// The ids live in one place — [`ModeKind::representative`] — so that the
+/// firmware's map and the host-side model cannot drift apart.
 pub const fn vendor_mode_for(mode: RefreshMode) -> Option<ModeId> {
     match mode {
-        RefreshMode::Full => ModeId::new(3),
-        RefreshMode::Partial => ModeId::new(7),
-        RefreshMode::FastMono => ModeId::new(12),
+        RefreshMode::Full => ModeKind::Full.representative(),
+        RefreshMode::Partial => ModeKind::Partial.representative(),
+        RefreshMode::FastMono => ModeKind::FastMono.representative(),
     }
 }
 

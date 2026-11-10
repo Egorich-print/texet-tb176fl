@@ -336,6 +336,10 @@ fn golden_partial_update() {
     let mut compositor = Compositor::new(SimulatedPanel::new(PANEL), PANEL, PixelFormat::Gray4);
     compositor.set_phase_counts(texet_eink_simulator::vendor_phase_counts(22));
     compositor.panel_mut().set_image(&before);
+    // The glass holds the previous page, and the driver carries its tones:
+    // the simulator's rules are differential, so a panel that still believes
+    // the empty page it started with would read every pixel as changed.
+    compositor.backend_mut().seed(&before);
     compositor
         .frame_mut()
         .data_mut()

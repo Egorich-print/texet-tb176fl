@@ -225,6 +225,34 @@ pub enum ModeKind {
     Unknown,
 }
 
+impl ModeKind {
+    /// The **one** vendor mode this device's compositor drives for this kind.
+    ///
+    /// The vendor offers five full and five partial waveform families; the
+    /// compositor's three-mode vocabulary picks one representative of each
+    /// kind. The pick is a **policy**, not a fact of the hardware, and this
+    /// is where it lives — one place, so that the firmware's mode map and the
+    /// host-side model cannot drift apart:
+    ///
+    /// | kind | mode | why |
+    /// |---|---|---|
+    /// | `Full` | **3** `EPD_FULL_GL16` | the `0xD1` row drives all sixteen grey levels (`E-280`); mode 2's own row is a **two-level** waveform and could not show grey at all |
+    /// | `Partial` | **7** `EPD_PART_GC16` | the same `0xD1` row, driven over a region — what separates the two kinds is **how much of the panel is driven**, not the waveform |
+    /// | `FastMono` | **12** `EPD_A2` | the two-level row (`0x111`) — the binary waveform is what A2 is for |
+    ///
+    /// `VERIFIED` for the dispatch (the mode → row mapping is the driver's
+    /// own, replayed under Unicorn, `E-193`) and `CORROBORATED` for the pick
+    /// (the table contents were measured, `E-280`).
+    pub const fn representative(self) -> Option<ModeId> {
+        match self {
+            ModeKind::Full => ModeId::new(3),
+            ModeKind::Partial => ModeId::new(7),
+            ModeKind::FastMono => ModeId::new(12),
+            _ => None,
+        }
+    }
+}
+
 impl core::fmt::Display for ModeId {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         write!(f, "mode {}", self.0)

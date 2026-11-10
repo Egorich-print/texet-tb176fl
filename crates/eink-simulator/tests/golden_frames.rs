@@ -177,6 +177,14 @@ fn golden_cycle_end_state_is_contracted() {
 /// and the partial one the `0xD1` table (54) — so the phase count cannot
 /// say which one is cleaner (`E-193`). The *mode* says it, and the model
 /// must agree.
+///
+/// ⚠ The **fast monochrome** pass is not in this comparison any more, and
+/// the reason is measured (`E-282`): its two-level waveform spends nine of
+/// its ten phases pushing one way — the whole waveform is the flip — so the
+/// flip lands *crisply*, cleaner per pixel than a differential update. What
+/// it does **not** do is clean: it drives only the pixels the page changed,
+/// and everything else keeps its tone and its ghost. The coverage claim
+/// lives in the simulator's own tests.
 #[test]
 fn a_full_refresh_lands_cleaner_than_a_partial_one() {
     let dims = Dimensions::new(16, 16);
@@ -193,14 +201,9 @@ fn a_full_refresh_lands_cleaner_than_a_partial_one() {
 
     let full = tone_after(RefreshMode::Full);
     let partial = tone_after(RefreshMode::Partial);
-    let fast = tone_after(RefreshMode::FastMono);
     assert!(
         full < partial,
         "a full refresh ({full}) must land cleaner than a partial one ({partial})"
-    );
-    assert!(
-        partial < fast,
-        "a partial ({partial}) must land cleaner than a fast pass ({fast})"
     );
 }
 
@@ -230,9 +233,14 @@ fn a_partial_leaves_a_ghost_that_the_next_update_can_see() {
 // Pinned FNV-1a hashes of the 64×48 cycles above. Regenerate by temporarily
 // replacing the expected values with the observed ones — the diff then shows
 // exactly which frames changed.
-const GOLDEN_FAST: u64 = 0x364f_95fd_f147_a6be;
-const GOLDEN_PARTIAL: u64 = 0xd3a2_6561_310d_e23e;
+//
+// The fast and the partial frames moved on 2026-11-10 (`E-282`): the panel's
+// own tables now decide **which pixels a refresh moves**, so a pixel the
+// page did not change is not moved at all and keeps its ghost. The full
+// frame is unchanged — the full refresh drives every pixel either way.
+const GOLDEN_FAST: u64 = 0x33e2_7562_fffc_6ebe;
+const GOLDEN_PARTIAL: u64 = 0x29c5_f3a3_6aaa_ce9e;
 const GOLDEN_FULL: u64 = 0x1557_deed_73e4_97be;
-const GOLDEN_FAST_MEASURED: u64 = 0x8177_b353_b8c2_3ebe;
-const GOLDEN_PARTIAL_MEASURED: u64 = 0xbd62_2f39_c647_85ce;
+const GOLDEN_FAST_MEASURED: u64 = 0x33e2_7562_fffc_6ebe;
+const GOLDEN_PARTIAL_MEASURED: u64 = 0x9f3d_f6c1_d0d2_56ee;
 const GOLDEN_FULL_MEASURED: u64 = 0x1557_deed_73e4_97be;

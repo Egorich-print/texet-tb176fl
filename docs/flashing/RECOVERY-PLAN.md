@@ -880,6 +880,29 @@ panel in **mode 3**, not mode 2: the board's own table for mode 2 drives only
 drive code at all** — a refresh on it cannot darken anything. Mode 3 reads
 the sixteen-level `0xD1` table, the same one the partial refresh reads.
 
+⚠ **And the lane array has to change with it (`E-281`, `E-282`).** The
+board's own tables are indexed by (target grey, the tone the pixel is in
+**now**), and the imbalance of the two polarities says where the drive
+cancels out: **on the diagonal** of the `0xD1` row — a pixel already at its
+target is **not moved**. So the array the driver builds per pixel must carry
+the **page's previous tones**, and for a **full** refresh it must carry the
+**opposite extreme** of each target (lane 15 for a target of 0…7, lane 0 for
+8…15) — the strongest drive the table has, and the only one that moves
+*every* pixel. A full refresh that carried the page's own tones could never
+move, and so could never clean, a pixel that did not change.
+
+**This is done in the kernel (2026-11-10, evening).** The zero array the
+image used to carry was not a neutral placeholder: it put every pixel in
+lane 0, and lane 0 *is* the diagonal for a black target — so **every black
+pixel of the image got no drive at all**, and the panel would have been told
+to lighten the whites and nothing else. The image would have come out
+**half-drawn**, and a blank panel would have looked like "the glass does not
+move". The kernel now builds the array (`firmware/drivers/src/lanes.rs`,
+`full_refresh_lanes()`), and a *differential* refresh is **refused** rather
+than driven with a guess — it needs the page's previous tone, and this path
+has no page history yet. The simulator already behaves the way the fixed
+kernel does (`crates/eink-simulator/src/lib.rs`, `E-282`).
+
 The same trap as in the fifth write applies here: these lines are **immediate
 byte stores** in the binary, not literals (`E-274`) — read them in the
 **log**, not with a `grep` over the image.

@@ -351,6 +351,21 @@ fn main() -> ExitCode {
         plan.mechanism.phases, options.temp
     );
     println!("escalated      : {}", plan.escalated_to_full);
+    // How much of the glass the panel's **own table** moved. The plan's
+    // "driven pixels" is the region the driver addressed; the board's
+    // tables decide which of those pixels are actually moved — where the
+    // waveform's drive balances out, the pixel stays where it is
+    // (`E-282`).
+    let moved = compositor
+        .backend()
+        .history
+        .last()
+        .map(|record| record.moved_pixels)
+        .unwrap_or(0);
+    println!(
+        "moved pixels   : {moved} (the board's own table decides — a pixel the \
+         waveform leaves alone keeps its tone)"
+    );
 
     // How much of the glass still differs from the target: the residual
     // image the model leaves. The **plan** does not see it — the device

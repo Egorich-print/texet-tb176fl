@@ -2987,3 +2987,101 @@ VCOM rail is measured, and it now carries the sixteen-level full refresh.
 own pages and refreshes — with the margin the book uses (24 px, not the
 preview's 8), with the phase counts the board's own tables give, and with the
 two-level fast pass derived from the board's table rather than assumed.
+
+---
+
+## 37. The table's balance: which pixels a refresh moves (2026-11-10, 18:00–19:30)
+
+§36 measured *what* the board's tables drive — how many levels carry a code.
+The next question is sharper, and it is the one that decides what the panel
+*does* to a pixel: **does the drive move it at all?**
+
+### 37.1 The measure
+
+A waveform drives a pixel by pushing the glass up in some phases and down in
+others. Where the two **cancel out**, the pixel does not move — it keeps its
+tone, ghost included. Counting the two polarities per (target, carried tone)
+pair over the whole waveform gives the **imbalance**, and the `0xD1` GC16 row
+— the row the compositor's full and partial refreshes read — comes out as a
+clean structure (54 phases at 22 °C, `count(code 1) − count(code 2)`; rows
+are the target grey, columns the carried tone, `0` white, `15` black):
+
+```
+      lane:  0   1   2   3   4   5   6   7   8   9  10  11  12  13  14  15
+g 0:         0  -3  -4  -6  -8  -8  -9  -9 -11 -11 -11 -15 -18 -18 -19 -21
+g 4:         8   5   4   2   0   0  -1  -1  -3  -3  -3  -7 -10 -10 -11 -13
+g 8:        11   8   7   5   3   3   2   2   0   0   0  -4  -7  -7  -8 -10
+g15:        21  18  17  15  13  13  12  12  10  10  10   6   3   3   2   0
+```
+
+(the full 16×16 matrix is in `research/eink/WAVEFORM-TABLE-CONTENT.md` §2).
+
+Three facts fall out of it:
+
+1. **The diagonal is zero.** A pixel already at its target is **not moved** —
+   the drive cancels out. That is the differential behaviour of the panel in
+   one number, and it is why a partial refresh leaves the ghost of an
+   unchanged pixel behind: the panel is never told to move it.
+2. **The greys collapse into eleven states** — `{0} {1} {2} {3} {4,5} {6,7}
+   {8,9,10} {11} {12,13} {14} {15}`. To this waveform a pixel at 4 and a
+   pixel at 5 are the same state.
+3. **The imbalance grows with the distance** between the target and the
+   carried tone, up to `±21` at the extremes — so the **strongest** drive for
+   a target is the far end of the scale: lane 15 for a target of 0…7, lane 0
+   for 8…15.
+
+The two-level row (`EPD_A2`, mode 12) is the same picture with two numbers in
+it: a **complete** binary flip — nine of its ten phases push one way, the
+tenth is empty — and nothing else in that table moves anything.
+
+### 37.2 What it settles
+
+* **The lane array is the page's previous tone** (`E-281`). The table's
+  second index is the tone the pixel is in now, so the array the driver
+  builds per pixel must carry it. The device cannot read the glass back, so
+  it is what it last wrote.
+* **A full refresh that carried the page's own tones could never clean a
+  pixel that did not change** — the imbalance on the diagonal is zero. The
+  full refresh must therefore carry the **opposite extreme** for each
+  target. That is a firmware requirement for the eighth image, and it is
+  recorded in `docs/flashing/RECOVERY-PLAN.md`.
+* **The simulator now asks the table** which pixels a refresh moves, instead
+  of smearing the residue over the whole region. It keeps the source buffer
+  (the page's previous tones) and asks `waveform_moves()`.
+* **And the kernel builds the lane array now** (`firmware/drivers/src/lanes.rs`).
+  The zero array it used to carry was not a neutral placeholder: it put
+  every pixel in lane 0, and lane 0 *is* the diagonal for a black target —
+  so **every black pixel of the eighth image would have got no drive at
+  all**, the panel would have been told to lighten the whites and nothing
+  else, and the image would have come out **half-drawn**. A blank panel
+  would then have looked like "the glass does not move". The full refresh
+  now carries the opposite extreme; a differential refresh is **refused**
+  rather than driven with a guess (it needs the page's previous tone, and
+  that path has no page history yet).
+
+### 37.3 What changed in the model
+
+* the fast monochrome pass's legacy residue anchor (`0.55`) came from the old
+  structural law, anchored so that a **single-phase** drive would leave it —
+  and this board's `EPD_A2` is not a single-phase drive: it runs ten phases,
+  nine of them pushing one way. A flip that complete lands on the level the
+  waveform asks for, so its residue is the floor (`0.02`), and what the pass
+  leaves is **the pixels it does not move**;
+* a partial refresh now leaves the ghost of an *unchanged* pixel alone (the
+  device's behaviour), and the fast monochrome pass flips only what changed;
+* the full refresh drives every pixel as if it were at the far end of the
+  scale, which is what makes it the cleaning one.
+
+### 37.4 The handover
+
+The book is still at home; the seventh image waits for the owner's hands.
+Everything above is recorded for that session: the eighth image has to build
+the lane array from the page's previous tones (the opposite extreme for a
+full refresh), and the simulator already behaves that way.
+
+**The limit of the measure, named:** it counts the *codes*, and a waveform
+whose effect lives in the per-phase **amplitudes** is invisible to it — the
+`0x91` RST row (mode 5) balances out everywhere although it is a broadcast
+that resets the panel (`E-141`). Read that row as "the codes balance", not
+as "the panel does not reset". The absolute residue a drive leaves is still
+`BLOCKED_HARDWARE`.

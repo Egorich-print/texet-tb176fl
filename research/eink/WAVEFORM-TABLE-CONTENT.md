@@ -83,7 +83,92 @@ without the vendor blob:
 
 ---
 
-## 2. What was changed
+## 2. The balance of the drive (`E-282`)
+
+Which codes a table holds says *what the panel is told*. It does not say
+*whether the pixel ends up somewhere else* — and that second question has
+the answer in the same table, in the **balance** of the two polarities.
+
+A waveform drives a pixel by pushing the glass up in some phases and down in
+others. Where the two cancel, the pixel **does not move**: it keeps its
+tone, ghost included. Counting the two polarities per (target, carried
+tone) pair gives the imbalance, and the `0xD1` GC16 row — the row the
+compositor's full and partial refreshes read — comes out as a clean
+structure (54 phases at 22 °C, the number is `count(code 1) − count(code 2)`;
+rows are the target grey, columns the carried tone, `0` is white, `15` is
+black):
+
+```
+      lane:  0   1   2   3   4   5   6   7   8   9  10  11  12  13  14  15
+g 0:         0  -3  -4  -6  -8  -8  -9  -9 -11 -11 -11 -15 -18 -18 -19 -21
+g 1:         3   0  -1  -3  -5  -5  -6  -6  -8  -8  -8 -12 -15 -15 -16 -18
+g 2:         4   1   0  -2  -4  -4  -5  -5  -7  -7  -7 -11 -14 -14 -15 -17
+g 3:         6   3   2   0  -2  -2  -3  -3  -5  -5  -5  -9 -12 -12 -13 -15
+g 4:         8   5   4   2   0   0  -1  -1  -3  -3  -3  -7 -10 -10 -11 -13
+g 5:         8   5   4   2   0   0  -1  -1  -3  -3  -3  -7 -10 -10 -11 -13
+g 6:         9   6   5   3   1   1   0   0  -2  -2  -2  -6  -9  -9 -10 -12
+g 7:         9   6   5   3   1   1   0   0  -2  -2  -2  -6  -9  -9 -10 -12
+g 8:        11   8   7   5   3   3   2   2   0   0   0  -4  -7  -7  -8 -10
+g 9:        11   8   7   5   3   3   2   2   0   0   0  -4  -7  -7  -8 -10
+g10:        11   8   7   5   3   3   2   2   0   0   0  -4  -7  -7  -8 -10
+g11:        15  12  11   9   7   7   6   6   4   4   4   0  -3  -3  -4  -6
+g12:        18  15  14  12  10  10   9   9   7   7   7   3   0   0  -1  -3
+g13:        18  15  14  12  10  10   9   9   7   7   7   3   0   0  -1  -3
+g14:        19  16  15  13  11  11  10  10   8   8   8   4   1   1   0  -2
+g15:        21  18  17  15  13  13  12  12  10  10  10   6   3   3   2   0
+```
+
+Three things fall out of it, and they are the whole of the differential
+behaviour of this panel:
+
+1. **The diagonal is zero.** A pixel that is already at its target is
+   **not moved** — the drive cancels out. That is why a differential update
+   leaves the ghost of an unchanged pixel behind: the panel is never told to
+   move it. (And the sign always follows `target − carried`, so the
+   imbalance says which way the pixel goes.)
+2. **The greys collapse into eleven states** — `{0} {1} {2} {3} {4,5} {6,7}
+   {8,9,10} {11} {12,13} {14} {15}`. To this waveform a pixel at 4 and a
+   pixel at 5 are the same state, and neither moves the other.
+3. **The imbalance grows with the distance** between the target and the
+   carried tone, up to `±21` at the extremes. So the **strongest** drive
+   for a target is the far end of the scale from it: lane 15 for a target
+   of 0…7, lane 0 for a target of 8…15.
+
+The two-level row (`0x111`, mode 12 `EPD_A2` and mode 2) is the same
+picture with two numbers in it:
+
+```
+g 0:  …  -9 at lane 15 only
+g15:  …   +9 at lane 0 only
+g 1…14:  nothing at all
+```
+
+A **complete** binary flip: nine of the ten phases push one way, the tenth
+is empty. Nothing else in that table moves anything.
+
+And the `0x191` row (mode 6) is the same two flips with more phases (22),
+while the `0x91` RST row (mode 5) balances out **everywhere** — its codes
+cancel — although that row is a **broadcast** that resets the panel
+(`E-141`). That is the limit of the measure: it counts the codes, and a
+reset waveform's effect lives in the per-phase **amplitudes**, which the
+two-bit code cannot show. Read the row as "the codes balance", not as "the
+panel does not reset".
+
+### What is pinned
+
+* the **drive masks** (which pairs carry a code at all) —
+  `BOARD_DRIVE_PAIRS`, `waveform_drives()`;
+* the **balance** (which pairs cancel out) — `BOARD_STILL_PAIRS`,
+  `waveform_moves()`;
+* the **strongest lane** for a target — `strongest_lane()`.
+
+Both tables are re-measured from the board's own container whenever the
+artefact is present (`the_board_tables_have_the_shape_we_pinned`,
+`the_board_tables_balance_the_pairs_we_pinned`).
+
+---
+
+## 3. What was changed
 
 ### The firmware's choice of mode
 
@@ -114,11 +199,21 @@ for**, and the reason is the table's content, measured above.
 * the full and the partial refresh now read the **same** family, so what
   separates them in the model is **how much of the panel was driven** — and
   that is now stated in the model instead of being implied by three
-  unrelated constants.
+  unrelated constants;
+* **and the board's own tables now decide which pixels a refresh moves**
+  (`E-282`). The simulator keeps the page's previous tones — the *source
+  buffer* the driver carries, the lane array (`E-281`) — and asks the
+  table's balance whether the pixel moves at all. A pixel the waveform
+  leaves alone keeps its tone, ghost included, so a partial refresh leaves
+  the ghost of an unchanged pixel behind exactly as the device does. The
+  full refresh is the one that has to clean, so it drives every pixel **as
+  if it were at the far end of the scale** (`strongest_lane()`), which is
+  the strongest drive the table has and the only one that moves every
+  pixel.
 
 ---
 
-## 3. What is still open
+## 4. What is still open
 
 * **What the two codes mean.** The DSP's meaning of the bytes is still
   `UNKNOWN`; the counts above are counts, not names. Which of the two
@@ -130,6 +225,15 @@ for**, and the reason is the table's content, measured above.
   RST row (mode 5) and generalised. Whether the *factory's* real tables (the
   factory can also load a waveform from SPI, `epd_lut_from_spi_init`) are
   broadcasts is not settled here; the container's are not.
+  **What the balance settles** (`E-281`, `E-282`): the table's second index
+  is the **carried tone** of the pixel, so the array the driver builds must
+  carry the page's previous tones — and the eighth image has to carry the
+  **opposite extreme** for a full refresh, or a full refresh cannot clean a
+  pixel that did not change.
+* **The phase amplitudes.** The balance above counts the codes; the
+  amplitude of each phase is the DSP's business. Where a waveform's effect
+  comes from the amplitudes rather than from the code counts — the RST row's
+  reset — the measure is blind, and says so.
 * **The refresh time.** The phase counts are real; the duration of a phase is
   not (`BLOCKED_HARDWARE`).
 * **The glass.** What the panel does with the codes is the glass's business

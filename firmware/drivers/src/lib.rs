@@ -39,9 +39,11 @@ use texet_platform_rk29::ebc::{
 use texet_platform_rk29::waveform;
 
 mod hal;
+mod lanes;
 mod mode_map;
 
 pub use hal::{CodeBuffer, RecordingHal, SyntheticWaveform, Window};
+pub use lanes::{full_refresh_lanes, lane_array};
 pub use mode_map::vendor_mode_for;
 
 /// The phase table of one refresh mode at one panel temperature.

@@ -437,3 +437,50 @@ mode 7 gives 46 of 54). The dispatch was right; the *choice* was wrong.
 complaint that the model compared two families was correct, and the model was
 repaired at the model. The *mode choice* was a separate defect, one layer
 down, and it only became visible once the tables were measured.
+
+### The third part (2026-11-10, evening): which pixels a refresh moves, and what the review's P1.1 was really about
+
+The second part measured *what the tables drive*. The question it left open
+is the one the review's §2 was really about: **not** how much residue a
+refresh leaves, but **which pixels the panel is told to move at all**.
+
+Counting the two polarities per (target, carried tone) pair over each
+waveform gives the **imbalance** (`E-282`,
+`research/eink/WAVEFORM-TABLE-CONTENT.md` §2). Three facts:
+
+* the **diagonal is zero** — a pixel already at its target is **not moved**;
+* the two-level row moves **exactly two pairs** — black out of white, white
+  out of black — and its nine phases out of ten all push one way, so the
+  flip is complete;
+* the imbalance grows with the distance, so the strongest drive for a target
+  is the far end of the scale.
+
+**What changed in the simulator:**
+
+* it keeps the **source buffer** — the page's previous tones, which is what
+  the driver carries per pixel (the lane array, `E-281`) because the device
+  cannot read the glass back — and asks the table's balance
+  (`waveform_moves()`) **which pixels move**;
+* a pixel the waveform leaves alone keeps its tone, **ghost included**: a
+  partial refresh now leaves the ghost of an unchanged pixel behind, exactly
+  as the device does, and the fast monochrome pass flips only what changed;
+* the full refresh drives every pixel **as if it were at the far end of the
+  scale** — the strongest drive the table has for that target, and the only
+  one that moves every pixel. Without it a full refresh could never clean a
+  pixel that did not change;
+* the fast monochrome residue anchor moved from `0.55` to `0.02`: the legacy
+  number came from the old structural law, anchored so that a
+  **single-phase** drive would leave it, and this board's `EPD_A2` runs ten
+  phases, nine of them pushing one way. What the pass leaves is the pixels
+  it does not move — the panel's history, ghost included.
+
+**What this says about the review.** §2 asked for the model to stop guessing
+and start using the recovered structure. It now does — not only for the
+residue's magnitude, but for **which pixels the refresh touches at all**.
+That is the difference between a panel simulator and a compositor preview,
+and it was worth the measurement.
+
+**What the review's verdict would now say:** the geometry (§1) and the
+register sequence (§3) are still absent, and the timings are still
+placeholders. The *ghosting* — §2's subject — is now derived from the
+board's own tables rather than from a law over the phase count.
