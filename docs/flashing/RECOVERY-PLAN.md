@@ -781,6 +781,37 @@ was verified. The archived file is the one the approval covers.
 The same four steps as the fifth write — **back up, preflight, write, verify**
 — with the range taken from the new image's size.
 
+**The preflight reads the stamp.** A `board-image.stamp.json` sits next to the
+archived container and says what the image **is**: the variant, the voltage it
+programs (`4700 mV`, the chip's code 470) **and that the voltage is not a
+measurement**, the source it was built from, and the hashes of the files it
+describes. The preflight re-hashes the container against the stamp and
+**stops the write** if the stamp does not describe the file about to be
+written — a stale stamp is caught here, not after the write:
+
+```sh
+python3 scripts/board-write-preflight.py \
+    --image ~/backups/2026-11-10-board7-i2c-event/our-boot.bin \
+    --backup ~/backups/2026-11-10-nand-boot-write-board6 \
+    --expect-sha256 6b6377c5e0974ae73fa05f1819b69d5dbba8675685cff5e53cba9bc5d9cf01fa
+```
+
+```
+  PASS  image sha256     6b6377c5e0974ae73fa05f1819b69d5dbba8675685cff5e53cba9bc5d9cf01fa
+  PASS  loader's rules   magic, addresses, page size, SHA-1 — kernel_size=336632
+  PASS  kernel layout    stack=0x6146a310 (inside System RAM), reset vector is a branch
+  PASS  stamp            our-boot.bin matches the stamp (6b6377c5e0974ae7…)
+  ----  variant          probe
+  ----  vcom             4700 mV (code 470) — UNCONFIRMED (the project's own default, not a measured voltage)
+  ----  source           3512ef6 (feature/seventh-image) — the project's record
+  ----  write range      sectors 0x8000..0x82bf (704 sectors, 360448 bytes)
+  PASS  rollback         …/sector8000-2c0-part.bin (360448 bytes)
+```
+
+The voltage line is the point of the whole thing: **4700 mV is this project's
+own default, not a measurement** — which is exactly why this image is a probe
+and the eighth one is not (`E-290`).
+
 ### What the boot log must say
 
 | line | expected | why |
@@ -859,6 +890,31 @@ TEXET_VCOM_MV=<millivolts> TEXET_VCOM_MEASURED=<date> \
 The build **refuses** to produce a panel-driving image without a measured
 voltage — the kernel says *"a panel-driving image needs a measured VCOM
 voltage"*, and the script refuses before it starts.
+
+The build also leaves a **stamp** next to the image
+(`board-image.stamp.json`) — and this is the one stamp whose voltage **is**
+measured:
+
+```
+  PASS  vcom             4700 mV (code 470), measured 2026-11-XX
+```
+
+So the eighth image's stamp is a `build` stamp (the build's own), while the
+fifth, sixth and seventh carry `record` stamps — written afterwards from the
+project's record, because they were built before stamps existed (`E-290`).
+Put the new image into the project's index with:
+
+```sh
+python3 scripts/prepared-images.py add \
+    --id board8-panel --archive ~/backups/<date>-board8-panel \
+    --title "the eighth image — the panel drive with the measured VCOM" \
+    --status prepared
+```
+
+The script checks the stamp against the files before it writes the entry, so
+the hashes in the manifest are never typed by hand — and the gate checks the
+manifest afterwards (`scripts/check-prepared-images.py`), including the rule
+that a panel image may not carry an unmeasured voltage.
 
 ⚠ **The earlier images' bytes do not move; the eighth's are new.** The
 fifth is the archived file (`b632d4a8…`), the sixth another archive

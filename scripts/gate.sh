@@ -271,6 +271,12 @@ step "documentation agrees with the code" python3 scripts/check-docs.py
 # device must say so, and must not claim a result without evidence.
 step "hardware test suite (12 categories)" python3 scripts/check-hardware-tests.py
 
+# The manifest of the prepared board images. A prepared image is written once
+# and cannot be written again, so the manifest that says which image is which
+# must not drift from the files — and it must not claim a voltage the image
+# does not carry. The check re-hashes the archives that are on this machine.
+step "prepared images (the manifest)" python3 scripts/check-prepared-images.py
+
 echo
 if [ "$FAILED" -ne 0 ]; then
     echo "==> [gate] FAILED" >&2

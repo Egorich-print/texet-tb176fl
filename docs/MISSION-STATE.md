@@ -2825,7 +2825,8 @@ pause between them, so a lost burst costs one line and not the report.
 | size | 360 448 B = 704 sectors |
 | SHA-256 | `6b6377c5e0974ae73fa05f1819b69d5dbba8675685cff5e53cba9bc5d9cf01fa` |
 | build | `OUT_DIR=… BOARD_VARIANT=probe scripts/build-board-image.sh` — the loader's rules PASS |
-| owner approval | **pending** |
+| owner approval | **approved** — the write waits for the book's cold start with HOME held down |
+| stamp | `record` — written from this section on 2026-11-11, after the build (`E-290`) |
 
 Still a **probe**: the panel image cannot be built before the voltage has
 been measured, and the voltage cannot be measured before the bus works.
@@ -3483,3 +3484,115 @@ the recording is a **stand-in** (`0x6044F330`): on the board it is a
 kernel-heap address in System RAM. And the whole map is still
 `BLOCKED_HARDWARE` in the sense that matters most: no byte of it has been
 seen leave the controller on the real board.
+
+---
+
+## 43. The prepared images carry a stamp (2026-11-11, 01:20–02:10)
+
+### 43.1 The file did not say what it was
+
+The seventh image sits in `~/backups/2026-11-10-board7-i2c-event/`, 360 448
+bytes, SHA-256 `6b6377c5…01fa`, and it is the **one file the owner is about
+to write to the book**. Nothing about the file itself says what it is:
+
+* the probe image and the panel image differ by **one compile-time constant**
+  — the VCOM the kernel programs — and their bytes are otherwise the same
+  shape;
+* their SHA-256 cannot be compared by eye either, because the hash **changes
+  with the build path** (`E-271`): the same commit hashes differently in two
+  checkouts. So the approved image is the archived **file**, not the recipe;
+* the build *prints* the difference — but the print is gone when the session is
+  over, and the file is still on the disk.
+
+The number that stands between "the probe" and "the panel" is the **voltage**,
+and the number that matters even more is whether that voltage was **measured**
+or is the project's own default (4700 mV — a candidate, `E-252`, `E-261`).
+
+### 43.2 The stamp
+
+So the build leaves a **stamp** next to the image
+(`scripts/board-image-stamp.py`, called by `scripts/build-board-image.sh`):
+
+```json
+{
+  "schema": 1, "kind": "build",
+  "variant": "probe",
+  "features": "rk2918,ebc-window,atag-block,panel-hw,vcom-probe",
+  "vcom": { "mv": 4700, "code": 470, "measured": null,
+            "state": "UNCONFIRMED — the project's own default, not a measured voltage" },
+  "source": { "commit": "…", "branch": "feature/seventh-image" },
+  "files": [ { "name": "our-boot.bin", "bytes": 360448, "sha256": "6b6377c5…" } ]
+}
+```
+
+Three things make it worth having:
+
+* **`verify` re-hashes the files** and refuses a stamp that does not match
+  them — a stamp can never describe an image that is not the one on the disk,
+  and a stale stamp is caught *before* a write, not after it;
+* **the voltage names itself.** The chip's code is the voltage in units of
+  10 mV, so 4700 mV is the code 470 — and a voltage with no measurement says
+  so in the file, where the person deciding can see it;
+* **`kind` says what kind of truth the stamp is.** `build` — the build's own
+  stamp, every field machine truth. `record` — a stamp written *afterwards*,
+  from the project's record, for an image that was built before stamps
+  existed. The three archived images (fifth, sixth, seventh) carry `record`
+  stamps; the fields such a stamp cannot know are left empty and named as
+  `UNKNOWN` rather than filled with a guess.
+
+### 43.3 The preflight reads it
+
+`scripts/board-write-preflight.py` now reads the stamp next to the image
+before the write, and two failures **stop** it:
+
+* the stamp does not describe the file about to be written;
+* the stamp describes it with a **different hash** — the image was rebuilt in
+  place and the stamp is stale.
+
+An absent stamp is only *reported* (the write is still the owner's decision),
+and then the image's VCOM is `UNKNOWN` — which is what the seventh image's
+preflight said before its `record` stamp was written.
+
+### 43.4 The manifest of prepared images
+
+The project's index of what has been prepared is
+`research/device/prepared-images.json`, built by `scripts/prepared-images.py`
+**out of the stamps** — the hashes are never typed by hand, and the script
+checks the stamp against the files before it writes the entry:
+
+| image | variant | voltage | status |
+|---|---|---|---|
+| `board5-linkbase` | probe | 4700 mV, **unconfirmed** | written — read back byte-for-byte |
+| `board6-i2c-fix` | probe | 4700 mV, **unconfirmed** | written — the pads were muxed, the transaction still timed out |
+| `board7-i2c-event` | probe | 4700 mV, **unconfirmed** | **approved** — the write waits for the book's cold start |
+
+The **gate** checks that manifest (`scripts/check-prepared-images.py`): the
+ids are unique, the statuses come from the declared vocabulary, the stamp's
+arithmetic is the chip's own (`code = mv / 10`), and the kernel's own rule
+holds — **a panel image may not carry an unmeasured voltage**, because the
+kernel refuses to build one at all. Where the archive is on the machine, the
+files are re-hashed and compared with the stamp.
+
+### 43.5 The console
+
+The **IMAGES** view shows it all: what each image is for, its status, the
+voltage it carries **and whether that voltage is a measurement**, the source it
+was built from, the files it describes and whether they are on this machine.
+The browser's fallback is generated from the same manifest
+(`dump-prepared-images` → `prepared-images.mock.json`), so the two paths cannot
+show different things.
+
+The console does **not** re-hash the archives: the gate's check and the
+write's preflight do that, where the hashing already is. What the console adds
+is the thing a hash cannot say — *which* image is this, what it is for, and
+whether the voltage in it is a measurement or a default.
+
+### 43.6 The handover
+
+The book is still at home. The seventh image is **approved** and waits for
+the owner's hands: the cold start with HOME held down, the four steps in
+`docs/flashing/RECOVERY-PLAN.md`, and the preflight that now names the
+voltage the image carries before the write. The eighth image — the panel one
+— still fails closed until the VCOM rail has been measured, and when it is
+built it will carry a `build` stamp with a **measured** voltage in it, and the
+manifest will say so in the same way.

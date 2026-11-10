@@ -343,6 +343,69 @@ export interface RegisterMap {
 	sequence_source: string;
 }
 
+/**
+ * The voltage a prepared image carries — and whether it is a measurement.
+ *
+ * A voltage without a measurement is not a measurement: the kernel's own
+ * default (4700 mV) is the project's own candidate, not a factory value
+ * (`E-252`, `E-261`), so an image built without a measurement says so.
+ */
+export interface PreparedVcom {
+	mv: number | null;
+	/** The chip's code — the voltage in units of 10 mV. */
+	code: number | null;
+	/** When the voltage was measured, if it was. */
+	measured: string | null;
+	state: string;
+}
+
+/** Where a prepared image came from. */
+export interface PreparedSource {
+	commit: string | null;
+	branch: string | null;
+	state: string;
+}
+
+/** One file a prepared image's stamp describes. */
+export interface PreparedFile {
+	name: string;
+	bytes: number;
+	sha256: string;
+	/** Whether the file is in the archive on this machine. */
+	present: boolean;
+}
+
+/**
+ * One prepared board image, as the project's manifest states it.
+ *
+ * The manifest (`research/device/prepared-images.json`) is the single source
+ * of truth and is machine-checked (`scripts/check-prepared-images.py`): a
+ * panel image may not carry an unmeasured voltage, and the files on the disk
+ * are re-hashed against the stamp.
+ */
+export interface PreparedImage {
+	id: string;
+	title: string;
+	why: string;
+	/** `probe` — the VCOM probe; `panel` — the panel is driven for real. */
+	variant: string;
+	/** `prepared`, `approved`, `written` or `superseded`. */
+	status: string;
+	status_note: string;
+	/** The day the image was written, if it was. */
+	written: string | null;
+	archive: string;
+	record: string;
+	/** `build` — the build's own stamp; `record` — written afterwards. */
+	stamp_kind: string;
+	features: string;
+	vcom: PreparedVcom;
+	source: PreparedSource;
+	files: PreparedFile[];
+	/** Whether the archive is on this machine at all. */
+	archive_present: boolean;
+}
+
 /** True when the page is running inside a Tauri webview. */
 export function isTauri(): boolean {
 	return typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
@@ -580,6 +643,18 @@ import MOCK_EINK_FACTS from './eink-facts.mock.json';
  */
 import MOCK_REGISTER_MAP from './register-map.mock.json';
 
+/**
+ * The prepared board images, as JSON.
+ *
+ * It is GENERATED from the project's own manifest
+ * (`research/device/prepared-images.json`), so the browser's fallback shows
+ * the same images the native shell does:
+ *
+ *   cargo run -p desktop-companion --bin dump-prepared-images \
+ *       > apps/desktop-companion/src/lib/prepared-images.mock.json
+ */
+import MOCK_PREPARED_IMAGES from './prepared-images.mock.json';
+
 export const api = {
 	listFixtures: () => invoke<FixtureSummary[]>('list_fixtures', {}, () => MOCK_FIXTURES),
 
@@ -803,6 +878,17 @@ export const api = {
 
 	readBootMilestones: () =>
 		invoke<MilestoneInfo[]>('read_boot_milestones', {}, () => MOCK_MILESTONES),
+
+	/**
+	 * The prepared board images: what is ready to write, what each one is
+	 * for, and — the number the decision stands on — the voltage it carries
+	 * and whether that voltage was measured.
+	 *
+	 * The manifest is the project's own record and is machine-checked
+	 * (`scripts/check-prepared-images.py`).
+	 */
+	readPreparedImages: () =>
+		invoke<PreparedImage[]>('read_prepared_images', {}, () => MOCK_PREPARED_IMAGES),
 };
 
 /** Decodes a base64 PGM into an ImageData-ready grayscale buffer. */

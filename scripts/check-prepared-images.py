@@ -1,0 +1,214 @@
+#!/usr/bin/env python3
+"""Checks the manifest of the prepared board images.
+
+Why this exists
+---------------
+
+A prepared image is a **one-shot, owner-gated** artifact: the owner writes it
+once, and the write is not repeatable. So the manifest that says which image
+is which must not be able to drift away from the files — and it must not be
+able to claim a voltage the image does not carry.
+
+This script enforces that mechanically:
+
+* every entry carries the fields the console shows (id, title, why, variant,
+  status, archive, and the **stamp** itself);
+* the ids are unique and the statuses come from the declared vocabulary;
+* the stamp agrees with the entry: the same variant, the chip's code equal to
+  the voltage in units of 10 mV, well-formed hashes, and the container among
+  the files it describes;
+* **a panel image carries a measured voltage** — the kernel refuses to build
+  one without it (`firmware/kernel/src/vcom_hw.rs`), so a manifest that
+  claims one is contradicting the build system;
+* a `written` image names the day it was written, and an image that is not
+  written does not;
+* where the archive is on this machine, the files are **re-hashed** and
+  compared with the stamp — so the manifest cannot describe an image that is
+  not the one on the disk.
+
+Usage: scripts/check-prepared-images.py
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import pathlib
+import re
+import sys
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+MANIFEST = ROOT / "research/device/prepared-images.json"
+
+SHA256 = re.compile(r"^[0-9a-f]{64}$")
+STAMP_KINDS = {"build", "record"}
+# The chip's code is the voltage in units of 10 mV.
+CODE_STEP = 10
+
+
+def sha256_of(path: pathlib.Path) -> str:
+    import hashlib
+
+    digest = hashlib.sha256()
+    with path.open("rb") as handle:
+        for block in iter(lambda: handle.read(1024 * 1024), b""):
+            digest.update(block)
+    return digest.hexdigest()
+
+
+def main() -> int:
+    failures: list[str] = []
+    notes: list[str] = []
+
+    def check(ok: bool, message: str) -> None:
+        if ok:
+            print(f"    PASS: {message}")
+        else:
+            print(f"    FAIL: {message}", file=sys.stderr)
+            failures.append(message)
+
+    print("==> prepared images (the manifest)")
+
+    if not MANIFEST.is_file():
+        print(f"    FAIL: the manifest {MANIFEST} is missing", file=sys.stderr)
+        return 1
+
+    try:
+        manifest = json.loads(MANIFEST.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as error:
+        print(f"    FAIL: the manifest cannot be read: {error}", file=sys.stderr)
+        return 1
+
+    check(manifest.get("schema") == 1, "the manifest declares its schema")
+
+    vocabulary = set(manifest.get("status_vocabulary") or [])
+    check(bool(vocabulary), "the manifest declares its status vocabulary")
+
+    images = manifest.get("images") or []
+    check(bool(images), "the manifest lists prepared images")
+
+    seen: set[str] = set()
+    for entry in images:
+        image_id = entry.get("id", "?")
+        for field in ("id", "title", "why", "variant", "status", "status_note",
+                      "archive", "record", "stamp"):
+            if not entry.get(field):
+                failures.append(f"{image_id} has no {field}")
+        if image_id in seen:
+            failures.append(f"{image_id} is listed twice")
+        seen.add(image_id)
+
+        if entry.get("status") not in vocabulary:
+            failures.append(f"{image_id} has the unknown status {entry.get('status')!r}")
+
+        # A written image names the day; an image that is not written does not.
+        written = entry.get("written")
+        if entry.get("status") == "written" and not written:
+            failures.append(f"{image_id} is written but names no day")
+        if entry.get("status") != "written" and written:
+            failures.append(
+                f"{image_id} is {entry.get('status')!r} but claims to have been written on {written}"
+            )
+
+        stamp = entry.get("stamp") or {}
+        if stamp.get("schema") != 1:
+            failures.append(f"{image_id} has a stamp with the schema {stamp.get('schema')}")
+        if stamp.get("kind") not in STAMP_KINDS:
+            failures.append(
+                f"{image_id} has a stamp of the kind {stamp.get('kind')!r}, not one of {sorted(STAMP_KINDS)}"
+            )
+        if stamp.get("variant") != entry.get("variant"):
+            failures.append(
+                f"{image_id} says its variant is {entry.get('variant')!r}, the stamp says "
+                f"{stamp.get('variant')!r}"
+            )
+
+        vcom = stamp.get("vcom") or {}
+        millivolts = vcom.get("mv")
+        if millivolts is not None:
+            if vcom.get("code") != millivolts // CODE_STEP:
+                failures.append(
+                    f"{image_id} says {millivolts} mV is the code {vcom.get('code')}, but the "
+                    f"chip's code is the voltage in units of {CODE_STEP} mV"
+                )
+            # The kernel's own rule: a panel-driving image cannot be built
+            # with an unconfirmed voltage at all.
+            if entry.get("variant") == "panel" and not vcom.get("measured"):
+                failures.append(
+                    f"{image_id} is a panel image with an unconfirmed voltage "
+                    f"({millivolts} mV) — the kernel refuses to build such an image"
+                )
+
+        files = stamp.get("files") or []
+        names = [f.get("name") for f in files]
+        if len(names) != len(set(names)):
+            failures.append(f"{image_id} names the same file twice")
+        if "our-boot.bin" not in names:
+            failures.append(f"{image_id} does not describe the loader's container (our-boot.bin)")
+        for file_entry in files:
+            if not SHA256.match(str(file_entry.get("sha256", ""))):
+                failures.append(f"{image_id} has a malformed hash for {file_entry.get('name')}")
+
+        # The files on the disk, where the archive is on this machine.
+        archive = pathlib.Path(os.path.expanduser(entry.get("archive", "")))
+        if not archive.is_dir():
+            notes.append(f"{image_id}: the archive {entry.get('archive')} is not on this machine")
+            continue
+        for file_entry in files:
+            target = archive / str(file_entry.get("name"))
+            if not target.is_file():
+                failures.append(f"{image_id}: {file_entry.get('name')} is not in {archive}")
+                continue
+            digest = sha256_of(target)
+            if digest != file_entry.get("sha256"):
+                failures.append(
+                    f"{image_id}: {file_entry.get('name')} is {digest} on the disk, the stamp says "
+                    f"{file_entry.get('sha256')}"
+                )
+
+    check(
+        not [f for f in failures if "has no" in f],
+        "every image says what it is, where it is and what it carries",
+    )
+    check(
+        not [f for f in failures if "listed twice" in f or "unknown status" in f],
+        "the ids are unique and the statuses are from the vocabulary",
+    )
+    check(
+        not [f for f in failures if "stamp" in f or "code" in f or "variant" in f],
+        "every image's stamp agrees with the manifest and with the chip's own arithmetic",
+    )
+    check(
+        not [f for f in failures if "panel image" in f],
+        "a panel image carries a measured voltage — the kernel's own rule",
+    )
+    check(
+        not [f for f in failures if "written" in f],
+        "an image that was written says when, and one that was not does not claim it",
+    )
+    check(
+        not [f for f in failures if "on the disk" in f or "is not in" in f],
+        "the files on the disk are the ones the stamps describe",
+    )
+
+    for note in notes:
+        print(f"    ----: {note}")
+
+    written = sum(1 for e in images if e.get("status") == "written")
+    print(
+        f"    {len(images)} prepared images: {written} written, "
+        f"{len(images) - written} not written yet"
+    )
+
+    if failures:
+        print("==> prepared images: FAILED", file=sys.stderr)
+        for failure in failures:
+            print(f"    - {failure}", file=sys.stderr)
+        return 1
+
+    print("==> prepared images: OK")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

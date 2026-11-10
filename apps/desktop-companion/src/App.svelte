@@ -8,6 +8,7 @@
 	import Interface from './lib/Interface.svelte';
 	import EinkFacts from './lib/EinkFacts.svelte';
 	import Registers from './lib/Registers.svelte';
+	import Images from './lib/Images.svelte';
 	import HardwareTests from './lib/HardwareTests.svelte';
 	import ConsoleLog from './lib/ConsoleLog.svelte';
 
@@ -15,6 +16,7 @@
 		| 'preview'
 		| 'panel'
 		| 'registers'
+		| 'images'
 		| 'reader'
 		| 'interface'
 		| 'system'
@@ -38,6 +40,11 @@
 			id: 'registers',
 			label: 'REGISTERS',
 			hint: "the EBC's register map — what the factory writes, and what we write",
+		},
+		{
+			id: 'images',
+			label: 'IMAGES',
+			hint: 'the prepared board images — what is ready to write, and what voltage it carries',
 		},
 		{ id: 'reader', label: 'READER', hint: 'document -> IR -> pagination' },
 		{
@@ -115,6 +122,8 @@
 			<EinkFacts />
 		{:else if view === 'registers'}
 			<Registers />
+		{:else if view === 'images'}
+			<Images />
 		{:else if view === 'reader'}
 			<Reader path={fixture} format={formatOf(fixture)} />
 		{:else if view === 'interface'}

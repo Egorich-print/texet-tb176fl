@@ -16,6 +16,7 @@ depend on this app.
 | **E-Ink preview** | The **session glass**: the simulated 600×800 panel, drawn by the reader application the firmware uses — the status bar, the panels and the book's own page, laid out for the page panel and rasterised by the real rasteriser. The console shows **two** pictures: the **glass** (what the panel shows, the ghost included) and the **target** (what the page asked for) — the difference between them *is* the ghost. Grayscale / threshold / dithered views; a dirty-region overlay of the area the scheduler would drive; the scheduler's mode, waveform, region, changed-pixel count, the pixels the panel's own table moved, the ghost left behind and the refresh's **cost in memory** for each refresh intent. A **refresh queue** (steps run one after another against the same glass), a **timed refresh** (an idle refresh every N seconds), a **clean glass** button, and an **export** of the two frames as test frames. | `texet-reader-app`, `texet-eink-raster`, `texet-eink-compositor`, `texet-eink-simulator`, `texet-platform-rk29` |
 | **E-Ink panel** | **This board's own E-Ink facts**: the panel's model and code (`ED060SCET1` / `V220_C200_60_WN8231_ED060SCET1_B`), the waveform container's version, size and SHA-256, the EBC window and its second copy — and the **measured phase table** of that container: every refresh mode against every one of the fourteen temperature bands, with the empty `Mode3` path marked (`EPD_PART_GLD16` is not selectable on this panel). | `texet-platform-rk29` |
 | **Registers** | **The EBC's register map**: the block (base, size, IRQ), the DSP RAM aperture and the two RAM windows; all 18 registers with their offsets, absolute addresses, what each is, its confidence, **when the factory writes it** (bring-up, power-up, per frame — or never, for the border) and where that claim comes from; and the **31 writes our own driver makes**, in order, with their values. The map is the firmware's own table (each row's offset *is* the constant, so the address cannot drift); the sequence is the **driver's own recording**, pinned in `tests/golden/panel-sequence.txt` and checked against the driver by the gate — not a second copy of the list. | `texet-platform-rk29` (`regs`), the pinned driver recording |
+| **Images** | **The prepared board images**: what each one is for, its status (`prepared` / `approved` / `written` / `superseded`), the **voltage it carries and whether that voltage was measured** — the number the decision stands on — the source it was built from, the files it describes and whether they are on this machine. Every image carries a **stamp** (the variant, the VCOM, the source, the hashes), and the stamp is what the manifest is built from; the gate checks the manifest, including the kernel's own rule that a panel image may not carry an unmeasured voltage. | `research/device/prepared-images.json` (the manifest, with the stamps embedded) |
 | **Reader** | The parsed DocumentIR (block kinds and text) and the paginated page list, with page navigation. | `texet-document-formats`, `texet-text-layout` |
 | **Interface** | The device's own twelve screens, their panels, where they sit on the 600×800 panel and which may take a partial update — plus a touch emulation that asks the *model* which panel is under the point. | `texet-ui-model` |
 | **System** | The hardware facts with their confidence labels, read from the research documents and the factory parameter block — real data, not hard-coded strings. | `research/hardware/`, `research/factory-firmware/extracted/parameter.txt` |
@@ -82,6 +83,14 @@ cargo run -p desktop-companion --bin dump-register-map \
     > apps/desktop-companion/src/lib/register-map.mock.json
 ```
 
+The **Images** view is generated from the project's own manifest, so the
+browser and the native shell show the same images:
+
+```bash
+cargo run -p desktop-companion --bin dump-prepared-images \
+    > apps/desktop-companion/src/lib/prepared-images.mock.json
+```
+
 The one number the crate does not carry is the container's **SHA-256** — it
 is a property of the recovered *file*, not of the board — so it lives in the
 companion's backend (`BOARD_CONTAINER_SHA256`) with its source:
@@ -95,7 +104,7 @@ companion's backend (`BOARD_CONTAINER_SHA256`) with its source:
 
 | Check | Command | Result |
 |---|---|---|
-| Frontend build | `pnpm build` | **pass** — 121 modules, `dist/` produced |
+| Frontend build | `pnpm build` | **pass** — 134 modules, `dist/` produced |
 | Backend compiles | `cargo check -p desktop-companion` | **pass** |
 | Backend commands exercised | `cargo test -p desktop-companion` | **pass** — the repository root, the fixtures, a rendered page at 600×800, the scheduler's decision, **the glass remembering between refreshes**, **the refresh queue running its steps in order**, **the refresh reporting the device's own cost**, **the frames being exported**, the interface's twelve screens, the facts against the evidence index, the milestones, the base64 vectors |
 | Native shell on macOS | `cargo tauri dev` | **pass** — launched and screenshotted: the window opens, the header reads `BACKEND: LIVE` / `TARGET: ROCKCHIP RK2906` / `HARDWARE: NOT RUN`, and the preview draws a real page (the golden fixture) through the real paginator, rasteriser and scheduler — `Partial` waveform, region `354x186+8+8`, 3 772 changed pixels, 65 844 driven |
@@ -128,7 +137,8 @@ The commands are real and they call the real domain crates:
 `clear_refresh_queue`, `read_refresh_queue`, `run_refresh_queue`,
 `export_frames`, `read_hardware_facts`, `read_hardware_tests`,
 `analyse_console_log`, `read_console_capture`, `read_console_captures`,
-`board_eink_facts`, `read_boot_milestones`. The backend contains **no**
+`board_eink_facts`, `board_register_map`, `read_prepared_images`,
+`read_boot_milestones`. The backend contains **no**
 duplicated rendering or scheduling logic — if this console and the CLI ever
 disagree, the fix belongs in the shared crate.
 
@@ -157,6 +167,7 @@ apps/desktop-companion/
 │       ├── Reader.svelte     DocumentIR + pagination
 │       ├── EinkFacts.svelte  this board's panel, container, phase table
 │       ├── Registers.svelte  the EBC's register map and the driver's writes
+│       ├── Images.svelte     the prepared board images and what they carry
 │       ├── SystemInfo.svelte hardware facts with confidence
 │       └── BootDiag.svelte   milestone timeline
 ├── src-tauri/
@@ -165,7 +176,8 @@ apps/desktop-companion/
 │       ├── main.rs           the native shell's entry point
 │       └── bin/
 │           ├── dump-eink-facts.rs     generates the E-Ink mock dataset
-│           └── dump-register-map.rs  generates the register-map mock dataset
+│           ├── dump-register-map.rs  generates the register-map mock dataset
+│           └── dump-prepared-images.rs  generates the prepared-images mock dataset
 └── package.json
 ```
 

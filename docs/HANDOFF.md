@@ -287,6 +287,22 @@ waveform tables (`E-280`…`E-282`), the absolute values do not.
    driver. The console **does not link `firmware/drivers`** — that crate is
    GPLv3 and the companion is `Apache-2.0 OR MIT`, so it reads the pinned
    recording instead.
+6. **A prepared image carries a stamp, and the console shows what is ready to
+   write** (`E-290`). The image the owner writes is **one-shot**, and the file
+   alone does not say what it is: the probe image and the panel image differ by
+   one compile-time constant, and the SHA-256 changes with the build path
+   (`E-271`), so the approved image is the archived **file**, not the recipe.
+   So the build leaves a **stamp** next to the image (`scripts/board-image-stamp.py`):
+   the variant, the VCOM it programs **and whether that voltage was
+   measured**, the source it was built from, and the hashes of the files it
+   describes — and `verify` re-hashes the files, so a stale stamp is caught
+   before a write. The **write's preflight** reads the stamp and stops when it
+   does not describe the file about to be written. The project's index of the
+   prepared images is `research/device/prepared-images.json` — built out of the
+   stamps, never hand-copied — and the **gate** checks it, including the
+   kernel's own rule: a panel image may not carry an unmeasured voltage. The
+   console's **IMAGES** view shows it all, the number the decision stands on
+   included.
 
 ---
 

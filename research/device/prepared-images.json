@@ -1,0 +1,137 @@
+{
+  "schema": 1,
+  "status_vocabulary": [
+    "prepared",
+    "approved",
+    "written",
+    "superseded"
+  ],
+  "images": [
+    {
+      "id": "board5-linkbase",
+      "title": "the fifth image — the link base the loader could actually boot",
+      "why": "the fourth write went in perfectly and the board said nothing: the image was linked with the QEMU script, so its stack pointer pointed outside DRAM (E-266)",
+      "variant": "probe",
+      "status": "written",
+      "status_note": "read back byte-for-byte",
+      "written": "2026-11-10",
+      "archive": "~/backups/2026-11-10-board5-linkbase-fix",
+      "record": "docs/MISSION-STATE.md §29",
+      "stamp": {
+        "schema": 1,
+        "kind": "record",
+        "variant": "probe",
+        "features": "",
+        "vcom": {
+          "mv": 4700,
+          "code": 470,
+          "measured": null,
+          "state": "UNCONFIRMED — the project's own default, not a measured voltage"
+        },
+        "source": {
+          "commit": "72cb36a",
+          "branch": "feature/seventh-image",
+          "state": "the project's record"
+        },
+        "files": [
+          {
+            "name": "our-boot.bin",
+            "bytes": 360448,
+            "sha256": "b632d4a8e02b2d8c7b9f6846067afab14ec7e42c528ee7b39c1975ca114837c3"
+          },
+          {
+            "name": "tb176fl-kernel.bin",
+            "bytes": 328208,
+            "sha256": "514411c162494c83b22ce6e8b457d20fb02cc0dd691002e4f03023b9fdd87c29"
+          }
+        ],
+        "recorded_at": "2026-11-10T22:29:46Z",
+        "note": "docs/MISSION-STATE.md §29 — the fifth image, the link-base fix; the tree it was built from was committed as 72cb36a minutes after the build"
+      }
+    },
+    {
+      "id": "board6-i2c-fix",
+      "title": "the sixth image — the I²C pads muxed by our own code",
+      "why": "the first transaction on the VCOM rail timed out; this image muxes the pads itself and prints the controller’s own registers",
+      "variant": "probe",
+      "status": "written",
+      "status_note": "written 2026-11-10; it booted and the pads were muxed, but the transaction still timed out",
+      "written": "2026-11-10",
+      "archive": "~/backups/2026-11-10-board6-i2c-fix",
+      "record": "docs/MISSION-STATE.md §33.4",
+      "stamp": {
+        "schema": 1,
+        "kind": "record",
+        "variant": "probe",
+        "features": "",
+        "vcom": {
+          "mv": 4700,
+          "code": 470,
+          "measured": null,
+          "state": "UNCONFIRMED — the project's own default, not a measured voltage"
+        },
+        "source": {
+          "commit": "cd9aa83",
+          "branch": "feature/seventh-image",
+          "state": "the project's record"
+        },
+        "files": [
+          {
+            "name": "our-boot.bin",
+            "bytes": 360448,
+            "sha256": "fb6594a18ce5f2cbe8150e384fdffcf7f3b236f1f5cc081162fc2befaf775d44"
+          },
+          {
+            "name": "tb176fl-kernel.bin",
+            "bytes": 333112,
+            "sha256": "4c9846af81318739d380fa5d357b86f57216eb87249bf33e7d5a5ba5feb80905"
+          }
+        ],
+        "recorded_at": "2026-11-10T22:29:46Z",
+        "note": "docs/MISSION-STATE.md §33.4 and §34 — the sixth image: the pads were muxed, but the driver waited for the wrong I2C event bit, so the first transaction timed out"
+      }
+    },
+    {
+      "id": "board7-i2c-event",
+      "title": "the seventh image — the I²C wait for the right event bit",
+      "why": "the driver waited for a received byte after every written byte; the controller raises the other bit, so the first write hung",
+      "variant": "probe",
+      "status": "approved",
+      "status_note": "approved by the owner; the write waits for the book’s cold start with HOME held down",
+      "written": null,
+      "archive": "~/backups/2026-11-10-board7-i2c-event",
+      "record": "docs/MISSION-STATE.md §34.4",
+      "stamp": {
+        "schema": 1,
+        "kind": "record",
+        "variant": "probe",
+        "features": "",
+        "vcom": {
+          "mv": 4700,
+          "code": 470,
+          "measured": null,
+          "state": "UNCONFIRMED — the project's own default, not a measured voltage"
+        },
+        "source": {
+          "commit": "3512ef6",
+          "branch": "feature/seventh-image",
+          "state": "the project's record"
+        },
+        "files": [
+          {
+            "name": "our-boot.bin",
+            "bytes": 360448,
+            "sha256": "6b6377c5e0974ae73fa05f1819b69d5dbba8675685cff5e53cba9bc5d9cf01fa"
+          },
+          {
+            "name": "tb176fl-kernel.bin",
+            "bytes": 336632,
+            "sha256": "7f65f23aae3c7a998f0a2cf6f4666065e7306ade7c0df8dc6325d8f6c05addda"
+          }
+        ],
+        "recorded_at": "2026-11-10T22:29:46Z",
+        "note": "docs/MISSION-STATE.md §34.4 — the seventh image, the I2C wait fix; the tree it was built from was committed as 3512ef6 after the build"
+      }
+    }
+  ]
+}

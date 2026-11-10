@@ -438,6 +438,30 @@ verified does not appear. The border registers are the one exception, and
 they are named on purpose — the factory's function that clears them exists
 but is never called, and a map that hid them would hide that difference too.
 
+### 9.5 The IMAGES view shows what is *prepared*, not what is *on the board*
+
+The console's **IMAGES** view lists the prepared board images: what each one
+is for, its status, the voltage it carries **and whether that voltage was
+measured**, the source it was built from, and the files it describes. What it
+does **not** show is the board's own flash:
+
+* **the list is the project's record, not the device.** The manifest
+  (`research/device/prepared-images.json`) says which images this project has
+  built; nothing here reads the NAND back, so an image that is on the device
+  but not in the manifest does not appear, and an image in the manifest that
+  was never written still does. The **status** field is the record's word, and
+  it is the owner's hands that make it true;
+* **the voltage in an image is a compile-time constant**, not a reading. The
+  4700 mV the archived probes carry is the project's own default (`E-252`,
+  `E-261`) — the probe's whole job is to measure the real one. The eighth
+  image will carry a **measured** voltage, and only then does the panel get
+  excited;
+* **the console does not re-hash the archives.** The gate's check
+  (`scripts/check-prepared-images.py`) and the write's preflight do that, in
+  Python, where the hashing already is — so the "the file on the disk is the
+  one the stamp names" property is machine-checked rather than displayed. The
+  view says *whether the file is there*, not *whether it is the right file*.
+
 ---
 
 ## 10. Things that are deliberately not built yet

@@ -254,8 +254,29 @@ echo "==> board image: the loader's own rules"
 python3 "$ROOT/scripts/make-boot-image.py" --verify "$OUT_DIR/our-boot.bin"
 
 SECTORS=$(( ( $(wc -c < "$OUT_DIR/our-boot.bin") + 511 ) / 512 ))
+
+# --- the stamp ---------------------------------------------------------------
+#
+# The file alone does not say what it is: the probe image and the panel image
+# differ by one compile-time constant, and the hash cannot tell them apart
+# (it changes with the build path). So the build leaves a stamp next to the
+# image — the variant, the VCOM and whether that voltage was **measured**,
+# the source it was built from, and the hashes of the files it describes.
+# `scripts/board-image-stamp.py verify` re-checks it before any write.
+STAMP_ARGS=(
+    --variant "$BOARD_VARIANT"
+    --features "$FEATURES"
+    --file our-boot.bin
+    --file tb176fl-kernel.bin
+)
+if [ -n "$VCOM_VALUE" ]; then
+    STAMP_ARGS+=(--vcom-mv "$VCOM_VALUE" --vcom-measured "$VCOM_MEASURED")
+fi
+python3 "$ROOT/scripts/board-image-stamp.py" write "$OUT_DIR" "${STAMP_ARGS[@]}"
+
 echo
 echo "image:   $OUT_DIR/our-boot.bin"
+echo "stamp:   $OUT_DIR/board-image.stamp.json"
 echo "kernel:  $OUT_DIR/tb176fl-kernel.bin"
 echo "sectors: ${SECTORS} (512 bytes each, starting at the boot partition)"
 echo "sha256:  $(shasum -a 256 "$OUT_DIR/our-boot.bin" | cut -d' ' -f1)"

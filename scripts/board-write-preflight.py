@@ -165,6 +165,122 @@ def loader_enumerated() -> str:
     return "no (no 2207/290a/Rockchip in the USB tree)"
 
 
+def check_stamp(image: pathlib.Path) -> tuple[list[str], list[str]]:
+    """The stamp next to the image — what it says, and whether it is true.
+
+    The image the owner is about to write does not say what it is: the probe
+    image and the panel image differ by one compile-time constant, and their
+    hashes cannot be compared by eye either. The build leaves a **stamp** next
+    to the image (`scripts/board-image-stamp.py`), and this is where the stamp
+    is read — so the voltage the image carries, and whether that voltage was
+    **measured**, are on the screen before the write, not in a build log that
+    is gone by the next session.
+
+    Two failures stop the write, because both mean the file on the disk is
+    not the file the stamp talks about:
+
+      * the stamp does not describe this file;
+      * the stamp describes it with a different hash — the image was rebuilt
+        in place and the stamp is stale (`E-271`: the hash changes with the
+        build path, so the approved image is the archived *file*, not the
+        recipe).
+
+    A stamp that is **absent** or unreadable is only reported: the write is
+    still the owner's decision, but then the image's VCOM is UNKNOWN and the
+    report says so.
+    """
+    stamp_mod = load_sibling("board-image-stamp.py")
+    stamp_path = image.parent / stamp_mod.STAMP_NAME
+
+    if not stamp_path.is_file():
+        return (
+            [
+                f"  ----  stamp            none next to the image — the VCOM it carries "
+                f"and the source it was built from are UNKNOWN"
+            ],
+            [],
+        )
+
+    try:
+        stamp = stamp_mod.read_stamp(stamp_path)
+    except stamp_mod.Problem as error:
+        return ([f"  ----  stamp            {error}"], [])
+
+    lines: list[str] = []
+    problems: list[str] = []
+
+    entry = next(
+        (e for e in stamp.get("files", []) if e.get("name") == image.name), None
+    )
+    if entry is None:
+        problems.append(
+            f"the stamp at {stamp_path} does not describe {image.name} — the identity "
+            "of the file about to be written is unconfirmed"
+        )
+        lines.append(
+            f"  FAIL  stamp            the stamp does not describe {image.name}"
+        )
+    else:
+        digest = hashlib.sha256(image.read_bytes()).hexdigest()
+        if digest != entry.get("sha256"):
+            problems.append(
+                f"the stamp at {stamp_path} says {image.name} is {entry.get('sha256')}, "
+                f"but the file on the disk is {digest} — the stamp describes a "
+                "different image (the hash changes with the build path, E-271)"
+            )
+            lines.append(
+                f"  FAIL  stamp            {image.name} is {digest[:16]}…, the stamp "
+                f"says {str(entry.get('sha256'))[:16]}… — the stamp is stale"
+            )
+        else:
+            lines.append(f"  PASS  stamp            {image.name} matches the stamp ({digest[:16]}…)")
+
+    variant = stamp.get("variant")
+    vcom = stamp.get("vcom") or {}
+    millivolts = vcom.get("mv")
+    measured = vcom.get("measured")
+
+    if variant:
+        lines.append(f"  ----  variant          {variant}  features: {stamp.get('features')}")
+    if millivolts is not None:
+        if measured:
+            lines.append(
+                f"  PASS  vcom             {millivolts} mV (code {vcom.get('code')}), "
+                f"measured {measured}"
+            )
+        else:
+            # The stamp's own wording says "UNCONFIRMED — …"; here the
+            # unconfirmedness is the headline and the stamp's reason follows.
+            state = str(vcom.get("state", ""))
+            reason = state.split("—", 1)[1].strip() if "—" in state else state
+            lines.append(
+                f"  ----  vcom             {millivolts} mV (code {vcom.get('code')}) — "
+                f"UNCONFIRMED ({reason})"
+            )
+            if variant == "panel":
+                problems.append(
+                    f"the stamp says this is a **panel** image with an unconfirmed "
+                    f"voltage ({millivolts} mV) — the kernel refuses to build such an "
+                    "image at all (`firmware/kernel/src/vcom_hw.rs`), so this stamp "
+                    "does not describe a panel image"
+                )
+                lines[-1] = lines[-1].replace("  ----  vcom", "  FAIL  vcom")
+    else:
+        lines.append(f"  ----  vcom             {vcom.get('state', 'not programmed')}")
+
+    source = stamp.get("source") or {}
+    if source:
+        when = stamp.get("built_at") or stamp.get("recorded_at")
+        verb = "built" if stamp.get("built_at") else "recorded"
+        lines.append(
+            f"  ----  source           {source.get('commit') or '?'} "
+            f"({source.get('branch') or '?'}) — {source.get('state', '')}"
+            f"{f', {verb} {when}' if when else ''}"
+        )
+
+    return lines, problems
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--image", type=pathlib.Path, required=True,
@@ -211,6 +327,11 @@ def main() -> int:
     except Problem as error:
         problems.append(str(error))
         print(f"  FAIL  kernel layout    {error}")
+
+    stamp_lines, stamp_problems = check_stamp(args.image)
+    for line in stamp_lines:
+        print(line)
+    problems.extend(stamp_problems)
 
     size = args.image.stat().st_size
     sectors = (size + 511) // 512

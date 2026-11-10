@@ -1851,6 +1851,222 @@ fn board_register_map() -> RegisterMap {
     register_map()
 }
 
+// --- the prepared images ----------------------------------------------------
+
+/// One prepared board image, as the manifest states it.
+///
+/// The image the owner writes is **one-shot**: the write verb may be used
+/// once per approved image, and the fourth write taught the project what that
+/// costs when one thing is wrong (`E-266`). The file on the disk does not say
+/// what it is — the probe image and the panel image differ by one
+/// compile-time constant, and their hashes cannot be compared by eye either,
+/// because the hash changes with the build path (`E-271`).
+///
+/// So each image carries a **stamp** (`scripts/board-image-stamp.py`), and the
+/// manifest embeds it: the variant, the VCOM the image carries and whether
+/// that voltage was **measured**, the source it was built from, and the
+/// hashes of the files it describes.
+///
+/// The console does **not** re-hash the archives: the gate's check
+/// (`scripts/check-prepared-images.py`) and the write's preflight
+/// (`scripts/board-write-preflight.py`) do that, where the hashing is
+/// already implemented. What the console adds is the thing the hashes cannot
+/// say — *which* image is this, what it is for, and whether the voltage in
+/// it is a measurement or the project's own default.
+#[derive(Serialize)]
+pub struct PreparedImage {
+    pub id: String,
+    pub title: String,
+    pub why: String,
+    pub variant: String,
+    pub status: String,
+    pub status_note: String,
+    pub written: Option<String>,
+    pub archive: String,
+    pub record: String,
+    /// `build` — the build's own stamp, machine truth. `record` — a stamp
+    /// written afterwards from the project's record, for an image that was
+    /// built before stamps existed.
+    pub stamp_kind: String,
+    pub features: String,
+    pub vcom: PreparedVcom,
+    pub source: PreparedSource,
+    pub files: Vec<PreparedFile>,
+    /// Whether the archive is on this machine at all.
+    pub archive_present: bool,
+}
+
+/// The voltage the image carries — and whether it is a measurement.
+#[derive(Serialize)]
+pub struct PreparedVcom {
+    pub mv: Option<u32>,
+    pub code: Option<u32>,
+    pub measured: Option<String>,
+    pub state: String,
+}
+
+/// Where the image came from.
+#[derive(Serialize)]
+pub struct PreparedSource {
+    pub commit: Option<String>,
+    pub branch: Option<String>,
+    pub state: String,
+}
+
+/// One file the stamp describes.
+#[derive(Serialize)]
+pub struct PreparedFile {
+    pub name: String,
+    pub bytes: u64,
+    pub sha256: String,
+    /// Whether the file is in the archive on this machine.
+    pub present: bool,
+}
+
+/// The manifest, as it is on disk.
+#[derive(Deserialize)]
+struct PreparedManifest {
+    images: Vec<ManifestImage>,
+}
+
+#[derive(Deserialize)]
+struct ManifestImage {
+    id: String,
+    title: String,
+    #[serde(default)]
+    why: String,
+    variant: String,
+    status: String,
+    #[serde(default)]
+    status_note: String,
+    #[serde(default)]
+    written: Option<String>,
+    archive: String,
+    #[serde(default)]
+    record: String,
+    stamp: ManifestStamp,
+}
+
+#[derive(Deserialize)]
+struct ManifestStamp {
+    #[serde(default)]
+    kind: String,
+    #[serde(default)]
+    features: String,
+    #[serde(default)]
+    vcom: ManifestVcom,
+    #[serde(default)]
+    source: ManifestSource,
+    #[serde(default)]
+    files: Vec<ManifestFile>,
+}
+
+#[derive(Deserialize, Default)]
+struct ManifestVcom {
+    #[serde(default)]
+    mv: Option<u32>,
+    #[serde(default)]
+    code: Option<u32>,
+    #[serde(default)]
+    measured: Option<String>,
+    #[serde(default)]
+    state: String,
+}
+
+#[derive(Deserialize, Default)]
+struct ManifestSource {
+    #[serde(default)]
+    commit: Option<String>,
+    #[serde(default)]
+    branch: Option<String>,
+    #[serde(default)]
+    state: String,
+}
+
+#[derive(Deserialize)]
+struct ManifestFile {
+    name: String,
+    bytes: u64,
+    sha256: String,
+}
+
+/// The prepared images, out of the project's own manifest.
+///
+/// The manifest is the single source of truth (`research/device/prepared-images.json`);
+/// the console reads it rather than keeping a second copy, and the gate
+/// checks it (`scripts/check-prepared-images.py`).
+pub fn prepared_images() -> Result<Vec<PreparedImage>, String> {
+    let path = repo_root().join("research/device/prepared-images.json");
+    let bytes = std::fs::read(&path).map_err(|e| format!("cannot read {}: {e}", path.display()))?;
+    let manifest: PreparedManifest =
+        serde_json::from_slice(&bytes).map_err(|e| format!("the manifest is not readable: {e}"))?;
+
+    Ok(manifest
+        .images
+        .into_iter()
+        .map(|image| {
+            let archive = expand_home(&image.archive);
+            let archive_present = archive.is_dir();
+            let files = image
+                .stamp
+                .files
+                .into_iter()
+                .map(|file| {
+                    let present = archive_present && archive.join(&file.name).is_file();
+                    PreparedFile {
+                        name: file.name,
+                        bytes: file.bytes,
+                        sha256: file.sha256,
+                        present,
+                    }
+                })
+                .collect();
+            PreparedImage {
+                id: image.id,
+                title: image.title,
+                why: image.why,
+                variant: image.variant,
+                status: image.status,
+                status_note: image.status_note,
+                written: image.written,
+                archive: image.archive,
+                record: image.record,
+                stamp_kind: image.stamp.kind,
+                features: image.stamp.features,
+                vcom: PreparedVcom {
+                    mv: image.stamp.vcom.mv,
+                    code: image.stamp.vcom.code,
+                    measured: image.stamp.vcom.measured,
+                    state: image.stamp.vcom.state,
+                },
+                source: PreparedSource {
+                    commit: image.stamp.source.commit,
+                    branch: image.stamp.source.branch,
+                    state: image.stamp.source.state,
+                },
+                files,
+                archive_present,
+            }
+        })
+        .collect())
+}
+
+/// A path the way the manifest writes it — `~/backups/…` — as a real one.
+fn expand_home(path: &str) -> PathBuf {
+    if let Some(rest) = path.strip_prefix("~/")
+        && let Some(home) = std::env::var_os("HOME")
+    {
+        return PathBuf::from(home).join(rest);
+    }
+    PathBuf::from(path)
+}
+
+/// The prepared board images — what is ready to write, and what it carries.
+#[command]
+fn read_prepared_images() -> Result<Vec<PreparedImage>, String> {
+    prepared_images()
+}
+
 /// The boot milestone sequence, straight from the diagnostics crate.
 #[command]
 fn read_boot_milestones() -> Vec<MilestoneInfo> {
@@ -1923,6 +2139,7 @@ pub fn run() {
             read_console_captures,
             board_eink_facts,
             board_register_map,
+            read_prepared_images,
             read_boot_milestones,
             read_ui_layout,
             panel_at,
@@ -2002,6 +2219,108 @@ mod tests {
         assert_eq!(hex32("0x01510014"), Some(0x0151_0014));
         assert_eq!(hex32("0xFFFF"), Some(0xFFFF));
         assert_eq!(hex16("nonsense"), None);
+    }
+
+    /// The prepared images carry their stamps — the variant, the voltage, and
+    /// the hashes of the files they describe.
+    ///
+    /// The manifest is the project's own record (`research/device/prepared-images.json`),
+    /// and the console reads it rather than keeping a second copy: an image
+    /// that is not in the manifest cannot be shown, and one that is in it
+    /// cannot be shown without its stamp.
+    #[test]
+    fn the_prepared_images_carry_their_stamps() {
+        let images = prepared_images().expect("the manifest is readable");
+        assert!(!images.is_empty(), "the manifest lists prepared images");
+
+        let mut ids: Vec<&str> = Vec::new();
+        for image in &images {
+            assert!(!image.id.is_empty());
+            assert!(!image.title.is_empty());
+            assert!(
+                image.variant == "probe" || image.variant == "panel",
+                "{} has the variant {:?}",
+                image.id,
+                image.variant
+            );
+            assert!(
+                !image.vcom.state.is_empty(),
+                "{} says what its voltage is",
+                image.id
+            );
+            assert!(
+                image.stamp_kind == "build" || image.stamp_kind == "record",
+                "{} says what kind of stamp it has",
+                image.id
+            );
+
+            // The container is among the files, and the hashes are hashes.
+            assert!(
+                image.files.iter().any(|f| f.name == "our-boot.bin"),
+                "{} describes the loader's container",
+                image.id
+            );
+            for file in &image.files {
+                assert_eq!(file.sha256.len(), 64, "{}: {}", image.id, file.name);
+                assert!(
+                    file.sha256.chars().all(|c| c.is_ascii_hexdigit()),
+                    "{}: {} has a malformed hash",
+                    image.id,
+                    file.name
+                );
+            }
+
+            // The chip's code is the voltage in units of 10 mV.
+            if let (Some(mv), Some(code)) = (image.vcom.mv, image.vcom.code) {
+                assert_eq!(code, mv / 10, "{}: the code is the voltage", image.id);
+            }
+
+            // The kernel refuses to build a panel image without a measured
+            // voltage, so the manifest cannot claim one either.
+            if image.variant == "panel" {
+                assert!(
+                    image.vcom.measured.is_some(),
+                    "{} is a panel image with an unmeasured voltage",
+                    image.id
+                );
+            }
+
+            ids.push(&image.id);
+        }
+        ids.sort();
+        let count = ids.len();
+        ids.dedup();
+        assert_eq!(count, ids.len(), "the ids are unique");
+    }
+
+    /// The seventh image is the one the owner is about to write — so the
+    /// console must be able to say what it carries before it goes on the
+    /// device.
+    #[test]
+    fn the_approved_image_says_what_it_carries() {
+        let images = prepared_images().expect("the manifest is readable");
+        let approved: Vec<&PreparedImage> = images
+            .iter()
+            .filter(|image| image.status == "approved")
+            .collect();
+        for image in approved {
+            assert_eq!(image.variant, "probe", "{} is a probe", image.id);
+            assert!(
+                image.vcom.mv.is_some(),
+                "{} says what voltage it carries",
+                image.id
+            );
+            assert!(
+                image.vcom.measured.is_none(),
+                "{}: a probe's voltage is the project's own default, not a measurement",
+                image.id
+            );
+            assert!(
+                !image.files.is_empty(),
+                "{} names the files it describes",
+                image.id
+            );
+        }
     }
 
     /// The repository root must be the directory that holds the fixtures and
