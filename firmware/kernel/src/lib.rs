@@ -54,4 +54,5 @@ pub mod panel_hw;
 pub mod reader;
 pub mod trace;
 pub mod uart;
+pub mod vcom_hw;
 pub mod vectors;

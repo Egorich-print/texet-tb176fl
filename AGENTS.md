@@ -21,9 +21,18 @@ MIT` (see `docs/LICENSE-DECISION.md`).
   Those two verbs write **no flash** and install nothing: the board's own
   factory bootloader (already in flash) does the work, and a power cycle
   brings the book back. The experiment is scripted and run once
-  (`docs/flashing/RAM-BOOT-BRIEF.md`); `e`, `w`, `j`, `P` and `b` stay
-  forbidden without exception, and `l`/`L` are not used — they would install
-  a loader that cannot serve `M` and `B` (`E-220`).
+  (`docs/flashing/RAM-BOOT-BRIEF.md`); `e`, `w`, `j`, `P` stay forbidden
+  without exception, and `l`/`L` are not used — they would install a loader
+  that cannot serve `M` and `B` (`E-220`).
+
+  **Second exception, authorised by the owner on 2026-11-10:** the verb `b`
+  (`RESETDEVICE` — a reset of the SoC) may be used, and **only** through
+  `scripts/loader-reset.sh`. It writes **no flash byte**, loads no image and
+  installs nothing: it hands the board back to the loader's own start-up, and
+  what happens next is the loader's decision, not ours
+  (`research/boot/RESET-VERB-SEMANTICS.md`, `E-258`). It is the hands-free
+  way to re-run the boot after a write. `e`, `w`, `j`, `P`, `M` and `B` stay
+  forbidden without their own exception, and `l`/`L` are still not used.
 - No secrets: no plaintext credentials, no TLS verification weakening, no
   diagnostic listeners by default.
 - Keep kernel crates dependency-free (`scripts/check-firmware-portability.sh`).

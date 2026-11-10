@@ -33,12 +33,19 @@ echo "==> mission rules (section 19)"
 # (jump to it). Neither writes a byte of flash, and a power cycle undoes the
 # experiment. The exception is deliberately narrow:
 #
-# * the five always-forbidden verbs (`w`, `j`, `P`, `e`, `b`) stay forbidden
+# * the four always-forbidden verbs (`w`, `j`, `P`, `e`) stay forbidden
 #   **everywhere**;
 # * `M` and `B` are allowed **only** in the scripts that implement that one
 #   authorised experiment — so a new script that wants to flash the book
 #   still cannot slip past this check.
-FORBIDDEN_VERBS='rkflashtool[^\n]*\b(w|j|P|e|b)\b'
+#
+# The owner authorised a **second** exception on 2026-11-10: the verb `b`
+# (`RESETDEVICE` — a reset of the SoC), which writes no flash byte and
+# installs nothing (`research/boot/RESET-VERB-SEMANTICS.md`, `E-258`). It is
+# allowed **only** in `scripts/loader-reset.sh`.
+FORBIDDEN_VERBS='rkflashtool[^\n]*\b(w|j|P|e)\b'
+RESET_VERB='rkflashtool[^\n]*\bb\b'
+RESET_FILE='scripts/loader-reset\.sh'
 AUTHORISED_VERBS='rkflashtool[^\n]*\b(M|B)\b'
 AUTHORISED_FILES='scripts/ram-boot-run\.py|scripts/ram-boot-image\.py'
 
@@ -54,6 +61,11 @@ elif grep -rnE "$AUTHORISED_VERBS" "${GREP_ARGS[@]}" 2>/dev/null \
    | grep -vE "$AUTHORISED_FILES" \
    | grep -vE "^\S+:\s*#|--help|usage" | grep -q .; then
     fail "the authorised RAM-boot verbs (M, B) appear outside the authorised script"
+elif grep -rnE "$RESET_VERB" "${GREP_ARGS[@]}" 2>/dev/null \
+   | grep -v "check-mission-rules.sh" \
+   | grep -vE "$RESET_FILE" \
+   | grep -vE "^\S+:\s*#|--help|usage" | grep -q .; then
+    fail "the reset verb (b) appears outside scripts/loader-reset.sh"
 else
     pass "no destructive rkflashtool verb is invoked anywhere"
 fi

@@ -9,7 +9,9 @@
 #
 # It never writes to the device. The destructive set of `rkflashtool`
 # is never invoked (canonical table: docs/flashing/FLASHING-ROUTES.md —
-# `w`,`j`,`P`,`e`,`M`,`B`,`b`).
+# `w`,`j`,`P`,`e`,`M`,`B`,`b`), and neither are `l`/`L` — the two verbs
+# that *install* a payload (a DDR initialiser, a USB loader) into the
+# device. The only verbs this script uses are `v`, `n`, `p` and `r`.
 #
 # Usage:
 #   scripts/device-watch.sh --once      # single check, no loop
@@ -46,7 +48,12 @@ detect_usb() {
 
 detect_rkflashtool() {
     command -v rkflashtool >/dev/null 2>&1 || return 1
-    # `l` lists devices; it writes nothing.
+    # `v` reads the chip version — a read-only command that writes nothing.
+    #
+    # It was `l` here until 2026-11-10, and that was wrong: `l` is the
+    # *load DDR init* verb. It is forbidden by `AGENTS.md` (it would install
+    # a blob into the device), and the tool's own "cannot open device" text
+    # was what this function used to mistake for a detection on 2026-11-09.
     #
     # With no board attached the tool prints
     #   rkflashtool: fatal: cannot open device
@@ -56,7 +63,7 @@ detect_rkflashtool() {
     # Absence is "cannot open device"; presence is one of the markers a board
     # actually prints.
     local out
-    out="$(rkflashtool l 2>&1)"
+    out="$(timeout 20 rkflashtool v 2>&1)"
     printf '%s' "$out" | grep -qi "cannot open device" && return 1
     printf '%s' "$out" | grep -qiE "detected rk|interface claimed|found [0-9]+ device" && return 0
     return 1

@@ -1,0 +1,86 @@
+[0.000s]  N..%.
+[6844.182s]  ..Loader DDR Init Version 2.06..
+[6844.187s]  RSLR=0x0 RDGR=0x5A..DDR3..bus wi
+[6844.190s]  dth=16 col=10 bank=8 row=14 CS=1
+[6844.192s]  ..size=256MB..OUT..
+[6844.593s]  BUILD=====9..
+[6844.607s]  F:32 1061 2 1 24..
+[6844.618s]  GetRemapTbl flag = 0..
+[6844.674s]  OK! 80186..unsigned!..SecureBoot
+[6844.677s]  En = 0..Boot ver: 2013-03-08#2.3
+[6844.682s]  7..
+[6844.688s]  wav_addr = 6be00000..OtpBlk 7fe 
+[6844.688s]  7ff..
+[6844.719s]  OtpBlk 7fe 7ff..
+[6844.753s]  wav = 9714..start_linux=====1592
+[6844.753s]  87..
+[6844.789s]   194525 Starting kernel...@0x604
+[6844.790s]  08000....
+[6847.595s]  .
+[6863.723s]  ..Loader DDR Init Version 2.06..
+[6863.742s]  RSLR=0x0 RDGR=0x5A..DDR3..bus wi
+[6863.745s]  dth=16 col=10 bank=8 row=14 CS=1
+[6863.746s]  ..size=256MB..OUT..
+[6864.148s]  BUILD=====9..
+[6864.161s]  F:32 1061 2 1 24..
+[6864.173s]  GetRemapTbl flag = 0..
+[6864.229s]  OK! 80207..unsigned!..SecureBoot
+[6864.232s]  En = 0..Boot ver: 2013-03-08#2.3
+[6864.232s]  7..
+[6864.242s]  wav_addr = 6be00000..OtpBlk 7fe 
+[6864.243s]  7ff..
+[6864.274s]  OtpBlk 7fe 7ff..
+[6864.307s]  wav = 9714..start_linux=====1592
+[6864.307s]  81..
+[6864.343s]   194522 Starting kernel...@0x604
+[6864.344s]  08000....
+[6878.211s]  TB176FL-HANDOVER r0=0x00000000 r
+[6878.214s]  1=0x00000b71 r2=0x60000800.vbar=
+[6878.217s]  0x60408000 cpacr=0x00f00000 sctl
+[6878.219s]  r=0x00c50078 fpexc=0x40000000.bo
+[6878.222s]  otinfo: ram_base=0x60000000 ram_
+[6878.225s]  size=0x0be00000 source=fallback 
+[6878.228s]  reason=no-mem atag_addr=0x600008
+[6878.230s]  00 cmdline=console=ttyS1,115200n
+[6878.233s]  8n androidboot.console=ttyS1 ini
+[6878.236s]  t=/init initrd=0x62000000,0x0300
+[6878.239s]  00 mtdparts=rk29xxnand:0x0000200
+[6878.241s]  0@0x00002000(misc),0x00004000@0x
+[6878.244s]  00004000(kernel),0x00008000@0x00
+[6878.247s]  008000(boot),0x00008000@0x000100
+[6878.250s]  00(recovery),0x00078000@0x000180
+[6878.253s]  00(backup),0x0003a000@0x00090000
+[6878.255s]  (cache),0x00100000@0x000ca000(us
+[6878.258s]  erdata),0x00002000@0x001ca000(kp
+[6878.261s]  anic),0x00080000@0x001cc000(syst
+[6878.264s]  em),-@0x0024c000(user) bootver=2
+[6878.266s]  013-03-08#2.37 firmware_ver=1.0.
+[6878.267s]  1.
+[6959.385s]  panel: hw=mmio mode=2 chunks=10 
+[6959.388s]  bytes=640 frame=done waveform=co
+[6959.390s]  ntainer.panel: geometry=600x800 
+[6959.393s]  words=120000 irq=0x00000002 img=
+[6959.396s]  ok codes=1200000/10ph win=0x0258
+[6959.398s]  0320.--- tb176fl boot trace ---.
+[6959.401s]  heap used: 7182705 bytes.reader:
+[6959.404s]   books=1 bytes=2574 pages=3 page
+[6959.407s]  =0 toc=4 hits=3 ink=68277.displa
+[6959.410s]  y: mode=Full phases=10 region=60
+[6959.413s]  0x800+0+0 changed=68277 measured
+[6959.415s]  =true.[00] BOOT_ENTER board:tb17
+[6959.418s]  6fl-rk2906.[01] STACK_READY sp=_
+[6959.421s]  _stack_top.[02] BSS_READY bss+da
+[6959.423s]  ta=ok.[03] EXCEPTIONS_READY vect
+[6959.426s]  ors=16,vbar=set.[04] MMIO_READY 
+[6959.429s]  uart=ok.[05] TIMER_READY pending
+[6959.432s]  .[06] MEMORY_READY heap=16M,allo
+[6959.435s]  c=ok.[07] STORAGE_PROBE ram-fs=o
+[6959.437s]  k,nand=absent.[08] DISPLAY_PROBE
+[6959.440s]   plan=measured.[09] INPUT_PROBE 
+[6959.443s]  skipped:no-touch-driver.[10] NET
+[6959.446s]  WORK_PROBE skipped.[11] UI_READY
+[6959.449s]   boot-complete.TB176FL_BOOT_OK.
+[6959.573s]  power-key: armed (gpio199=gpio6_
+[6959.575s]  a7, level 0x2003e050).
+[7406.886s]  loader-reboot: entering the Rock
+[7406.889s]  chip loader (USB boot) ....

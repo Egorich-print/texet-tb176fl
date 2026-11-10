@@ -125,22 +125,50 @@
 //! (`clk_get_rate(clk_get("i2c"))`, file `0x287298`) and the wanted SCL
 //! rate:
 //!
-//! * the divider is **six bits** in the enable register: `0x28` bits 5:0,
-//!   written as `(hi << 3) | lo` (file `0x287338`);
-//! * the search picks the smallest `hi` with
-//!   `rate / ((5 * target) << (hi + 1)) <= 7`, and `lo` is that quotient
+//! * the divider is **six bits** in the enable register: `0x28` bits 5:0;
+//! * the field's layout is **`exp | (rem << 3)`** — the *shift exponent* in
+//!   bits 2:0 and the *count* in bits 5:3. The factory's own code says so:
+//!   `bic r2, r2, #0x3f` (file `0x28732C`) clears the field, `orr r5, r5, r2`
+//!   (file `0x287330`) puts the **exponent into the low bits**, and
+//!   `orr r7, r5, r7, lsl #3` (file `0x287334`) shifts the count up by
+//!   three before the write (file `0x287338`). The tree's own driver of the
+//!   same lineage agrees (`drivers/i2c/busses/i2c-rk29.c`: `tmp |= exp;`
+//!   `tmp |= rem << I2CCDVR_EXP_BITS;`, `I2CCDVR_EXP_BITS = 3`).
+//!   ⚠ **This layout used to be the other way round here** (`(exp << 3) |
+//!   rem`). The pair it computed was right — exp 1, rem 4 for the board —
+//!   but the *encoding* was inverted, and the two halves of this module
+//!   agreed with each other, so nothing noticed: on the real chip `0x0C`
+//!   reads as exp 4 / rem 1, i.e. **112.5 kHz**, not the 370 kHz it
+//!   claimed. The correct field is **`0x21`**.
+//! * the search picks the smallest `exp` with
+//!   `rate / ((5 * target) << (exp + 1)) <= 7`, and `rem` is that quotient
 //!   (files `0x2872C8`–`0x2872F4`);
 //! * the rate that comes out is
-//!   `rate / (5 * (lo + 1) << (hi + 1))` (file `0x287314`).
+//!   `rate / (5 * (rem + 1) << (exp + 1))` (file `0x287314`).
 //!
 //! The board's own target is **400 kHz** — the platform data of every
 //! controller carries `0x61A80` = 400 000 at offset `0x0C` (file
 //! `0x4E5034`) — and the driver falls back to 100 kHz when that field is
 //! zero (file `0x287BF8`). The *source* clock is a **runtime** value
-//! (`clk_get_rate`): the `"i2c"` clock's parent is `pclk_cpu`, 37 MHz on
-//! the live board (`research/boot/live/factory-boot-20261109.txt` line 31),
-//! but the node's own rate is not a constant in the image — so
-//! [`I2cController::init`] takes it as an argument.
+//! (`clk_get_rate`): for **`i2c-1`** the `"i2c1"` clock's parent is
+//! **`pclk_periph`**, **36 MHz** on the live board
+//! ([`I2C1_SOURCE_HZ`]), but the node's own rate is not a constant in the
+//! image — so [`I2cController::init`] takes it as an argument.
+//!
+//! ⚠ **`i2c-1` is not `i2c-0`.** The binding table's row for `rk29_i2c.0`
+//! (file `0x4E10B0`) names `pclk_cpu` — 37 MHz — while the row for
+//! `rk29_i2c.1` (file `0x4E10C4`) names `pclk_periph` — 36 MHz. A note
+//! read the `i2c0` clock template and generalised it to the whole bus.
+//!
+//! # The clock gate
+//!
+//! The divider above is the controller's own; the **gate** that lets the
+//! clock run at all is the **CRU's**. `i2c-1`'s gate is
+//! [`I2C1_CLOCK_GATE_BIT`] — bit 12 of [`CRU_CLKGATE2_OFFSET`] — and it is
+//! **active low**: the factory's `gate_mode` (file `0x34930`) *clears* the
+//! bit to enable a clock (`bic`, file `0x34974`) and sets it to disable one
+//! (`orr`, file `0x34978`). The register holds many gates, so opening one
+//! is a **read-modify-write** that touches that bit only.
 //!
 //! # Deliberate differences from the factory
 //!
@@ -344,6 +372,42 @@ pub const ENABLE_RESET: u32 = 0x80;
 ///
 /// VERIFIED (file `0x28732C`, the factory's `& ~0x3F`).
 pub const ENABLE_DIVIDER_MASK: u32 = 0x3F;
+
+/// The CRU register that holds the I²C controllers' clock gates —
+/// `CLKGATE2_CON`, at offset **`0x64`** inside the CRU.
+///
+/// VERIFIED — the factory's `gate_mode` (file `0x34930`) computes a gate's
+/// register as `(gate_id >> 5) * 4 + 0x5C` and its bit as
+/// `gate_id & 0x1F`; the `i2c1` clock's gate id is **76** (the id byte at
+/// `+0x44` of its clock template, file `0x4E31D0`), so the register is
+/// `(76 >> 5) * 4 + 0x5C = 0x64`. CORROBORATED — the tree's `cru.h` names
+/// that register `CRU_CLKGATE2_CON` and that id `CLK_GATE_I2C1`.
+pub const CRU_CLKGATE2_OFFSET: u16 = 0x64;
+
+/// The `i2c-1` clock gate — **bit 12** of [`CRU_CLKGATE2_OFFSET`].
+///
+/// VERIFIED — `76 & 0x1F = 12` (the same `gate_mode`, file `0x34930`).
+/// CORROBORATED — the tree's clock-gate enum names id 76 `CLK_GATE_I2C1`.
+///
+/// ⚠ **The gate is active low**: a **set** bit means the clock is gated
+/// **off**. The factory's `gate_mode` *clears* the bit to enable the clock
+/// (`bic`, file `0x34974`) and sets it to disable it (`orr`, file
+/// `0x34978`) — the same polarity `E-241` records for `hclk_ebook`.
+pub const I2C1_CLOCK_GATE_BIT: u32 = 1 << 12;
+
+/// The source clock of **`i2c-1`** — its parent `pclk_periph`, **36 MHz**.
+///
+/// CORROBORATED — the factory's clock-binding table's row for `rk29_i2c.1`
+/// (file `0x4E10C4`) points at the clock object `i2c1` (file `0x4E31D0`),
+/// whose parent (the word at `+0x0C`) is `pclk_periph` (file `0x4E1698`);
+/// a clock with no recalc function inherits its parent's rate verbatim (the
+/// factory's `__clk_recalc`, file `0x352D8`), and the live boot log prints
+/// `…/aclk_periph/hclk_periph/pclk_periph): …/144/72/36 MHz`
+/// (`research/boot/live/factory-boot-20261109.txt` line 31).
+///
+/// ⚠ **Not `pclk_cpu`.** That is `i2c-0`'s parent (binding row file
+/// `0x4E10B0`) and it is 37 MHz.
+pub const I2C1_SOURCE_HZ: u32 = 36_000_000;
 
 /// The SCL rate the board asks these controllers for: **400 kHz**.
 ///
@@ -685,41 +749,50 @@ impl<B: RegisterBus> I2cHal for I2cController<B> {
 
 /// The clock divider, the way the factory computes it.
 ///
-/// `rk29_i2c_clockrate` (file `0x287284`) looks for the smallest `hi` with
-/// `source / ((5 * target) << (hi + 1)) <= 7` and takes `lo` to be that
-/// quotient; the divider is `(hi << 3) | lo` and goes into bits 5:0 of
+/// `rk29_i2c_clockrate` (file `0x287284`) looks for the smallest `exp` with
+/// `source / ((5 * target) << (exp + 1)) <= 7` and takes `rem` to be that
+/// quotient; the divider is **`exp | (rem << 3)`** and goes into bits 5:0 of
 /// the enable register (file `0x287338`). When the search runs out the
-/// factory clamps to the largest divider (`0x3F`, file `0x287300`);
-/// this function reports [`I2cError::NoDivider`] instead.
+/// factory clamps to the largest divider (`exp = 7`, `rem = 7` ⇒ `0x3F`,
+/// file `0x287300`); this function reports [`I2cError::NoDivider`]
+/// instead.
+///
+/// ⚠ **The exponent is in the LOW bits** (`0x287330` puts it there) and the
+/// count is in bits 5:3 (`0x287334` shifts it up by three). The other way
+/// round produced a self-consistent but wrong field: `0x0C` reads as
+/// exp 4 / rem 1 on the real chip.
 ///
 /// The rate that comes out is
-/// `source / (5 * (lo + 1) << (hi + 1))` — see [`scl_hz`].
+/// `source / (5 * (rem + 1) << (exp + 1))` — see [`scl_hz`].
 pub const fn clock_divider(source_hz: u32, target_hz: u32) -> Option<u8> {
     if target_hz == 0 {
         return None;
     }
-    let mut hi: u32 = 0;
-    while hi <= 7 {
-        let divisor = (5u64 * target_hz as u64) << (hi + 1);
-        let lo = (source_hz as u64) / divisor;
-        if lo <= 7 {
-            return Some(((hi << 3) | lo as u32) as u8);
+    let mut exp: u32 = 0;
+    while exp <= 7 {
+        let divisor = (5u64 * target_hz as u64) << (exp + 1);
+        let rem = (source_hz as u64) / divisor;
+        if rem <= 7 {
+            // The exponent in bits 2:0, the count in bits 5:3.
+            return Some((exp | ((rem as u32) << 3)) as u8);
         }
-        hi += 1;
+        exp += 1;
     }
     // The factory's search ran out and it clamped to the largest divider
-    // (file 0x287300).
+    // (file 0x287300): exp = 7, rem = 7.
     Some(0x3F)
 }
 
 /// The SCL rate a divider produces.
 ///
 /// The factory's own arithmetic (file `0x287314`):
-/// `source / (5 * (lo + 1) << (hi + 1))`.
+/// `source / (5 * (rem + 1) << (exp + 1))`, with the **exponent in the low
+/// bits** of the field and the count in bits 5:3 — the layout
+/// [`clock_divider`] writes.
 pub const fn scl_hz(source_hz: u32, divider: u8) -> u32 {
-    let hi = (divider >> 3) as u32;
-    let lo = (divider & 0x7) as u32;
-    (source_hz as u64 / ((5u64 * (lo as u64 + 1)) << (hi + 1))) as u32
+    let exp = (divider & 0x7) as u32;
+    let rem = (divider >> 3) as u32;
+    (source_hz as u64 / ((5u64 * (rem as u64 + 1)) << (exp + 1))) as u32
 }
 
 #[cfg(test)]
@@ -744,24 +817,55 @@ mod tests {
 
     #[test]
     fn the_divider_search_is_the_factory_s() {
-        // 37 MHz, the board's own 400 kHz: hi = 1, lo = 4.
-        let divider = clock_divider(37_000_000, BOARD_SCL_HZ).expect("a divider");
-        assert_eq!(divider, 0x0C);
-        assert_eq!(scl_hz(37_000_000, divider), 370_000);
+        // The board's own bus: `i2c-1` runs off `pclk_periph` = 36 MHz and
+        // the board asks for 400 kHz — so exp = 1, rem = 4.
+        let divider = clock_divider(I2C1_SOURCE_HZ, BOARD_SCL_HZ).expect("a divider");
+        // The exponent is in the LOW bits and the count in bits 5:3, so
+        // `exp | (rem << 3)` = 1 | 32 = 0x21.
+        assert_eq!(divider, 0x21);
+        assert_eq!(scl_hz(I2C1_SOURCE_HZ, divider), 360_000);
+    }
+
+    #[test]
+    fn the_divider_field_is_the_layout_the_factory_writes() {
+        // The factory's own three instructions (file 0x28732C - 0x287338):
+        // the field is cleared, the exponent goes into the low bits and the
+        // count is shifted up by three.
+        assert_eq!(clock_divider(36_000_000, BOARD_SCL_HZ).unwrap() & 0x07, 1);
+        assert_eq!(clock_divider(36_000_000, BOARD_SCL_HZ).unwrap() >> 3, 4);
+        // The layout the old code used would decode 0x21 as exp 4 / rem 0 —
+        // and 0x0C, which the old code produced, is exp 4 / rem 1 on the
+        // real chip: 36 MHz / 320 = 112.5 kHz, not the 370 kHz it claimed.
+        assert_eq!(scl_hz(I2C1_SOURCE_HZ, 0x0C), 112_500);
     }
 
     #[test]
     fn a_hundred_kilohertz_is_reachable_from_the_same_clock() {
-        let divider = clock_divider(37_000_000, DEFAULT_SCL_HZ).expect("a divider");
-        assert_eq!(divider, 0x1C);
-        assert_eq!(scl_hz(37_000_000, divider), 92_500);
+        let divider = clock_divider(I2C1_SOURCE_HZ, DEFAULT_SCL_HZ).expect("a divider");
+        assert_eq!(divider, 0x23);
+        assert_eq!(scl_hz(I2C1_SOURCE_HZ, divider), 90_000);
     }
 
     #[test]
     fn a_rate_the_clock_cannot_reach_is_clamped_the_factory_s_way() {
-        assert_eq!(clock_divider(37_000_000, 0), None);
+        assert_eq!(clock_divider(36_000_000, 0), None);
         // The clock is far too slow for 100 kHz: the factory clamps the
-        // divider to its largest value (file 0x287300).
+        // divider to its largest value (file 0x287300) — exp 7, rem 7.
         assert_eq!(clock_divider(2_000_000_000, 100_000), Some(0x3F));
+    }
+
+    #[test]
+    fn the_clock_gate_is_the_cru_s_clkgate2_bit_twelve() {
+        // The gate id 76 of the `i2c1` clock: (76 >> 5) * 4 + 0x5C = 0x64,
+        // and 76 & 0x1F = 12.
+        assert_eq!(CRU_CLKGATE2_OFFSET, 0x64);
+        assert_eq!(I2C1_CLOCK_GATE_BIT, 1 << 12);
+    }
+
+    #[test]
+    fn the_source_clock_is_the_peripheral_bus_not_the_cpu_bus() {
+        // `i2c-1`'s parent is `pclk_periph` (36 MHz); `pclk_cpu` (37 MHz)
+        // is `i2c-0`'s parent.
+        assert_eq!(I2C1_SOURCE_HZ, 36_000_000);
     }
 }

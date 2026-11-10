@@ -2089,3 +2089,84 @@ enumerates as `0x2207:0x290a`.
 The one thing that still needs a hand is the **first** entry: the image now in
 flash has no trigger at all, so the loader has to be entered the physical way
 — unplug, hold «вход в главное меню», plug.
+
+## 26. Our own kernel boots with the real panel path (2026-11-10, 02:38)
+
+### 26.1 The night: the third write is verified
+
+The image `8d34c649…` is in the `boot` partition: 640 sectors backed up first
+(`sha256 192e3d3d…`), 20 blocks written, the read-back identical to the image
+except for the container's erased header padding, and **the loader's own
+digest** over the read-back matches the digest stored in the header
+(`e763d56c15150851aaffc98f775dc96135a67b95`, `E-256`). The rollback is one
+write of that backup.
+
+### 26.2 The morning: the book had never reset
+
+The owner's first power-cycle attempt produced **nothing** — and the reason
+was measurable rather than mysterious. `rkflashtool v` still answered
+(`Detected RK2918…`), so **the loader was in control**: our kernel had not
+started. The UART had been silent since 00:44, and the reference capture of
+the 23:38 boot shows the loader's banner **0.5 s** after power-up, the kernel
+**23 s** later and `TB176FL_BOOT_OK` **100 s** after that. Twenty minutes of
+silence is not a slow boot — it is a board that never reset. With the battery
+desoldered, the micro-USB is the only power there is, and a plug that does
+not come out of the socket does not reset anything.
+
+The owner's second gesture — micro-USB **out of the book's side**, 10 s,
+back in — did it. Two loader starts, the second one on the flash-boot path,
+and at **02:38:38** our kernel took the board (`E-258`).
+
+### 26.3 The panel was driven for real
+
+```
+panel: hw=mmio mode=2 chunks=10 bytes=640 frame=done waveform=container
+panel: geometry=600x800 words=120000 irq=0x00000002 img=ok codes=1200000/10ph win=0x02580320
+```
+
+Three things are new against the 23:38 boot: the waveform is the board's
+**own container** (the loader staged it in the EBC window, and our kernel read
+it from there), the image address check now reads **`img=ok`** (`E-239`), and
+the EBC's **frame-done bit is set** — the frame completed. The board also took
+the USB away from the loader and never enumerated again: our kernel has no
+USB stack, so its absence from the bus is the proof that it is the one
+running.
+
+The trace closed with `TB176FL_BOOT_OK` and with
+`power-key: armed (gpio199=gpio6_a7, level 0x2003e050)`.
+
+**What this image did not have** is the VCOM rail — so this frame ran without
+the panel's bias, and what the glass did with it is the owner's to see.
+
+### 26.4 The hands are gone from the cycle
+
+Three ways into the loader now, all of them ours:
+
+| way | who presses | what it does |
+|---|---|---|
+| the **power key** | the owner, one press | the running kernel sees GPIO 199 and hands over (`E-247`, `E-248`) |
+| the **console line** | nobody — I write `reboot loader` over the CH341A | the same hand-over, from the UART |
+| **`rkflashtool b`** | nobody — I run `scripts/loader-reset.sh` | a plain SoC reset: no flash byte, no image, no install (`E-259`) |
+
+The owner authorised the verb `b` on 2026-11-10; `AGENTS.md` and the mission
+rules were amended to allow it in exactly one script.
+
+### 26.5 What is next, and what is still open
+
+The VCOM rail is wired in the factory's own order — the rail first on **both**
+edges (`E-257`) — and two facts that the rail needs were closed by reading
+the factory's own code:
+
+* the **`i2c-1` clock gate** is CRU `+0x64` (`CLKGATE2_CON`), **bit 12**,
+  **active low** — the bit is *cleared* to open the clock, with interrupts
+  disabled around the read-modify-write;
+* the controller's **divider** is `0x21` in the enable register (exp 1, rem 4)
+  for ≈360 kHz from `pclk_periph` = **36 MHz** — the existing encoding was
+  inverted and would have given ≈112 kHz.
+
+The **voltage** is the one fact that the repository cannot settle: the
+factory computes it in user space, and the five "presets" are GPIO request
+names, not millivolts (`research/unknown-aspects-wave2/VCOM-VOLTAGE-AND-I2C-CLOCK.md`).
+Until it is measured — a DC scope on the TPS65185's VCOM pin, never on
+VGH/VGL — the kernel's 4700 mV stays an **unconfirmed candidate**, and the
+next image is built to **fail closed** rather than to guess.

@@ -5,14 +5,33 @@
 //! (`research/eink/EBC-REFRESH-SEQUENCE.md`). This module is the path that
 //! writes to the chip:
 //!
-//! 1. the panel is brought up — the EBC's bus clock, the bus mux and the
+//! 1. the panel's **VCOM rail** comes up — the TPS65185 over I²C, the
+//!    high-voltage bias the panel needs before it can move at all
+//!    (`firmware/kernel/src/vcom_hw.rs`);
+//! 2. the panel is brought up — the EBC's bus clock, the bus mux and the
 //!    panel's power lines, in the factory's order (`E-241`,
 //!    `crates/platform-rk29/src/bringup.rs`);
-//! 2. the mode's **phase table** is staged into the EBC's own memory, the
+//! 3. the mode's **phase table** is staged into the EBC's own memory, the
 //!    4 KiB aperture at `base + 0x1000` — the factory's own copy, word by
 //!    word (`E-246`, `research/unknown-aspects-wave2/EBC-DSP-0x1000.md` §4);
-//! 3. the frame's registers are written and the frame runs;
-//! 4. the panel's power and clocks are taken back down.
+//! 4. the frame's registers are written and the frame runs;
+//! 5. the **VCOM rail** goes down — **before** the panel's power lines,
+//!    which is the factory's order;
+//! 6. the panel's power lines go down.
+//!
+//! # The order, and where it is enforced
+//!
+//! The order is enforced in **one** place:
+//! [`crate::vcom_hw::drive_with_rail`]. It is the rail's own up/down around
+//! the panel's own up/frame/down, so the two cannot drift apart, and it is
+//! the code the host tests check
+//! (`firmware/kernel/tests/vcom_hw.rs`).
+//!
+//! It is the **factory's** order, on both edges: the factory takes the rail
+//! up first and down first as well
+//! (`research/unknown-aspects-wave2/VCOM-ORDER.md` §2, `E-252`). The panel is
+//! therefore never left with the high voltage applied while its own supply
+//! is already off.
 //!
 //! # What is written, and where
 //!
@@ -22,17 +41,28 @@
 //! | `0x200080C0` | the GRF's bus mux for the panel |
 //! | `0x2003C000` / `0x2008C000` / `0x2003E000` | GPIO 4 / 5 / 6 — the panel's power, CABC and VCOM lines |
 //! | `0x10114000` | the EBC's register block, and at `+0x1000` its DSP RAM aperture |
+//! | `0x20054000` | the I²C controller behind `i2c-1` — the rail's bus |
 //!
 //! All of them are the **physical** addresses of this board, taken from the
 //! factory kernel's own iomap table (`rk29_io_desc`) and its disassembly.
 //! This kernel runs without an MMU, so a physical address is the address to
 //! write — the factory's `0xFED0_xxxx` are its *virtual* ones (`E-241`).
 //!
+//! The **frame's** address is physical too: the EBC reads the frame out of
+//! System RAM by DMA, and the address the driver is given in `REG 0x24` is
+//! that buffer's physical address — this kernel is linked at a physical
+//! address, so the factory's own `+0xA0000000` conversion must **not** be
+//! applied here (`E-239`, `research/eink/wave3/EBC-IMAGE-BUFFER.md` §0).
+//!
 //! # The module is only compiled for the board
 //!
 //! It is behind the `panel-hw` feature, which is **off** by default and must
 //! never be on in the QEMU build: there the MMIO addresses are not mapped,
 //! and a write to them would fault rather than reach a chip.
+
+use alloc::format;
+use alloc::string::String;
+use alloc::vec::Vec;
 
 use texet_firmware_drivers::SyntheticWaveform;
 use texet_platform_rk29::backend::{MmioBackend, MmioBus};
@@ -43,14 +73,14 @@ use texet_platform_rk29::regs;
 use texet_platform_rk29::waveform::WaveformBlob;
 use texet_reader_app::ReaderApp;
 
-use crate::display::{self, PanelProbe, PreFrame, Source};
+use crate::display::{self, HwReport, PanelDrive, PanelProbe, PreFrame, Source};
+use crate::vcom_hw::{self, DriveError, PowerPath, VcomHw};
 
 /// Drives one frame on the real hardware.
 ///
-/// The order is the factory's: the panel's bus clock, the bus mux and the
-/// panel's power lines first, then the mode's phase table into the EBC's own
-/// memory, then the frame's registers — and the panel is powered back down
-/// when the frame is done.
+/// The order is the one [`vcom_hw::drive_with_rail`] enforces: the **VCOM
+/// rail** first, then the panel's own power lines, then the frame; the
+/// **rail goes down first** as well, and the panel's power lines after it.
 ///
 /// The phase table can only be staged when the **board's own container** is
 /// there: the vendor blob is a third-party binary and is not committed, and
@@ -73,25 +103,55 @@ pub fn drive(
     // below before a single register is written.
     let hal = unsafe { MmioBackend::new(regs::EBC_BASE) };
 
-    let source = match &waveform {
-        Some(blob) => Source::Container(blob),
-        None => Source::Synthetic(SyntheticWaveform::new(phases)),
+    // The VCOM rail: the controller behind `i2c-1` (physical `0x2005_4000`)
+    // and the rail's own two pins on GPIO port 6.
+    //
+    // SAFETY: the board build — the controller's register block and GPIO
+    // port 6 are mapped in this firmware's address space (no MMU).
+    let mut rail = match unsafe { VcomHw::board(vcom_hw::I2C_SOURCE_HZ_DEFAULT) } {
+        Ok(rail) => rail,
+        Err(error) => {
+            // The rail fails closed: without the controller's `"i2c"` clock
+            // the rail cannot be opened, and the panel must not be driven
+            // without its bias.
+            return failed(
+                &format!("the VCOM rail did not come up: {error:?}"),
+                waveform.is_some(),
+            );
+        }
     };
 
     let mut preparation = BoardPreparation {
         bus: &mut bus,
         window: &mut window,
+        hal: Some(hal),
         blob: waveform.as_ref(),
+        reader,
         temperature_c,
+        phases,
+        probe: None,
     };
-    let probe =
-        display::drive_panel_core(hal, source, reader, temperature_c, phases, &mut preparation);
 
-    // The panel's power and clocks go back down, in the factory's order: the
-    // E-Ink panel holds its image without power.
-    bringup::tear_down(&mut bus);
+    // The order, in one place: the rail up, the panel's power lines up, the
+    // frame, the rail down, the panel's power lines down — the factory's
+    // order on both edges.
+    //
+    // ⚠ The voltage is the project's own **unconfirmed** default: the
+    // factory's is not a constant in its kernel and stays UNKNOWN
+    // (`research/unknown-aspects-wave2/VCOM-ORDER.md` §5).
+    let outcome = vcom_hw::drive_with_rail(&mut rail, &mut preparation, vcom_hw::VCOM_MV_DEFAULT);
 
-    probe
+    match outcome {
+        Ok(()) => preparation
+            .probe
+            .take()
+            .unwrap_or_else(|| failed("the frame was never driven", waveform.is_some())),
+        Err(DriveError::Rail(error)) => failed(
+            &format!("the VCOM rail failed: {error:?}"),
+            waveform.is_some(),
+        ),
+        Err(DriveError::Panel(message)) => failed(message, waveform.is_some()),
+    }
 }
 
 /// The board's preparation: the panel's power-up and its phase table.
@@ -100,10 +160,18 @@ struct BoardPreparation<'a> {
     bus: &'a mut MmioBus,
     /// The EBC's register block, whose offset `0x1000` is the aperture.
     window: &'a mut MmioWindow,
+    /// The EBC's own registers, taken by the frame when it is driven.
+    hal: Option<MmioBackend>,
     /// The board's own container, when the loader staged one.
     blob: Option<&'a WaveformBlob>,
+    /// The reader — what the frame is drawn from.
+    reader: &'a ReaderApp,
     /// The panel's temperature — the container's tables are per temperature.
     temperature_c: i32,
+    /// The number of phases the frame is driven with.
+    phases: usize,
+    /// What the frame produced.
+    probe: Option<PanelProbe>,
 }
 
 impl PreFrame for &mut BoardPreparation<'_> {
@@ -113,16 +181,12 @@ impl PreFrame for &mut BoardPreparation<'_> {
 }
 
 impl BoardPreparation<'_> {
-    /// Brings the panel up and stages the mode's phase table.
+    /// Stages the mode's phase table.
     ///
     /// Returns the number of 64-byte phase chunks that went in — the
     /// factory's *count*, which decides which ending the frame gets
     /// (`crates/platform-rk29/src/ebc.rs`, `FrameTail`).
     fn prepare(&mut self, mode_id: u8) -> Result<u32, &'static str> {
-        // The factory's order: the bus clock, the bus mux, the panel's power
-        // lines. Nothing may touch the EBC before this.
-        bringup::bring_up(self.bus);
-
         // The mode's phase table into the EBC's own memory. The factory
         // copies a whole 4 KiB page when the table is longer than 64 chunks
         // and a short tail otherwise
@@ -140,5 +204,72 @@ impl BoardPreparation<'_> {
         // The window's error type is `Infallible`: the write cannot fail.
         dspram::write_page(self.window, &page).unwrap_or(());
         Ok(chunks)
+    }
+}
+
+impl PowerPath for BoardPreparation<'_> {
+    type Error = &'static str;
+
+    /// The factory's order: the bus clock, the bus mux, the panel's power
+    /// lines. Nothing may touch the EBC before this.
+    fn power_up(&mut self) -> Result<(), Self::Error> {
+        bringup::bring_up(self.bus);
+        Ok(())
+    }
+
+    /// The frame itself — the same call the host path makes, with the real
+    /// registers behind it.
+    fn frame(&mut self) -> Result<(), Self::Error> {
+        let hal = self
+            .hal
+            .take()
+            .ok_or("the EBC's registers were already driven once")?;
+        let source = match self.blob {
+            Some(blob) => Source::Container(blob),
+            None => Source::Synthetic(SyntheticWaveform::new(self.phases)),
+        };
+        let probe = display::drive_panel_core(
+            hal,
+            source,
+            self.reader,
+            self.temperature_c,
+            self.phases,
+            &mut *self,
+        );
+        self.probe = Some(probe);
+        Ok(())
+    }
+
+    /// The panel's power lines go down — **after** the rail, which is the
+    /// factory's order (see the module's header).
+    fn power_down(&mut self) -> Result<(), Self::Error> {
+        bringup::tear_down(self.bus);
+        Ok(())
+    }
+}
+
+/// The probe for a frame that was never driven.
+fn failed(message: &str, real_waveform: bool) -> PanelProbe {
+    let dims = display::panel_geometry();
+    PanelProbe {
+        writes: Vec::new(),
+        status: 0,
+        sequence_ok: false,
+        words: 0,
+        width: dims.width,
+        height: dims.height,
+        image_address_ok: false,
+        code_bytes: 0,
+        phases: 0,
+        window_word: 0,
+        real_waveform,
+        drive: PanelDrive::Mmio,
+        hw: Some(HwReport {
+            mode_id: 0,
+            staged_chunks: 0,
+            staged_bytes: 0,
+            frame_done: false,
+            message: Some(String::from(message)),
+        }),
     }
 }

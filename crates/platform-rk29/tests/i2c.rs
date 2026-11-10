@@ -26,11 +26,12 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use texet_platform_rk29::i2c::{
-    BOARD_SCL_HZ, CMD_ADDRESS, CMD_DATA, CMD_DONE, CMD_STOP, CTRL_ENABLE, CTRL_MODE, CTRL_STOP,
-    DEFAULT_POLL_BUDGET, DEFAULT_SCL_HZ, EVENT_ADDRESS_DONE, EVENT_DATA_DONE, I2C0_IRQ,
-    I2C0_PHYS_BASE, I2C1_IRQ, I2C1_PHYS_BASE, I2C2_IRQ, I2C2_PHYS_BASE, I2C3_IRQ, I2C3_PHYS_BASE,
-    I2cController, I2cError, REG_CMD, REG_CTRL, REG_DATA_IN, REG_DATA_OUT, REG_ENABLE, REG_EVENTS,
-    REG_INT_EN, REG_STATUS, RegisterBus, clock_divider, scl_hz,
+    BOARD_SCL_HZ, CMD_ADDRESS, CMD_DATA, CMD_DONE, CMD_STOP, CRU_CLKGATE2_OFFSET, CTRL_ENABLE,
+    CTRL_MODE, CTRL_STOP, DEFAULT_POLL_BUDGET, DEFAULT_SCL_HZ, EVENT_ADDRESS_DONE, EVENT_DATA_DONE,
+    I2C0_IRQ, I2C0_PHYS_BASE, I2C1_CLOCK_GATE_BIT, I2C1_IRQ, I2C1_PHYS_BASE, I2C1_SOURCE_HZ,
+    I2C2_IRQ, I2C2_PHYS_BASE, I2C3_IRQ, I2C3_PHYS_BASE, I2cController, I2cError, REG_CMD, REG_CTRL,
+    REG_DATA_IN, REG_DATA_OUT, REG_ENABLE, REG_EVENTS, REG_INT_EN, REG_STATUS, RegisterBus,
+    clock_divider, scl_hz,
 };
 use texet_platform_rk29::touch::I2cHal;
 
@@ -236,7 +237,7 @@ fn the_bring_up_is_the_factory_s_order() {
     let logs = f.logs();
     {
         let mut ctl = f.controller();
-        ctl.init(37_000_000, BOARD_SCL_HZ)
+        ctl.init(I2C1_SOURCE_HZ, BOARD_SCL_HZ)
             .expect("the controller comes up");
     }
 
@@ -247,11 +248,11 @@ fn the_bring_up_is_the_factory_s_order() {
         vec![
             (REG_ENABLE, 0x80), // the reset
             (REG_ENABLE, 0x00), // the reset released
-            (REG_ENABLE, 0x0C), // the divider for 400 kHz from 37 MHz
+            (REG_ENABLE, 0x21), // the divider for 400 kHz from 36 MHz
             (REG_INT_EN, 0x00), // the interrupts off
             (REG_CMD, 0x00),    // the state cleared
             (REG_CMD, 0x00),
-            (REG_ENABLE, 0x4C), // the controller runs
+            (REG_ENABLE, 0x61), // the controller runs
         ]
     );
 }
@@ -392,17 +393,38 @@ fn the_poll_budget_is_bounded() {
 
 #[test]
 fn the_divider_is_the_factory_s_search() {
-    // 37 MHz — the board's pclk_cpu — and the board's own 400 kHz.
-    let divider = clock_divider(37_000_000, BOARD_SCL_HZ).expect("a divider");
-    assert_eq!(divider, 0x0C, "hi = 1, lo = 4");
-    assert_eq!(scl_hz(37_000_000, divider), 370_000);
+    // `i2c-1` runs off `pclk_periph` — 36 MHz on the live board — and the
+    // board's own target is 400 kHz: exp = 1, rem = 4.
+    let divider = clock_divider(I2C1_SOURCE_HZ, BOARD_SCL_HZ).expect("a divider");
+    assert_eq!(divider, 0x21, "exp = 1 (bits 2:0), rem = 4 (bits 5:3)");
+    assert_eq!(scl_hz(I2C1_SOURCE_HZ, divider), 360_000);
 
-    // 100 kHz from the same clock: hi = 3, lo = 4.
-    let divider = clock_divider(37_000_000, DEFAULT_SCL_HZ).expect("a divider");
-    assert_eq!(divider, 0x1C);
-    assert_eq!(scl_hz(37_000_000, divider), 92_500);
+    // 100 kHz from the same clock: exp = 3, rem = 4.
+    let divider = clock_divider(I2C1_SOURCE_HZ, DEFAULT_SCL_HZ).expect("a divider");
+    assert_eq!(divider, 0x23);
+    assert_eq!(scl_hz(I2C1_SOURCE_HZ, divider), 90_000);
 
     // A rate the clock cannot reach: the factory clamps the divider.
     assert_eq!(clock_divider(2_000_000_000, 100_000), Some(0x3F));
-    assert_eq!(clock_divider(37_000_000, 0), None);
+    assert_eq!(clock_divider(I2C1_SOURCE_HZ, 0), None);
+}
+
+#[test]
+fn the_divider_field_is_the_layout_the_factory_writes() {
+    // The exponent is in the LOW bits and the count is shifted up by three
+    // (the factory's `orr r5, r5, r2` / `orr r7, r5, r7, lsl #3`, files
+    // 0x287330 and 0x287334). The other way round was self-consistent and
+    // wrong: `0x0C` reads as exp 4 / rem 1 on the real chip.
+    let divider = clock_divider(I2C1_SOURCE_HZ, BOARD_SCL_HZ).expect("a divider");
+    assert_eq!(divider & 0x07, 1, "the exponent is in bits 2:0");
+    assert_eq!(divider >> 3, 4, "the count is in bits 5:3");
+    assert_eq!(scl_hz(I2C1_SOURCE_HZ, 0x0C), 112_500);
+}
+
+#[test]
+fn the_clock_gate_is_the_cru_s_clkgate2_bit_twelve() {
+    // The `i2c1` clock's gate id is 76: (76 >> 5) * 4 + 0x5C = 0x64, and
+    // 76 & 0x1F = 12.
+    assert_eq!(CRU_CLKGATE2_OFFSET, 0x64);
+    assert_eq!(I2C1_CLOCK_GATE_BIT, 1 << 12);
 }

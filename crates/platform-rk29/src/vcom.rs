@@ -91,6 +91,13 @@
 //! ⇒ the order for our own tear-down is [`VcomRail::power_off`] **first**,
 //! then [`crate::bringup::tear_down`]. `VERIFIED`.
 //!
+//! The kernel's own driver follows exactly this order, on **both** edges:
+//! `firmware/kernel/src/vcom_hw.rs`'s `drive_with_rail` takes the rail up
+//! before the panel's power lines and takes it **down before them too**
+//! (`E-257`). The panel is therefore never left with the high voltage
+//! applied while its own supply is already off — the failure the factory's
+//! rule exists to prevent (`E-252`).
+//!
 //! # Two deliberate differences from the factory
 //!
 //! * **The poll is bounded.** The factory loops on INT_STATUS1 forever
@@ -114,7 +121,11 @@
 //! * the millivolt value behind each of the factory's five VCOM presets —
 //!   they are selected through the OEM's `encrypt` device and are not
 //!   constants in the binary (`research/unknown-aspects/
-//!   TPS65185-POWER-CHAIN.md` §5).
+//!   TPS65185-POWER-CHAIN.md` §5). ⇒ the kernel's own default of
+//!   **4700 mV** (`firmware/kernel/src/vcom_hw.rs`'s `VCOM_MV_DEFAULT`) is
+//!   an **unconfirmed candidate**, not a factory value, and it is labelled
+//!   as one in the code and in
+//!   `research/unknown-aspects-wave2/VCOM-ORDER.md` §5.
 
 use crate::bringup::{Block, Bus, GpioPin};
 use crate::touch::I2cHal;

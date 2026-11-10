@@ -1,0 +1,640 @@
+//! The panel's **VCOM rail**, driven from the kernel.
+//!
+//! An E-Ink panel does not move without the high-voltage VCOM bias: it is
+//! what pushes the charge into the ink. On this board the bias comes from the
+//! **TPS65185** (TI's "papyrus" E-Ink PMIC), which the factory kernel drives
+//! over **I²C** — adapter **1**, the controller at physical **`0x2005_4000`** —
+//! and behind two GPIOs: **217** (`papyrus-pwr`) and **209**
+//! (`papyrus-vcom-ctl`).
+//!
+//! The **sequence** itself lives in the platform crate
+//! ([`texet_platform_rk29::vcom`]): that module reproduces the factory's
+//! register-for-register behaviour, so that it can be checked on the host
+//! without a panel. This module supplies the three seams that sequence needs
+//! on the board — the **I²C controller**, the **GPIO port** and the
+//! **millisecond delay** — and it owns the **order** the panel's power path
+//! runs in.
+//!
+//! # The order
+//!
+//! The factory's own order was read out of the recovered kernel, not assumed
+//! (`research/unknown-aspects-wave2/VCOM-ORDER.md` §2):
+//!
+//! * **up**: `is_use_tps85185()` (file `0x19D1FC`, always 1) →
+//!   `tps65185_power_set(1)` (file `0x19D244`) → the board's `power_on` hook
+//!   (file `0x19D32C` → `0x40094`). The rail comes up **before** the panel's
+//!   power lines.
+//! * **down**: `tps65185_power_set(0)` (file `0x19D354`) → the board's
+//!   `power_off` hook (file `0x19D370` → `0x40158`) → `ebc_clocks_disable`
+//!   (file `0x19D378`). The factory takes the rail down **first** as well.
+//!
+//! ⇒ **the factory is rail-first in both directions, and this kernel follows
+//! it exactly**: the rail is up before the panel's power lines, and it is
+//! down before them too. The panel is therefore never left with the high
+//! voltage applied while its own supply is already off — which is the
+//! failure the factory's rule exists to prevent (`E-252`).
+//!
+//! The order is enforced in **one** place — [`drive_with_rail`] — so that it
+//! cannot drift between the code that runs on the board and the code the host
+//! tests check.
+//!
+//! # The voltage
+//!
+//! The factory's VCOM voltage is **not** a constant in the factory kernel.
+//! The OEM's `encrypt` ioctl computes it from two user-space numbers (file
+//! `0x2798D8`–`0x2798FC`), and the five named presets
+//! (`vcom_voltalge1` … `vcom_voltalge5`) are **GPIO request names**, not
+//! millivolt values. The voltage the factory uses for a full refresh is
+//! therefore **`UNKNOWN`** — see
+//! `research/unknown-aspects-wave2/VCOM-ORDER.md` §5.
+//!
+//! So the voltage is a **parameter** here ([`VCOM_MV_DEFAULT`] is the
+//! default), and the default is *not* a factory value: it is the value the
+//! project's own notes use, and it is labelled as an **unconfirmed
+//! default** everywhere it appears. The arithmetic is the factory's own: the
+//! register code is the voltage in units of 10 mV, nine bits wide
+//! (`texet_platform_rk29::vcom`).
+//!
+//! # The clock the bus needs
+//!
+//! **The controller's `"i2c"` clock must be running.** The factory's probe
+//! gets it through the clock framework (`clk_get("i2c")`, file `0x287298`);
+//! this kernel has no clock framework, so it opens the gate itself: the
+//! CRU's `CLKGATE2_CON` — offset **`0x64`** — **bit 12**, the gate of the
+//! `i2c1` clock (its gate id is 76). `ADR-0009` is satisfied: the
+//! register, the bit and the polarity are all read out of the recovered
+//! factory kernel
+//! (`research/unknown-aspects-wave2/VCOM-VOLTAGE-AND-I2C-CLOCK.md` §5,
+//! claims 6, 10, 11 and 12), and the gate is **active low** — enabling the
+//! clock *clears* the bit (`bic`, factory file `0x34974`). The write is a
+//! **read-modify-write** with the interrupts masked, and it touches that
+//! one bit only: the register holds every gate the tree's enum puts at
+//! ids 64…95.
+//!
+//! A build with **no CRU to write** — the host and the QEMU model —
+//! **fails closed**: it reports [`VcomHwError::I2cClockNotRunning`] instead
+//! of touching a controller whose clock is not running.
+//!
+//! # What the rail still does not have
+//!
+//! * **a real tick source.** The kernel's boot trace records the timer as
+//!   *pending* (`Milestone::TimerReady`), so the delay below is a calibrated
+//!   spin and not a clock read — see [`BoardDelay`].
+
+#[cfg(feature = "panel-hw")]
+use texet_platform_rk29::backend;
+use texet_platform_rk29::bringup;
+use texet_platform_rk29::i2c::{self, I2cController, I2cError};
+use texet_platform_rk29::mmio::MmioWindow;
+use texet_platform_rk29::touch::I2cHal;
+use texet_platform_rk29::vcom::{self, BusGpioError, Delay, Gpio, Tps65185, VcomError, VcomRail};
+
+/// The controller's **source** rate — the rate of the `"i2c"` clock.
+///
+/// The factory reads it at runtime with `clk_get_rate(clk_get("i2c"))` (file
+/// `0x287298`), so it is a **parameter** of [`VcomHw::board`] and not a
+/// constant of the driver.
+///
+/// The default is **36 MHz**: for **`i2c-1`** the `"i2c1"` clock's parent is
+/// **`pclk_periph`**, and the live board's `pclk_periph` is 36 MHz
+/// (`research/boot/live/factory-boot-20261109.txt` line 31).
+/// `CORROBORATED` — the factory's clock-binding table's row for
+/// `rk29_i2c.1` (file `0x4E10C4`) names that parent, and a clock with no
+/// recalc function inherits its parent's rate verbatim (the factory's
+/// `__clk_recalc`, file `0x352D8`).
+///
+/// ⚠ **It is not `pclk_cpu`.** That clock is 37 MHz, and it is `i2c-0`'s
+/// parent (binding row file `0x4E10B0`) — a note read that row and
+/// generalised it to the whole bus.
+///
+/// With this rate and the board's own 400 kHz target the divider is
+/// **`0x21`** (exp 1 in bits 2:0, rem 4 in bits 5:3) and the SCL rate that
+/// comes out is **360 kHz**
+/// (`texet_platform_rk29::i2c::clock_divider` / `scl_hz`).
+///
+/// ⚠ The **achieved** rate is 360 kHz only if `pclk_periph` is still at
+/// 36 MHz when this kernel runs: this kernel does **no** clock init (the
+/// factory's `rk29_clock_init` programs the CRU's `CLKSEL` block), and
+/// which `CLKSEL` field selects `pclk_periph`'s source is still
+/// **`UNKNOWN`**
+/// (`research/unknown-aspects-wave2/VCOM-VOLTAGE-AND-I2C-CLOCK.md` §6.5
+/// and §8 item 4). The **divider** is robust: any source in 32–64 MHz
+/// gives `0x21` (the same note, claim 21).
+pub const I2C_SOURCE_HZ_DEFAULT: u32 = i2c::I2C1_SOURCE_HZ;
+
+/// The SCL rate the board asks its controllers for: **400 kHz**.
+///
+/// `VERIFIED` — the platform data of every controller carries `0x61A80` =
+/// 400 000 at offset `0x0C` (factory file `0x4E5034`); the driver falls back
+/// to 100 kHz when that field is empty (file `0x287BF8`).
+pub const I2C_TARGET_HZ: u32 = i2c::BOARD_SCL_HZ;
+
+/// The VCOM voltage the kernel programs when nothing else is said: **4700 mV**.
+///
+/// ⚠ **UNCONFIRMED DEFAULT — this is not a factory-verified value, and no
+/// code path may present it as one.** The factory's voltage is not a
+/// constant in its kernel — it is computed from user space (the OEM's
+/// `encrypt` ioctl, file `0x2798D8`–`0x2798FC`) and its five presets are
+/// GPIO request names, not millivolt values — so the factory's full-refresh
+/// voltage is **`UNKNOWN`**
+/// (`research/unknown-aspects-wave2/VCOM-ORDER.md` §5). This default is the
+/// value the project's own notes and the platform crate's tests use; it is a
+/// **candidate**, not a measurement, and the voltage must be measured on the
+/// panel before it is trusted (a wrong VCOM voltage can damage a panel).
+///
+/// The **arithmetic** around it is the factory's own: the register code is
+/// the voltage in units of 10 mV, so 4700 mV is the code 470 — VCOM1
+/// `0xD6`, VCOM2 `0x01`.
+pub const VCOM_MV_DEFAULT: u16 = 4700;
+
+/// The settle time between the rail's two power-off writes: **100 ms**.
+///
+/// The factory takes this from the board's global at `+0x90` (file
+/// `0x1A4110`), which this board leaves at **zero** — so the factory waits
+/// **0 ms** here — and its own fallback for an unset field is 100 ms (file
+/// `0x1A411C`). This kernel uses the fallback: the wait is a settle time, and
+/// a longer one is the safe side of it.
+pub const POWER_OFF_SETTLE_MS: u32 = 100;
+
+/// The factory's delay-loop calibration: **13** iterations per microsecond.
+///
+/// `VERIFIED` (the constant) — the public RK29 tree's `mach/cru.h:306`, and
+/// the factory's own delays use it (`mov r3, #0x82` = 130 = 10 µs,
+/// `movw r3, #0x514` = 1300 = 100 µs). `INFERRED` for this kernel: the
+/// SoC's clock was never measured, so the real interval is around the
+/// nominal one and not exactly it.
+const LOOPS_PER_USEC: u32 = 13;
+
+/// The factor the spin is multiplied by, to stay on the **long** side.
+///
+/// The SDK's calibration belongs to the factory's own loop body; this
+/// kernel's loop is a bare [`core::hint::spin_loop`], which is cheaper. On
+/// this SoC's estimated 1 GHz (`INFERRED`) a spin iteration is a couple of
+/// cycles, so the SDK's 13 000 iterations per millisecond is roughly an order
+/// of magnitude optimistic here. Multiplying by 16 puts the wait back on the
+/// long side of the intended time.
+///
+/// The bias is deliberate: waiting **too long** costs a slower refresh,
+/// waiting **too short** costs a rail that has not settled — and the rail's
+/// own readiness is confirmed by the chip (the `INT_STATUS1` bit), not by
+/// this delay.
+const DELAY_SAFETY_FACTOR: u32 = 16;
+
+/// The spin's iterations per millisecond.
+const LOOPS_PER_MS: u32 = LOOPS_PER_USEC * 1000 * DELAY_SAFETY_FACTOR;
+
+/// How many iterations the calibrated spin runs for a millisecond delay.
+///
+/// The delay itself is a plain spin ([`BoardDelay`]); this is its length, so
+/// that the length can be checked without waiting for it.
+pub const fn spin_iterations(ms: u32) -> u32 {
+    ms.saturating_mul(LOOPS_PER_MS)
+}
+
+/// What can go wrong on the rail.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum VcomHwError {
+    /// The I²C bus failed.
+    Bus(I2cError),
+    /// The rail asked for a pin that is not one of its own.
+    Gpio(BusGpioError),
+    /// The rail was not brought up first.
+    NotReady,
+    /// The VCOM-ready bit did not arrive within the poll budget.
+    VcomTimeout,
+    /// The controller's `"i2c"` clock is **not running**, and this build
+    /// cannot start it.
+    ///
+    /// The gate that opens `i2c-1`'s clock **is** known — the CRU's
+    /// `CLKGATE2_CON`, bit 12 (see [`open_i2c1_clock_gate`]) — so the
+    /// **board** build opens it and never reports this. A build with **no
+    /// CRU to write** (the host, the QEMU model) reports it instead of
+    /// touching a controller whose clock is not running.
+    I2cClockNotRunning,
+}
+
+/// The I²C bus, wrapped so that the rail's errors can say **what** failed.
+///
+/// The platform crate's [`texet_platform_rk29::vcom::Tps65185`] takes one
+/// error type for all three of its seams — the bus, the GPIO and the delay —
+/// so the bus is wrapped in a type whose error carries the bus's own error
+/// alongside the GPIO's.
+#[derive(Debug)]
+pub struct RailI2c {
+    controller: I2cController<MmioWindow>,
+}
+
+impl RailI2c {
+    /// Wraps the controller at `base`.
+    ///
+    /// # Safety
+    ///
+    /// `base` must be the physical base of a **mapped** RK29 I²C controller's
+    /// register block — on the TB-176FL, one of the four bases in
+    /// [`texet_platform_rk29::i2c`] — and the controller's `"i2c"` clock must
+    /// be running.
+    #[allow(unsafe_code)]
+    pub unsafe fn new(base: u32) -> Self {
+        // SAFETY: the caller upholds the contract above.
+        let controller = unsafe { I2cController::mmio(base) };
+        RailI2c { controller }
+    }
+
+    /// Brings the controller up, the way the factory's probe does.
+    ///
+    /// `source_hz` is the rate of the `"i2c"` clock (a runtime value in the
+    /// factory) and `target_hz` the wanted SCL rate — the board's own
+    /// [`I2C_TARGET_HZ`].
+    pub fn init(&mut self, source_hz: u32, target_hz: u32) -> Result<(), I2cError> {
+        self.controller.init(source_hz, target_hz)
+    }
+}
+
+impl I2cHal for RailI2c {
+    type Error = VcomHwError;
+
+    fn write(&mut self, addr: u8, bytes: &[u8]) -> Result<(), Self::Error> {
+        self.controller.write(addr, bytes).map_err(VcomHwError::Bus)
+    }
+
+    fn read(&mut self, addr: u8, buf: &mut [u8]) -> Result<(), Self::Error> {
+        self.controller.read(addr, buf).map_err(VcomHwError::Bus)
+    }
+
+    /// The **repeated START** the register read needs: the register number
+    /// goes out, the byte comes back, and there is no STOP in between.
+    ///
+    /// The trait's default implementation would split this into two
+    /// transactions — so it is forwarded, not defaulted.
+    fn transfer(
+        &mut self,
+        addr: u8,
+        writes: &[&[u8]],
+        reads: &mut [u8],
+    ) -> Result<(), Self::Error> {
+        self.controller
+            .transfer(addr, writes, reads)
+            .map_err(VcomHwError::Bus)
+    }
+}
+
+/// The rail's two pins, on **port 6**, through a window of their own.
+///
+/// The rail cannot borrow the panel's register bus: it has to be up
+/// **before** the panel's power lines and down **after** them, so it outlives
+/// every step in between — and a borrow of the panel's bus would keep the
+/// panel's own bring-up from running at all.
+///
+/// The window is port 6's own block: physical `0x2003_E000`, 8 KiB
+/// ([`texet_platform_rk29::bringup::Block::Gpio6`]). The direction register is
+/// written **before** the data register, which is the factory's own order
+/// (file `0x394A0`).
+#[derive(Debug)]
+pub struct RailGpio {
+    window: MmioWindow,
+}
+
+impl RailGpio {
+    /// Opens the window over GPIO port 6.
+    ///
+    /// # Safety
+    ///
+    /// GPIO port 6 must be mapped in this firmware's address space (this
+    /// kernel runs without an MMU, so the address to use is the **physical**
+    /// one) and nothing else may drive the rail's two pins at the same time.
+    #[allow(unsafe_code)]
+    pub unsafe fn new() -> Self {
+        // SAFETY: the caller upholds the mapping precondition above; the
+        // base and the size are the factory's own physical iomap entry.
+        let window = unsafe {
+            MmioWindow::with_size(bringup::Block::Gpio6.base(), bringup::Block::Gpio6.size())
+        };
+        RailGpio { window }
+    }
+}
+
+impl Gpio for RailGpio {
+    type Error = VcomHwError;
+
+    fn set_output(&mut self, pin: u8, level: bool) -> Result<(), Self::Error> {
+        let pin = vcom::rail_pin(pin).ok_or(VcomHwError::Gpio(BusGpioError::UnknownPin(pin)))?;
+        let mask = 1u32 << pin.pin;
+        // The direction first: a pin must be an output before its data
+        // register bit means anything.
+        let ddr = self.window.read32(bringup::GPIO_DDR_OFFSET);
+        self.window.write32(bringup::GPIO_DDR_OFFSET, ddr | mask);
+        let dr = self.window.read32(bringup::GPIO_DR_OFFSET);
+        let dr = if level { dr | mask } else { dr & !mask };
+        self.window.write32(bringup::GPIO_DR_OFFSET, dr);
+        Ok(())
+    }
+}
+
+/// The millisecond delay the rail's own sequences need.
+///
+/// The kernel has **no tick source yet** — the boot trace records the timer
+/// as *pending* (`Milestone::TimerReady`) — so this is the same **calibrated
+/// spin** the reboot path already uses (`firmware/kernel/src/loader_reboot.rs`):
+/// a plain decrement loop at the factory's own calibration of 13 iterations
+/// per microsecond, multiplied by [`DELAY_SAFETY_FACTOR`].
+///
+/// `INFERRED` in its duration: the constant is `VERIFIED`, but this SoC's
+/// clock was never measured, so the real wait is around the nominal one and
+/// not exactly it. Nothing in the rail's correctness rests on this delay
+/// alone — the chip's `INT_STATUS1` bit is what says the VCOM settled.
+#[derive(Debug, Default)]
+pub struct BoardDelay;
+
+impl Delay for BoardDelay {
+    type Error = VcomHwError;
+
+    fn sleep_ms(&mut self, ms: u32) -> Result<(), Self::Error> {
+        for _ in 0..spin_iterations(ms) {
+            core::hint::spin_loop();
+        }
+        Ok(())
+    }
+}
+
+/// Opens the CRU gate of `i2c-1` — the controller's `"i2c"` clock.
+///
+/// The gate is **active low**: the factory's `gate_mode` (file `0x34930`)
+/// *clears* the bit to enable a clock (`bic`, file `0x34974`) and sets it
+/// to disable one (`orr`, file `0x34978`) — the same polarity `E-241`
+/// records for `hclk_ebook`. So opening `i2c-1`'s gate is a
+/// **read-modify-write** that *clears* bit 12 of `CLKGATE2_CON` and leaves
+/// every other gate in that register alone: the register holds every gate
+/// the tree's clock-gate enum puts at ids 64…95 (`I2C1`…`I2C3`, `GPIO1`…
+/// `GPIO6`, `UART1`, `SPI1`, `WDT`, `SARADC`, `PWM`, …), and a literal
+/// write would close all of them.
+///
+/// The interrupts are masked around the write, the way the factory masks
+/// them (`cpsid i`, file `0x34954`).
+///
+/// `VERIFIED` — the register (CRU + `0x64`), the bit (12) and the polarity
+/// are all read out of the recovered factory kernel
+/// (`research/unknown-aspects-wave2/VCOM-VOLTAGE-AND-I2C-CLOCK.md` §5,
+/// claims 6, 10, 11 and 12, and §6.3).
+pub fn open_i2c1_clock_gate(bus: &mut impl bringup::Bus) {
+    mask_interrupts();
+    let value = bus.read32(bringup::Block::Cru, i2c::CRU_CLKGATE2_OFFSET);
+    bus.write32(
+        bringup::Block::Cru,
+        i2c::CRU_CLKGATE2_OFFSET,
+        value & !i2c::I2C1_CLOCK_GATE_BIT,
+    );
+}
+
+/// Masks the IRQ around a register write, the way the factory does.
+///
+/// The factory masks it before its own gate write (`cpsid i`, file
+/// `0x34954`) and restores `CPSR` afterwards (files `0x3499C`/`0x349A8`).
+/// This kernel never enables the IRQ — no interrupt controller is wired up
+/// yet, and nothing in it turns the IRQ on — so there is no state to
+/// restore: the mask is left in place, which is where the kernel already
+/// is.
+fn mask_interrupts() {
+    #[cfg(target_arch = "arm")]
+    // SAFETY: `cpsid` only changes the interrupt-enable bit of the current
+    // mode's control register; it touches no memory and cannot fault.
+    unsafe {
+        core::arch::asm!("cpsid i", options(nostack, preserves_flags));
+    }
+    #[cfg(not(target_arch = "arm"))]
+    {
+        // The host has no IRQ to mask; the tests only look at the register
+        // writes.
+    }
+}
+
+/// The kernel's **VCOM rail**, over the real controller.
+///
+/// This is the seam the panel's power path talks to: it owns the RK29 I²C
+/// controller behind `i2c-1`, the rail's two GPIOs and the delay, and it
+/// hands the platform crate's [`Tps65185`] the three of them.
+#[derive(Debug)]
+pub struct VcomHw {
+    rail: Tps65185<RailI2c, RailGpio, BoardDelay>,
+    probed: bool,
+}
+
+impl VcomHw {
+    /// Brings the rail up over the **real** controller.
+    ///
+    /// `source_hz` is the rate of the controller's `"i2c"` clock — the
+    /// factory reads it at runtime, so it is an argument here; the default
+    /// is [`I2C_SOURCE_HZ_DEFAULT`].
+    ///
+    /// # Errors
+    ///
+    /// [`VcomHwError::I2cClockNotRunning`] — the controller's `"i2c"` clock
+    /// is not running **and this build has no CRU to open its gate** (the
+    /// host, the QEMU model). The driver then **fails closed**: it does
+    /// not touch the controller at all. The **board** build opens the gate
+    /// (see [`open_i2c1_clock_gate`]) and does not report this.
+    ///
+    /// # Safety
+    ///
+    /// The controller's register block (physical `0x2005_4000` for `i2c-1`)
+    /// and GPIO port 6 must be mapped in this firmware's address space.
+    pub unsafe fn board(source_hz: u32) -> Result<Self, VcomHwError> {
+        // The clock comes first: without it the controller does not work at
+        // all, and every register write to it is meaningless.
+        Self::require_i2c_clock()?;
+
+        // SAFETY: the caller upholds the mapping precondition above.
+        let mut i2c = unsafe { RailI2c::new(i2c::I2C1_PHYS_BASE) };
+        i2c.init(source_hz, I2C_TARGET_HZ)
+            .map_err(VcomHwError::Bus)?;
+        // SAFETY: as above — GPIO port 6 is one of the board's own blocks.
+        let gpio = unsafe { RailGpio::new() };
+        let rail = Tps65185::new(i2c, gpio, BoardDelay, POWER_OFF_SETTLE_MS);
+        Ok(VcomHw {
+            rail,
+            probed: false,
+        })
+    }
+
+    /// The gate on the controller's `"i2c"` clock.
+    ///
+    /// **The board build** ([`panel-hw`]) opens the CRU gate for real — see
+    /// [`open_i2c1_clock_gate`]. Every other build has **no CRU to write**
+    /// (the host, the QEMU model), so it **fails closed**: it reports
+    /// [`VcomHwError::I2cClockNotRunning`] instead of touching a controller
+    /// that cannot answer.
+    #[cfg(feature = "panel-hw")]
+    pub fn require_i2c_clock() -> Result<(), VcomHwError> {
+        // SAFETY: the board build — the CRU is mapped in this firmware's
+        // address space (this kernel runs without an MMU), and the gate
+        // write is a write to the CRU's own register.
+        let mut bus = unsafe { backend::MmioBus::new() };
+        open_i2c1_clock_gate(&mut bus);
+        Ok(())
+    }
+
+    /// The gate on the controller's `"i2c"` clock — **fail closed**.
+    ///
+    /// This build has **no CRU to write**: the host and the QEMU model do
+    /// not map the board's peripherals, and a write to `0x2000_0064` there
+    /// would fault instead of reaching a chip. So the driver reports the
+    /// missing clock instead of touching a controller that cannot answer.
+    ///
+    /// The **board** build does not come here: it opens the gate for real
+    /// — see [`open_i2c1_clock_gate`].
+    #[cfg(not(feature = "panel-hw"))]
+    pub fn require_i2c_clock() -> Result<(), VcomHwError> {
+        Err(VcomHwError::I2cClockNotRunning)
+    }
+
+    /// The chip id the probe read, if the rail has been brought up.
+    pub fn chip_id(&self) -> Option<u8> {
+        self.rail.chip_id()
+    }
+}
+
+impl VcomRail for VcomHw {
+    type Error = VcomHwError;
+
+    /// The factory's power-on: the probe first (the enable line, the chip
+    /// id, `ENABLE = 0x00`), then `ENABLE = 0xAF`.
+    fn power_on(&mut self) -> Result<(), Self::Error> {
+        if !self.probed {
+            self.rail.init().map_err(flatten)?;
+            self.probed = true;
+        }
+        self.rail.power_on().map_err(flatten)
+    }
+
+    /// The factory's power-off: `ENABLE = 0x6F`, the settle, `ENABLE = 0x4F`.
+    fn power_off(&mut self) -> Result<(), Self::Error> {
+        self.rail.power_off().map_err(flatten)
+    }
+
+    /// The factory's VCOM program, in the factory's signed millivolts.
+    fn program_vcom(&mut self, level: i32) -> Result<(), Self::Error> {
+        self.rail.program_vcom(level).map_err(flatten)
+    }
+}
+
+/// Flattens the platform crate's error into this module's own.
+fn flatten(error: VcomError<VcomHwError>) -> VcomHwError {
+    match error {
+        VcomError::Bus(inner) => inner,
+        VcomError::NotReady => VcomHwError::NotReady,
+        VcomError::Timeout => VcomHwError::VcomTimeout,
+    }
+}
+
+/// The factory's own **signed** millivolt argument for a voltage.
+///
+/// The factory's ioctl hands the driver `-(volts * 1000 + tenths * 10)`
+/// (file `0x2798F8`), and the driver divides that by ten
+/// (`papyrus_set_vcom_voltage`, file `0x1A3C90`). A positive voltage is
+/// therefore a **negative** number on the way in.
+pub const fn vcom_level(mv: u16) -> i32 {
+    -(mv as i32)
+}
+
+/// The register code a voltage programs.
+///
+/// The factory's own arithmetic: the code is the voltage in units of 10 mV,
+/// and the part's amplifier spans codes 0 – 511 (0 – 5.11 V). This is the
+/// same number as the platform crate's
+/// [`texet_platform_rk29::vcom::vcom_code_from_mv`], named here so that the
+/// kernel's own code and its tests speak of one thing.
+pub const fn vcom_code(mv: u16) -> u16 {
+    vcom::vcom_code_from_mv(mv)
+}
+
+/// The panel's own power path — the steps the rail wraps around.
+///
+/// The seam exists so that the **order** can be checked on the host: the
+/// panel's power lines, the frame, and the panel's power lines again are one
+/// sequence, and the rail goes around it.
+pub trait PowerPath {
+    /// What can go wrong.
+    type Error;
+
+    /// The panel's own power lines come up — the bus clock, the bus mux and
+    /// the power pins, in the factory's order.
+    fn power_up(&mut self) -> Result<(), Self::Error>;
+
+    /// The frame is driven.
+    fn frame(&mut self) -> Result<(), Self::Error>;
+
+    /// The panel's own power lines go down — **after** the rail, which is
+    /// the factory's order (see [`drive_with_rail`]).
+    fn power_down(&mut self) -> Result<(), Self::Error>;
+}
+
+/// What can go wrong while the panel is driven with the rail around it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DriveError<R, P> {
+    /// The rail failed.
+    Rail(R),
+    /// The panel's own path failed.
+    Panel(P),
+}
+
+/// Drives the panel **with the rail around it**, in the one order.
+///
+/// 1. the **rail** comes up — the factory's probe, then `ENABLE = 0xAF`;
+/// 2. the **VCOM voltage** is programmed and the chip's own ready bit is
+///    waited for;
+/// 3. the **panel's power lines** come up;
+/// 4. the **frame** is driven;
+/// 5. the **rail** goes down — `ENABLE = 0x6F`, the settle, `0x4F`;
+/// 6. the **panel's power lines** go down.
+///
+/// This is the **factory's own order** on both edges
+/// (`research/unknown-aspects-wave2/VCOM-ORDER.md` §2): the rail is first
+/// when the panel comes up **and** first when it goes down. The panel is
+/// therefore never left with the high voltage applied while its own supply
+/// is already off — the failure the factory's rule exists to prevent
+/// (`E-252`).
+///
+/// The panel and the rail go down **whatever the frame did**: a failed frame
+/// must not leave the high-voltage rail up. The same holds for a failed
+/// bring-up — the rail goes back down there too.
+pub fn drive_with_rail<R, P>(
+    rail: &mut R,
+    panel: &mut P,
+    vcom_mv: u16,
+) -> Result<(), DriveError<R::Error, P::Error>>
+where
+    R: VcomRail,
+    P: PowerPath,
+{
+    rail.power_on().map_err(DriveError::Rail)?;
+    rail.program_vcom(vcom_level(vcom_mv))
+        .map_err(DriveError::Rail)?;
+
+    // The panel's power lines come up. If that fails, the rail must still go
+    // back down: a failed bring-up must not leave the high voltage on.
+    if let Err(error) = panel.power_up() {
+        let _ = rail.power_off();
+        return Err(DriveError::Panel(error));
+    }
+
+    let frame = panel.frame();
+
+    // The factory's way down: **the rail first**, then the panel's power
+    // lines — and both of them, whatever the frame did.
+    let rail_down = rail.power_off();
+    let panel_down = panel.power_down();
+
+    frame.map_err(DriveError::Panel)?;
+    rail_down.map_err(DriveError::Rail)?;
+    panel_down.map_err(DriveError::Panel)?;
+    Ok(())
+}
+
+/// The **host** tests of this module.
+///
+/// The test file lives in `tests/` — next to the crate's other integration
+/// tests — and is pulled in here as a **module**, so that the gate that
+/// actually runs (`cargo test --lib`, `scripts/check-kernel-tests.sh`)
+/// executes it.
+#[cfg(test)]
+#[path = "../tests/vcom_hw.rs"]
+mod vcom_hw_tests;
