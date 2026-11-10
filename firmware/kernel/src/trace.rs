@@ -23,7 +23,11 @@ use crate::reader::ReaderProbe;
 ///
 /// It is the last line of a boot that completed: everything before it is a
 /// report, and this is the verdict.
-pub const BOOT_OK: &str = "TB176FL_BOOT_OK";
+///
+/// The **string** lives in the protocol crate, because the console reads it
+/// back out of a captured log and the kernel writes it — and two copies of a
+/// sentinel are two chances to disagree about whether a boot finished.
+pub use texet_diagnostics::console::BOOT_OK;
 
 /// Writes a number in decimal.
 pub fn write_dec(w: &mut impl Write, value: u32) -> core::fmt::Result {

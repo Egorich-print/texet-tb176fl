@@ -489,7 +489,9 @@ pub extern "C" fn rust_boot_main(r0: u32, r1: u32, r2: u32) -> ! {
             let mut w = UartWriter::new(&mut console);
             let _ = w.write_str("READER_FAILED ");
             let _ = w.write_str(e.as_str());
-            let _ = w.write_str("\nTB176FL_BOOT_FAIL\n");
+            let _ = w.write_str("\n");
+            let _ = w.write_str(texet_diagnostics::console::BOOT_FAIL);
+            let _ = w.write_str("\n");
             halt();
         }
     };

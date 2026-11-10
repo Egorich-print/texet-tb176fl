@@ -8,8 +8,17 @@
 	import Interface from './lib/Interface.svelte';
 	import EinkFacts from './lib/EinkFacts.svelte';
 	import HardwareTests from './lib/HardwareTests.svelte';
+	import ConsoleLog from './lib/ConsoleLog.svelte';
 
-	type View = 'preview' | 'panel' | 'reader' | 'interface' | 'system' | 'boot' | 'tests';
+	type View =
+		| 'preview'
+		| 'panel'
+		| 'reader'
+		| 'interface'
+		| 'system'
+		| 'boot'
+		| 'tests'
+		| 'console';
 
 	let view = $state<View>('preview');
 	let fixtures = $state<FixtureSummary[]>([]);
@@ -35,6 +44,11 @@
 			id: 'tests',
 			label: 'HARDWARE TESTS',
 			hint: 'the suite — what has been run, and what still needs the book',
+		},
+		{
+			id: 'console',
+			label: 'CONSOLE',
+			hint: "a captured log, read back: where the boot stopped and what the panel did",
 		},
 	];
 
@@ -100,8 +114,10 @@
 			<SystemInfo />
 		{:else if view === 'boot'}
 			<BootDiag />
-		{:else}
+		{:else if view === 'tests'}
 			<HardwareTests />
+		{:else}
+			<ConsoleLog />
 		{/if}
 	</section>
 

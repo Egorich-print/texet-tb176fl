@@ -3224,3 +3224,75 @@ in front of us.
 The eighth image now carries a **checkable** claim: it will print how much of
 the picture it moved. The owner will see `moved=480000/480000` — or something
 smaller, which is the defect talking.
+
+---
+
+## 40. The console log is read back, and it says where the boot stopped (2026-11-10, 20:50–21:40)
+
+§16.1 asks the companion for **"просмотр диагностических логов"**, and the
+project had the logs — but only as a wall of shards.
+
+### 40.1 What a capture really is
+
+The watcher writes **two** things into one file: the console's own bytes and
+its own `[HH:MM:SS] N bytes (total N)` notes. A note lands **between** the
+data chunks, and a chunk that did not end on a newline puts a note in the
+middle of a kernel line. That is what shredded the first captures: the boot
+sentinel arrived as `TB176FL_BOO` on one line and `T_OK` on the next, an hour
+apart, and the milestones arrived interleaved with the notes.
+
+The notes are written whole, so they can be removed **exactly** — and the
+newline that ends a note goes with it, which is what puts the kernel's line
+back together.
+
+### 40.2 The rules live next to the protocol that wrote the log
+
+The reading rules are now in **`texet-diagnostics`** (`console.rs`), next to
+the milestone protocol — because the reader and the writer must agree about
+the format, or the console shows the reader's own idea of it:
+
+* `strip_capture_notes` — the notes go, the console's bytes stay;
+* `split_boots` — the loader's banner opens every boot, so a capture that
+  spans two power cycles yields one segment per boot;
+* `parse_milestones` — the `[NN] NAME detail` lines, matched against the
+  canonical twelve, so a line that merely *looks* like a milestone is not
+  taken for one;
+* `summarise` — **where the boot stopped** (the first canonical milestone the
+  log does not show) and **whether it finished** (the sentinel).
+
+The sentinel itself moved there too: the kernel wrote `TB176FL_BOOT_OK` from
+its own crate and the console read it from its own idea of the string. Now
+there is **one** string, and the kernel prints it from the protocol crate.
+
+The same de-shuffling is done by `scripts/uart-console-reconstruct.py`; this
+is the same rule in Rust, so the console does not shell out to Python.
+
+### 40.3 What it says, on a real capture
+
+Read back from the capture of the sixth image
+(`research/device/uart/console-watch-20261110-054504.log`):
+
+```
+9919 bytes -> 3967 clean bytes, 4 boots
+boot 1: reached=11 stopped_at=None verdict=TB176FL_BOOT_OK milestones=12
+   | vcom-probe: FAILED: the rail did not come up: Bus(Timeout)
+   | panel: hw=mmio mode=0 chunks=0 bytes=0 frame=NO-DONE error=the VCOM rail failed
+   | TB176FL_BOOT_OK
+```
+
+Four boots, two of them ours; all twelve milestones; and the **reason** the
+sixth image did not drive the panel — the VCOM rail never came up — in one
+line, instead of four thousand.
+
+### 40.4 The companion
+
+A **CONSOLE** view: paste a capture (or open one of the captures on this
+machine), and the console says what it means — the twelve milestones with the
+missing ones marked, the boot's verdict, and the lines that say what the
+panel did.
+
+The captures are the device's own data and are **not** in the repository
+(`research/device/uart/` is git-ignored), so the view reads what this machine
+happens to hold and takes pasted text for everything else. The name a capture
+is read by is checked: it must be a plain file name, so the console cannot be
+talked into reading something else.

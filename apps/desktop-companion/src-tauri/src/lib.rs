@@ -1089,6 +1089,152 @@ fn export_frames_to(
     })
 }
 
+/// One milestone of the canonical sequence, as a console log shows it.
+#[derive(Serialize)]
+pub struct ConsoleMilestone {
+    pub index: u16,
+    pub name: String,
+    /// Whether the log carries this milestone.
+    pub seen: bool,
+    /// The detail the log carried, if any.
+    pub detail: Option<String>,
+}
+
+/// One boot's worth of a console log.
+#[derive(Serialize)]
+pub struct ConsoleBoot {
+    /// The milestones the boot shows, in the order they appear.
+    pub milestones: Vec<ConsoleMilestone>,
+    /// The highest milestone the boot reached.
+    pub reached: u16,
+    /// The first milestone the boot did **not** reach — where it stopped.
+    pub stopped_at: Option<String>,
+    /// The verdict: the boot's own sentinel, if the log carries one.
+    pub verdict: Option<String>,
+    /// The lines that say what the **panel** did.
+    pub panel_lines: Vec<String>,
+    /// The boot's text, with the capture's own notes removed.
+    pub text: String,
+}
+
+/// What a console log says, boot by boot.
+#[derive(Serialize)]
+pub struct ConsoleAnalysis {
+    pub boots: Vec<ConsoleBoot>,
+}
+
+/// The lines that say what the panel did.
+///
+/// The panel's own console lines — the ones the owner reads after a write.
+fn panel_lines_of(text: &str) -> Vec<String> {
+    text.lines()
+        .filter(|line| {
+            line.starts_with("panel:")
+                || line.starts_with("vcom-probe:")
+                || line.contains(texet_diagnostics::console::BOOT_OK)
+                || line.contains(texet_diagnostics::console::BOOT_FAIL)
+        })
+        .map(|line| line.to_string())
+        .collect()
+}
+
+/// Reads a console log and says what it shows.
+///
+/// The log is the **evidence** of a boot: which milestones it reached, where
+/// it stopped, whether it finished and what the panel did. The reading rules
+/// live in the crate that wrote the log (`texet-diagnostics`), so the console
+/// and the kernel cannot disagree about the format — and the capture's own
+/// notes are stripped, because a note that lands inside a kernel line is
+/// what shredded the first captures.
+#[command]
+fn analyse_console_log(text: String) -> ConsoleAnalysis {
+    let clean = texet_diagnostics::console::strip_capture_notes(&text);
+    let boots = texet_diagnostics::console::split_boots(&clean);
+    let mut out = Vec::with_capacity(boots.len());
+    for boot in boots {
+        let summary = texet_diagnostics::console::summarise(&boot);
+        // The **canonical** sequence, with each milestone marked as the log
+        // shows it or not: the list of twelve is the protocol's, so the
+        // console does not keep a second copy of it.
+        let milestones = texet_diagnostics::Milestone::ALL
+            .iter()
+            .map(|milestone| {
+                let seen = summary
+                    .milestones
+                    .iter()
+                    .find(|record| record.milestone == *milestone);
+                ConsoleMilestone {
+                    index: milestone.index(),
+                    name: milestone.name().to_string(),
+                    seen: seen.is_some(),
+                    detail: seen.and_then(|record| record.detail.clone()),
+                }
+            })
+            .collect();
+        out.push(ConsoleBoot {
+            milestones,
+            reached: summary.reached,
+            stopped_at: summary.stopped_at.map(|m| m.name().to_string()),
+            verdict: summary.verdict.map(|v| v.to_string()),
+            panel_lines: panel_lines_of(&boot),
+            text: boot,
+        });
+    }
+    ConsoleAnalysis { boots: out }
+}
+
+/// The console captures on this machine, if any.
+///
+/// The captures are the owner's device data and are **not** in the
+/// repository (`.gitignore`), so the list is whatever this machine happens
+/// to hold — and the console reads a pasted log when there is none.
+#[command]
+fn read_console_captures() -> Vec<ConsoleCapture> {
+    let dir = repo_root().join("research/device/uart");
+    let Ok(entries) = std::fs::read_dir(&dir) else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    for entry in entries.flatten() {
+        let name = entry.file_name().to_string_lossy().to_string();
+        let Ok(meta) = entry.metadata() else {
+            continue;
+        };
+        if !meta.is_file() {
+            continue;
+        }
+        out.push(ConsoleCapture {
+            name,
+            bytes: meta.len(),
+        });
+    }
+    out.sort_by(|a, b| a.name.cmp(&b.name));
+    out
+}
+
+/// One console capture on disk.
+#[derive(Serialize)]
+pub struct ConsoleCapture {
+    pub name: String,
+    pub bytes: u64,
+}
+
+/// Reads one console capture from this machine and says what it shows.
+///
+/// The name is a **plain file name**: it is joined with the captures'
+/// directory, and a name that carries a path separator is refused — the
+/// console reads the owner's captures, and it must not be talked into
+/// reading something else.
+#[command]
+fn read_console_capture(name: String) -> Result<ConsoleAnalysis, String> {
+    if name.is_empty() || name.contains('/') || name.contains('\\') || name.contains("..") {
+        return Err("that is not a capture's name".to_string());
+    }
+    let path = repo_root().join("research/device/uart").join(&name);
+    let text = std::fs::read_to_string(&path).map_err(|e| format!("cannot read {name}: {e}"))?;
+    Ok(analyse_console_log(text))
+}
+
 /// The **hardware-test suite**: what has been run, and what still needs the
 /// book.
 ///
@@ -1573,6 +1719,9 @@ pub fn run() {
             export_frames,
             read_hardware_facts,
             read_hardware_tests,
+            analyse_console_log,
+            read_console_capture,
+            read_console_captures,
             board_eink_facts,
             read_boot_milestones,
             read_ui_layout,
@@ -2010,6 +2159,56 @@ mod tests {
         assert_eq!(glass.len(), 15 + 600 * 800);
 
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A console capture is **read back**: the watcher's notes are stripped,
+    /// the log is cut into the boots it holds, and the milestones are
+    /// matched against the canonical twelve.
+    ///
+    /// The capture in this test is **shredded** the way the real ones were:
+    /// a note lands inside the boot sentinel, and the milestones arrive
+    /// between the notes. The reading rules live in the crate that wrote the
+    /// log (`texet-diagnostics`), so the console and the kernel cannot
+    /// disagree about the format — and this pins them on the console's side.
+    #[test]
+    fn a_capture_is_read_back_into_milestones() {
+        let capture = "\
+Loader DDR Init Version 2.06
+[16:04:55] 32 bytes (total 734)
+[00] BOOT_ENTER qemu:realview-pb-a8
+[16:04:56] 32 bytes (total 766)
+[01] STACK_READY sp=__stack_top
+[16:04:57] 32 bytes (total 798)
+TB176FL_BOO[16:04:58] 14 bytes (total 812)
+T_OK
+";
+        let analysis = analyse_console_log(capture.to_string());
+        assert_eq!(analysis.boots.len(), 1, "the capture holds one boot");
+        let boot = &analysis.boots[0];
+        // The sentinel was torn in half by a note, and is whole again.
+        assert_eq!(boot.verdict.as_deref(), Some("TB176FL_BOOT_OK"));
+        let seen: Vec<&str> = boot
+            .milestones
+            .iter()
+            .filter(|m| m.seen)
+            .map(|m| m.name.as_str())
+            .collect();
+        assert!(seen.contains(&"BOOT_ENTER"), "got {:?}", seen);
+        assert!(seen.contains(&"STACK_READY"), "got {:?}", seen);
+        // And the milestone it did **not** reach is named.
+        assert_eq!(boot.stopped_at.as_deref(), Some("BSS_READY"));
+        // The clean text carries no note at all.
+        assert!(!boot.text.contains("bytes (total"));
+    }
+
+    /// The console reads the owner's captures — and only captures. A name
+    /// that carries a path is refused, so the console cannot be talked into
+    /// reading something else.
+    #[test]
+    fn a_capture_name_that_is_a_path_is_refused() {
+        assert!(read_console_capture("../Cargo.toml".into()).is_err());
+        assert!(read_console_capture("/etc/passwd".into()).is_err());
+        assert!(read_console_capture("".into()).is_err());
     }
 
     /// The hardware-test suite is read from its **manifest** — the suite's

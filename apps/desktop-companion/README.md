@@ -19,6 +19,7 @@ depend on this app.
 | **Interface** | The device's own twelve screens, their panels, where they sit on the 600×800 panel and which may take a partial update — plus a touch emulation that asks the *model* which panel is under the point. | `texet-ui-model` |
 | **System** | The hardware facts with their confidence labels, read from the research documents and the factory parameter block — real data, not hard-coded strings. | `research/hardware/`, `research/factory-firmware/extracted/parameter.txt` |
 | **Boot** | The boot milestone sequence, rendered from the same `texet-diagnostics` crate the kernel uses, so the list cannot drift. | `texet-diagnostics` |
+| **Console** | A captured console log, **read back**: the watcher's own notes are stripped (a note that lands inside a kernel line is what shredded the first captures), the log is cut into the boots it holds, and the console says **where the boot stopped** and **what the panel did** — the twelve milestones with the missing ones marked, the boot's verdict, and the panel's own lines. Paste a capture, or open one of the captures on this machine. | `texet-diagnostics` (`console`), `research/device/uart/` |
 | **Hardware tests** | The **hardware-test suite**: every test with its status, what it probes, how it is run and which open question it would settle — and the shortlist of the tests that still need the book. This is the checklist for the session with the device. The manifest is the suite's single source of truth and is read, not copied. | `research/device/hardware-tests.json` |
 
 ---
@@ -117,6 +118,7 @@ The commands are real and they call the real domain crates:
 `simulate_refresh`, `panel_pgm`, `reset_panel`, `queue_refresh`,
 `clear_refresh_queue`, `read_refresh_queue`, `run_refresh_queue`,
 `export_frames`, `read_hardware_facts`, `read_hardware_tests`,
+`analyse_console_log`, `read_console_capture`, `read_console_captures`,
 `board_eink_facts`, `read_boot_milestones`. The backend contains **no**
 duplicated rendering or scheduling logic — if this console and the CLI ever
 disagree, the fix belongs in the shared crate.

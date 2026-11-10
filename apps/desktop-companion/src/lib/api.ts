@@ -159,6 +159,43 @@ export interface RefreshReport {
 }
 
 /**
+ * One milestone of the canonical sequence, as a console log shows it.
+ */
+export interface ConsoleMilestone {
+	index: number;
+	name: string;
+	/** Whether the log carries this milestone. */
+	seen: boolean;
+	detail: string | null;
+}
+
+/** One boot's worth of a console log. */
+export interface ConsoleBoot {
+	milestones: ConsoleMilestone[];
+	/** The highest milestone the boot reached. */
+	reached: number;
+	/** The first milestone the boot did not reach. */
+	stopped_at: string | null;
+	/** The verdict — the boot's own sentinel. */
+	verdict: string | null;
+	/** The lines that say what the panel did. */
+	panel_lines: string[];
+	/** The boot's text, with the capture's own notes removed. */
+	text: string;
+}
+
+/** What a console log says, boot by boot. */
+export interface ConsoleAnalysis {
+	boots: ConsoleBoot[];
+}
+
+/** One console capture on disk. */
+export interface ConsoleCapture {
+	name: string;
+	bytes: number;
+}
+
+/**
  * One hardware test, as the suite's manifest states it.
  *
  * The manifest is the suite's single source of truth and is machine-checked
@@ -629,6 +666,30 @@ export const api = {
 		),
 
 	readHardwareFacts: () => invoke<Fact[]>('read_hardware_facts', {}, () => MOCK_FACTS),
+
+	/**
+	 * Reads a console log and says what it shows.
+	 *
+	 * The capture's own notes are stripped — a note that lands inside a
+	 * kernel line is what shredded the first captures — and the log is cut
+	 * into the boots it holds.
+	 */
+	analyseConsoleLog: (text: string) =>
+		invoke<ConsoleAnalysis>('analyse_console_log', { text }, () => ({ boots: [] })),
+
+	/**
+	 * The console captures on this machine, if any.
+	 *
+	 * The captures are the device's data and are not in the repository, so
+	 * the list is whatever this machine holds.
+	 */
+	readConsoleCaptures: () => invoke<ConsoleCapture[]>('read_console_captures', {}, () => []),
+
+	/**
+	 * Reads one capture from this machine and says what it shows.
+	 */
+	readConsoleCapture: (name: string) =>
+		invoke<ConsoleAnalysis>('read_console_capture', { name }, () => ({ boots: [] })),
 
 	/**
 	 * The hardware-test suite: what has been run, and what still needs the

@@ -914,6 +914,15 @@ The same trap as in the fifth write applies here: these lines are **immediate
 byte stores** in the binary, not literals (`E-274`) — read them in the
 **log**, not with a `grep` over the image.
 
+**And the log can be read back for you.** The capture is the console's own
+bytes *plus* the watcher's notes, and a note that lands inside a kernel line
+is what shredded the first captures — the boot sentinel arrives as
+`TB176FL_BOO` and `T_OK`, on two lines. The companion's **CONSOLE** view
+strips the notes, puts the lines back together, cuts the capture into the
+boots it holds and says **where the boot stopped** (the first of the twelve
+milestones the log does not show) and **what the panel did**. Paste the
+capture, or open one of the captures on the machine.
+
 **What the log shows now:** the phase table's **size** (`bytes=3456`) *and its
 content* (`nz=3361 crc=0x0aac1d35`) — the vendor's CRC-32 over the 3456 bytes
 that went into the EBC's own memory. Before this, the console could not tell

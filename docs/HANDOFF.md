@@ -257,7 +257,16 @@ The simulator's residue curve is still a **calibration**, not a measurement
 (`docs/KNOWN-LIMITATIONS.md` §4): the *shape* comes from the board's own
 waveform tables (`E-280`…`E-282`), the absolute values do not.
 
-3. **The board now says how much of the picture it moved**
+3. **A captured console log is read back.** The companion's **CONSOLE**
+   view takes a capture (pasted, or one of the captures on this machine)
+   and says **where the boot stopped** — the first of the twelve milestones
+   the log does not show — and **what the panel did**. The reading rules
+   live in `texet-diagnostics` (`console.rs`), next to the protocol that
+   wrote the log, so the console and the kernel cannot disagree about the
+   format; the sentinel itself is one string, in that crate, for the same
+   reason. The captures are the device's own data and are **not** in the
+   repository (`research/device/uart/` is git-ignored).
+4. **The board now says how much of the picture it moved**
    (`E-284`). The eighth image prints `panel: moved=480000/480000`: a pixel
    the board's own table leaves alone keeps its tone, so a refresh that moved
    few pixels *drew* few pixels — and the fourth write failed **in silence**
