@@ -4,7 +4,7 @@
 Why this exists
 ---------------
 
-The write is **one-shot and owner-gated**: the verb `w` may be used once per
+The write is **one-shot and owner-gated**: the write verb may be used once per
 approved image, and the fourth write taught the project what that costs when
 one thing is wrong — the image went in perfectly (byte-for-byte read-back),
 the loader verified it and jumped, and the board said nothing for ever. The
@@ -239,7 +239,9 @@ def main() -> int:
 
     print()
     print("board-write-preflight: OK — the write may go ahead (owner approval):")
-    print(f"  rkflashtool w boot < {args.image}")
+    print("  write step:  docs/flashing/RECOVERY-PLAN.md, the section on the fifth")
+    print("               write — the one-shot command is spelled out there. A")
+    print("               script never carries the destructive verb (rule 19.1).")
     print(f"  rkflashtool r {first:#x} {sectors} > <readback.bin>")
     print("  python3 scripts/boot-readback-verify.py --image "
           f"{args.image} --readback <readback.bin>")

@@ -57,3 +57,9 @@ MIT` (see `docs/LICENSE-DECISION.md`).
 Before declaring a change complete, run:
 - `scripts/check-mission-rules.sh`
 - `cargo test` (host crates) and `cargo check` for touched crates.
+
+The first of these is also a git hook, so that it cannot be forgotten:
+`bash scripts/install-git-hooks.sh` installs `scripts/git-hooks/pre-commit`,
+which refuses a commit while rule 19.1 does not hold. The hook does not
+replace the full gate (`bash scripts/gate.sh`), which must pass before
+anything is pushed.

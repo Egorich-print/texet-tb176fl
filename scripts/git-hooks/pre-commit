@@ -1,0 +1,35 @@
+#!/usr/bin/env bash
+#
+# Refuse a commit that breaks the mission's mechanical rules.
+#
+# Why this exists
+# ---------------
+#
+# `scripts/check-mission-rules.sh` is fast (it reads the tree, it does not
+# build) and it is the check that keeps rule 19.1 true: no script in this
+# repository may carry a destructive `rkflashtool` verb. The fourth write's
+# preflight (`scripts/board-write-preflight.py`) broke it once — the script
+# *printed* the one-shot write command — and the commit went in before the
+# check was re-run, so the tree stayed red for a whole cycle
+# (`b6eb958`).
+#
+# A check that has to be remembered is a check that will be forgotten once.
+# This hook makes it automatic: it runs the same script the gate runs, and
+# refuses the commit if it fails. It does **not** replace the full gate
+# (`bash scripts/gate.sh`), which must pass before anything is pushed.
+#
+set -uo pipefail
+
+ROOT="$(git rev-parse --show-toplevel)"
+cd "$ROOT" || exit 1
+
+if ! bash scripts/check-mission-rules.sh; then
+    echo >&2
+    echo "pre-commit: refused — the mission rules do not hold (see above)." >&2
+    echo "pre-commit: fix the tree. To bypass it on purpose:" >&2
+    echo "pre-commit:   git commit --no-verify" >&2
+    echo "pre-commit: (only when you know the rule has to bend)." >&2
+    exit 1
+fi
+
+exit 0
