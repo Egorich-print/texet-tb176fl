@@ -42,6 +42,7 @@ measured, and it cannot quietly lose the trail of what was measured.
 | `H-011` | battery | the battery's capacity, the charger's behaviour, the rails' voltages | `/sys/class/power_supply`; the TPS65185 is on the board (`E-047`); the rails need a meter | PARTIAL | `E-192` |
 | `H-012` | USB FEL | whether the Rockchip loader accepts this board and what it can read | HOLD "enter main menu" and plug USB **directly** into the Mac (no hub) to reach the loader (VID `0x2207`); then `rkflashtool` in read-only mode only — `v`, `n`, `p`, `r`. **Never** `w`, `e`, `P`, `M` or `B`: see `docs/flashing/IRREVERSIBLE-FAILURES.md` | PASS | `E-205`, `E-206`, `E-226`, `E-228`, `E-230` |
 | `H-013` | display | whether this board's own E-Ink waveform container can be read out of the device, and which panel it names | enter the loader with `reboot bootloader` at the root shell (`E-205`), then read the ID block with the read-only `i` door — 96 raw NAND pages of 528 bytes; strip the spare area, verify with the kernel's own rule and read the panel code at +0x2C | PASS | `E-209` |
+| `H-014` | display | the voltage the panel's **high-voltage bias** actually runs at, and whether the rail can be brought up over I²C at all | the `vcom-probe` board build (`E-261`) opens the `i2c-1` clock gate, brings the TPS65185 rail up (`ENABLE 0x20` → `0xAF`), programs the candidate code, reads the chip's own VCOM registers back, holds the rail up for ~30 s and takes it down again — **without touching the panel** (no EBC write, no GPIO). During that window the owner reads the VCOM net with a multimeter in **DC volts** against the board's GND, on the TPS65185's own VCOM output — **never VGH/VGL**. The factory takes this voltage from user space, so the repository does not carry it (`E-252`) | NOT RUN | — |
 
 ## Which open questions each settles
 
@@ -53,7 +54,7 @@ measured, and it cannot quietly lose the trail of what was measured.
 | `Q-004` the refresh modes and their timings | `H-007` |
 | `Q-005` the frontlight's PWM channel and levels | `H-008` |
 | `Q-006` the touch controller and its report rate | `H-006` |
-| `Q-007` the battery, the charger, the rails | `H-011` |
+| `Q-007` the battery, the charger, the rails | `H-011`, `H-014` |
 
 `H-002`, `H-005`, `H-009` and `H-010` settle no open question in the index —
 they establish facts nothing else has.
