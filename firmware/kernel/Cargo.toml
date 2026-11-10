@@ -120,6 +120,28 @@ rk2918 = []
 # reaching a chip.
 panel-hw = []
 
+# The **VCOM probe**: bring the rail up, program the VCOM code, read the
+# chip back and hold the rail up for a measurement — **without touching the
+# panel**.
+#
+# The VCOM voltage is still **UNKNOWN**: the factory computes it in user
+# space and its five presets are GPIO request names
+# (`research/unknown-aspects-wave2/VCOM-VOLTAGE-AND-I2C-CLOCK.md` §2), so a
+# panel must not be driven with an unverified bias (the project's own P1,
+# `docs/flashing/IRREVERSIBLE-FAILURES.md`). This mode brings the **rail**
+# up alone, so the voltage can be measured on the pad while the rail is
+# live, and the panel is not excited at all: no power lines, no EBC write,
+# no frame.
+#
+# With it on, the board's drive path (`vcom_hw::drive_with_rail`) runs the
+# probe instead of the panel drive, and says what it is doing on the
+# console.
+#
+# It is **off by default**, like `panel-hw`, so the QEMU build and the
+# default build are unaffected. It needs the **board** build: `panel-hw`
+# (the real registers) and `rk2918` (the board's console).
+vcom-probe = []
+
 [dependencies]
 texet-common = { path = "../../crates/common", default-features = false }
 texet-diagnostics = { path = "../../crates/diagnostics", default-features = false }

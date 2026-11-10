@@ -26,15 +26,16 @@
 //! brings in `std` and leaves the global allocator to the test harness.
 
 use crate::vcom_hw::{
-    I2C_SOURCE_HZ_DEFAULT, I2C_TARGET_HZ, VCOM_MV_DEFAULT, VcomHw, VcomHwError, drive_with_rail,
-    open_i2c1_clock_gate, spin_iterations, vcom_code, vcom_level,
+    I2C_SOURCE_HZ_DEFAULT, I2C_TARGET_HZ, ProbeRail, VCOM_MV_DEFAULT, VcomHw, VcomHwError,
+    drive_with_rail, open_i2c1_clock_gate, spin_iterations, vcom_code, vcom_level, vcom_probe,
 };
 use texet_platform_rk29::bringup::{self, Block};
 use texet_platform_rk29::i2c::{clock_divider, scl_hz};
-use texet_platform_rk29::vcom::{VcomRail, vcom_code as factory_vcom_code};
+use texet_platform_rk29::vcom::{Delay, VcomRail, vcom_code as factory_vcom_code};
 
 use std::cell::RefCell;
 use std::rc::Rc;
+use std::string::String;
 use std::vec::Vec;
 
 /// One recorded step of the panel's power path.
@@ -44,6 +45,8 @@ enum Step {
     RailUp,
     /// The VCOM voltage was programmed, in the factory's signed millivolts.
     VcomProgrammed(i32),
+    /// The chip's VCOM registers were read back: VCOM1 and VCOM2.
+    VcomReadback(u8, u8),
     /// The panel's own power lines came up.
     PanelPowerUp,
     /// The frame was driven.
@@ -61,12 +64,36 @@ type Log = Rc<RefCell<Vec<Step>>>;
 #[derive(Debug)]
 struct RecordingRail {
     log: Log,
+    /// The chip id the rail's probe read.
+    chip_id: Option<u8>,
+    /// The chip's VCOM registers, as the read-back finds them.
+    echoed: (u8, u8),
+    /// Whether the rail's power-on is the step that fails.
+    power_on_fails: bool,
+}
+
+impl RecordingRail {
+    /// A rail that comes up, probes the chip and answers the read-back.
+    fn new(log: Log) -> Self {
+        RecordingRail {
+            log,
+            chip_id: Some(0x1A),
+            // The chip holds the code the factory's program writes for
+            // 4700 mV: VCOM1 = 0xD6 and VCOM2 = bit 8 plus the factory's
+            // own update bit.
+            echoed: (0xD6, 0x41),
+            power_on_fails: false,
+        }
+    }
 }
 
 impl VcomRail for RecordingRail {
     type Error = &'static str;
 
     fn power_on(&mut self) -> Result<(), Self::Error> {
+        if self.power_on_fails {
+            return Err("the chip did not acknowledge");
+        }
         self.log.borrow_mut().push(Step::RailUp);
         Ok(())
     }
@@ -82,7 +109,42 @@ impl VcomRail for RecordingRail {
     }
 }
 
+/// The rail, as the **probe** sees it: the chip's id and its VCOM registers.
+impl ProbeRail for RecordingRail {
+    fn chip_id(&self) -> Option<u8> {
+        self.chip_id
+    }
+
+    fn read_vcom_registers(&mut self) -> Result<(u8, u8), Self::Error> {
+        self.log
+            .borrow_mut()
+            .push(Step::VcomReadback(self.echoed.0, self.echoed.1));
+        Ok(self.echoed)
+    }
+}
+
+/// A delay that records what it was asked to wait for, and waits for
+/// nothing — the host has no tick to wait on.
+#[derive(Debug, Default)]
+struct FakeDelay {
+    /// Every wait, in order.
+    slept_ms: Vec<u32>,
+}
+
+impl Delay for FakeDelay {
+    type Error = &'static str;
+
+    fn sleep_ms(&mut self, ms: u32) -> Result<(), Self::Error> {
+        self.slept_ms.push(ms);
+        Ok(())
+    }
+}
+
 /// A panel that records what it was asked to do.
+///
+/// The panel fake belongs to the **panel drive path**: in the probe mode
+/// (`vcom-probe`) the panel is never driven at all.
+#[cfg(not(feature = "vcom-probe"))]
 #[derive(Debug)]
 struct RecordingPanel {
     log: Log,
@@ -92,6 +154,7 @@ struct RecordingPanel {
     power_up_fails: bool,
 }
 
+#[cfg(not(feature = "vcom-probe"))]
 impl RecordingPanel {
     fn new(log: Log) -> Self {
         RecordingPanel {
@@ -102,6 +165,7 @@ impl RecordingPanel {
     }
 }
 
+#[cfg(not(feature = "vcom-probe"))]
 impl crate::vcom_hw::PowerPath for RecordingPanel {
     type Error = &'static str;
 
@@ -128,11 +192,10 @@ impl crate::vcom_hw::PowerPath for RecordingPanel {
 }
 
 /// Runs the power path against the two fakes and hands back the log.
+#[cfg(not(feature = "vcom-probe"))]
 fn run(frame_fails: bool, power_up_fails: bool) -> (Vec<Step>, Result<(), &'static str>) {
     let log: Log = Rc::new(RefCell::new(Vec::new()));
-    let mut rail = RecordingRail {
-        log: Rc::clone(&log),
-    };
+    let mut rail = RecordingRail::new(Rc::clone(&log));
     let mut panel = RecordingPanel::new(Rc::clone(&log));
     panel.frame_fails = frame_fails;
     panel.power_up_fails = power_up_fails;
@@ -148,6 +211,7 @@ fn run(frame_fails: bool, power_up_fails: bool) -> (Vec<Step>, Result<(), &'stat
 }
 
 /// The factory's own order: the rail first on **both** edges.
+#[cfg(not(feature = "vcom-probe"))]
 #[test]
 fn the_rail_comes_up_before_the_panel_and_goes_down_before_it() {
     let (steps, outcome) = run(false, false);
@@ -171,6 +235,7 @@ fn the_rail_comes_up_before_the_panel_and_goes_down_before_it() {
     assert!(index(Step::RailDown) < index(Step::PanelPowerDown));
 }
 
+#[cfg(not(feature = "vcom-probe"))]
 #[test]
 fn the_vcom_voltage_is_programmed_before_the_panel_is_powered() {
     let (steps, _) = run(false, false);
@@ -178,6 +243,7 @@ fn the_vcom_voltage_is_programmed_before_the_panel_is_powered() {
     assert!(index(Step::VcomProgrammed(vcom_level(VCOM_MV_DEFAULT))) < index(Step::PanelPowerUp));
 }
 
+#[cfg(not(feature = "vcom-probe"))]
 #[test]
 fn a_failed_frame_still_brings_the_panel_and_the_rail_down() {
     let (steps, outcome) = run(true, false);
@@ -195,6 +261,7 @@ fn a_failed_frame_still_brings_the_panel_and_the_rail_down() {
     );
 }
 
+#[cfg(not(feature = "vcom-probe"))]
 #[test]
 fn a_failed_bring_up_still_brings_the_rail_down() {
     // The high voltage must not be left on when the panel's own power lines
@@ -284,6 +351,99 @@ fn the_host_path_fails_closed_without_a_cru_to_write() {
     assert_eq!(
         VcomHw::require_i2c_clock(),
         Err(VcomHwError::I2cClockNotRunning)
+    );
+}
+
+#[test]
+fn the_probe_reads_the_chip_back_and_holds_the_rail_up() {
+    // The probe: the rail up, the VCOM programmed, the chip read back, the
+    // rail held up, the rail down — and **the panel is not part of it**.
+    let log: Log = Rc::new(RefCell::new(Vec::new()));
+    let mut rail = RecordingRail::new(Rc::clone(&log));
+    let mut delay = FakeDelay::default();
+    let mut out = String::new();
+
+    vcom_probe(&mut rail, &mut delay, &mut out, VCOM_MV_DEFAULT).expect("the probe runs");
+
+    // The sequence — and no panel step anywhere in it.
+    assert_eq!(
+        log.borrow().clone(),
+        vec![
+            Step::RailUp,
+            Step::VcomProgrammed(vcom_level(VCOM_MV_DEFAULT)),
+            Step::VcomReadback(0xD6, 0x41),
+            Step::RailDown,
+        ]
+    );
+
+    // The measurement window: six five-second steps.
+    assert_eq!(delay.slept_ms, vec![5_000; 6]);
+
+    // What it says — the literal lines the owner reads on the console.
+    assert_eq!(
+        out,
+        "vcom-probe: rail up (ENABLE 0x20 → 0xAF)\n\
+vcom-probe: chip id=0x1A\n\
+vcom-probe: chip echoed vcom1=0xD6 vcom2=0x41 → code=470\n\
+vcom-probe: code=470 (4700 mV, UNCONFIRMED) — rail up, measure now\n\
+vcom-probe: holding the rail up ~30 s (a calibrated spin: the window is approximate — INFERRED)\n\
+vcom-probe: ... ~30 s left\n\
+vcom-probe: ... ~25 s left\n\
+vcom-probe: ... ~20 s left\n\
+vcom-probe: ... ~15 s left\n\
+vcom-probe: ... ~10 s left\n\
+vcom-probe: ... ~5 s left\n\
+vcom-probe: rail down\n"
+    );
+}
+
+#[test]
+fn the_probe_fails_closed_when_the_rail_does_not_come_up() {
+    // The chip does not answer: the probe says so loudly, leaves the rail
+    // down and reports the error.
+    let log: Log = Rc::new(RefCell::new(Vec::new()));
+    let mut rail = RecordingRail::new(Rc::clone(&log));
+    rail.power_on_fails = true;
+    let mut delay = FakeDelay::default();
+    let mut out = String::new();
+
+    let error = vcom_probe(&mut rail, &mut delay, &mut out, VCOM_MV_DEFAULT)
+        .expect_err("the rail did not come up");
+    assert_eq!(error, "the chip did not acknowledge");
+
+    // The rail is down again, and nothing was programmed.
+    assert_eq!(log.borrow().clone(), vec![Step::RailDown]);
+    assert_eq!(delay.slept_ms, Vec::<u32>::new());
+    assert_eq!(
+        out,
+        "vcom-probe: FAILED: the rail did not come up: \"the chip did not acknowledge\"\n\
+vcom-probe: rail down\n"
+    );
+}
+
+#[test]
+fn the_probe_says_when_the_chip_does_not_hold_the_code_that_was_written() {
+    // The write did not take: the probe says so loudly, and still measures
+    // what the chip really holds — the code it echoes is the one it prints.
+    let log: Log = Rc::new(RefCell::new(Vec::new()));
+    let mut rail = RecordingRail::new(Rc::clone(&log));
+    // A chip that holds a different code: VCOM1 = 0x10, VCOM2 = 0x00.
+    rail.echoed = (0x10, 0x00);
+    let mut delay = FakeDelay::default();
+    let mut out = String::new();
+
+    vcom_probe(&mut rail, &mut delay, &mut out, VCOM_MV_DEFAULT).expect("the probe runs");
+
+    // The mismatch is loud, and the printed code is the one the chip holds.
+    assert!(
+        out.contains(
+            "vcom-probe: WARNING: the chip holds code 16, not the 470 that was written — the I2C write did not take"
+        ),
+        "the mismatch is reported: {out}"
+    );
+    assert!(
+        out.contains("vcom-probe: code=16 (160 mV, UNCONFIRMED) — rail up, measure now"),
+        "the chip's own code is the one that is printed: {out}"
     );
 }
 

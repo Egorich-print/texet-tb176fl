@@ -533,3 +533,59 @@ refresh is about to happen.
 **divider** is `0x21` for any source in 32–64 MHz (claim 21), but the
 **achieved** 360 kHz is conditional on `pclk_periph` really being at 36 MHz
 when this kernel runs — this kernel does no clock init.
+
+---
+
+## 11. As implemented — the VCOM **probe** (`vcom-probe`)
+
+**2026-11-10.** The voltage is still `UNKNOWN`, so the next image brings the
+**rail** up **without driving the panel**: the rail is measured on the pad
+while it is live, and the glass is not excited at all.
+
+The mode is the kernel's `vcom-probe` feature (`firmware/kernel/Cargo.toml`),
+**off by default** like `panel-hw`. With it on, the board's drive path
+(`firmware/kernel/src/vcom_hw.rs`'s `drive_with_rail`) runs
+[`vcom_probe()`] instead of the panel drive:
+
+| # | step | the factory's own |
+|---|---|---|
+| 1 | the **`i2c-1` clock gate** — CRU `0x2000_0064`, bit 12 cleared, then read back | `gate_mode`, file `0x34930` |
+| 2 | the **rail up** — the chip's probe, then `ENABLE 0x20` → `ENABLE 0xAF` | `papyrus_hw_power_req`, file `0x1A4570` |
+| 3 | the **VCOM code** — the unconfirmed 4700 mV default (code 470) | `tps65185_vcom_set`, file `0x1A4424` |
+| 4 | the **read-back** — the chip's own VCOM1 and VCOM2, over the same bus | files `0x1A4494` / `0x1A44A8` |
+| 5 | the **measurement window** — the rail held up, with a countdown | — (this project's own) |
+| 6 | the **rail down** — `ENABLE 0x6F`, the settle, `ENABLE 0x4F` | file `0x1A4608` / `0x1A463C` |
+
+The console carries the whole story:
+
+```
+vcom-probe: rail up (ENABLE 0x20 → 0xAF)
+vcom-probe: chip id=0x1A
+vcom-probe: chip echoed vcom1=0xD6 vcom2=0x41 → code=470
+vcom-probe: code=470 (4700 mV, UNCONFIRMED) — rail up, measure now
+vcom-probe: holding the rail up ~30 s (a calibrated spin: the window is approximate — INFERRED)
+vcom-probe: ... ~30 s left
+vcom-probe: ... ~25 s left
+vcom-probe: ... ~20 s left
+vcom-probe: ... ~15 s left
+vcom-probe: ... ~10 s left
+vcom-probe: ... ~5 s left
+vcom-probe: rail down
+```
+
+**The window is approximate, and says so.** The kernel has **no tick source**
+(`Milestone::TimerReady` is still *pending*), so the hold is the same
+**calibrated spin** the rail's own delays use: the *nominal* duration is 30 s
+in five-second steps, but the real one is only **around** it — this SoC's
+clock was never measured and the spin's own calibration is a worked estimate
+(`INFERRED`). The window is therefore "roughly 10–40 s", not exactly 30.
+
+**Failing closed.** If the rail does not come up, if the chip does not
+acknowledge, or if the read-back fails, the probe prints the error, **brings
+the rail back down** and reports it — and the panel is never touched, because
+the probe does not know the panel exists. A code the chip does **not** hold
+is not a failure but a loud warning: the measurement is still worth taking,
+and the printed line says which code the chip really holds.
+
+The **full panel path** — rail → VCOM → panel → frame → rail down — stays
+available and unchanged for when the voltage has been measured.

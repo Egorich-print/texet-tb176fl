@@ -75,6 +75,27 @@
 //! **fails closed**: it reports [`VcomHwError::I2cClockNotRunning`] instead
 //! of touching a controller whose clock is not running.
 //!
+//! # The VCOM probe (`vcom-probe`)
+//!
+//! The VCOM voltage is **not** verified: the factory computes it in user
+//! space and its five presets are GPIO request names, so the voltage a full
+//! refresh needs is **`UNKNOWN`**
+//! (`research/unknown-aspects-wave2/VCOM-VOLTAGE-AND-I2C-CLOCK.md` §2), and
+//! driving a panel with an unverified bias is what this project's own P1
+//! forbids (`docs/flashing/IRREVERSIBLE-FAILURES.md`).
+//!
+//! The **probe** is the mode that makes the voltage measurable **without
+//! driving anything**: the `i2c-1` clock gate is opened, the **rail** comes
+//! up (the factory's own order), the VCOM code is programmed, the **chip is
+//! read back**, the rail is held up for a measurement window, and the rail
+//! goes down again — and the **panel is never touched**: no power lines, no
+//! EBC write, no frame.
+//!
+//! It is behind the `vcom-probe` feature, which is **off by default** (like
+//! `panel-hw`), so the QEMU build and the default build are unaffected. The
+//! full panel path — rail → VCOM → panel → frame → rail down — stays
+//! available and unchanged for when the voltage has been measured.
+//!
 //! # What the rail still does not have
 //!
 //! * **a real tick source.** The kernel's boot trace records the timer as
@@ -407,6 +428,205 @@ fn mask_interrupts() {
     }
 }
 
+/// Whether `i2c-1`'s clock gate is **open**.
+///
+/// The gate is **active low**, so an open gate is a **clear** bit 12 of
+/// `CLKGATE2_CON`. The driver reads it back after opening it: a gate that
+/// did not open is a failure the controller's answers cannot be trusted
+/// through.
+pub fn i2c1_clock_gate_is_open(bus: &mut impl bringup::Bus) -> bool {
+    bus.read32(bringup::Block::Cru, i2c::CRU_CLKGATE2_OFFSET) & i2c::I2C1_CLOCK_GATE_BIT == 0
+}
+
+/// The rail, plus what the **probe** needs from it.
+///
+/// The platform's [`VcomRail`] is the seam the drive path uses: the rail up,
+/// the VCOM programmed, the rail down. The probe additionally needs to
+/// **read the chip back** — that is what proves the I²C path end to end —
+/// so this is the seam the probe uses.
+pub trait ProbeRail: VcomRail {
+    /// The chip id the rail's own probe read, if the rail was probed.
+    fn chip_id(&self) -> Option<u8>;
+
+    /// Reads the chip's **VCOM1** and **VCOM2** back, in that order.
+    fn read_vcom_registers(&mut self) -> Result<(u8, u8), Self::Error>;
+}
+
+/// How long the probe holds the rail up: **30 seconds**, nominally.
+///
+/// `INFERRED` — the kernel has **no tick source** (`Milestone::TimerReady`
+/// is still *pending*), so the hold is the same **calibrated spin** the
+/// rail's own delays use ([`BoardDelay`]): the *nominal* duration is 30 s,
+/// but the real one is only **around** it. This SoC's clock was never
+/// measured, and the spin's own calibration is a worked estimate (the SDK's
+/// 13 iterations per microsecond, times the safety factor 16). The window
+/// is therefore "roughly 30 seconds", **not** exactly 30 — which is why the
+/// probe says so on the console.
+pub const PROBE_HOLD_MS: u32 = 30_000;
+
+/// How long one step of the probe's countdown is: **5 seconds**.
+///
+/// The steps exist so that the console keeps saying something while the rail
+/// is up: the owner watches a multimeter, and a silent console looks like a
+/// hang.
+pub const PROBE_HOLD_STEP_MS: u32 = 5_000;
+
+/// The **VCOM probe**: the rail up, the VCOM programmed and **read back**,
+/// the rail held up for a measurement window, the rail down.
+///
+/// The **panel is never touched** — this function does not know the panel
+/// exists. It is the measurement mode for a voltage that is still
+/// `UNKNOWN`: the rail is live, the pad can be probed with a meter, and
+/// nothing is excited.
+///
+/// # The sequence
+///
+/// 1. the **rail up** — the factory's own order (`ENABLE 0x20` → `ENABLE
+///    0xAF`), which also probes the chip and reads its id;
+/// 2. the **VCOM code** — the unconfirmed default ([`VCOM_MV_DEFAULT`]);
+/// 3. the **read-back** — the chip's own VCOM1 and VCOM2, which is what
+///    proves the I²C path end to end;
+/// 4. the **measurement window** — the rail held up, with a countdown;
+/// 5. the **rail down** — the factory's order (`ENABLE 0x6F` → `0x4F`).
+///
+/// # Failing closed
+///
+/// Any failure of the bus — the rail did not come up, the chip did not
+/// acknowledge, the read-back failed — **brings the rail back down** and
+/// reports the error: the probe never leaves the rail up after a failure.
+///
+/// A code the chip does **not** hold is not a failure but a loud warning:
+/// the measurement is still worth taking, and the printed line says which
+/// code the chip really holds.
+pub fn vcom_probe<R, D, W>(
+    rail: &mut R,
+    delay: &mut D,
+    out: &mut W,
+    vcom_mv: u16,
+) -> Result<(), R::Error>
+where
+    R: ProbeRail,
+    R::Error: core::fmt::Debug,
+    D: Delay<Error = R::Error>,
+    W: core::fmt::Write,
+{
+    // 1. The rail up — the factory's own order. This also probes the chip,
+    //    so the chip id is known only after it.
+    if let Err(error) = rail.power_on() {
+        let _ = writeln!(
+            out,
+            "vcom-probe: FAILED: the rail did not come up: {error:?}"
+        );
+        bring_rail_down(rail, out);
+        return Err(error);
+    }
+    let _ = writeln!(out, "vcom-probe: rail up (ENABLE 0x20 → 0xAF)");
+    if let Some(id) = rail.chip_id() {
+        let _ = writeln!(out, "vcom-probe: chip id=0x{id:02X}");
+    }
+
+    // 2. The VCOM code — the project's own **unconfirmed** default.
+    if let Err(error) = rail.program_vcom(vcom_level(vcom_mv)) {
+        let _ = writeln!(
+            out,
+            "vcom-probe: FAILED: the VCOM was not programmed: {error:?}"
+        );
+        bring_rail_down(rail, out);
+        return Err(error);
+    }
+
+    // 3. The read-back — what the chip really holds. The code is VCOM1 plus
+    //    bit 8 of VCOM2; bit 6 of VCOM2 is the factory's own update bit
+    //    (file `0x1A44B4`), whose meaning is datasheet-side and `UNKNOWN`.
+    let (vcom1, vcom2) = match rail.read_vcom_registers() {
+        Ok(registers) => registers,
+        Err(error) => {
+            let _ = writeln!(
+                out,
+                "vcom-probe: FAILED: the chip did not answer the read-back: {error:?}"
+            );
+            bring_rail_down(rail, out);
+            return Err(error);
+        }
+    };
+    let echoed = (u16::from(vcom2 & 0x01) << 8) | u16::from(vcom1);
+    let _ = writeln!(
+        out,
+        "vcom-probe: chip echoed vcom1=0x{vcom1:02X} vcom2=0x{vcom2:02X} → code={echoed}"
+    );
+    let written = vcom_code(vcom_mv);
+    if echoed != written {
+        let _ = writeln!(
+            out,
+            "vcom-probe: WARNING: the chip holds code {echoed}, not the {written} that was written — the I2C write did not take"
+        );
+    }
+
+    // 4. The measurement window. The code is in units of 10 mV (the
+    //    factory's own arithmetic), and the voltage is **unconfirmed**.
+    let _ = writeln!(
+        out,
+        "vcom-probe: code={echoed} ({} mV, UNCONFIRMED) — rail up, measure now",
+        echoed * 10
+    );
+    let _ = writeln!(
+        out,
+        "vcom-probe: holding the rail up ~{} s (a calibrated spin: the window is approximate — INFERRED)",
+        PROBE_HOLD_MS / 1000
+    );
+    let mut left = PROBE_HOLD_MS;
+    while left > 0 {
+        let _ = writeln!(out, "vcom-probe: ... ~{} s left", left / 1000);
+        if let Err(error) = delay.sleep_ms(PROBE_HOLD_STEP_MS) {
+            let _ = writeln!(out, "vcom-probe: FAILED: the hold failed: {error:?}");
+            bring_rail_down(rail, out);
+            return Err(error);
+        }
+        left = left.saturating_sub(PROBE_HOLD_STEP_MS);
+    }
+
+    // 5. The rail down — the factory's order.
+    if let Err(error) = rail.power_off() {
+        let _ = writeln!(
+            out,
+            "vcom-probe: FAILED: the rail did not go down: {error:?}"
+        );
+        return Err(error);
+    }
+    let _ = writeln!(out, "vcom-probe: rail down");
+    Ok(())
+}
+
+/// Brings the rail down after a failure, and says so.
+fn bring_rail_down<R, W>(rail: &mut R, out: &mut W)
+where
+    R: ProbeRail,
+    W: core::fmt::Write,
+{
+    let _ = rail.power_off();
+    let _ = writeln!(out, "vcom-probe: rail down");
+}
+
+/// The console the probe writes to.
+///
+/// The kernel's own console instance lives in the **binary** (`main.rs`),
+/// which this module cannot reach; the probe therefore opens a handle of its
+/// own on the same port. The port is **not** re-initialised on the board —
+/// the loader configured it before it jumped, and that configuration is
+/// hardware state that survives the jump (`main.rs`'s own rule).
+#[cfg(all(feature = "vcom-probe", feature = "rk2918"))]
+fn probe_console() -> crate::uart::Rk2918Uart {
+    crate::uart::Rk2918Uart::console()
+}
+
+/// The console the probe writes to — the model's PL011.
+#[cfg(all(feature = "vcom-probe", not(feature = "rk2918")))]
+fn probe_console() -> crate::uart::Pl011Uart {
+    let mut uart = crate::uart::Pl011Uart::new();
+    uart.init();
+    uart
+}
+
 /// The kernel's **VCOM rail**, over the real controller.
 ///
 /// This is the seam the panel's power path talks to: it owns the RK29 I²C
@@ -469,6 +689,13 @@ impl VcomHw {
         // write is a write to the CRU's own register.
         let mut bus = unsafe { backend::MmioBus::new() };
         open_i2c1_clock_gate(&mut bus);
+        // The gate is read back: it is active low, so a **clear** bit 12
+        // means the clock is running. A gate that did not open is a failure
+        // the controller's answers cannot be trusted through, so the driver
+        // fails closed on it.
+        if !i2c1_clock_gate_is_open(&mut bus) {
+            return Err(VcomHwError::I2cClockNotRunning);
+        }
         Ok(())
     }
 
@@ -489,6 +716,23 @@ impl VcomHw {
     /// The chip id the probe read, if the rail has been brought up.
     pub fn chip_id(&self) -> Option<u8> {
         self.rail.chip_id()
+    }
+}
+
+/// The rail's own **read-back**: the chip's VCOM registers, over the bus the
+/// rail already uses.
+///
+/// The factory's own VCOM program reads VCOM1 and VCOM2 back at its end
+/// (files `0x1A44EC`–`0x1A44F8` region); this is that read, on demand.
+impl ProbeRail for VcomHw {
+    fn chip_id(&self) -> Option<u8> {
+        self.rail.chip_id()
+    }
+
+    fn read_vcom_registers(&mut self) -> Result<(u8, u8), Self::Error> {
+        let vcom1 = self.rail.read_reg(vcom::REG_VCOM1).map_err(flatten)?;
+        let vcom2 = self.rail.read_reg(vcom::REG_VCOM2).map_err(flatten)?;
+        Ok((vcom1, vcom2))
     }
 }
 
@@ -596,6 +840,7 @@ pub enum DriveError<R, P> {
 /// The panel and the rail go down **whatever the frame did**: a failed frame
 /// must not leave the high-voltage rail up. The same holds for a failed
 /// bring-up — the rail goes back down there too.
+#[cfg(not(feature = "vcom-probe"))]
 pub fn drive_with_rail<R, P>(
     rail: &mut R,
     panel: &mut P,
@@ -627,6 +872,40 @@ where
     rail_down.map_err(DriveError::Rail)?;
     panel_down.map_err(DriveError::Panel)?;
     Ok(())
+}
+
+/// Drives the panel **with the rail around it** — in the **probe mode**
+/// (`vcom-probe`) the panel is not driven at all.
+///
+/// The probe **replaces** the whole drive: the **rail** up, the **VCOM**
+/// programmed and read back, the rail held up for the measurement window,
+/// the rail down — and the **panel is never touched**: no power lines, no
+/// EBC write, no frame, no panel excitation of any kind. That is the point
+/// of the mode: the VCOM voltage is still `UNKNOWN`, so the rail may be
+/// brought up to be **measured**, but the panel may not be driven with an
+/// unverified bias.
+///
+/// The console carries the whole story — see [`vcom_probe`] — and the
+/// failure modes are the bus's own: if the rail does not come up or the
+/// chip does not answer, the probe says so, brings the rail back down and
+/// reports the error.
+#[cfg(feature = "vcom-probe")]
+pub fn drive_with_rail<P>(
+    rail: &mut VcomHw,
+    panel: &mut P,
+    vcom_mv: u16,
+) -> Result<(), DriveError<VcomHwError, P::Error>>
+where
+    P: PowerPath,
+{
+    // The panel is not part of this mode: it is never powered up, never
+    // driven and never powered down.
+    let _ = panel;
+
+    let mut console = probe_console();
+    let mut out = crate::uart::UartWriter::new(&mut console);
+    let mut delay = BoardDelay;
+    vcom_probe(rail, &mut delay, &mut out, vcom_mv).map_err(DriveError::Rail)
 }
 
 /// The **host** tests of this module.
