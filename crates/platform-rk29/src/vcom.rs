@@ -410,6 +410,15 @@ where
         &self.i2c
     }
 
+    /// The bus underneath, mutably.
+    ///
+    /// The **failure report** needs it: when a transaction times out, the
+    /// controller's own registers are what say whether the bus ran at all
+    /// (`E-278`).
+    pub fn hal_mut(&mut self) -> &mut H {
+        &mut self.i2c
+    }
+
     /// The chip id the probe read, if the rail was brought up.
     pub fn chip_id(&self) -> Option<u8> {
         self.chip_id

@@ -2654,3 +2654,92 @@ for the phase table was the code and the tests; after it, the board's own
 console says which table it staged. A log that reads `nz=0 crc=0x00000000`
 would send us straight back to the decoder — and would do so in thirty
 seconds, instead of after another round of disassembly.
+
+## 33. The fifth write is on the book, and the next defect is named (2026-11-10, 12:44–13:15)
+
+### 33.1 The write
+
+The owner brought the book back with the cold start (HOME held): the loader
+enumerated at 12:44 (`Detected RK2918…`, `chip version: 290X-2010.10.01-V100`),
+and its banner shows the **cold** path — `BUILD=====9`, the counter reset (the
+warm banner after `rkflashtool b` reads `BUILD=====17563868`).
+
+The four steps, in order:
+
+| step | result |
+|---|---|
+| **backup** | 704 sectors from `0x8000` — 360 448 B, SHA-256 `02a1618c…`, manifest written — **before** anything was written |
+| **preflight** | PASS on the **archived** file: sha256 `b632d4a8…837c3`, the loader's own eight rules, the stack `0x61468220` inside the System RAM, the rollback covering all 704 sectors |
+| **write** | `rkflashtool w boot < our-boot.bin` — 22 blocks at `0x8000`…`0x82c0`, `Done!` |
+| **verify** | the read-back of the same 704 sectors: **82 pages with content byte for byte, 3 empty and erased, 3 empty and zero, 0 partially written** (the rule of `E-238`/`E-263`) |
+
+### 33.2 The boot
+
+```
+TB176FL-HANDOVER r0=0x00000000 r1=0x00000b71 r2=0x60000800
+vbar=0x60408000 cpacr=0x00f00000 sctlr=0x00c50078 fpexc=0x40000000
+bootinfo: ram_base=0x60000000 ram_size=0x0be00000 source=fallback reason=no-mem atag_addr=0x60000800 cmdline=console=ttyS1,115200n8n …
+vcom-probe: FAILED: the rail did not come up: Bus(Timeout)
+vcom-probe: rail down
+panel: hw=mmio mode=0 chunks=0 bytes=0 frame=NO-DONE error=the VCOM rail failed: Bus(Timeout) waveform=container
+panel: geometry=600x800 words=0 irq=0x00000000 img=BAD codes=0/0ph win=0x00000000
+--- tb176fl boot trace ---
+…
+TB176FL_BOOT_OK
+power-key: armed (gpio199=gpio6_a7, level 0x2003e050)
+```
+
+**`E-266` is closed on the device**: an image linked for the board boots, and
+the whole trace completes. The capture is in
+`research/boot/live/uart-20261110-boot5.log` (2080 B, sha256 `dd66d968…`).
+
+### 33.3 The next defect: the I²C1 pads were never muxed
+
+The probe failed with `Bus(Timeout)`: the controller's clock gate opened and
+read back open, the divider was the factory's `0x21` — and the transaction
+never completed.
+
+**The missing step is in the factory's own bytes.** `rk29_i2c1_io_init`
+(kernel file `0x40518`) calls its mux setter with the names
+`gpio1a7_i2c1scl_name` and `gpio1a6_i2c1sda_name` and the function value
+**1** — the pads are muxed to **I²C1** *before* the factory's I²C driver
+probes the bus. This kernel did no pad muxing at all: the project's `iomux`
+module existed, but nothing in the kernel ever called it, so both pads stayed
+GPIOs and the controller drove pins that were not connected to the chip
+(`E-278`).
+
+**The fix** is the factory's own read-modify-write: pin 6 (SDA) and pin 7
+(SCL) of port 1, function 1, in the GRF's `GPIO1L_CON` (`GRF + 0x50`), the
+fields at bits 12 and 14.
+
+**And the failure report now carries the evidence** — the pads' functions
+(before and after the mux) and the controller's own five registers. A
+timeout means two different things, and only the registers tell them apart:
+
+* `status` bit 1 (**NACK**) → the bus reached the chip and the chip refused;
+* `status` zero and no events → the controller's **clock is off** — the open
+  `CLKSEL` question (`research/unknown-aspects-wave2/VCOM-VOLTAGE-AND-I2C-CLOCK.md`
+  §6.5).
+
+### 33.4 The sixth image
+
+Again a **probe** — the panel image cannot be built until the voltage has
+been measured, and the voltage cannot be measured until the bus works:
+
+| | |
+|---|---|
+| container | `~/backups/2026-11-10-board6-i2c-fix/our-boot.bin` |
+| size | 360 448 B = 704 sectors |
+| SHA-256 | `fb6594a18ce5f2cbe8150e384fdffcf7f3b236f1f5cc081162fc2befaf775d44` |
+| flat kernel | SHA-256 `4c9846af81318739d380fa5d357b86f57216eb87249bf33e7d5a5ba5feb80905` |
+| build | `OUT_DIR=… BOARD_VARIANT=probe scripts/build-board-image.sh` — the loader's rules PASS |
+| owner approval | **pending** |
+
+The procedure is the fifth write's four steps, with the range from the new
+image's size. The expected log and the two diagnostic lines are in
+`docs/flashing/RECOVERY-PLAN.md` — the sixth image's section.
+
+**Each write cycle costs the owner's hands**: the book has to come back
+through the cold start, because only that gesture brings the loader up. So
+the sixth image carries the **diagnostic** as well as the fix: it must be
+able to say *which* of the two failures it was.

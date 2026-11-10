@@ -128,7 +128,8 @@
 #[cfg(feature = "panel-hw")]
 use texet_platform_rk29::backend;
 use texet_platform_rk29::bringup;
-use texet_platform_rk29::i2c::{self, I2cController, I2cError};
+use texet_platform_rk29::i2c::{self, I2cController, I2cError, I2cSnapshot};
+use texet_platform_rk29::iomux;
 use texet_platform_rk29::mmio::MmioWindow;
 use texet_platform_rk29::touch::I2cHal;
 use texet_platform_rk29::vcom::{self, BusGpioError, Delay, Gpio, Tps65185, VcomError, VcomRail};
@@ -418,6 +419,16 @@ impl RailI2c {
     pub fn init(&mut self, source_hz: u32, target_hz: u32) -> Result<(), I2cError> {
         self.controller.init(source_hz, target_hz)
     }
+
+    /// The controller's own registers, for the failure report.
+    ///
+    /// A transaction that times out means two very different things, and the
+    /// registers tell them apart: a controller whose clock is off does not
+    /// even answer, while a controller that ran and was refused carries the
+    /// NACK bit (`E-278`).
+    pub fn snapshot(&mut self) -> I2cSnapshot {
+        self.controller.snapshot()
+    }
 }
 
 impl I2cHal for RailI2c {
@@ -587,6 +598,71 @@ pub fn i2c1_clock_gate_is_open(bus: &mut impl bringup::Bus) -> bool {
     bus.read32(bringup::Block::Cru, i2c::CRU_CLKGATE2_OFFSET) & i2c::I2C1_CLOCK_GATE_BIT == 0
 }
 
+/// The function value that selects **I²C1** on a pad.
+///
+/// `VERIFIED` — the factory's own `rk29_i2c1_io_init` (kernel file `0x40518`)
+/// calls its mux setter with the value **1** for both of the I²C1 pads, and
+/// the public tree's `iomux.h` spells the same alternatives out
+/// (`GPIO1L_I2C1_SDA 1`, `GPIO1L_I2C1_SCL 1`).
+pub const I2C1_FUNCTION: u32 = 1;
+
+/// The two pads the factory muxes for `i2c-1`: **SDA on GPIO1_A6**, **SCL on
+/// GPIO1_A7**.
+///
+/// `VERIFIED` — the factory's `rk29_i2c1_io_init` (kernel file `0x40518`)
+/// passes the names `gpio1a7_i2c1scl_name` and `gpio1a6_i2c1sda_name` to the
+/// mux setter, in that order, with the function value 1
+/// (`research/unknown-aspects-wave2/PIN-MUX.md` §4).
+pub const I2C1_SDA_PIN: u8 = 6;
+pub const I2C1_SCL_PIN: u8 = 7;
+
+/// What the I²C1 pads were, and what they became.
+///
+/// The mux is a **write**, so the project's own rule is that it may only be
+/// done with a **verified** value — and it is: the factory's own
+/// `rk29_i2c1_io_init` selects function 1 on exactly these two pads
+/// (`E-278`). The "before" values are kept because they say something the
+/// "after" values cannot: whether the **loader** had already muxed them, or
+/// whether this kernel is the first thing to touch them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PadState {
+    /// SDA's function before the mux.
+    pub sda_before: u32,
+    /// SCL's function before the mux.
+    pub scl_before: u32,
+    /// SDA's function after the mux.
+    pub sda_after: u32,
+    /// SCL's function after the mux.
+    pub scl_after: u32,
+}
+
+/// Muxes the I²C1 pads, the way the factory's board init does.
+///
+/// The factory muxes `gpio1a7_i2c1scl` and `gpio1a6_i2c1sda` to function
+/// **1** in its own `rk29_i2c1_io_init` (kernel file `0x40518`), and it does
+/// it **before** its I²C driver probes the bus. This kernel does no clock
+/// init and no pad muxing of its own, so without this the pads stay GPIOs,
+/// the controller drives nothing that is connected to the chip, and the
+/// first transaction times out (`E-278`).
+///
+/// Returns what the pads were and what they became — the "before" says
+/// whether the loader had already muxed them.
+pub fn mux_i2c1_pads(grf: &mut impl iomux::GrfBus) -> PadState {
+    let sda_before = iomux::read_function(grf, 1, I2C1_SDA_PIN).unwrap_or(u32::MAX);
+    let scl_before = iomux::read_function(grf, 1, I2C1_SCL_PIN).unwrap_or(u32::MAX);
+    // The factory's order: SCL first, then SDA (`rk29_i2c1_io_init`).
+    iomux::set_function(grf, 1, I2C1_SCL_PIN, I2C1_FUNCTION);
+    iomux::set_function(grf, 1, I2C1_SDA_PIN, I2C1_FUNCTION);
+    let sda_after = iomux::read_function(grf, 1, I2C1_SDA_PIN).unwrap_or(u32::MAX);
+    let scl_after = iomux::read_function(grf, 1, I2C1_SCL_PIN).unwrap_or(u32::MAX);
+    PadState {
+        sda_before,
+        scl_before,
+        sda_after,
+        scl_after,
+    }
+}
+
 /// The rail, plus what the **probe** needs from it.
 ///
 /// The platform's [`VcomRail`] is the seam the drive path uses: the rail up,
@@ -599,6 +675,31 @@ pub trait ProbeRail: VcomRail {
 
     /// Reads the chip's **VCOM1** and **VCOM2** back, in that order.
     fn read_vcom_registers(&mut self) -> Result<(u8, u8), Self::Error>;
+
+    /// What the bus looked like when it failed.
+    ///
+    /// The probe's failure report carries it: a transaction that times out
+    /// means two very different things — the controller's clock is off (its
+    /// registers do not answer) or the controller ran and the **slave
+    /// refused** (the NACK bit is set). The pads' functions say a third
+    /// thing: whether they were ever muxed to I²C1 at all.
+    fn bus_report(&mut self) -> Option<BusReport> {
+        None
+    }
+}
+
+/// What the bus looked like when the probe failed.
+///
+/// This is the difference between *"the controller is not running"* and
+/// *"the controller ran and the chip refused"*, and the difference between
+/// *"the pads were never muxed"* and *"they were"*. Without it a failure is
+/// only a word (`E-278`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct BusReport {
+    /// The pads' functions — before the mux and after it.
+    pub pads: PadState,
+    /// The controller's own registers.
+    pub registers: I2cSnapshot,
 }
 
 /// How long the probe holds the rail up: **30 seconds**, nominally.
@@ -669,6 +770,11 @@ where
             out,
             "vcom-probe: FAILED: the rail did not come up: {error:?}"
         );
+        // The bus's own state: the pads' functions and the controller's
+        // registers. A timeout here means either "the controller's clock is
+        // off" or "the controller ran and the chip refused" — and these
+        // numbers say which (`E-278`).
+        report_bus(rail, out);
         bring_rail_down(rail, out);
         return Err(error);
     }
@@ -769,6 +875,42 @@ where
     Ok(())
 }
 
+/// Prints the bus's own state, so that a failure says **what** failed.
+///
+/// Two lines, and they settle the two questions a timeout leaves open:
+///
+/// * **the pads** — were they ever muxed to I²C1? (`sda=`, `scl=` after the
+///   mux, `before:` the values the kernel found);
+/// * **the controller** — did it run at all? `status` bit 1 is the NACK bit
+///   (the bus reached the chip and the chip said no); a status of zero with
+///   no events means the controller's clock is off and its registers do not
+///   answer.
+///
+/// `VERIFIED` — the register bits are the controller's own
+/// (`crates/platform-rk29/src/i2c.rs`).
+fn report_bus<R: ProbeRail, W: core::fmt::Write>(rail: &mut R, out: &mut W) {
+    let Some(report) = rail.bus_report() else {
+        return;
+    };
+    let _ = writeln!(
+        out,
+        "vcom-probe: i2c pads: sda={} scl={} (before: sda={} scl={})",
+        report.pads.sda_after,
+        report.pads.scl_after,
+        report.pads.sda_before,
+        report.pads.scl_before
+    );
+    let _ = writeln!(
+        out,
+        "vcom-probe: i2c regs: enable=0x{:08x} status=0x{:08x} events=0x{:08x} cmd=0x{:08x} ctrl=0x{:08x}",
+        report.registers.enable,
+        report.registers.status,
+        report.registers.events,
+        report.registers.cmd,
+        report.registers.ctrl
+    );
+}
+
 /// Brings the rail down after a failure, and says so.
 fn bring_rail_down<R, W>(rail: &mut R, out: &mut W)
 where
@@ -808,6 +950,8 @@ fn probe_console() -> crate::uart::Pl011Uart {
 pub struct VcomHw {
     rail: Tps65185<RailI2c, RailGpio, BoardDelay>,
     probed: bool,
+    /// What the I²C1 pads were, and what this kernel made them.
+    pads: PadState,
 }
 
 impl VcomHw {
@@ -834,6 +978,19 @@ impl VcomHw {
         // all, and every register write to it is meaningless.
         Self::require_i2c_clock()?;
 
+        // The **pads**: the factory muxes `gpio1a7_i2c1scl` and
+        // `gpio1a6_i2c1sda` to function 1 in its own `rk29_i2c1_io_init`
+        // (kernel file `0x40518`), before its I²C driver probes the bus.
+        // This kernel does no pad muxing of its own — so without this the
+        // pads stay GPIOs, the controller drives nothing that is connected to
+        // the chip, and the first transaction times out (`E-278`).
+        //
+        // SAFETY: the board build — the GRF is mapped in this firmware's
+        // address space (this kernel runs without an MMU), and this is the
+        // factory's own mux value for these two pads.
+        let mut grf = unsafe { MmioWindow::with_size(iomux::GRF_BASE, iomux::GRF_SIZE) };
+        let pads = mux_i2c1_pads(&mut grf);
+
         // SAFETY: the caller upholds the mapping precondition above.
         let mut i2c = unsafe { RailI2c::new(i2c::I2C1_PHYS_BASE) };
         i2c.init(source_hz, I2C_TARGET_HZ)
@@ -844,6 +1001,7 @@ impl VcomHw {
         Ok(VcomHw {
             rail,
             probed: false,
+            pads,
         })
     }
 
@@ -905,6 +1063,14 @@ impl ProbeRail for VcomHw {
         let vcom1 = self.rail.read_reg(vcom::REG_VCOM1).map_err(flatten)?;
         let vcom2 = self.rail.read_reg(vcom::REG_VCOM2).map_err(flatten)?;
         Ok((vcom1, vcom2))
+    }
+
+    fn bus_report(&mut self) -> Option<BusReport> {
+        let registers = self.rail.hal_mut().snapshot();
+        Some(BusReport {
+            pads: self.pads,
+            registers,
+        })
     }
 }
 

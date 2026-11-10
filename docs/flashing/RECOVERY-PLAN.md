@@ -1,21 +1,25 @@
 # Recovery plan — TB-176FL
 
-> **Start here — this is where the project stands (2026-11-10).** The book is
-> wedged in our own (broken) kernel; the loader has to be brought back by
-> hand, and then the **fifth** image is written. The full procedure is in
-> [§ The fifth write](#the-fifth-write-the-same-image-linked-for-the-board-2026-11-10);
-> everything below that section is history and background.
+> **Start here — this is where the project stands (2026-11-10, 13:15).** The
+> **fifth** image is written, verified and it **boots**: the handover is
+> delivered exactly, the twelve milestones complete, `TB176FL_BOOT_OK`
+> (`E-277`). Its **VCOM probe failed** on the I²C bus — the kernel never
+> muxed the I²C1 pads, which the factory does (`E-278`) — so there was no
+> rail and nothing to measure. The **sixth** image is another **probe**: with
+> the mux, and with a failure report that says what the bus looked like. Its
+> procedure is in the section **The sixth image** below; everything below that
+> section is history and background.
 >
 > 1. **Bring the loader back** (the owner's hands, about half a minute): hold
 >    **POWER** until the book is off, disconnect the micro-USB, hold **HOME**
 >    («вход в главное меню»), plug the micro-USB **straight into the Mac, no
 >    hub**, and keep holding HOME until `0x2207:0x290a` appears in the USB
 >    tree. The UART capture is already running and records the boot.
-> 2. **Back up** the 704 sectors the fifth image will occupy (`0x8000`…),
+> 2. **Back up** the 704 sectors the sixth image will occupy (`0x8000`…),
 >    then run the preflight — it only reads, it never writes.
-> 3. **Write** the archived fifth image and read it back page-wise. The file
->    is `~/backups/2026-11-10-board5-linkbase-fix/our-boot.bin`, sha256
->    `b632d4a8…837c3`, 360 448 B = **704 sectors**. The write itself is
+> 3. **Write** the archived sixth image and read it back page-wise. The file
+>    is `~/backups/2026-11-10-board6-i2c-fix/our-boot.bin`, sha256
+>    `fb6594a1…5d44`, 360 448 B = **704 sectors**. The write itself is
 >    owner-approved separately.
 >
 > **The book is not a brick.** When the `boot` partition cannot be loaded, the
@@ -538,7 +542,8 @@ about the hardware changes; what changes is that the image can now be
 | SHA-256 | `b632d4a8e02b2d8c7b9f6846067afab14ec7e42c528ee7b39c1975ca114837c3` |
 | flat kernel | `~/backups/2026-11-10-board5-linkbase-fix/tb176fl-kernel.bin`, SHA-256 `514411c162494c83b22ce6e8b457d20fb02cc0dd691002e4f03023b9fdd87c29` |
 | build | `scripts/build-board-image.sh` — the **only** way to make a board image |
-| owner approval | **pending** |
+| owner approval | **given** (2026-11-10, 12:44) |
+| **status** | ✅ **written and verified** — 82 pages byte for byte, 0 partially written; the image **boots**: handover delivered, twelve milestones, `TB176FL_BOOT_OK` (`E-277`). Its probe failed on the I²C bus — the next defect (`E-278`). |
 
 ### What makes this image different from the fourth
 
@@ -676,14 +681,73 @@ by the tools, rather than by the board.
 If `TB176FL-HANDOVER` is missing **from the log**, the image is still wrong —
 and the gate's check is where to look first.
 
-## The sixth image: the panel, driven for real (2026-11-10)
+## The sixth image: the probe, with the I²C pads muxed (2026-11-10, 13:00)
 
-The fifth image is a **probe**: it brings the VCOM rail up, programs the
+The fifth image **boots** — the handover is delivered, the twelve milestones
+complete, `TB176FL_BOOT_OK` is printed (`E-277`). But its **probe failed**:
+the I²C transaction timed out (`Bus(Timeout)`) and no rail came up, so there
+was no voltage to measure.
+
+The reason is in the factory's own bytes: the factory muxes the **I²C1 pads**
+before its I²C driver probes the bus (`rk29_i2c1_io_init`, kernel file
+`0x40518` — `gpio1a7_i2c1scl` and `gpio1a6_i2c1sda`, function **1**), and this
+kernel did no pad muxing at all (`E-278`).
+
+So the sixth image is **another probe** — with the mux, and with a failure
+report that says what the bus actually looked like.
+
+| | |
+|---|---|
+| container | `~/backups/2026-11-10-board6-i2c-fix/our-boot.bin` |
+| size | 360 448 B = **22 blocks** = **704 sectors** |
+| SHA-256 | `fb6594a18ce5f2cbe8150e384fdffcf7f3b236f1f5cc081162fc2befaf775d44` |
+| flat kernel | `…/tb176fl-kernel.bin`, SHA-256 `4c9846af81318739d380fa5d357b86f57216eb87249bf33e7d5a5ba5feb80905` |
+| build | `OUT_DIR=… BOARD_VARIANT=probe scripts/build-board-image.sh` |
+| owner approval | **pending** |
+
+### What it adds to the fifth
+
+| | fifth image | sixth image |
+|---|---|---|
+| the I²C1 pads | left as GPIOs — the bus timed out | muxed to **I²C1**, the factory's own value |
+| the failure report | one word (`Bus(Timeout)`) | the pads' functions and the controller's five registers |
+| the glass | **not** excited | **not** excited |
+| the panel drive | not in the image | not in the image |
+
+### The procedure
+
+The same four steps as the fifth write — **back up, preflight, write, verify**
+— with the range taken from the new image's size.
+
+### What the boot log must say
+
+| line | expected | why |
+|---|---|---|
+| `TB176FL-HANDOVER r0=0x00000000 r1=0x00000b71 r2=0x60000800` | **present** | our kernel reached its own console |
+| `vcom-probe: rail up (ENABLE 0x20 → 0xAF)` | **new** | the rail came up — the I²C path works end to end, for the first time |
+| `vcom-probe: chip id=0x1A` | **new** | the chip answered |
+| `vcom-probe: chip echoed vcom1=0xD6 vcom2=0x41 → code=470` | **new** | the read-back proves the I²C path |
+| `vcom-probe: code=470 (4700 mV, UNCONFIRMED) — rail up, measure now` | **new** | **the line to measure against** — the window is open for about 30 s |
+| `vcom-probe: holding the rail up ~30 s (a calibrated spin: …)` | **new** | the window's countdown — the meter goes on **VCOM** and **GND** now |
+| `vcom-probe: rail down` | **new** | the rail is taken down again |
+| `panel: hw=mmio mode=0 chunks=0 bytes=0 frame=NO-DONE error=… waveform=container` | **present** | the probe still replaces the panel drive — the glass is not excited (`E-275`) |
+| `TB176FL_BOOT_OK` | **present** | the twelve milestones still complete |
+
+**And if it fails anyway**, the two new lines say **why**:
+
+| line | reading |
+|---|---|
+| `vcom-probe: i2c pads: sda=1 scl=1 (before: sda=0 scl=0)` | the pads **were** muxed — so the fault is not the mux |
+| `vcom-probe: i2c regs: enable=0x… status=0x… events=0x… cmd=0x… ctrl=0x…` | `status` bit 1 is the **NACK** bit: the bus reached the chip and the chip refused. A `status` of zero with no events means the controller's **clock is off** — the open `CLKSEL` question (`E-278`) |
+
+## The seventh image: the panel, driven for real (2026-11-10)
+
+The sixth image is still a **probe**: it brings the VCOM rail up, programs the
 voltage, reads the chip back and holds the rail for about 30 seconds — and
 the glass is **not** touched. It exists to answer one question the source
 cannot: **what voltage does the rail actually carry?**
 
-The sixth image is the one that **drives the panel**. It carries the three
+The seventh image is the one that **drives the panel**. It carries the three
 fixes the panel drive needs and that the probe cannot exercise:
 
 * the EBC's frame **ending** (`E-269`) — five writes, one formula;
@@ -697,9 +761,9 @@ panel-driving image may not carry an unconfirmed bias (`E-272`,
 `research/eink/VCOM-MEASURED-VOLTAGE.md`). The build fails closed — in the
 kernel and in the script.
 
-### What it adds to the fifth
+### What it adds to the sixth
 
-| | fifth image | sixth image |
+| | sixth image | seventh image |
 |---|---|---|
 | the features | `…,panel-hw,vcom-probe` | `…,panel-hw` — **no** probe |
 | the glass | **not** excited | driven for real |
@@ -709,7 +773,7 @@ kernel and in the script.
 
 ### The procedure
 
-**1. Measure.** The fifth image holds the rail up for about 30 s. Put the
+**1. Measure.** The sixth image holds the rail up for about 30 s. Put the
 meter on the rail in that window: one probe on **VCOM**, the other on
 **GND**. Write down what the meter reads — in millivolts — and the date.
 
@@ -730,10 +794,11 @@ The build **refuses** to produce a panel-driving image without a measured
 voltage — the kernel says *"a panel-driving image needs a measured VCOM
 voltage"*, and the script refuses before it starts.
 
-⚠ **The fifth image's bytes do not move; the sixth image's are new.** The
-fifth is the archived file (`b632d4a8…`); the sixth carries the panel path
-and the phase table, so it is a different image — and a different size. The
-sector count for its backup comes from the new image, **not** from 704.
+⚠ **The earlier images' bytes do not move; the seventh's are new.** The
+fifth is the archived file (`b632d4a8…`), the sixth is another archive
+(`fb6594a1…`), and the seventh carries the panel path and the phase table —
+a different image, and a different size. The sector count for its backup
+comes from the new image, **not** from 704.
 
 **3. Back up, preflight, write, verify.** The same four steps as the fifth
 write (above), with the range taken from the new image's size.
@@ -755,13 +820,13 @@ byte stores** in the binary, not literals (`E-274`) — read them in the
 **What the log shows now:** the phase table's **size** (`bytes=640`) *and its
 content* (`nz=18 crc=0x8a3288db`) — the vendor's CRC-32 over the 640 bytes
 that went into the EBC's own memory. Before this, the console could not tell
-640 zero bytes from 640 real ones, so the sixth write would have said
+640 zero bytes from 640 real ones, so the seventh write would have said
 **nothing** about the phase table — the very thing it carries. The number is
 pinned by the code (`crates/platform-rk29/src/waveform_vectors.rs`, `E-273`)
 and by the test `the_fingerprint_tells_the_real_table_from_the_zeros`
 (`E-276`).
 
-**What the sixth write is for:** the glass. Everything so far says the
+**What the seventh write is for:** the glass. Everything so far says the
 driver *should* move it — the ending, the acknowledge and the phase table
 are the factory's own bytes (`VERIFIED` instruction by instruction) — but
 whether they do is still `BLOCKED_HARDWARE`. If the glass does not move

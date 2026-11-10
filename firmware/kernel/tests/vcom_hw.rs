@@ -26,12 +26,14 @@
 //! brings in `std` and leaves the global allocator to the test harness.
 
 use crate::vcom_hw::{
-    I2C_SOURCE_HZ_DEFAULT, I2C_TARGET_HZ, ProbeRail, VCOM_MEASUREMENT, VCOM_MV, VCOM_MV_DEFAULT,
-    VCOM_MV_INPUT, VcomHw, VcomHwError, drive_with_rail, open_i2c1_clock_gate, spin_iterations,
-    vcom_code, vcom_level, vcom_probe,
+    BusReport, I2C_SOURCE_HZ_DEFAULT, I2C_TARGET_HZ, I2C1_FUNCTION, I2C1_SCL_PIN, I2C1_SDA_PIN,
+    PadState, ProbeRail, VCOM_MEASUREMENT, VCOM_MV, VCOM_MV_DEFAULT, VCOM_MV_INPUT, VcomHw,
+    VcomHwError, drive_with_rail, mux_i2c1_pads, open_i2c1_clock_gate, spin_iterations, vcom_code,
+    vcom_level, vcom_probe,
 };
 use texet_platform_rk29::bringup::{self, Block};
-use texet_platform_rk29::i2c::{clock_divider, scl_hz};
+use texet_platform_rk29::i2c::{I2cSnapshot, clock_divider, scl_hz};
+use texet_platform_rk29::iomux;
 use texet_platform_rk29::vcom::{Delay, VcomRail, vcom_code as factory_vcom_code};
 
 use std::cell::RefCell;
@@ -121,6 +123,25 @@ impl ProbeRail for RecordingRail {
             .borrow_mut()
             .push(Step::VcomReadback(self.echoed.0, self.echoed.1));
         Ok(self.echoed)
+    }
+
+    /// The bus's own state, as the failure report carries it.
+    fn bus_report(&mut self) -> Option<BusReport> {
+        Some(BusReport {
+            pads: PadState {
+                sda_before: 0,
+                scl_before: 0,
+                sda_after: I2C1_FUNCTION,
+                scl_after: I2C1_FUNCTION,
+            },
+            registers: I2cSnapshot {
+                enable: 0x0000_0021,
+                status: 0x0000_0002,
+                events: 0x0000_0080,
+                cmd: 0x0000_0000,
+                ctrl: 0x0000_0000,
+            },
+        })
     }
 }
 
@@ -424,8 +445,109 @@ fn the_probe_fails_closed_when_the_rail_does_not_come_up() {
     assert_eq!(
         out,
         "vcom-probe: FAILED: the rail did not come up: \"the chip did not acknowledge\"\n\
+vcom-probe: i2c pads: sda=1 scl=1 (before: sda=0 scl=0)\n\
+vcom-probe: i2c regs: enable=0x00000021 status=0x00000002 events=0x00000080 cmd=0x00000000 ctrl=0x00000000\n\
 vcom-probe: rail down\n"
     );
+}
+
+/// The failure report says **what** failed: the pads' functions and the
+/// controller's own registers.
+#[test]
+fn the_failure_report_carries_the_pads_and_the_controllers_registers() {
+    let log: Log = Rc::new(RefCell::new(Vec::new()));
+    let mut rail = RecordingRail::new(Rc::clone(&log));
+    rail.power_on_fails = true;
+    let mut delay = FakeDelay::default();
+    let mut out = String::new();
+
+    vcom_probe(&mut rail, &mut delay, &mut out, VCOM_MV_DEFAULT).expect_err("the rail failed");
+
+    // The pads: before and after the mux — so the reader can tell whether
+    // they were ever muxed to I²C1.
+    assert!(
+        out.contains("vcom-probe: i2c pads: sda=1 scl=1 (before: sda=0 scl=0)"),
+        "the pads are reported: {out}"
+    );
+    // The controller: the status bit 1 is the NACK bit — the bus reached the
+    // chip and the chip refused — and the event bit 7 is the error.
+    assert!(
+        out.contains("status=0x00000002"),
+        "the controller's status is reported: {out}"
+    );
+    assert!(
+        out.contains("events=0x00000080"),
+        "the controller's events are reported: {out}"
+    );
+}
+
+/// The GRF, as a fake: the mux write is an MMIO write, so it is checked
+/// against a fake register file and not against the real address.
+#[derive(Debug, Default)]
+struct FakeGrf {
+    /// The registers, by offset.
+    registers: std::collections::BTreeMap<u16, u32>,
+    /// Every access, in order.
+    accesses: Vec<u16>,
+}
+
+impl iomux::GrfBus for FakeGrf {
+    fn read32(&mut self, offset: u16) -> u32 {
+        self.accesses.push(offset);
+        self.registers.get(&offset).copied().unwrap_or(0)
+    }
+
+    fn write32(&mut self, offset: u16, value: u32) {
+        self.accesses.push(offset);
+        self.registers.insert(offset, value);
+    }
+}
+
+/// The I²C1 pads are muxed the way the factory muxes them — and the mux is
+/// the one thing the kernel was not doing at all.
+#[test]
+fn the_i2c1_pads_are_muxed_the_way_the_factory_muxes_them() {
+    // The GRF's GPIO1L_CON, with both pads at their reset function (GPIO).
+    let mut grf = FakeGrf::default();
+    let pads = mux_i2c1_pads(&mut grf);
+
+    // What they were: GPIOs — the factory muxes them, and this kernel did
+    // not, so the controller drove pads that were not connected to the chip.
+    assert_eq!(pads.sda_before, 0);
+    assert_eq!(pads.scl_before, 0);
+    // What they became: function 1 — I²C1.
+    assert_eq!(pads.sda_after, I2C1_FUNCTION);
+    assert_eq!(pads.scl_after, I2C1_FUNCTION);
+
+    // The register is the factory's own: the GRF's GPIO1L_CON at +0x50, and
+    // the two fields at bits 12 (pin 6) and 14 (pin 7).
+    let register = grf.registers[&0x50];
+    assert_eq!((register >> 12) & 0x3, 1, "SDA's field");
+    assert_eq!((register >> 14) & 0x3, 1, "SCL's field");
+}
+
+/// The mux is a read-modify-write: the other pads in the same register keep
+/// their functions.
+#[test]
+fn the_mux_leaves_the_other_pads_of_the_register_alone() {
+    let mut grf = FakeGrf::default();
+    // Pin 0 of the same register already carries function 2.
+    grf.registers.insert(0x50, 2);
+    mux_i2c1_pads(&mut grf);
+
+    let register = grf.registers[&0x50];
+    assert_eq!(register & 0x3, 2, "the other pad keeps its function");
+    assert_eq!((register >> 12) & 0x3, 1);
+    assert_eq!((register >> 14) & 0x3, 1);
+}
+
+/// The pads are the factory's: `gpio1a6_i2c1sda` and `gpio1a7_i2c1scl`
+/// (the factory's `rk29_i2c1_io_init`, kernel file `0x40518`).
+#[test]
+fn the_pads_are_the_ones_the_factory_names() {
+    assert_eq!(I2C1_SDA_PIN, 6, "GPIO1_A6 is the factory's SDA");
+    assert_eq!(I2C1_SCL_PIN, 7, "GPIO1_A7 is the factory's SCL");
+    assert_eq!(I2C1_FUNCTION, 1, "the factory's first alternative");
 }
 
 #[test]

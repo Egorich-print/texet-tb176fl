@@ -497,6 +497,46 @@ pub struct I2cController<B> {
     poll_budget: u32,
 }
 
+/// The controller's own registers, read back.
+///
+/// A transaction that times out means two very different things, and the
+/// difference decides what to look at next:
+///
+/// * the controller's **clock is not running** — the registers do not even
+///   answer, so nothing it says can be believed; or
+/// * the controller **is** running and the **slave refused** — the status
+///   carries the NACK bit, so the bus reached the chip and the chip said no.
+///
+/// These five registers tell the two apart, which is why the failure report
+/// carries them (`E-278`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct I2cSnapshot {
+    /// The enable register — the divider in bits 5:0 and the run bit.
+    pub enable: u32,
+    /// The status register — bit 0 is *busy*, bit 1 is *nack*.
+    pub status: u32,
+    /// The event register — bit 0 is *address done*, bit 1 *data done*, bit 7
+    /// *error*.
+    pub events: u32,
+    /// The command register.
+    pub cmd: u32,
+    /// The control register.
+    pub ctrl: u32,
+}
+
+impl<B: RegisterBus> I2cController<B> {
+    /// Reads the controller's own registers.
+    pub fn snapshot(&mut self) -> I2cSnapshot {
+        I2cSnapshot {
+            enable: self.bus.read32(REG_ENABLE),
+            status: self.bus.read32(REG_STATUS),
+            events: self.bus.read32(REG_EVENTS),
+            cmd: self.bus.read32(REG_CMD),
+            ctrl: self.bus.read32(REG_CTRL),
+        }
+    }
+}
+
 impl<B: RegisterBus> I2cController<B> {
     /// Wraps a register seam.
     pub fn new(bus: B) -> Self {
