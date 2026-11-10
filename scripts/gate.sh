@@ -224,6 +224,13 @@ step "mission rules (section 19)" scripts/check-mission-rules.sh
 # read-back, and a single altered byte or a forbidden address makes it fail.
 step "boot image container (loader rules)" python3 scripts/tests/test-boot-image.py
 
+# The read-back of a written image is never byte-identical to it: the loader
+# does not program an all-zero page, it leaves it erased (E-238), and the
+# page at the very end of the transfer comes back as zeros instead (E-263).
+# The verifier that decides whether a write landed must know both rules — and
+# must still reject a flipped byte, a half-written page and a short read.
+step "boot read-back rule (empty pages)" python3 scripts/tests/test-boot-readback.py
+
 # The board's own linker script — the RAM boot's first deliverable. It must
 # place the vector table at the handover address (E-023) inside the board's
 # System RAM (E-029d), and it must not have disturbed the QEMU script.

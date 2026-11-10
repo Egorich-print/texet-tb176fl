@@ -1,4 +1,5 @@
-//! The loader entry: the register sequence, and the console trigger.
+//! The loader entry: the stub, the register sequence, and the console
+//! trigger.
 //!
 //! These are **host** tests: they run the sequence against a recording bus
 //! and look at what was written. No MMIO happens here — the fake bus is
@@ -26,264 +27,749 @@
 //! That is also why the import below says `crate::` and not `texet_kernel::`:
 //! inside the library, the library **is** `crate`.
 
+use std::collections::BTreeMap;
+
 use crate::loader_reboot::{
-    BOOT_MODE_OFFSET, BOOT_MODE_USB, BOOT_REASON_MAGIC, BOOT_REASON_OFFSET, Block, Bus,
-    CMDLINE_TOKEN, CRU_SOFTRST0_ASSERT, CRU_SOFTRST0_OFFSET, CRU_SOFTRST1_OFFSET,
-    CRU_SOFTRST2_FIRST, CRU_SOFTRST2_OFFSET, GPIO_EXT_PORT_OFFSET, POWER_KEY_DEBOUNCE_SAMPLES,
-    POWER_KEY_GPIO_NUMBER, POWER_KEY_GPIO_PIN, POWER_KEY_GPIO_PORT, POWER_KEY_LEVEL_ADDRESS,
-    POWER_KEY_MASK, PowerKeyTrigger, TIMER0_CLEAR_OFFSET, TIMER0_COUNTER_OFFSET, TriggerMatcher,
-    UART_TRIGGER, prepare_loader_entry, read_power_key_pressed, should_enter_loader_mode,
-    write_banner,
+    BOOT_MODE_ADDRESS, BOOT_MODE_OFFSET, BOOT_MODE_USB, BOOT_REASON_HIGH_ADDRESS,
+    BOOT_REASON_LOW_ADDRESS, BOOT_REASON_MAGIC, BOOT_REASON_OFFSET, Bus, CMDLINE_TOKEN,
+    CPU_SRAM_HIGH_BASE, CPU_SRAM_LOW_BASE, CRU_BASE, CRU_CLOCK_GATE_BASE, GPIO_EXT_PORT_OFFSET,
+    GRF_BASE, Handover, POLL_LIMIT, POWER_KEY_DEBOUNCE_SAMPLES, POWER_KEY_GPIO_NUMBER,
+    POWER_KEY_GPIO_PIN, POWER_KEY_GPIO_PORT, POWER_KEY_LEVEL_ADDRESS, POWER_KEY_MASK,
+    PowerKeyTrigger, SRAM_CODE_LEN, SRAM_CODE_SHA256, SRAM_DATA_LEN, SRAM_DATA_OFFSET,
+    SRAM_DATA_SHA256, SRAM_RESET_ROUTINE_ADDRESS, SRAM_RESET_ROUTINE_OFFSET, Step,
+    TIMER0_CLEAR_OFFSET, TIMER0_COUNTER_OFFSET, TriggerMatcher, UART_TRIGGER, collect_diagnostics,
+    factory_block_head, jump_target_is_the_factory_block, phase1_steps, prepare_loader_entry,
+    read_power_key_pressed, should_enter_loader_mode, sram_code_block, sram_data_block,
+    write_banner, write_diagnostics,
 };
 
-/// One recorded register write.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct Write {
-    block: Block,
-    offset: u16,
-    value: u32,
+// ---------------------------------------------------------------------------
+// The fake bus
+// ---------------------------------------------------------------------------
+
+/// One thing that happened on the bus.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Access {
+    /// A 32-bit word was written.
+    Write { address: u32, value: u32 },
+    /// A run of bytes was written.
+    Run { address: u32, len: usize },
+    /// A 32-bit word was read.
+    Read { address: u32 },
 }
 
-/// A bus that records what it is asked to write, and answers reads from a
-/// table the test fills in.
+/// A bus that records what it is asked to do and answers reads out of a
+/// sparse memory.
+///
+/// The memory is **word** addressed and sparse: an address that was never
+/// written reads as [`RecordingBus::default_read`]. The bus also models the
+/// one thing the whole hand-over depends on — the CPU SRAM's two aliases —
+/// so that the tests can ask what happens when they are *not* the same
+/// memory.
 #[derive(Debug, Default)]
 struct RecordingBus {
-    writes: Vec<Write>,
-    /// The value every read returns — the fake models the always-on SRAM's
-    /// two aliases as the same word.
-    read_value: u32,
-    /// The value the GPIO port answers with — the power key's level word.
-    gpio_level: u32,
+    access: Vec<Access>,
+    memory: BTreeMap<u32, u32>,
+    /// What an address that was never written reads as.
+    default_read: u32,
+    /// Whether the CPU SRAM's low and high aliases are the same memory.
+    ///
+    /// The factory's design says they are (`rk29_sram_init` writes through
+    /// the low alias and the reset routine reads through the high one), and
+    /// the 2026-11-08 live session says they are. The note
+    /// (`research/boot/LOADER-HANDOVER-FAILURE.md` §Q1) calls the claim
+    /// `INFERRED` — so the tests check **both** answers.
+    aliases: bool,
 }
 
 impl RecordingBus {
-    fn new(read_value: u32) -> Self {
+    /// A bus with nothing in it.
+    fn new() -> Self {
         RecordingBus {
-            writes: Vec::new(),
-            read_value,
-            gpio_level: 0,
+            access: Vec::new(),
+            memory: BTreeMap::new(),
+            default_read: 0,
+            aliases: true,
         }
     }
 
-    /// The level word GPIO 6 answers with.
-    fn with_gpio_level(mut self, level: u32) -> Self {
-        self.gpio_level = level;
-        self
+    /// A bus whose two aliases are **not** the same memory.
+    fn without_aliases() -> Self {
+        RecordingBus {
+            aliases: false,
+            ..RecordingBus::new()
+        }
+    }
+
+    /// Puts a word into the memory.
+    fn seed(&mut self, address: u32, value: u32) {
+        let address = self.canonical(address);
+        self.memory.insert(address, value);
+    }
+
+    /// The address the memory is really kept under.
+    ///
+    /// The CPU SRAM is at physical `0x0000_0000` and at physical
+    /// `0x1013_0000`; the factory's design makes the second an alias of the
+    /// first. The bus models the alias by keeping one memory.
+    fn canonical(&self, address: u32) -> u32 {
+        if self.aliases && (CPU_SRAM_HIGH_BASE..CPU_SRAM_HIGH_BASE + 0x4000).contains(&address) {
+            return address - CPU_SRAM_HIGH_BASE;
+        }
+        address
+    }
+
+    /// Every 32-bit word write, in order.
+    fn word_writes(&self) -> Vec<(u32, u32)> {
+        self.access
+            .iter()
+            .filter_map(|access| match access {
+                Access::Write { address, value } => Some((*address, *value)),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// Every byte run, in order.
+    fn runs(&self) -> Vec<(u32, usize)> {
+        self.access
+            .iter()
+            .filter_map(|access| match access {
+                Access::Run { address, len } => Some((*address, *len)),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// Every read, in order.
+    fn reads(&self) -> Vec<u32> {
+        self.access
+            .iter()
+            .filter_map(|access| match access {
+                Access::Read { address } => Some(*address),
+                _ => None,
+            })
+            .collect()
     }
 }
 
 impl Bus for RecordingBus {
-    fn write32(&mut self, block: Block, offset: u16, value: u32) {
-        self.writes.push(Write {
-            block,
-            offset,
-            value,
-        });
+    fn write32(&mut self, address: u32, value: u32) {
+        self.access.push(Access::Write { address, value });
+        let canonical = self.canonical(address);
+        self.memory.insert(canonical, value);
     }
 
-    fn read32(&mut self, block: Block, _offset: u16) -> u32 {
-        match block {
-            Block::Gpio6 => self.gpio_level,
-            _ => self.read_value,
+    fn read32(&mut self, address: u32) -> u32 {
+        self.access.push(Access::Read { address });
+        let canonical = self.canonical(address);
+        self.memory
+            .get(&canonical)
+            .copied()
+            .unwrap_or(self.default_read)
+    }
+
+    fn write_bytes(&mut self, address: u32, bytes: &[u8]) {
+        self.access.push(Access::Run {
+            address,
+            len: bytes.len(),
+        });
+        let (chunks, _) = bytes.as_chunks::<4>();
+        for (index, chunk) in chunks.iter().enumerate() {
+            let word = u32::from_le_bytes(*chunk);
+            let canonical = self.canonical(address + 4 * index as u32);
+            self.memory.insert(canonical, word);
         }
     }
 }
 
-/// The whole sequence, as the factory writes it.
-fn expected_sequence() -> Vec<Write> {
+// ---------------------------------------------------------------------------
+// A SHA-256, so that the stub's bytes are pinned by their hash
+// ---------------------------------------------------------------------------
+
+/// The SHA-256 round constants.
+const SHA256_K: [u32; 64] = [
+    0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
+    0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
+    0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
+    0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
+    0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
+    0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
+    0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
+    0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2,
+];
+
+/// The SHA-256 of `data`, as lower-case hex.
+///
+/// A small implementation, in the test file, so that the stub's bytes are
+/// pinned by the hash the provenance file records — with **no dependency**
+/// (the kernel crates must stay dependency-free, and the test lives inside
+/// the kernel's library).
+fn sha256_hex(data: &[u8]) -> String {
+    let mut hash: [u32; 8] = [
+        0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab,
+        0x5be0cd19,
+    ];
+
+    let mut message = data.to_vec();
+    let bit_len = (data.len() as u64) * 8;
+    message.push(0x80);
+    while message.len() % 64 != 56 {
+        message.push(0);
+    }
+    message.extend_from_slice(&bit_len.to_be_bytes());
+
+    for block in message.as_chunks::<64>().0.iter() {
+        let mut w = [0u32; 64];
+        for (index, chunk) in block.as_chunks::<4>().0.iter().enumerate() {
+            w[index] = u32::from_be_bytes(*chunk);
+        }
+        for index in 16..64 {
+            let s0 = w[index - 15].rotate_right(7)
+                ^ w[index - 15].rotate_right(18)
+                ^ (w[index - 15] >> 3);
+            let s1 = w[index - 2].rotate_right(17)
+                ^ w[index - 2].rotate_right(19)
+                ^ (w[index - 2] >> 10);
+            w[index] = w[index - 16]
+                .wrapping_add(s0)
+                .wrapping_add(w[index - 7])
+                .wrapping_add(s1);
+        }
+
+        let [mut a, mut b, mut c, mut d, mut e, mut f, mut g, mut h] = hash;
+        for index in 0..64 {
+            let s1 = e.rotate_right(6) ^ e.rotate_right(11) ^ e.rotate_right(25);
+            let ch = (e & f) ^ ((!e) & g);
+            let temp1 = h
+                .wrapping_add(s1)
+                .wrapping_add(ch)
+                .wrapping_add(SHA256_K[index])
+                .wrapping_add(w[index]);
+            let s0 = a.rotate_right(2) ^ a.rotate_right(13) ^ a.rotate_right(22);
+            let maj = (a & b) ^ (a & c) ^ (b & c);
+            let temp2 = s0.wrapping_add(maj);
+            h = g;
+            g = f;
+            f = e;
+            e = d.wrapping_add(temp1);
+            d = c;
+            c = b;
+            b = a;
+            a = temp1.wrapping_add(temp2);
+        }
+
+        for (slot, value) in hash.iter_mut().zip([a, b, c, d, e, f, g, h]) {
+            *slot = slot.wrapping_add(value);
+        }
+    }
+
+    let mut out = String::with_capacity(64);
+    for word in hash {
+        out.push_str(&format!("{word:08x}"));
+    }
+    out
+}
+
+// ---------------------------------------------------------------------------
+// The stub
+// ---------------------------------------------------------------------------
+
+#[test]
+fn the_stub_bytes_are_the_factory_s_own() {
+    // The provenance file records these hashes; the bytes are the factory
+    // kernel's own, copied from factory file 0x515000 and 0x517600.
+    assert_eq!(sha256_hex(sram_code_block()), SRAM_CODE_SHA256);
+    assert_eq!(sha256_hex(sram_data_block()), SRAM_DATA_SHA256);
+    assert_eq!(sram_code_block().len(), SRAM_CODE_LEN);
+    assert_eq!(sram_data_block().len(), SRAM_DATA_LEN);
+    assert_eq!(SRAM_CODE_LEN, 0x2600);
+    assert_eq!(SRAM_DATA_LEN, 0x228);
+}
+
+#[test]
+fn the_stub_is_the_factory_s_own_reset_routine() {
+    // The code block starts with the factory's clock helper
+    // (`cmp r1, #0` = 0xE3510000) and carries the reset routine at offset
+    // 0x1760 — the routine the factory enters at 0x10131760.
+    let code = sram_code_block();
+    assert_eq!(
+        u32::from_le_bytes([code[0], code[1], code[2], code[3]]),
+        0xE351_0000
+    );
+    // The reset routine's first instruction: `ldr r3, [pc, #0x128]`.
+    let routine = &code[SRAM_RESET_ROUTINE_OFFSET as usize..];
+    assert_eq!(
+        u32::from_le_bytes([routine[0], routine[1], routine[2], routine[3]]),
+        0xE59F_3128
+    );
+    // And its last one: `mov pc, #0` — the jump to the reset vector.
+    let tail = &routine[0x128..];
+    assert_eq!(
+        u32::from_le_bytes([tail[0], tail[1], tail[2], tail[3]]),
+        0xE3A0_F000
+    );
+    // And its literal pool: the reason is read back through the always-on
+    // high alias (0xFEF031CC + 0x11230000 = 0x101331CC).
+    let pool = &routine[0x130..];
+    assert_eq!(
+        u32::from_le_bytes([pool[0], pool[1], pool[2], pool[3]]),
+        0x1123_0000
+    );
+    assert_eq!(
+        u32::from_le_bytes([pool[4], pool[5], pool[6], pool[7]]),
+        0xFEF0_31CC
+    );
+}
+
+#[test]
+fn the_entry_address_is_the_factory_s_own() {
+    // The factory enters its SRAM-resident reset routine at 0x10131760
+    // (factory file 0x03A29C: `ldr r3, [pc, #0x44]`, literal 0x10131760).
+    assert_eq!(SRAM_RESET_ROUTINE_ADDRESS, 0x1013_1760);
+    assert_eq!(
+        SRAM_RESET_ROUTINE_ADDRESS,
+        CPU_SRAM_HIGH_BASE + SRAM_RESET_ROUTINE_OFFSET
+    );
+    assert_eq!(SRAM_RESET_ROUTINE_OFFSET, 0x1760);
+}
+
+#[test]
+fn the_stub_lands_where_the_factory_puts_it() {
+    let mut bus = RecordingBus::new();
+    prepare_loader_entry(&mut bus);
+
+    // The two copies: the code block at the SRAM's low alias, the data
+    // block at the data window.
+    let runs = bus.runs();
+    let code_run = runs
+        .iter()
+        .find(|(address, len)| *address == CPU_SRAM_LOW_BASE && *len == SRAM_CODE_LEN)
+        .expect("the code block is copied");
+    assert_eq!(code_run.0, 0x0000_0000);
+    assert_eq!(code_run.1, 0x2600);
+
+    let data_run = runs
+        .iter()
+        .find(|(address, len)| {
+            *address == CPU_SRAM_LOW_BASE + SRAM_DATA_OFFSET && *len == SRAM_DATA_LEN
+        })
+        .expect("the data block is copied");
+    assert_eq!(data_run.0, 0x0000_3000);
+    assert_eq!(data_run.1, 0x228);
+
+    // And the bytes that landed there are the factory's own — except the
+    // boot-reason word, which the hand-over rewrites on purpose.
+    for (index, expected) in sram_code_block().as_chunks::<4>().0.iter().enumerate() {
+        let address = CPU_SRAM_LOW_BASE + 4 * index as u32;
+        assert_eq!(
+            bus.memory.get(&address).copied(),
+            Some(u32::from_le_bytes(*expected)),
+            "the code block at 0x{address:08x}"
+        );
+    }
+    for (index, expected) in sram_data_block().as_chunks::<4>().0.iter().enumerate() {
+        let address = CPU_SRAM_LOW_BASE + SRAM_DATA_OFFSET + 4 * index as u32;
+        if address == BOOT_REASON_LOW_ADDRESS {
+            // The reason word: the factory's block holds its initial value
+            // (zero) there, and the hand-over writes the magic over it.
+            assert_eq!(bus.memory.get(&address).copied(), Some(BOOT_REASON_MAGIC));
+            continue;
+        }
+        assert_eq!(
+            bus.memory.get(&address).copied(),
+            Some(u32::from_le_bytes(*expected)),
+            "the data block at 0x{address:08x}"
+        );
+    }
+}
+
+#[test]
+fn the_stub_is_installed_before_the_reason_is_written_the_second_time() {
+    let mut bus = RecordingBus::new();
+    prepare_loader_entry(&mut bus);
+
+    let accesses = &bus.access;
+    // The last byte run **inside the SRAM** — the data block's copy.
+    let last_run = accesses
+        .iter()
+        .rposition(|access| {
+            matches!(
+                access,
+                Access::Run { address, .. } if *address < CPU_SRAM_HIGH_BASE
+            )
+        })
+        .expect("the stub is copied");
+    let reason_writes: Vec<usize> = accesses
+        .iter()
+        .enumerate()
+        .filter(|(_, access)| {
+            matches!(
+                access,
+                Access::Write {
+                    address,
+                    value
+                } if *address == BOOT_REASON_LOW_ADDRESS && *value == BOOT_REASON_MAGIC
+            )
+        })
+        .map(|(index, _)| index)
+        .collect();
+
+    assert_eq!(reason_writes.len(), 2, "the reason is written twice");
+    assert!(
+        reason_writes[0] < last_run,
+        "the first write is before the copy"
+    );
+    assert!(
+        reason_writes[1] > last_run,
+        "the second write is after the copy: the data block overwrites it"
+    );
+}
+
+#[test]
+fn the_sram_is_cleared_before_the_blocks_are_copied() {
+    let mut bus = RecordingBus::new();
+    prepare_loader_entry(&mut bus);
+
+    // The factory's memsets: 12 KiB at the SRAM base and 4 KiB at the data
+    // window, both before the copies. The 12 KiB run is done in 4 KiB
+    // pieces, so that the kernel's stack is never asked for 12 KiB.
+    let runs = bus.runs();
+    let at = |address: u32| -> Vec<usize> {
+        runs.iter()
+            .filter(|(run, _)| *run == address)
+            .map(|(_, len)| *len)
+            .collect()
+    };
+    assert_eq!(at(CPU_SRAM_LOW_BASE), vec![4096, SRAM_CODE_LEN]);
+    assert_eq!(at(CPU_SRAM_LOW_BASE + 0x1000), vec![4096]);
+    assert_eq!(at(CPU_SRAM_LOW_BASE + 0x2000), vec![4096]);
+    assert_eq!(
+        at(CPU_SRAM_LOW_BASE + SRAM_DATA_OFFSET),
+        vec![4096, SRAM_DATA_LEN]
+    );
+    // And the factory's own memset in the gating.
+    assert_eq!(at(0x2005_0000), vec![0x40]);
+}
+
+// ---------------------------------------------------------------------------
+// The phase-1 sequence
+// ---------------------------------------------------------------------------
+
+/// The writes the factory's clock gating makes, with the values they leave.
+///
+/// The memory is seeded with all ones, so that every read-modify-write
+/// shows its mask.
+fn expected_gating_writes() -> Vec<(u32, u32)> {
     vec![
-        // The boot reason: the low alias of the always-on SRAM.
-        Write {
-            block: Block::SramLow,
-            offset: BOOT_REASON_OFFSET,
-            value: BOOT_REASON_MAGIC,
-        },
-        // The boot mode: GRF_OS_REG3 = "boot from USB".
-        Write {
-            block: Block::Grf,
-            offset: BOOT_MODE_OFFSET,
-            value: BOOT_MODE_USB,
-        },
-        // The reset: the CRU's soft-reset dance, in the factory's order.
-        Write {
-            block: Block::Cru,
-            offset: CRU_SOFTRST2_OFFSET,
-            value: CRU_SOFTRST2_FIRST,
-        },
-        Write {
-            block: Block::Cru,
-            offset: CRU_SOFTRST2_OFFSET,
-            value: u32::MAX,
-        },
-        Write {
-            block: Block::Cru,
-            offset: CRU_SOFTRST1_OFFSET,
-            value: u32::MAX,
-        },
-        Write {
-            block: Block::Cru,
-            offset: CRU_SOFTRST0_OFFSET,
-            value: CRU_SOFTRST0_ASSERT,
-        },
-        Write {
-            block: Block::Cru,
-            offset: CRU_SOFTRST0_OFFSET,
-            value: 0,
-        },
-        Write {
-            block: Block::Cru,
-            offset: CRU_SOFTRST1_OFFSET,
-            value: 0,
-        },
-        Write {
-            block: Block::Cru,
-            offset: CRU_SOFTRST2_OFFSET,
-            value: CRU_SOFTRST2_FIRST,
-        },
-        Write {
-            block: Block::Cru,
-            offset: CRU_SOFTRST2_OFFSET,
-            value: 0,
-        },
-        // The reason goes across the reset in timer 0.
-        Write {
-            block: Block::Timer0,
-            offset: TIMER0_CLEAR_OFFSET,
-            value: 0,
-        },
-        Write {
-            block: Block::Timer0,
-            offset: TIMER0_COUNTER_OFFSET,
-            value: BOOT_REASON_MAGIC,
-        },
+        (CRU_BASE + 0x10, 0xFFFF_FFFC),
+        (GRF_BASE + 0x58, 0xFFFF_FF3F),
+        (0x2008_4004, 0xFFFF_FFF7),
+        (CRU_BASE + 0x10, 0xFFFF_FFF0),
+        (CRU_BASE + 0x10, 0xFFFF_FFC0),
+        (CRU_BASE + 0x5C, 0),
+        (CRU_BASE + 0x60, 0),
+        (CRU_BASE + 0x64, 0),
+        (CRU_BASE + 0x68, 0),
+        (CRU_BASE + 0x6C, 0),
+        (CRU_BASE + 0x70, 0),
+        (CRU_BASE + 0x74, 0),
+        (CRU_BASE + 0x68, 0x0001_2802),
+        (CRU_CLOCK_GATE_BASE + 0x10, 0xFFFF_FFEF),
+        (CRU_CLOCK_GATE_BASE + 0x10, 0xFFFF_FFCF),
+        (CRU_CLOCK_GATE_BASE + 0x10, 0xFFFF_FF8F),
+        (CRU_BASE + 0x68, 0),
+        (CRU_BASE + 0x2C, 0xFFFF_FE1C),
+        (CRU_BASE + 0x30, 0xFF5F_FFFC),
+        (CRU_BASE + 0x34, 0xFFE0_3FF8),
+        (GRF_BASE + 0xC0, 0xFFDFFFFF),
+        (GRF_BASE + 0xBC, 0xFFFF_FDFF),
+        (0x1500_0000, 0),
+        (0x1010_0000, 0),
+        (0x1012_1C0C, 0),
+        (0x1012_1C18, 0),
+        (0x1012_1C1C, 0x200),
     ]
 }
 
-#[test]
-fn the_sequence_is_the_factory_s_own() {
-    let mut bus = RecordingBus::new(BOOT_REASON_MAGIC);
-    prepare_loader_entry(&mut bus);
-    assert_eq!(bus.writes, expected_sequence());
+/// A bus whose memory is all ones — so that every read-modify-write shows
+/// its mask.
+fn seeded_bus() -> RecordingBus {
+    let mut bus = RecordingBus::new();
+    for address in [
+        CRU_BASE + 0x10,
+        GRF_BASE + 0x58,
+        GRF_BASE + 0xBC,
+        GRF_BASE + 0xC0,
+        CRU_CLOCK_GATE_BASE + 0x10,
+        CRU_BASE + 0x2C,
+        CRU_BASE + 0x30,
+        CRU_BASE + 0x34,
+        0x2008_4004,
+    ] {
+        bus.seed(address, 0xFFFF_FFFF);
+    }
+    bus
 }
 
 #[test]
-fn the_boot_reason_goes_in_before_the_boot_mode() {
-    let mut bus = RecordingBus::new(BOOT_REASON_MAGIC);
+fn the_gating_sequence_is_the_factory_s_own() {
+    let mut bus = seeded_bus();
     prepare_loader_entry(&mut bus);
 
-    let reason = bus
-        .writes
+    // The gating's writes, in the factory's order, with the values they
+    // leave behind. The boot mode is the last write before the gating
+    // starts.
+    let writes = bus.word_writes();
+    let mode = writes
         .iter()
-        .position(|w| w.block == Block::SramLow && w.value == BOOT_REASON_MAGIC)
-        .expect("the reason is written");
-    let mode = bus
-        .writes
-        .iter()
-        .position(|w| w.block == Block::Grf && w.offset == BOOT_MODE_OFFSET)
+        .position(|(address, _)| *address == BOOT_MODE_ADDRESS)
         .expect("the mode is written");
-    assert!(reason < mode, "the reason comes first: {reason} < {mode}");
+    let gating: Vec<(u32, u32)> = writes[mode + 1..].to_vec();
+    assert_eq!(gating, expected_gating_writes());
 }
 
 #[test]
-fn the_boot_mode_is_usb_boot_and_six() {
-    let mut bus = RecordingBus::new(BOOT_REASON_MAGIC);
+fn every_gating_step_carries_its_evidence() {
+    for record in phase1_steps() {
+        assert!(
+            record.evidence.starts_with("factory file 0x"),
+            "the evidence is a factory file offset: {:?}",
+            record.evidence
+        );
+        assert!(!record.label.is_empty(), "every step says what it does");
+    }
+    // The factory's own order: the steps are listed in the order they
+    // appear in `rk29_arch_reset` (factory file 0x039F80 onwards).
+    assert!(matches!(
+        phase1_steps()[0].step,
+        Step::Clear {
+            address,
+            mask: 0x3
+        } if address == CRU_BASE + 0x10
+    ));
+    assert!(matches!(
+        phase1_steps()[phase1_steps().len() - 1].step,
+        Step::Write {
+            address,
+            value: 0x200
+        } if address == 0x1012_1C1C
+    ));
+}
+
+#[test]
+fn the_boot_reason_and_the_boot_mode_come_before_the_gating() {
+    let mut bus = seeded_bus();
     prepare_loader_entry(&mut bus);
 
-    let mode: Vec<&Write> = bus
-        .writes
+    let writes = bus.word_writes();
+    let reason = writes
         .iter()
-        .filter(|w| w.block == Block::Grf)
-        .collect();
-    assert_eq!(mode.len(), 1, "the GRF is written once");
-    assert_eq!(mode[0].offset, BOOT_MODE_OFFSET);
-    assert_eq!(mode[0].value, 6);
+        .position(|(address, value)| {
+            *address == BOOT_REASON_LOW_ADDRESS && *value == BOOT_REASON_MAGIC
+        })
+        .expect("the reason is written");
+    let mode = writes
+        .iter()
+        .position(|(address, _)| *address == BOOT_MODE_ADDRESS)
+        .expect("the mode is written");
+    let first_gate = writes
+        .iter()
+        .position(|(address, _)| *address == CRU_BASE + 0x10)
+        .expect("the gating starts");
+
+    assert!(reason < mode, "the reason comes first: {reason} < {mode}");
+    assert!(mode < first_gate, "the mode comes before the gating");
+    assert_eq!(BOOT_MODE_ADDRESS, 0x2000_80DC);
+    assert_eq!(BOOT_MODE_OFFSET, 0xDC);
     assert_eq!(BOOT_MODE_USB, 6);
 }
 
 #[test]
-fn the_reset_asserts_every_soft_reset_before_it_releases_them() {
-    let mut bus = RecordingBus::new(BOOT_REASON_MAGIC);
+fn the_soft_reset_is_left_to_the_factory_s_own_routine() {
+    let mut bus = seeded_bus();
     prepare_loader_entry(&mut bus);
 
-    let cru: Vec<&Write> = bus
-        .writes
-        .iter()
-        .filter(|w| w.block == Block::Cru)
-        .collect();
-    // First the partial reset, then the assert of all three registers.
-    assert_eq!(cru[0].offset, CRU_SOFTRST2_OFFSET);
-    assert_eq!(cru[0].value, CRU_SOFTRST2_FIRST);
-    assert_eq!(cru[1].offset, CRU_SOFTRST2_OFFSET);
-    assert_eq!(cru[1].value, u32::MAX);
-    assert_eq!(cru[2].offset, CRU_SOFTRST1_OFFSET);
-    assert_eq!(cru[2].value, u32::MAX);
-    assert_eq!(cru[3].offset, CRU_SOFTRST0_OFFSET);
-    assert_eq!(cru[3].value, CRU_SOFTRST0_ASSERT);
-
-    // Then the release: every register back to zero, in the factory's order.
-    assert_eq!(cru[4].offset, CRU_SOFTRST0_OFFSET);
-    assert_eq!(cru[4].value, 0);
-    assert_eq!(cru[5].offset, CRU_SOFTRST1_OFFSET);
-    assert_eq!(cru[5].value, 0);
-    assert_eq!(cru[6].offset, CRU_SOFTRST2_OFFSET);
-    assert_eq!(cru[6].value, CRU_SOFTRST2_FIRST);
-    assert_eq!(cru[7].offset, CRU_SOFTRST2_OFFSET);
-    assert_eq!(cru[7].value, 0);
-}
-
-#[test]
-fn the_reason_is_parked_in_timer_zero_only_when_it_was_read_back() {
-    // The SRAM's two aliases are the same word: the reason comes back.
-    let mut bus = RecordingBus::new(BOOT_REASON_MAGIC);
-    prepare_loader_entry(&mut bus);
-    let timer: Vec<&Write> = bus
-        .writes
-        .iter()
-        .filter(|w| w.block == Block::Timer0)
-        .collect();
-    assert_eq!(timer.len(), 2);
-    assert_eq!(timer[0].offset, TIMER0_CLEAR_OFFSET);
-    assert_eq!(timer[0].value, 0);
-    assert_eq!(timer[1].offset, TIMER0_COUNTER_OFFSET);
-    assert_eq!(timer[1].value, BOOT_REASON_MAGIC);
-
-    // Nothing read back: the factory's `if (reason)` skips the timer, and so
-    // do we.
-    let mut bus = RecordingBus::new(0);
-    prepare_loader_entry(&mut bus);
-    assert!(
-        !bus.writes.iter().any(|w| w.block == Block::Timer0),
-        "no reason, no timer write"
-    );
-}
-
-#[test]
-fn the_reset_is_the_only_thing_after_the_boot_mode() {
-    let mut bus = RecordingBus::new(BOOT_REASON_MAGIC);
-    prepare_loader_entry(&mut bus);
-
-    // Nothing is written to a block the sequence does not name.
-    for write in &bus.writes {
-        assert!(
-            matches!(
-                write.block,
-                Block::SramLow | Block::Grf | Block::Cru | Block::Timer0
-            ),
-            "unexpected block: {:?}",
-            write.block
+    // The factory's SRAM-resident routine does the soft reset itself
+    // (`str r2, [r3, #0x74]` and friends, factory file 0x5167C0 onwards),
+    // in the always-on domain. This module must not assert it as well: a
+    // second mechanism would reset the board at the wrong moment. The
+    // factory's clock gating *does* zero the same registers — it does that
+    // before the reset — and that is the only thing this module may write
+    // there.
+    for (address, value) in bus.word_writes() {
+        if (CRU_BASE + 0x6C..=CRU_BASE + 0x74).contains(&address) {
+            assert_eq!(value, 0, "the gating only zeroes 0x{address:08x}");
+        }
+        assert_ne!(
+            value, 0xD9FD_FDC0,
+            "the soft-reset assert belongs to the factory's routine"
         );
     }
-    // And the always-on SRAM is written once, by the low alias.
-    assert_eq!(
-        bus.writes
+    // And the timer-0 registers too: the factory's routine parks the reason
+    // there, after the reset.
+    assert!(
+        !bus.word_writes()
             .iter()
-            .filter(|w| w.block == Block::SramLow || w.block == Block::Sram)
-            .count(),
-        1
+            .any(|(address, _)| (0x2003_8000..0x2003_A000).contains(address)),
+        "timer 0 belongs to the factory's routine"
     );
 }
 
-// --- the console trigger ----------------------------------------------------
+// ---------------------------------------------------------------------------
+// The measurement
+// ---------------------------------------------------------------------------
+
+#[test]
+fn the_measurement_reads_the_high_alias_first() {
+    let mut bus = RecordingBus::new();
+    bus.seed(BOOT_REASON_LOW_ADDRESS, BOOT_REASON_MAGIC);
+    let diagnostics = collect_diagnostics(&mut bus);
+
+    let reads = bus.reads();
+    assert_eq!(
+        reads[0], BOOT_REASON_HIGH_ADDRESS,
+        "the always-on high alias is read first"
+    );
+    assert_eq!(BOOT_REASON_HIGH_ADDRESS, 0x1013_31CC);
+    assert_eq!(BOOT_REASON_LOW_ADDRESS, 0x0000_31CC);
+    assert_eq!(BOOT_REASON_OFFSET, 0x31CC);
+    assert_eq!(diagnostics.reason_high, BOOT_REASON_MAGIC);
+}
+
+#[test]
+fn the_measurement_skips_the_low_reads_when_the_high_alias_is_not_sane() {
+    // Nothing in the memory: the high alias reads 0, which is not the
+    // magic — so the low alias and the words at address zero are **not**
+    // read (a read of an address that is not mapped can hang the board).
+    let mut bus = RecordingBus::new();
+    let diagnostics = collect_diagnostics(&mut bus);
+
+    assert_eq!(diagnostics.reason_high, 0);
+    assert_eq!(diagnostics.reason_low, None);
+    assert_eq!(diagnostics.zero_words, None);
+    assert_eq!(diagnostics.sram_words, None);
+    assert_eq!(bus.reads(), vec![BOOT_REASON_HIGH_ADDRESS]);
+}
+
+#[test]
+fn the_measurement_reads_both_aliases_and_the_words_at_zero() {
+    let mut bus = RecordingBus::new();
+    bus.seed(BOOT_REASON_LOW_ADDRESS, BOOT_REASON_MAGIC);
+    let diagnostics = collect_diagnostics(&mut bus);
+
+    assert_eq!(diagnostics.reason_high, BOOT_REASON_MAGIC);
+    assert_eq!(diagnostics.reason_low, Some(BOOT_REASON_MAGIC));
+    assert_eq!(diagnostics.zero_words, Some([0; 8]));
+    assert_eq!(diagnostics.sram_words, Some([0; 8]));
+
+    let reads = bus.reads();
+    assert_eq!(reads[0], BOOT_REASON_HIGH_ADDRESS);
+    assert_eq!(reads[1], BOOT_REASON_LOW_ADDRESS);
+    assert_eq!(reads[2], CPU_SRAM_LOW_BASE);
+    assert_eq!(reads[10], CPU_SRAM_HIGH_BASE);
+}
+
+#[test]
+fn the_measurement_is_printed_on_the_console() {
+    let mut bus = RecordingBus::new();
+    bus.seed(BOOT_REASON_LOW_ADDRESS, BOOT_REASON_MAGIC);
+    let diagnostics = collect_diagnostics(&mut bus);
+
+    let mut text = String::new();
+    write_diagnostics(&mut text, "after the copy", &diagnostics).expect("the text is written");
+
+    assert!(text.contains("0x101331cc = 0x1888aaff"), "{text}");
+    assert!(text.contains("0x000031cc = 0x1888aaff"), "{text}");
+    assert!(text.contains("0x00000000 ="), "{text}");
+    assert!(text.contains("0x10130000 ="), "{text}");
+    assert!(text.contains("after the copy"), "{text}");
+    // The words are printed as eight hex words.
+    let line = text
+        .lines()
+        .find(|line| line.contains("0x00000000 ="))
+        .expect("the words at zero are printed");
+    let words = line
+        .split(" = ")
+        .nth(1)
+        .expect("the words follow the address");
+    assert_eq!(words.split_whitespace().count(), 8, "{line}");
+}
+
+#[test]
+fn the_measurement_says_when_the_low_reads_were_skipped() {
+    let mut bus = RecordingBus::new();
+    let diagnostics = collect_diagnostics(&mut bus);
+
+    let mut text = String::new();
+    write_diagnostics(&mut text, "before the copy", &diagnostics).expect("the text is written");
+    assert!(text.contains("not read"), "{text}");
+}
+
+// ---------------------------------------------------------------------------
+// The hand-over
+// ---------------------------------------------------------------------------
+
+#[test]
+fn the_hand_over_goes_ahead_when_the_jump_target_holds_the_factory_s_block() {
+    let mut bus = RecordingBus::new();
+    let handover = prepare_loader_entry(&mut bus);
+    assert_eq!(handover, Handover::Ready);
+    assert!(jump_target_is_the_factory_block(&collect_diagnostics(
+        &mut bus
+    )));
+}
+
+#[test]
+fn the_hand_over_is_refused_when_the_two_aliases_are_not_the_same_memory() {
+    // Without the alias, the copy lands in one window and the jump target
+    // — the other one — holds something else. Jumping there would fetch
+    // unverified bytes: the board would die in silence, which is the very
+    // failure this fix exists to remove.
+    let mut bus = RecordingBus::without_aliases();
+    let handover = prepare_loader_entry(&mut bus);
+    assert_eq!(handover, Handover::Refused);
+    assert!(!jump_target_is_the_factory_block(&collect_diagnostics(
+        &mut bus
+    )));
+}
+
+#[test]
+fn the_measurement_recognises_the_factory_s_own_block() {
+    let mut bus = RecordingBus::new();
+    bus.seed(CPU_SRAM_HIGH_BASE, 0xE351_0000);
+    let mut expected = [0u32; 8];
+    expected[0] = 0xE351_0000;
+    // Only the first word is seeded, so the block is *not* there yet.
+    let diagnostics = collect_diagnostics(&mut bus);
+    assert!(!jump_target_is_the_factory_block(&diagnostics));
+    assert_ne!(diagnostics.sram_words, Some(expected));
+    assert_eq!(factory_block_head()[0], 0xE351_0000);
+}
+
+#[test]
+fn a_clock_gate_poll_that_never_ends_does_not_hang_the_board() {
+    // The status register keeps its bit set: the factory would poll for
+    // ever, this module gives up and says so.
+    let mut bus = seeded_bus();
+    bus.seed(CRU_CLOCK_GATE_BASE + 0x1C, 0xFFFF_FFFF);
+    let handover = prepare_loader_entry(&mut bus);
+
+    assert_eq!(handover, Handover::Ready);
+    // The poll was bounded: the bus saw at most POLL_LIMIT reads of it per
+    // poll, and the three polls did not add up to an endless wait.
+    let polls = bus
+        .reads()
+        .iter()
+        .filter(|address| **address == CRU_CLOCK_GATE_BASE + 0x1C)
+        .count();
+    assert!(polls <= 3 * (POLL_LIMIT as usize + 1), "{polls}");
+    assert!(polls > 0, "the polls happened");
+}
+
+// ---------------------------------------------------------------------------
+// The console trigger
+// ---------------------------------------------------------------------------
 
 #[test]
 fn the_trigger_is_the_line_the_owner_types() {
@@ -373,7 +859,9 @@ fn the_matcher_answers_at_the_end_of_a_line_fed_byte_by_byte() {
     assert!(matcher.finish(), "the end of the line confirms it");
 }
 
-// --- the command line -------------------------------------------------------
+// ---------------------------------------------------------------------------
+// The command line
+// ---------------------------------------------------------------------------
 
 #[test]
 fn the_command_line_token_is_recognised_when_it_comes_first() {
@@ -415,7 +903,9 @@ fn the_command_line_token_is_a_whole_token() {
     assert_eq!(CMDLINE_TOKEN, "reboot=loader");
 }
 
-// --- the console line -------------------------------------------------------
+// ---------------------------------------------------------------------------
+// The console line
+// ---------------------------------------------------------------------------
 
 #[test]
 fn the_banner_says_what_is_happening() {
@@ -425,7 +915,9 @@ fn the_banner_says_what_is_happening() {
     assert!(text.ends_with('\n'), "the banner is a whole line");
 }
 
-// --- the power key ----------------------------------------------------------
+// ---------------------------------------------------------------------------
+// The power key
+// ---------------------------------------------------------------------------
 
 #[test]
 fn the_power_key_is_gpio_199() {
@@ -453,22 +945,24 @@ fn the_level_comes_from_the_gpio_s_ext_port() {
 
 #[test]
 fn a_cleared_bit_is_a_pressed_key() {
-    // The key is active low: the bit SET is released, the bit CLEARED is
-    // pressed.
-    let mut bus = RecordingBus::new(0).with_gpio_level(POWER_KEY_MASK);
+    // The key is active low: the bit SET is the released key.
+    let mut bus = RecordingBus::new();
+    bus.seed(POWER_KEY_LEVEL_ADDRESS, POWER_KEY_MASK);
     assert!(
         !read_power_key_pressed(&mut bus),
         "the bit set is the released key"
     );
 
-    let mut bus = RecordingBus::new(0).with_gpio_level(0);
+    let mut bus = RecordingBus::new();
+    bus.seed(POWER_KEY_LEVEL_ADDRESS, 0);
     assert!(
         read_power_key_pressed(&mut bus),
         "the bit cleared is pressed"
     );
 
     // The other pins of the port do not matter.
-    let mut bus = RecordingBus::new(0).with_gpio_level(POWER_KEY_MASK | 0x01);
+    let mut bus = RecordingBus::new();
+    bus.seed(POWER_KEY_LEVEL_ADDRESS, POWER_KEY_MASK | 0x01);
     assert!(!read_power_key_pressed(&mut bus));
 }
 
@@ -595,4 +1089,17 @@ fn a_fresh_trigger_is_not_armed() {
     let trigger = PowerKeyTrigger::new();
     assert!(!trigger.is_armed());
     assert_eq!(trigger.pressed_samples(), 0);
+}
+
+// ---------------------------------------------------------------------------
+// The timer-0 hand-over is the factory's routine's job
+// ---------------------------------------------------------------------------
+
+#[test]
+fn the_timer_offsets_are_the_factory_s_own() {
+    // The factory parks the reason in timer 0 (`strne r3, [r2, #8]` and
+    // `strne r1, [r2]`, factory file 0x516858 and 0x51685C) and the loader
+    // reads it back (loader file 0x00C70).
+    assert_eq!(TIMER0_CLEAR_OFFSET, 0x08);
+    assert_eq!(TIMER0_COUNTER_OFFSET, 0x00);
 }

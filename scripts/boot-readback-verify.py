@@ -1,0 +1,224 @@
+#!/usr/bin/env python3
+"""Verify a NAND read-back against the image that was written.
+
+The loader does not program a page that is entirely zero: it leaves that page
+erased, so the device gives it back as `0xFF` (`E-238`). A read-back is
+therefore *never* byte-identical to the image that was written - it is the
+image with its all-zero pages erased.
+
+Two measured behaviours, from the two writes this project has done
+(`E-263`):
+
+  * an all-zero page **inside** the transfer comes back erased (`0xFF`);
+  * an all-zero page **at the very end** of the transfer comes back as
+    `0x00` - the loader programs it, it is not erased.
+
+Both are legitimate: the payload of a zero page is padding, and the loader
+never reads it. What matters is that every byte the image actually carries
+is stored by the device. So this tool checks the read-back **page-wise**:
+
+  * a page that is all-zero in the image must come back **uniformly** erased
+    (`0xFF`) or **uniformly** zero (`0x00`) - a mixed page is a partially
+    programmed page and fails;
+  * every other page must match the image **byte for byte**.
+
+A partially written tail - the writer's documented short-read hazard
+(`research/boot/tools/RKFLASHTOOL-VERBS.md` §6.3) - is caught by the second
+rule, because the stale bytes of the previous block are not the image's.
+
+Usage:
+    # before the write: record the hashes the read-back is expected to have
+    python3 scripts/boot-readback-verify.py --image our-boot.bin --expected-only
+
+    # after the read-back: the real check
+    python3 scripts/boot-readback-verify.py --image our-boot.bin --readback boot-after.bin
+
+The exit code is 0 only when the device holds the image.
+"""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import pathlib
+import sys
+
+PAGE_SIZE = 4096
+EMPTY_PAGE_RULE = "E-238"
+EMPTY_PAGE_REFINE = "E-263"
+
+
+def sha256(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def apply_empty_page_rule(image: bytes, page_size: int) -> bytes:
+    """The image as the device gives it back when every empty page is erased."""
+    out = bytearray(image)
+    for start in range(0, len(out), page_size):
+        page = out[start : start + page_size]
+        if not any(page):
+            out[start : start + page_size] = b"\xff" * len(page)
+    return bytes(out)
+
+
+def page_kind(page: bytes) -> str:
+    if not page:
+        return "empty"
+    if all(byte == 0xFF for byte in page):
+        return "erased"
+    if not any(page):
+        return "zero"
+    return "data"
+
+
+def verify(
+    image: bytes, actual: bytes, page_size: int, max_ranges: int
+) -> tuple[int, int, list[str], dict[str, int]]:
+    """Page-wise comparison. Returns (bad_bytes, ok_pages, notes, page_counts)."""
+    notes: list[str] = []
+    bad = 0
+    counts = {"erased": 0, "zero": 0, "data": 0, "mixed": 0}
+
+    for start in range(0, len(image), page_size):
+        image_page = image[start : start + page_size]
+        actual_page = actual[start : start + page_size]
+        kind = page_kind(image_page)
+
+        if kind in ("erased", "zero"):
+            # A page the image does not carry: the device may hold it erased
+            # or zero, but it must be uniform - a mixed page means the page
+            # was programmed partially.
+            got = page_kind(actual_page)
+            if got in ("erased", "zero"):
+                counts[got] += 1
+                continue
+            counts["mixed"] += 1
+            bad += len(actual_page)
+            if len(notes) < max_ranges:
+                notes.append(
+                    f"    BAD 0x{start:08x} - the image carries nothing here, "
+                    f"but the device holds a partially written page"
+                )
+            continue
+
+        counts["data"] += 1
+        if image_page == actual_page:
+            continue
+
+        # A page with real content: every byte must match.
+        first = next(
+            (i for i, (a, b) in enumerate(zip(image_page, actual_page)) if a != b), 0
+        )
+        span = 0
+        for a, b in zip(image_page[first:], actual_page[first:]):
+            if a != b:
+                span += 1
+            else:
+                break
+        bad += span
+        if len(notes) < max_ranges:
+            notes.append(
+                f"    BAD 0x{start + first:08x} .. 0x{start + first + span - 1:08x} "
+                f"({span} B) - the device does not hold the image's bytes "
+                f"(image 0x{image_page[first]:02x}, device 0x{actual_page[first]:02x})"
+            )
+
+    return bad, counts["data"] + counts["erased"] + counts["zero"], notes, counts
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(
+        description="Compare a NAND read-back with the written image, modulo the "
+        "empty-page rule."
+    )
+    parser.add_argument("--image", required=True, help="the container that was written")
+    parser.add_argument("--readback", help="the dump read back from the device")
+    parser.add_argument(
+        "--page-size", type=int, default=PAGE_SIZE, help="page granularity (default 4096)"
+    )
+    parser.add_argument(
+        "--expected-only",
+        action="store_true",
+        help="only print the expected read-back and its hash, then exit",
+    )
+    parser.add_argument(
+        "--write-expected", help="also write the expected read-back to this path"
+    )
+    parser.add_argument(
+        "--max-ranges", type=int, default=10, help="how many ranges to list (default 10)"
+    )
+    args = parser.parse_args()
+
+    image_path = pathlib.Path(args.image)
+    if not image_path.is_file():
+        print(f"error: no such image: {image_path}", file=sys.stderr)
+        return 2
+    image = image_path.read_bytes()
+    erased = apply_empty_page_rule(image, args.page_size)
+
+    print(f"==> boot read-back verification ({EMPTY_PAGE_RULE}, {EMPTY_PAGE_REFINE})")
+    print(f"    image      {image_path}  {len(image)} B")
+    print(f"    sha256     {sha256(image)}")
+    print(f"    expected   {sha256(erased)}  (every empty page erased)")
+    print(f"    expected   {sha256(image)}  (every empty page kept as zero)")
+
+    if args.write_expected:
+        out = pathlib.Path(args.write_expected)
+        out.write_bytes(erased)
+        print(f"    written    {out}")
+
+    if args.expected_only:
+        empty = sum(
+            1
+            for start in range(0, len(image), args.page_size)
+            if not any(image[start : start + args.page_size])
+        )
+        print(f"    empty pages in the image: {empty}")
+        return 0
+
+    if not args.readback:
+        print("error: --readback is needed unless --expected-only is given", file=sys.stderr)
+        return 2
+    readback_path = pathlib.Path(args.readback)
+    if not readback_path.is_file():
+        print(f"error: no such read-back: {readback_path}", file=sys.stderr)
+        return 2
+    actual_all = readback_path.read_bytes()
+
+    if len(actual_all) < len(image):
+        print(
+            f"    FAIL: the read-back is shorter than the image "
+            f"({len(actual_all)} B < {len(image)} B) - the write was truncated"
+        )
+        return 1
+
+    actual = actual_all[: len(image)]
+    extra = len(actual_all) - len(image)
+    print(
+        f"    read-back  {readback_path}  {len(actual_all)} B"
+        + (f" ({extra} B beyond the image, ignored)" if extra else "")
+    )
+    print(f"    sha256     {sha256(actual)}  (the image's range of the read-back)")
+
+    bad, ok_pages, notes, counts = verify(image, actual, args.page_size, args.max_ranges)
+    for note in notes:
+        print(note)
+
+    print(
+        f"    pages      {counts['data']} with content, "
+        f"{counts['erased']} empty and erased, "
+        f"{counts['zero']} empty and zero, "
+        f"{counts['mixed']} empty and partially written"
+    )
+
+    if bad:
+        print(f"    FAIL: {bad} B of the image are not on the device")
+        return 1
+
+    print(f"    PASS: the device holds the image ({ok_pages} pages checked)")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

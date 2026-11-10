@@ -186,8 +186,8 @@ rkflashtool w boot < /tmp/ram-boot/our-boot.bin
 # exactly the range the write covered: boot starts at sector 0x8000 and our
 # image is 311 296 B = 608 sectors
 rkflashtool r 0x8000 608 > boot-after.bin
-shasum -a 256 boot-after.bin
-shasum -a 256 /tmp/ram-boot/our-boot.bin
+python3 scripts/boot-readback-verify.py --image /tmp/ram-boot/our-boot.bin \
+    --readback boot-after.bin
 ```
 
 **The two hashes are not supposed to be equal** (`E-238`). The writer does
@@ -197,11 +197,29 @@ read-back is the image **with every all-zero 4 KiB page replaced by
 container's header and its kernel, `0x1000..0x3FFF` — 12 288 bytes. The
 header and the whole kernel payload are byte-identical.
 
-So the check is: *the read-back differs from the image **only** in its
-empty pages*. The `boot`-partition read of the factory container is the
-cross-check for the rule: the same padding is zero in the factory image
-and zero in the factory's own flash, and it comes back `0xFF` after a
-write, because the writer skips it there too.
+**One exception, measured on the two writes this project has done
+(`E-263`):** an all-zero page **at the very end** of the transfer comes back
+as `0x00`, not erased. The third write's last page — the padding before the
+ramdisk, `0x4F000..0x50000` — was programmed with zeros, and the "expected
+read-back" the plan quoted for that write (`3ed6d789…`, every empty page
+erased) is a hash **the device never returned**. The rule is therefore not
+"erase every empty page" but "every byte the image carries must be on the
+device, and a page the image does not carry must be uniform".
+
+`scripts/boot-readback-verify.py` checks exactly that, **page by page**:
+
+* a page that is all-zero in the image must come back **uniformly** erased
+  (`0xFF`) or **uniformly** zero (`0x00`) — a mixed page is a partially
+  programmed page and fails;
+* every page that carries content must match the image **byte for byte** —
+  which is what catches the writer's documented short-read hazard
+  (`research/boot/tools/RKFLASHTOOL-VERBS.md` §6.3), where the tail of the
+  last block carries the previous block's stale bytes.
+
+The tool prints both candidate hashes (every empty page erased, every empty
+page kept as zero) before the write, so the expected read-back is recorded
+in the plan instead of guessed afterwards. Its own regression test is in the
+gate: `scripts/tests/test-boot-readback.py`.
 
 Reading the whole partition instead (`rkflashtool r boot`) is allowed but
 slower, and it says no more about the image than the range does.
@@ -334,6 +352,7 @@ physical step is needed.
 | size | 327 680 B = **20 blocks** = **640 sectors** |
 | SHA-256 | `8d34c64904a90488308a0763e9b36a814f6d049edfb26eed504ef8ebcab22b23` |
 | expected read-back | `3ed6d789ba3dd19dd9fb7ec2a2675e0693d9eca4854c08567e9b101cd9d627fc` (the image with every all-zero 4 KiB page replaced by `0xFF`) |
+| actual read-back | `065462e830037ccd5a1d5332909772c3019ce50f3110a9bf86c06fff79ca2dc2` |
 | build | `--features rk2918,ebc-window,atag-block,panel-hw`, from commit `6f33b1d` |
 | owner approval | 2026-11-09 22:45, for the hash above |
 
@@ -341,6 +360,17 @@ The two empty runs are the same ones as before — the container's padding
 between the header and the kernel (`0x1000..0x4000`) and the padding before
 the ramdisk (`0x4F000..0x50000`) — so the read-back is compared against the
 image **modulo the empty-page rule** (`E-238`), not by hash equality.
+
+**What the comparison actually showed (`E-263`).** The two hashes above are
+**not** equal, and the difference is exactly **one 4 KiB page**: the
+transfer's last page, `0x4F000..0x4FFFF`. The three empty pages inside the
+transfer came back erased (`0xFF`) as the rule says; the **last** page came
+back **programmed with zeros** instead — the loader treats the end of the
+transfer differently. The `cmp` the plan used to print is therefore *not* a
+pass/fail test, and the write was in fact confirmed by the strongest
+evidence available: **the book booted this image and ran our kernel**
+(`E-258`). The page-wise check that does hold — and that the fourth write
+uses — is `scripts/boot-readback-verify.py`.
 
 ### The backup range
 
@@ -359,9 +389,14 @@ scripts/nand-partition-backup.py --offset-sector 0x8000 --size-sectors 640 \
 ```sh
 rkflashtool w boot < ~/backups/2026-11-09-images-and-captures/images/our-boot-hw2.bin
 rkflashtool r 0x8000 640 > /tmp/ram-boot/boot-after-hw2.bin
-cmp /tmp/ram-boot/boot-after-hw2.bin \
-    ~/backups/2026-11-09-images-and-captures/images/expected-readback-hw2.bin
+python3 scripts/boot-readback-verify.py \
+    --image ~/backups/2026-11-09-images-and-captures/images/our-boot-hw2.bin \
+    --readback /tmp/ram-boot/boot-after-hw2.bin
 ```
+
+The `cmp` this section used to carry is replaced by the tool: the device's
+read-back differs from the image in its empty pages, and the tool knows which
+differences are allowed (`E-238`, `E-263`) and which are a failed write.
 
 ### What the boot log must say
 

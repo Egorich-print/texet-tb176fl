@@ -11,6 +11,25 @@ The domain crates, the host tools and the desktop companion stay permissive.
 The rule that mattered most is unchanged: **no GPL code is copied into this
 repository** — Vivanta is *linked*, not copied.
 
+**Amended 2026-11-10 (E-262):** the sentence above now has **one
+exception**, and the firmware's GPLv3 licence is what makes it lawful. To
+hand the board back to the Rockchip loader, the kernel copies the
+**factory's own CPU-SRAM reset stub** — 10 280 bytes of the device's GPL
+Linux/Vivanta kernel — into the always-on SRAM before the jump
+(`firmware/kernel/data/factory_sram_stub.bin`, provenance and the
+re-derivation script in
+`firmware/kernel/data/factory_sram_stub.provenance.md`). This is the **first
+copy** of GPL code into this tree:
+
+* the bytes are **copied verbatim**, from the device's own kernel image, with
+  the source file, the file offsets, the virtual addresses and the SHA-256
+  hashes of both blocks recorded — the derivation is reproducible with the
+  script in the provenance file;
+* the copied work is **GPL**, and the work that contains it — the firmware —
+  is **GPLv3** (ADR-0013), so the copy is licence-compatible;
+* the **domain crates, the host tools and the desktop companion are
+  untouched**: they stay `Apache-2.0 OR MIT`, and nothing GPL enters them.
+
 Status legend: `USED` — a dependency of the current build; `RESEARCHED` —
 evaluated and documented, not linked; `REFERENCE` — read for design
 inspiration, not copied.

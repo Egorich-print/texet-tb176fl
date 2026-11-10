@@ -40,6 +40,41 @@
 #![cfg_attr(not(test), no_std)]
 #![allow(unsafe_code)]
 
+/// The **board-only** features drive real silicon: the panel's registers, the
+/// VCOM rail's I²C controller, the waveform window and the board's own
+/// console all live at physical addresses that exist **only** on the teXet
+/// TB-176FL. A host build of them cannot work — the first access faults, and
+/// a fault inside a test run is a segfault that says nothing whatever about
+/// the code under test.
+///
+/// So the combination is refused **at compile time**: a host build of a
+/// board-only feature is a mistake, and the mistake must be a compiler
+/// message, not a crash. The bare-metal target (`armv7a-none-eabihf`) is the
+/// only one these features are meant for — the board build and the QEMU smoke
+/// test both use it.
+///
+/// The host's **own** coverage does not depend on them: the logic these
+/// features switch over (the rail's sequence, the probe, the panel's
+/// register order) is tested against a recording bus in the default build,
+/// which is why the features are *off* by default.
+#[cfg(all(
+    not(target_os = "none"),
+    any(
+        feature = "rk2918",
+        feature = "panel-hw",
+        feature = "vcom-probe",
+        feature = "ebc-window",
+        feature = "atag-block",
+    )
+))]
+compile_error!(
+    "a board-only feature cannot be built for the host: `rk2918`, `panel-hw`, \
+     `vcom-probe`, `ebc-window` and `atag-block` name addresses that exist only on \
+     the teXet TB-176FL, and a host build would fault on the first access instead \
+     of reaching a chip. Build them for `armv7a-none-eabihf` — the bare-metal \
+     target the board and the QEMU smoke test use."
+);
+
 extern crate alloc;
 
 #[cfg(test)]

@@ -71,3 +71,36 @@ cargo clippy --bin tb176fl-kernel --target armv7a-none-eabihf \
 # combination that is flashed is the combination that is linted.
 cargo clippy --bin tb176fl-kernel --target armv7a-none-eabihf \
     --features rk2918,ebc-window,atag-block -- -D warnings
+# The **flashed** configuration: the board console, the ATAG read, the EBC
+# window **and the real panel path**. This is the build that goes into the
+# flash, so it is linted like one — the panel path was never linted before,
+# and a warning in it only showed up when the image was built.
+cargo clippy --bin tb176fl-kernel --target armv7a-none-eabihf \
+    --features rk2918,ebc-window,atag-block,panel-hw -- -D warnings
+# The **probe** configuration: the same, plus the VCOM probe that replaces the
+# panel drive. This is the next image on the board, and it is linted too.
+cargo clippy --bin tb176fl-kernel --target armv7a-none-eabihf \
+    --features rk2918,ebc-window,atag-block,panel-hw,vcom-probe -- -D warnings
+
+# The **board-only** features name addresses that exist only on the
+# teXet TB-176FL. Built for the host they cannot work: the first access
+# faults, and a fault inside a test run is a segfault that says nothing about
+# the code under test. The library therefore refuses them at compile time
+# (`firmware/kernel/src/lib.rs`), and that refusal is checked here — a host
+# build of each of them must fail **with that message**, not with some
+# unrelated error.
+echo "==> board-only features are refused on the host"
+BOARD_ONLY_FAILED=0
+for feature in rk2918 panel-hw vcom-probe ebc-window atag-block; do
+    output="$(cargo build --lib --target "$HOST" --features "$feature" 2>&1 || true)"
+    if printf '%s' "$output" | grep -q "cannot be built for the host"; then
+        echo "    PASS: the $feature feature does not build for the host"
+    else
+        echo "    FAIL: the $feature feature built for the host" >&2
+        printf '%s\n' "$output" | tail -20 >&2
+        BOARD_ONLY_FAILED=1
+    fi
+done
+if [ "$BOARD_ONLY_FAILED" -ne 0 ]; then
+    exit 1
+fi

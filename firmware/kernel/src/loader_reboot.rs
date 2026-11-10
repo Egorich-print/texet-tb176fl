@@ -6,62 +6,67 @@
 //! sequence for **our** kernel — which runs **without an MMU**, so every
 //! address here is **physical**.
 //!
-//! # The three things that have to happen
+//! # What went wrong on 2026-11-10, and what this module does about it
 //!
-//! | # | what | where |
-//! |---|------|-------|
-//! | 1 | the **boot reason** — "reboot into the loader" | the always-on CPU SRAM |
-//! | 2 | the **boot mode** — `6` = "boot from USB" | `GRF + 0xDC` (`GRF_OS_REG3`) |
-//! | 3 | a **reset** of the SoC | the CRU's soft-reset registers |
+//! The first version of this module wrote the boot reason, wrote the boot
+//! mode, did the CRU's soft-reset dance and jumped to the reset vector with
+//! `mov pc, #0`. On the board that produced a banner and then **forty
+//! seconds of silence** — no loader banner, no USB enumeration, no exception
+//! message (`research/boot/LOADER-HANDOVER-FAILURE.md`).
 //!
-//! The ROM reads the boot-mode register when it starts, and starts the
-//! loader's USB function instead of the NAND. The boot reason is the
-//! information the *next* boot reads back ("why did we restart?"); the
-//! factory parks it in timer 0 on its way down.
+//! The diagnosis is in that note, and it is worth repeating here because it
+//! is what the whole design follows from:
 //!
-//! # Where the addresses come from
+//! * **physical `0x0000_0000` is not the mask ROM.** It is the **low alias**
+//!   of the always-on CPU SRAM, whose physical base is `0x1013_0000`.
+//! * the **factory kernel fills that SRAM with its own reset stub at every
+//!   boot** (`rk29_sram_init`, factory file `0x005950`): a **0x2600-byte
+//!   code block** and a **0x228-byte data block**. The reset routine inside
+//!   the code block sits at **block offset `0x1760`**, which the factory
+//!   calls at physical **`0x1013_1760`**.
+//! * **our kernel never wrote that stub.** The CPU therefore fetched
+//!   uninitialised memory. If it was zeros, the first instruction is
+//!   `udf #0` — and with the MMU off the exception vector base is *also*
+//!   `0x0000_0000`, so the undefined instruction re-entered itself, for
+//!   ever, with no output of any kind. That is exactly the observed result.
 //!
-//! Every constant below is cited. Nothing here is a guess, and each one
-//! carries its confidence in its own doc comment:
+//! So this module now does what the factory does, in the factory's order:
 //!
-//! * **the CRU is at physical `0x2000_0000`** and the **GRF at
-//!   `0x2000_8000`** — the loader's own literals (`E-223`, `E-241`); the
-//!   factory kernel writes the CRU through exactly `0x2000_0000`
-//!   (`mov r3, #0x20000000` @ `0xC091E7C4`);
-//! * **the boot-mode register is `GRF + 0xDC`**, not `CRU + 0xDC` — the
-//!   factory's store is `str r3, [r2, #-0xf23]` with `r2 = 0xFED08FFF`
-//!   (`0xC0442020`), which is `0xFED080DC` = `RK29_GRF_BASE + 0xDC`, and the
-//!   tree's own `arch/arm/mach-rk29/reset.c` says so in as many words:
-//!   `writel(boot_mode, RK29_GRF_BASE + 0xdc); // GRF_OS_REG3`;
-//! * **the boot-reason word** — the factory kernel writes it at *virtual*
-//!   `0xFEF031CC` (its literal pool @ `0xC04422BC`), and its own page map
-//!   (`sram_code_iomap`, factory file `0x01EA94`) puts virtual
-//!   `0xFEF00000` at **PFN 0** — so the word is at physical
-//!   **`0x0000_31CC`**;
-//! * the factory's SRAM-resident reset routine reads the very same word back
-//!   at physical **`0x1013_31CC`** (`ldr r1, [r2, r3]` @ `0xC091E768`, with
-//!   `r2 = 0xFEF031CC` and `r3 = 0x11230000` — the tree's
-//!   `__raw_readl((u32)&reboot_reason - SRAM_CODE_OFFSET + 0x10130000)`).
-//!   The two addresses are the same word seen through the always-on SRAM's
-//!   two aliases, and this module **writes one and reads the other**, exactly
-//!   as the factory does.
+//! 1. **install the factory's stub** in the CPU SRAM — the code block at
+//!    physical `0x0000_0000`, the data block at physical `0x0000_3000`;
+//! 2. write the **boot reason** (physical `0x0000_31CC`) and the **boot
+//!    mode** (`GRF + 0xDC` = physical `0x2000_80DC`, value `6`);
+//! 3. **measure** — read the reason back through both aliases and print the
+//!    words at address zero, so that the owner sees what is really there
+//!    *before* anything can hang;
+//! 4. do the factory's **clock gating** (28 register-write operations and 3
+//!    polls, in the factory's order);
+//! 5. **enter the factory's SRAM-resident reset routine** at physical
+//!    `0x1013_1760`, which does the cleanup, the soft reset, the timer-0
+//!    hand-over and the final `mov pc, #0` — in the always-on domain, with
+//!    the MMU off, exactly as the factory does it.
 //!
-//! # The reset
+//! # The bytes we copy
 //!
-//! The factory resets the SoC with the CRU's **soft-reset** registers
-//! (`CRU_SOFTRST0/1/2_CON`, offsets `0x6C`/`0x70`/`0x74`) and then jumps to
-//! the reset vector (`mov pc, #0` @ `0xC091E888`), which is the ROM's entry
-//! point. The tree's `reset.c` is the source of the sequence and the
-//! factory's own copy is the proof that it runs on **this** board.
+//! The stub is the factory kernel's **own** bytes, copied verbatim. They come
+//! from `research/device/rkflashtool/kernel-from-device.bin`:
 //!
-//! The CRU has **no** global-reset register: the tree's `mach/cru.h` ends at
-//! `CRU_SOFTRST2_CON = 0x74`, and the soft-reset bits are **per block**
-//! (`SOFT_RST_ARM_CORE = 0` is the ARM core, not the SoC). A watchdog reset
-//! was considered and **rejected**: its base (`RK29_WDT_PHYS = 0x2004C000`)
-//! is a plain tree value that nothing on this board corroborates, and it is
-//! not known whether a watchdog reset would preserve the boot-mode flag.
+//! | part | factory file offset | length | sha256 |
+//! |---|---|---|---|
+//! | the code block | `0x515000` | `0x2600` | `c0561b6f45eed5855a20fa68d958189c933685cb3faf35605bd0f52215e8f4b0` |
+//! | the data block | `0x517600` | `0x228` | `ebee32b079fb02c2fe6c20b78a0a6dd0730200309c5dcd3c273355e83fefccb0` |
 //!
-//! # What the caller must do
+//! They are committed as `firmware/kernel/data/factory_sram_stub.bin` and
+//! embedded with `include_bytes!` — a core macro, no dependency and **no
+//! generator step**, so a clean checkout builds. The full provenance (source
+//! file, offsets, hashes, how to re-derive the binary) is in
+//! `firmware/kernel/data/factory_sram_stub.provenance.md`.
+//!
+//! **Licence.** The factory kernel is GPL and this firmware is GPLv3
+//! (`docs/LICENSE-DECISION.md`, ADR-0013), so the copy is licence-compatible.
+//! The attribution is in the provenance file, next to the bytes.
+//!
+//! # The two ways in
 //!
 //! There are **two** ways in, and both end in the same hand-over:
 //!
@@ -79,9 +84,9 @@
 //!   the board drops into the loader by itself — see
 //!   [`PowerKeyTrigger`] and [`poll_power_key`].
 //!
-//! Before the reset the kernel should print [`LOADER_ENTRY_BANNER`]; on the
-//! Mac the board then re-enumerates as a Rockchip device (VID `0x2207`) and
-//! `rkflashtool v` answers.
+//! Before the reset the kernel prints [`LOADER_ENTRY_BANNER`] and the
+//! diagnostics; on the Mac the board then re-enumerates as a Rockchip device
+//! (VID `0x2207`) and `rkflashtool v` answers.
 //!
 //! # The power key
 //!
@@ -100,7 +105,7 @@
 //!
 //! * it **arms** only after the **released** level (the bit SET) has been
 //!   observed at least once — a pin that never reads high can never trigger
-//!   (`PowerKeyTrigger`);
+//!   ([`PowerKeyTrigger`]);
 //! * it needs [`POWER_KEY_DEBOUNCE_SAMPLES`] **consecutive** pressed samples
 //!   before it fires, so a single noisy sample does nothing.
 //!
@@ -108,277 +113,411 @@
 //!
 //! # Safety of the MMIO
 //!
-//! This module never touches a pointer. It describes the sequence as
-//! register writes and performs it through the [`Bus`] seam, whose hardware
-//! implementation ([`MmioBus`]) is built on
+//! This module never touches a pointer of its own. It describes the
+//! sequence as register writes and performs it through the [`Bus`] seam,
+//! whose hardware implementation ([`MmioBus`]) is built on
 //! `texet_platform_rk29::mmio::MmioWindow` — the crate's only path to device
 //! memory.
 
-use core::fmt::Write;
+use core::fmt::{self, Write};
 
-use texet_platform_rk29::bringup::{self, GpioPin};
+use texet_platform_rk29::bringup;
 use texet_platform_rk29::mmio::MmioWindow;
 
 use crate::uart::Uart;
 
 // ---------------------------------------------------------------------------
-// The register blocks
+// The factory's stub — the bytes we copy into the CPU SRAM
 // ---------------------------------------------------------------------------
 
-/// The register blocks this module touches.
+/// The factory's CPU-SRAM stub: the **code block** first, then the **data
+/// block**.
 ///
-/// The bases are **physical** — this kernel runs without an MMU, so a
-/// virtual address would be a write into nothing.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[repr(u8)]
-pub enum Block {
-    /// The **clock and reset unit** — physical `0x2000_0000`.
-    ///
-    /// `VERIFIED` for this board: the factory kernel addresses the CRU
-    /// through exactly this base (`mov r3, #0x20000000` @ `0xC091E7C4`), and
-    /// the loader carries the same literal (`E-241`).
-    Cru,
-    /// The **global register file** — physical `0x2000_8000`.
-    ///
-    /// `VERIFIED` for this board: the loader's own literal (`E-223`,
-    /// `E-241`). `GRF_OS_REG3` — the boot-mode register — lives here.
-    Grf,
-    /// **Timer 0** — physical `0x2003_8000`.
-    ///
-    /// `VERIFIED`: the factory kernel parks the reboot reason here
-    /// (`ldr r2, [pc, #0x44]` @ `0xC091E854` loads `0x20038000`), and the
-    /// tree's `RK29_TIMER0_PHYS` is the same value.
-    Timer0,
-    /// The always-on CPU SRAM, **high alias** — physical `0x1013_0000`.
-    ///
-    /// This is the address the factory's SRAM-resident reset routine uses
-    /// when it reads the boot reason back with the MMU off.
-    /// `VERIFIED` (factory file `0x516890`/`0x516894`, instruction
-    /// `0xC091E768`).
-    Sram,
-    /// The same always-on CPU SRAM, **low alias** — physical `0x0000_0000`.
-    ///
-    /// This is where the factory kernel's *write* lands: its page map puts
-    /// virtual `0xFEF00000` at PFN 0 (`sram_code_iomap`, factory file
-    /// `0x01EA94`), so virtual `0xFEF031CC` is physical `0x0000_31CC`.
-    /// `VERIFIED` (the board's own factory kernel binary).
-    SramLow,
-    /// **GPIO port 6** — physical `0x2003_E000`.
-    ///
-    /// The power key lives here: GPIO 199 = port 6, pin 7 (`GPIO6_A7`).
-    /// The base is **not** restated in this module — it is the platform
-    /// crate's own declaration
-    /// ([`texet_platform_rk29::bringup::Block::Gpio6`]), so the address is
-    /// written down once in the tree. `VERIFIED` (the factory's `gpio6` chip
-    /// record at file `0x4E48CC` gives the virtual `0xFED3E000`; the
-    /// physical twin is the factory iomap row `0x1EA28`).
-    ///
-    /// This block is **read only** here: the power key's level is sampled,
-    /// nothing is ever written to it.
-    Gpio6,
-}
+/// Committed as a binary so that the build depends on nothing but `core`:
+/// see `firmware/kernel/data/factory_sram_stub.provenance.md` for the
+/// source file, the offsets, the hashes and the licence.
+const FACTORY_SRAM_STUB: &[u8] = include_bytes!("../data/factory_sram_stub.bin");
 
-impl Block {
-    /// The block's **physical** base address.
-    pub const fn base(self) -> u32 {
-        match self {
-            Block::Cru => 0x2000_0000,
-            Block::Grf => 0x2000_8000,
-            Block::Timer0 => 0x2003_8000,
-            Block::Sram => 0x1013_0000,
-            Block::SramLow => 0x0000_0000,
-            Block::Gpio6 => bringup::Block::Gpio6.base(),
-        }
-    }
-
-    /// The block's size in bytes.
-    ///
-    /// `VERIFIED`: the CRU and the GRF sizes are the tree's
-    /// (`RK29_CRU_SIZE = SZ_4K`, `RK29_GRF_SIZE = SZ_16K`); the always-on
-    /// SRAM is 16 KiB (the tree's IO-map comment, "FEF00000 0 16K SRAM").
-    pub const fn size(self) -> u32 {
-        match self {
-            Block::Cru => 0x0000_1000,
-            Block::Grf => 0x0000_4000,
-            Block::Timer0 => 0x0000_2000,
-            Block::Sram | Block::SramLow => 0x0000_4000,
-            Block::Gpio6 => bringup::Block::Gpio6.size(),
-        }
-    }
-}
-
-/// The window array of [`MmioBus`] is indexed by the block's discriminant.
+/// The length of the factory's **code block** — `0x2600` bytes.
 ///
-/// This keeps the two in step: a block added in the middle of the enum
-/// would otherwise silently address the wrong window.
-const _: () = {
-    assert!(Block::Cru as usize == 0);
-    assert!(Block::Grf as usize == 1);
-    assert!(Block::Timer0 as usize == 2);
-    assert!(Block::Sram as usize == 3);
-    assert!(Block::SramLow as usize == 4);
-    assert!(Block::Gpio6 as usize == 5);
-};
+/// `VERIFIED` — the factory's own `memcpy(0xFEF00000, 0xC091D000, 0x2600)`
+/// (factory file `0x0059B8`).
+pub const SRAM_CODE_LEN: usize = 0x2600;
 
-/// The register bus the loader entry writes through.
+/// The length of the factory's **data block** — `0x228` bytes.
 ///
-/// The seam exists so that the **sequence and the values** can be checked on
-/// the host; the hardware implementation is [`MmioBus`].
-pub trait Bus {
-    /// Writes the 32-bit register at `block + offset`.
-    fn write32(&mut self, block: Block, offset: u16, value: u32);
+/// `VERIFIED` — the factory's own `memcpy(0xFEF03000, 0xC091F600, 0x228)`
+/// (factory file `0x0059F4`).
+pub const SRAM_DATA_LEN: usize = 0x228;
 
-    /// Reads the 32-bit register at `block + offset`.
-    fn read32(&mut self, block: Block, offset: u16) -> u32;
+/// The factory's **code block** — `0x2600` bytes of 32-bit ARM code.
+pub fn sram_code_block() -> &'static [u8] {
+    &FACTORY_SRAM_STUB[..SRAM_CODE_LEN]
 }
 
-/// The real-hardware bus: one [`MmioWindow`] per block.
+/// The factory's **data block** — `0x228` bytes, with the boot-reason word
+/// at its offset `0x1CC`.
+pub fn sram_data_block() -> &'static [u8] {
+    &FACTORY_SRAM_STUB[SRAM_CODE_LEN..SRAM_CODE_LEN + SRAM_DATA_LEN]
+}
+
+/// The sha256 of the factory's **code block**, as copied.
 ///
-/// This is the module's only path to device memory.
-#[derive(Debug)]
-pub struct MmioBus {
-    windows: [MmioWindow; 6],
-}
+/// `c0561b6f45eed5855a20fa68d958189c933685cb3faf35605bd0f52215e8f4b0` —
+/// the sha256 of factory file `0x515000 .. 0x517600` of
+/// `research/device/rkflashtool/kernel-from-device.bin`. The host test
+/// recomputes it over the bytes this module embeds.
+pub const SRAM_CODE_SHA256: &str =
+    "c0561b6f45eed5855a20fa68d958189c933685cb3faf35605bd0f52215e8f4b0";
 
-impl MmioBus {
-    /// # Safety
-    ///
-    /// The caller must be running on the TB-176FL with the APB window
-    /// (physical `0x2000_0000`) and the always-on SRAM mapped — the address
-    /// space this firmware runs in (no MMU) — and must not touch these
-    /// blocks from anywhere else.
-    ///
-    /// The bases are the factory kernel's own: the CRU at `0x2000_0000`
-    /// (`0xC091E7C4`), the GRF at `0x2000_8000` (the loader's literal) and
-    /// timer 0 at `0x2003_8000` (`0xC091E854`). The sixth window is GPIO
-    /// port 6 — the platform crate's own block, at `0x2003_E000` — and it is
-    /// only ever **read** (the power key's level).
-    #[allow(unsafe_code)]
-    pub const unsafe fn new() -> Self {
-        MmioBus {
-            windows: [
-                // SAFETY: the caller upholds the mapping precondition above;
-                // the bases are the factory's own physical addresses.
-                unsafe { MmioWindow::with_size(Block::Cru.base(), Block::Cru.size()) },
-                unsafe { MmioWindow::with_size(Block::Grf.base(), Block::Grf.size()) },
-                unsafe { MmioWindow::with_size(Block::Timer0.base(), Block::Timer0.size()) },
-                unsafe { MmioWindow::with_size(Block::Sram.base(), Block::Sram.size()) },
-                unsafe { MmioWindow::with_size(Block::SramLow.base(), Block::SramLow.size()) },
-                unsafe { MmioWindow::with_size(Block::Gpio6.base(), Block::Gpio6.size()) },
-            ],
-        }
-    }
-}
-
-impl Bus for MmioBus {
-    fn write32(&mut self, block: Block, offset: u16, value: u32) {
-        self.windows[block as usize].write32(offset, value);
-    }
-
-    fn read32(&mut self, block: Block, offset: u16) -> u32 {
-        self.windows[block as usize].read32(offset)
-    }
-}
+/// The sha256 of the factory's **data block**, as copied.
+///
+/// `ebee32b079fb02c2fe6c20b78a0a6dd0730200309c5dcd3c273355e83fefccb0` —
+/// the sha256 of factory file `0x517600 .. 0x517828` of
+/// `research/device/rkflashtool/kernel-from-device.bin`.
+pub const SRAM_DATA_SHA256: &str =
+    "ebee32b079fb02c2fe6c20b78a0a6dd0730200309c5dcd3c273355e83fefccb0";
 
 // ---------------------------------------------------------------------------
-// The values
+// The addresses
 // ---------------------------------------------------------------------------
+
+/// The always-on CPU SRAM — its **low alias**, physical `0x0000_0000`.
+///
+/// `VERIFIED` — the factory's own `rk29_sram_init` memsets and copies there
+/// through the iomap window whose row puts virtual `0xFEF0_0000` at **PFN 0**
+/// (factory file `0x01EA94`).
+pub const CPU_SRAM_LOW_BASE: u32 = 0x0000_0000;
+
+/// The always-on CPU SRAM — its **high alias**, physical `0x1013_0000`.
+///
+/// `VERIFIED` — the factory calls its reset routine at `0x1013_1760`
+/// (= this base + the routine's offset `0x1760`, factory file `0x03A2A0`),
+/// and the tree's own `&reboot_reason - SRAM_CODE_OFFSET + 0x10130000`
+/// constant (`0x11230000`) names the same base.
+pub const CPU_SRAM_HIGH_BASE: u32 = 0x1013_0000;
+
+/// The CPU SRAM's size — 16 KiB.
+///
+/// `VERIFIED` — the factory's own page map covers one 1 MiB window at PFN 0
+/// and the tree's IO-map comment says "FEF00000 0 16K SRAM".
+pub const CPU_SRAM_SIZE: u32 = 0x0000_4000;
+
+/// Where the **data block** goes inside the SRAM — offset `0x3000`.
+///
+/// `VERIFIED` — the factory's `memcpy(0xFEF03000, 0xC091F600, 0x228)`.
+pub const SRAM_DATA_OFFSET: u32 = 0x3000;
+
+/// The **reset routine's** offset inside the code block — `0x1760`.
+///
+/// `VERIFIED` — the routine starts at factory file `0x516760`, and the code
+/// block starts at factory file `0x515000`: `0x516760 − 0x515000 = 0x1760`.
+pub const SRAM_RESET_ROUTINE_OFFSET: u32 = 0x1760;
+
+/// Where the factory's reset routine is **entered** — physical `0x1013_1760`.
+///
+/// The factory's own call site: `ldr r3, [pc, #0x44]` (factory file
+/// `0x03A29C`, literal pool `0x03A2E8` = `0x10131760`) followed by
+/// `blx r3` (`0x03A2A0`). `VERIFIED`.
+///
+/// It is the routine's physical address through the CPU SRAM's **high**
+/// alias: `0x1013_0000 + 0x1760`.
+pub const SRAM_RESET_ROUTINE_ADDRESS: u32 = CPU_SRAM_HIGH_BASE + SRAM_RESET_ROUTINE_OFFSET;
+
+/// The **boot reason**'s offset inside the CPU SRAM — `0x31CC`.
+///
+/// `VERIFIED` — the factory's `reboot_reason` sits at virtual `0xFEF031CC`,
+/// i.e. `0x1CC` past the SRAM's data window start (`0xFEF03000`, the tree's
+/// `SRAM_DATA_OFFSET`).
+pub const BOOT_REASON_OFFSET: u32 = 0x31CC;
+
+/// The boot reason's address through the SRAM's **low** alias —
+/// physical `0x0000_31CC`.
+///
+/// `VERIFIED` — the factory's own store (`str r1, [r2]` @ `0x039FE0`, with
+/// `r2 = 0xFEF031CC` from the literal pool at `0x03A2BC`).
+pub const BOOT_REASON_LOW_ADDRESS: u32 = CPU_SRAM_LOW_BASE + BOOT_REASON_OFFSET;
+
+/// The boot reason's address through the SRAM's **high** alias —
+/// physical `0x1013_31CC`.
+///
+/// `VERIFIED` — the factory's SRAM-resident routine reads it back with
+/// `ldr r1, [r2, r3]` (`0x516768`), `r2 = 0xFEF031CC` and `r3 = 0x11230000`,
+/// whose sum is `0x101331CC`.
+pub const BOOT_REASON_HIGH_ADDRESS: u32 = CPU_SRAM_HIGH_BASE + BOOT_REASON_OFFSET;
+
+/// The **boot mode** register — `GRF + 0xDC` — physical `0x2000_80DC`.
+///
+/// The factory's store is `str r3, [r2, #-0xf23]` with `r2 = 0xFED08FFF`
+/// (`0xC0442020`), which is `0xFED080DC` = the GRF's virtual base
+/// `0xFED08000` plus `0xDC`; the factory's iomap row (`0x01EA94` area, row
+/// at file `0x01E908`) puts virtual `0xFED08000` at physical `0x20008000`.
+/// `VERIFIED`.
+///
+/// The tree's own `reset.c` says the same: `writel(boot_mode, RK29_GRF_BASE
+/// + 0xdc); // GRF_OS_REG3`.
+pub const BOOT_MODE_ADDRESS: u32 = 0x2000_80DC;
 
 /// Offset of `GRF_OS_REG3` — the **boot-mode** register — inside the GRF.
 ///
-/// The factory kernel writes the USB-boot mode here: `str r3, [r2, #-0xf23]`
-/// with `r2 = 0xFED08FFF` (`0xC0442020`) — that is `0xFED080DC` = the GRF's
-/// virtual base `0xFED08000` plus `0xDC`. The tree's `reset.c` names it:
-/// `writel(boot_mode, RK29_GRF_BASE + 0xdc); // GRF_OS_REG3`.
-/// `VERIFIED` (both sources agree, and the address is the GRF's, not the
-/// CRU's).
+/// Kept for the callers that speak in GRF offsets.
 pub const BOOT_MODE_OFFSET: u16 = 0xDC;
 
 /// The boot mode that means **"boot from USB"** — the loader.
 ///
 /// The factory kernel's USB-boot branch loads it into `r3` (`mov r3, #6` @
-/// `0xC0441FB4`) and stores it at `BOOT_MODE_OFFSET`. `VERIFIED`.
+/// `0xC0441FB4`) and stores it at `BOOT_MODE_ADDRESS`. `VERIFIED`.
 pub const BOOT_MODE_USB: u32 = 6;
 
 /// The **boot reason** written for the loader: `0x1888AAFF`.
 ///
 /// The factory kernel's literal pool holds it at `0xC04422B0` and its
-/// USB-boot branch stores it (`str r1, [r2]` @ `0xC0441FE0` with
-/// `r2 = 0xFEF031CC`). `VERIFIED`.
+/// USB-boot branch loads it (`ldr r1, [pc, #0x2f0]` @ `0xC0441FB8`) and
+/// stores it (`str r1, [r2]` @ `0xC0441FE0`). `VERIFIED`.
+///
+/// The loader compares the word it finds in timer 0 with exactly this value
+/// (`cmp r0, r1` @ loader file `0x18D28`, literal `0x18E54`) and prints
+/// "Loader flag is ture" when they are equal.
 pub const BOOT_REASON_MAGIC: u32 = 0x1888_AAFF;
 
-/// Offset of the boot-reason word inside the always-on CPU SRAM.
+/// The **clock and reset unit** — physical `0x2000_0000`.
 ///
-/// `0x31CC` — the factory kernel's `reboot_reason` sits at virtual
-/// `0xFEF031CC`, i.e. `0x1CC` past the SRAM's data window start
-/// (`0xFEF03000`, tree `SRAM_DATA_OFFSET`). `VERIFIED`.
-pub const BOOT_REASON_OFFSET: u16 = 0x31CC;
+/// `VERIFIED` for this board: the factory kernel addresses the CRU through
+/// exactly this base (`mov r3, #0x20000000` @ `0xC091E7C4`), and the
+/// loader carries the same literal (`E-241`).
+pub const CRU_BASE: u32 = 0x2000_0000;
 
-/// Offset of `CRU_SOFTRST0_CON` inside the CRU.
+/// The CRU's **clock-gate block** — physical `0x2000_4000`.
 ///
-/// `VERIFIED`: the tree's `mach/cru.h` (`CRU_SOFTRST0_CON 0x6c`) and the
-/// factory's own store (`str r2, [r3, #0x6c]` @ `0xC091E7F4`).
-pub const CRU_SOFTRST0_OFFSET: u16 = 0x6C;
+/// The factory's iomap row: virtual `0xFED04000` → physical `0x20004000`.
+/// The factory writes `+0x10` in it and polls `+0x1C`
+/// (factory file `0x03A148`–`0x03A160`). `VERIFIED`.
+pub const CRU_CLOCK_GATE_BASE: u32 = 0x2000_4000;
 
-/// Offset of `CRU_SOFTRST1_CON` inside the CRU. `VERIFIED` (tree + factory).
-pub const CRU_SOFTRST1_OFFSET: u16 = 0x70;
-
-/// Offset of `CRU_SOFTRST2_CON` inside the CRU. `VERIFIED` (tree + factory).
-pub const CRU_SOFTRST2_OFFSET: u16 = 0x74;
-
-/// The value the factory writes into `CRU_SOFTRST2_CON` first.
+/// The **global register file** — physical `0x2000_8000`.
 ///
-/// `0x00019A00` — the factory's literal (`ldr r2, [pc, #0xd0]` @
-/// `0xC091E7C0`). `VERIFIED`.
-pub const CRU_SOFTRST2_FIRST: u32 = 0x0001_9A00;
+/// `VERIFIED` for this board: the loader's own literal (`E-223`, `E-241`).
+/// `GRF_OS_REG3` — the boot-mode register — lives here.
+pub const GRF_BASE: u32 = 0x2000_8000;
 
-/// The value the factory writes into `CRU_SOFTRST0_CON` to assert the reset.
+/// The factory's delay-loop calibration: **13** iterations per microsecond.
 ///
-/// `0xD9FDFDC0` — the factory's literal (`ldr r2, [pc, #0xa4]` @
-/// `0xC091E7F0`). `VERIFIED`.
-pub const CRU_SOFTRST0_ASSERT: u32 = 0xD9FD_FDC0;
+/// `LOOPS_PER_USEC 13` — the public RK29 tree's `mach/cru.h:306`, and the
+/// factory's own delays use it. `VERIFIED` for the factory's loop,
+/// `INFERRED` for that it holds on this SoC — the CPU clock was never
+/// measured.
+const LOOPS_PER_USEC: u32 = 13;
 
-/// The value that asserts **every** soft-reset bit of a register.
-pub const CRU_SOFTRST_ALL: u32 = 0xFFFF_FFFF;
-
-/// Offset of timer 0's **counter** register.
+/// The factory's **short** delay — `13` iterations.
 ///
-/// The factory parks the reboot reason there
-/// (`str r1, [r2]` @ `0xC091E85C`). `VERIFIED`.
-pub const TIMER0_COUNTER_OFFSET: u16 = 0x00;
+/// The factory's `mov r3, #0xd` before a register write
+/// (factory file `0x03A040` and its siblings). `VERIFIED`.
+pub const DELAY_SHORT: u32 = 13;
 
-/// Offset of timer 0's **clear** register.
+/// The factory's **long** delay — `0x1D4C0` = 120 000 iterations.
 ///
-/// The factory clears the counter through it before reloading it
-/// (`str r3, [r2, #8]` @ `0xC091E858`). `VERIFIED`.
-pub const TIMER0_CLEAR_OFFSET: u16 = 0x08;
+/// The factory's `movw r3, #0x1d4c0` after each of the three clock-gate
+/// polls (factory files `0x03A164`, `0x03A194`, `0x03A1C4`).
+/// `VERIFIED`.
+pub const DELAY_LONG: u32 = 0x0001_D4C0;
 
-/// Offset of `GRF_MEM_CON` inside the GRF.
+/// How many times a clock-gate poll may run before the module gives up.
 ///
-/// The tree's later revision of `reset.c` clears it right before the reset:
-/// `writel(0, RK29_GRF_PHYS + 0xac); /* reset GRF_MEM_CON, else bootloader
-/// usb function may not work properly */`. The factory kernel's own copy of
-/// the routine does **not** have this write — and the factory reaches the
-/// loader's USB mode without it — so this module does not write it either;
-/// it is recorded here for the next reader.
-pub const GRF_MEM_CON_OFFSET: u16 = 0xAC;
-
-/// The delay the factory leaves between the reset steps, in loop iterations.
-///
-/// The factory's `LOOP(n * LOOPS_PER_USEC)` with `LOOPS_PER_USEC = 13`
-/// compiles to a plain decrement loop: `mov r3, #0x82` (130 = 10 µs) and
-/// `movw r3, #0x514` (1300 = 100 µs). `VERIFIED` (the immediates in the
-/// factory's own code).
-pub const DELAY_SHORT: u32 = 130;
-
-/// The longer of the factory's two delays — 100 µs.
-pub const DELAY_LONG: u32 = 1300;
+/// The factory polls for ever (`tst r2, #0x10` ; `bne`, factory file
+/// `0x03A158`). A poll that never ends is a **hang with no output** — the
+/// exact failure this module exists to remove — so the poll is bounded and
+/// a timeout is reported on the console. `VERIFIED` for the factory's
+/// behaviour, this bound is this module's own safety rail.
+pub const POLL_LIMIT: u32 = 100_000;
 
 /// The line the kernel prints on the console before it resets.
 ///
 /// It is the last thing the owner sees of our kernel, and it says what the
 /// next thing on the Mac should be.
 pub const LOADER_ENTRY_BANNER: &str = "loader-reboot: entering the Rockchip loader (USB boot) ...";
+
+// ---------------------------------------------------------------------------
+// The register bus
+// ---------------------------------------------------------------------------
+
+/// The register bus the loader entry writes through.
+///
+/// The seam exists so that the **sequence and the values** can be checked on
+/// the host; the hardware implementation is [`MmioBus`].
+///
+/// The addresses are **physical**: this kernel runs without an MMU, so a
+/// virtual address would be a write into nothing.
+pub trait Bus {
+    /// Writes the 32-bit word at the **physical** address `address`.
+    fn write32(&mut self, address: u32, value: u32);
+
+    /// Reads the 32-bit word at the **physical** address `address`.
+    fn read32(&mut self, address: u32) -> u32;
+
+    /// Writes `bytes` at the **physical** address `address`.
+    ///
+    /// `address` is 4-byte aligned and `bytes.len()` is a multiple of 4 —
+    /// the factory's two blocks are.
+    fn write_bytes(&mut self, address: u32, bytes: &[u8]);
+}
+
+/// One mapped window: a physical base and its size.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Window {
+    base: u32,
+    size: u32,
+}
+
+/// The windows the loader entry touches, in the order the [`MmioWindow`]s of
+/// [`MmioBus`] are built.
+///
+/// Every base is the **physical** address the factory kernel uses — read
+/// out of its own iomap table (factory file `0x01E908`, 24 rows of
+/// `{vaddr, phys_pfn, size, section}`; the physical base is
+/// `phys_pfn << 12`).
+const WINDOWS: [Window; 12] = [
+    // The CPU SRAM's low alias — the factory's stub goes here.
+    Window {
+        base: CPU_SRAM_LOW_BASE,
+        size: CPU_SRAM_SIZE,
+    },
+    // The always-on region the factory clears (`0x10100000`).
+    Window {
+        base: 0x1010_0000,
+        size: 0x0000_1000,
+    },
+    // The always-on region the factory writes (`0x10121C0C`).
+    Window {
+        base: 0x1012_1C00,
+        size: 0x0000_1000,
+    },
+    // The CPU SRAM's high alias — where the reset routine is entered.
+    Window {
+        base: CPU_SRAM_HIGH_BASE,
+        size: CPU_SRAM_SIZE,
+    },
+    // The always-on region the factory clears (`0x15000000`).
+    Window {
+        base: 0x1500_0000,
+        size: 0x0000_1000,
+    },
+    // The CRU.
+    Window {
+        base: CRU_BASE,
+        size: 0x0000_1000,
+    },
+    // The CRU's clock-gate block.
+    Window {
+        base: CRU_CLOCK_GATE_BASE,
+        size: 0x0000_1000,
+    },
+    // The GRF.
+    Window {
+        base: GRF_BASE,
+        size: 0x0000_4000,
+    },
+    // Timer 0 — where the reason crosses the reset.
+    Window {
+        base: 0x2003_8000,
+        size: 0x0000_2000,
+    },
+    // GPIO port 6 — the power key.
+    Window {
+        base: bringup::Block::Gpio6.base(),
+        size: bringup::Block::Gpio6.size(),
+    },
+    // The block the factory zeroes 0x40 bytes of.
+    Window {
+        base: 0x2005_0000,
+        size: 0x0000_1000,
+    },
+    // The block the factory clears one bit of.
+    Window {
+        base: 0x2008_4000,
+        size: 0x0000_1000,
+    },
+];
+
+/// The real-hardware bus: one [`MmioWindow`] per mapped window.
+#[derive(Debug)]
+pub struct MmioBus {
+    windows: [MmioWindow; 12],
+}
+
+impl MmioBus {
+    /// # Safety
+    ///
+    /// The caller must be running on the TB-176FL, with the windows of
+    /// [`WINDOWS`] mapped — the address space this firmware runs in (no
+    /// MMU) — and must not touch these blocks from anywhere else.
+    ///
+    /// The bases are the factory kernel's own: the CRU at `0x2000_0000`
+    /// (`0xC091E7C4`), the GRF at `0x2000_8000` (the loader's literal),
+    /// the CPU SRAM at `0x0000_0000` and `0x1013_0000` (the factory's
+    /// `rk29_sram_init` and its call at `0x10131760`). The window at
+    /// `0x2003_E000` is GPIO port 6 — the platform crate's own block — and
+    /// it is only ever **read** (the power key's level).
+    #[allow(unsafe_code)]
+    pub const unsafe fn new() -> Self {
+        MmioBus {
+            windows: [
+                // SAFETY: the caller upholds the mapping precondition above;
+                // the bases are the factory's own physical addresses.
+                unsafe { MmioWindow::with_size(CPU_SRAM_LOW_BASE, CPU_SRAM_SIZE) },
+                unsafe { MmioWindow::with_size(0x1010_0000, 0x0000_1000) },
+                unsafe { MmioWindow::with_size(0x1012_1C00, 0x0000_1000) },
+                unsafe { MmioWindow::with_size(CPU_SRAM_HIGH_BASE, CPU_SRAM_SIZE) },
+                unsafe { MmioWindow::with_size(0x1500_0000, 0x0000_1000) },
+                unsafe { MmioWindow::with_size(CRU_BASE, 0x0000_1000) },
+                unsafe { MmioWindow::with_size(CRU_CLOCK_GATE_BASE, 0x0000_1000) },
+                unsafe { MmioWindow::with_size(GRF_BASE, 0x0000_4000) },
+                unsafe { MmioWindow::with_size(0x2003_8000, 0x0000_2000) },
+                unsafe {
+                    MmioWindow::with_size(
+                        bringup::Block::Gpio6.base(),
+                        bringup::Block::Gpio6.size(),
+                    )
+                },
+                unsafe { MmioWindow::with_size(0x2005_0000, 0x0000_1000) },
+                unsafe { MmioWindow::with_size(0x2008_4000, 0x0000_1000) },
+            ],
+        }
+    }
+}
+
+/// Finds the window that holds `address` and the offset inside it.
+fn locate(address: u32) -> (usize, u16) {
+    for (index, window) in WINDOWS.iter().enumerate() {
+        if address >= window.base && address < window.base + window.size {
+            return (index, (address - window.base) as u16);
+        }
+    }
+    panic!("MMIO access outside every mapped window");
+}
+
+impl Bus for MmioBus {
+    fn write32(&mut self, address: u32, value: u32) {
+        let (index, offset) = locate(address);
+        self.windows[index].write32(offset, value);
+    }
+
+    fn read32(&mut self, address: u32) -> u32 {
+        let (index, offset) = locate(address);
+        self.windows[index].read32(offset)
+    }
+
+    fn write_bytes(&mut self, address: u32, bytes: &[u8]) {
+        assert!(
+            bytes.len().is_multiple_of(4) && address.is_multiple_of(4),
+            "a byte run must be word-aligned"
+        );
+        let (chunks, _) = bytes.as_chunks::<4>();
+        for (index, chunk) in chunks.iter().enumerate() {
+            let word = u32::from_le_bytes(*chunk);
+            self.write32(address + 4 * index as u32, word);
+        }
+    }
+}
 
 // ---------------------------------------------------------------------------
 // The trigger
@@ -525,7 +664,7 @@ pub fn poll_uart_trigger(uart: &mut impl Uart, matcher: &mut TriggerMatcher) -> 
 
 /// Whether the command line asks for the loader.
 ///
-/// The token is `reboot=loader`, and it has to be the **first** token of the
+/// The token is `reboot=loader`, and it has to be the **first token** of the
 /// command line.
 ///
 /// # ⚠ The command line does not reach us from our own image
@@ -567,7 +706,7 @@ pub const CMDLINE_TOKEN: &str = "reboot=loader";
 /// `0x4E5CA0`, vaddr `0xC08EDCA0`) holds two 32-byte
 /// `struct rk29_keys_button` records; the first is the **power** key:
 /// `code = 116` (`KEY_POWER`), `code_long_press = 0`, **`gpio = 199`**,
-/// `adc_value = 0`, `adc_state = 0`, **`active_low = 1`**, `desc = "Power"`,
+/// `adc_value = 0`, `adc_state = 0`, **`active_low = 1`, `desc = "Power"`,
 /// `wakeup = 1`. The second record is the **back** key (`gpio = 70`).
 pub const POWER_KEY_GPIO_NUMBER: u16 = 199;
 
@@ -584,7 +723,7 @@ pub const POWER_KEY_GPIO_PIN: u8 = 7;
 ///
 /// The **block** comes from the platform crate, so the address of GPIO 6 is
 /// stated once in the tree and not twice.
-const POWER_KEY_PIN: GpioPin = GpioPin {
+const POWER_KEY_PIN: bringup::GpioPin = bringup::GpioPin {
     number: POWER_KEY_GPIO_NUMBER as u8,
     block: bringup::Block::Gpio6,
     pin: POWER_KEY_GPIO_PIN,
@@ -640,8 +779,8 @@ pub const POWER_KEY_DEBOUNCE_SAMPLES: u32 = 50;
 ///
 /// The wait is a **spin loop** calibrated from the factory's own
 /// `LOOPS_PER_USEC = 13` (`mach/cru.h`, and the factory's delays: `mov r3,
-/// #0x82` = 130 = 10 µs, `movw r3, #0x514` = 1300 = 100 µs). `VERIFIED` for
-/// the factory's loop; `INFERRED` for this one, because this kernel's delay
+/// #0xd` = 13, `movw r3, #0x514` = 1300 = 100 µs). `VERIFIED` for the
+/// factory's loop; `INFERRED` for this one, because this kernel's delay
 /// uses `core::hint::spin_loop()` and the SoC's clock was never measured —
 /// so the real interval is somewhere around the nominal value, not exactly
 /// it.
@@ -650,13 +789,6 @@ pub const POWER_KEY_DEBOUNCE_SAMPLES: u32 = 50;
 /// and not in "loop iterations": the watch loop is otherwise a tight spin,
 /// and a count of samples taken in a tight spin is not a debounce at all.
 pub const POWER_KEY_SAMPLE_INTERVAL_US: u32 = 10_000;
-
-/// The factory's delay-loop calibration: **13** iterations per microsecond.
-///
-/// `LOOPS_PER_USEC 13` — the public RK29 tree's `mach/cru.h:306`, and the
-/// factory's own delays use it. `VERIFIED` (the constant), `INFERRED` (that
-/// it holds on this SoC — the CPU clock was never measured).
-const LOOPS_PER_USEC: u32 = 13;
 
 /// The trigger of the **power key** — a pure state machine.
 ///
@@ -759,7 +891,7 @@ impl PowerKeyTrigger {
 /// whatever its pad happens to read — which is why the trigger only arms
 /// after it has seen the released level once.
 pub fn read_power_key_pressed(bus: &mut impl Bus) -> bool {
-    let level = bus.read32(Block::Gpio6, GPIO_EXT_PORT_OFFSET);
+    let level = bus.read32(POWER_KEY_LEVEL_ADDRESS);
     level & POWER_KEY_MASK == 0
 }
 
@@ -790,8 +922,594 @@ fn delay_microseconds(microseconds: u32) {
 }
 
 // ---------------------------------------------------------------------------
-// The sequence
+// The factory's hand-over, step by step
 // ---------------------------------------------------------------------------
+
+/// One step of the factory's hand-over.
+///
+/// The steps are the factory's own writes, read out of its instructions:
+/// `rk29_arch_reset`, factory file `0x039F80`–`0x03A2A0`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Step {
+    /// Write `value` to `address`.
+    Write {
+        /// The physical address.
+        address: u32,
+        /// The value written.
+        value: u32,
+    },
+    /// `address &= !mask` — the factory's read-modify-write.
+    Clear {
+        /// The physical address.
+        address: u32,
+        /// The bits cleared.
+        mask: u32,
+    },
+    /// `address = (address & !clear) | set` — the factory's other
+    /// read-modify-write.
+    Modify {
+        /// The physical address.
+        address: u32,
+        /// The bits cleared.
+        clear: u32,
+        /// The bits set.
+        set: u32,
+    },
+    /// Poll `address` until `mask` reads as zero.
+    Poll {
+        /// The physical address.
+        address: u32,
+        /// The bits waited for.
+        mask: u32,
+    },
+    /// Zero `len` bytes at `address` — the factory's `memset`.
+    Zero {
+        /// The physical address.
+        address: u32,
+        /// How many bytes are zeroed.
+        len: u32,
+    },
+}
+
+/// One entry of the factory's hand-over: **what** it does, **where**, and
+/// **where the value came from**.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct StepRecord {
+    /// What the step does, in words.
+    pub label: &'static str,
+    /// The factory file offset the value was read from.
+    pub evidence: &'static str,
+    /// The step itself.
+    pub step: Step,
+}
+
+/// The factory's hand-over writes, **in the factory's order**.
+///
+/// Every entry carries the factory file offset its value was read from, so
+/// that a reader can check any of them against the factory kernel's own
+/// bytes. The order is `rk29_arch_reset`'s own
+/// (factory file `0x039F80`–`0x03A284`), and the addresses are **physical**:
+/// the factory's virtual addresses were translated through its own iomap
+/// table (factory file `0x01E908`).
+///
+/// The factory's two **runtime-table** calls (factory file `0x03A290` and
+/// `0x03A298`) are **not** in this table: the table itself lives in the
+/// factory's **BSS** (`0xC0920328`), which is not in the image, so its
+/// entries cannot be read and cannot be called. See the note in
+/// [`clock_gating`].
+pub fn phase1_steps() -> &'static [StepRecord] {
+    &[
+        StepRecord {
+            label: "CRU+0x10: clear the bits 0 and 1",
+            evidence: "factory file 0x03A034 (bic r2, r2, #3)",
+            step: Step::Clear {
+                address: CRU_BASE + 0x10,
+                mask: 0x3,
+            },
+        },
+        StepRecord {
+            label: "GRF+0x58: clear the pin-mux bits 6 and 7",
+            evidence: "factory file 0x03A064 (bic ip, ip, #0xc0)",
+            step: Step::Clear {
+                address: GRF_BASE + 0x58,
+                mask: 0xC0,
+            },
+        },
+        StepRecord {
+            label: "0x20084004: clear the bit 3",
+            evidence: "factory file 0x03A070 (bic r2, r2, #8)",
+            step: Step::Clear {
+                address: 0x2008_4004,
+                mask: 0x8,
+            },
+        },
+        StepRecord {
+            label: "0x20050000: zero 0x40 bytes",
+            evidence: "factory file 0x03A078 (memset(0xFED50000, 0, 0x40))",
+            step: Step::Zero {
+                address: 0x2005_0000,
+                len: 0x40,
+            },
+        },
+        StepRecord {
+            label: "CRU+0x10: clear the bits 2 and 3",
+            evidence: "factory file 0x03A084 (bic r2, r2, #0xc)",
+            step: Step::Clear {
+                address: CRU_BASE + 0x10,
+                mask: 0xC,
+            },
+        },
+        StepRecord {
+            label: "CRU+0x10: clear the bits 4 and 5",
+            evidence: "factory file 0x03A0A8 (bic r2, r2, #0x30)",
+            step: Step::Clear {
+                address: CRU_BASE + 0x10,
+                mask: 0x30,
+            },
+        },
+        StepRecord {
+            label: "CRU+0x5C: zero",
+            evidence: "factory file 0x03A0C8 (str r3, [r2, #0x5c])",
+            step: Step::Write {
+                address: CRU_BASE + 0x5C,
+                value: 0,
+            },
+        },
+        StepRecord {
+            label: "CRU+0x60: zero",
+            evidence: "factory file 0x03A0D0 (str r3, [r2, #0x60])",
+            step: Step::Write {
+                address: CRU_BASE + 0x60,
+                value: 0,
+            },
+        },
+        StepRecord {
+            label: "CRU+0x64: zero",
+            evidence: "factory file 0x03A0D8 (str r3, [r2, #0x64])",
+            step: Step::Write {
+                address: CRU_BASE + 0x64,
+                value: 0,
+            },
+        },
+        StepRecord {
+            label: "CRU+0x68: zero",
+            evidence: "factory file 0x03A0E0 (str r3, [r2, #0x68])",
+            step: Step::Write {
+                address: CRU_BASE + 0x68,
+                value: 0,
+            },
+        },
+        StepRecord {
+            label: "CRU+0x6C: zero",
+            evidence: "factory file 0x03A0FC (str r3, [r2, #0x6c])",
+            step: Step::Write {
+                address: CRU_BASE + 0x6C,
+                value: 0,
+            },
+        },
+        StepRecord {
+            label: "CRU+0x70: zero",
+            evidence: "factory file 0x03A104 (str r3, [r2, #0x70])",
+            step: Step::Write {
+                address: CRU_BASE + 0x70,
+                value: 0,
+            },
+        },
+        StepRecord {
+            label: "CRU+0x74: zero",
+            evidence: "factory file 0x03A10C (str r3, [r2, #0x74])",
+            step: Step::Write {
+                address: CRU_BASE + 0x74,
+                value: 0,
+            },
+        },
+        StepRecord {
+            label: "CRU+0x68: 0x00012802",
+            evidence: "factory file 0x03A12C (str r2, [r3, #0x68], literal 0x03A2D8)",
+            step: Step::Write {
+                address: CRU_BASE + 0x68,
+                value: 0x0001_2802,
+            },
+        },
+        StepRecord {
+            label: "0x20004010: clear the bit 4",
+            evidence: "factory file 0x03A14C (bic r2, r2, #0x10)",
+            step: Step::Clear {
+                address: CRU_CLOCK_GATE_BASE + 0x10,
+                mask: 0x10,
+            },
+        },
+        StepRecord {
+            label: "0x2000401C: wait for the bit 4 to read 0",
+            evidence: "factory file 0x03A15C (tst r2, #0x10)",
+            step: Step::Poll {
+                address: CRU_CLOCK_GATE_BASE + 0x1C,
+                mask: 0x10,
+            },
+        },
+        StepRecord {
+            label: "0x20004010: clear the bit 5",
+            evidence: "factory file 0x03A17C (bic r2, r2, #0x20)",
+            step: Step::Clear {
+                address: CRU_CLOCK_GATE_BASE + 0x10,
+                mask: 0x20,
+            },
+        },
+        StepRecord {
+            label: "0x2000401C: wait for the bit 5 to read 0",
+            evidence: "factory file 0x03A18C (tst r2, #0x20)",
+            step: Step::Poll {
+                address: CRU_CLOCK_GATE_BASE + 0x1C,
+                mask: 0x20,
+            },
+        },
+        StepRecord {
+            label: "0x20004010: clear the bit 6",
+            evidence: "factory file 0x03A1AC (bic r2, r2, #0x40)",
+            step: Step::Clear {
+                address: CRU_CLOCK_GATE_BASE + 0x10,
+                mask: 0x40,
+            },
+        },
+        StepRecord {
+            label: "0x2000401C: wait for the bit 6 to read 0",
+            evidence: "factory file 0x03A1BC (tst r2, #0x40)",
+            step: Step::Poll {
+                address: CRU_CLOCK_GATE_BASE + 0x1C,
+                mask: 0x40,
+            },
+        },
+        StepRecord {
+            label: "CRU+0x68: zero again",
+            evidence: "factory file 0x03A1D8 (str r3, [r2, #0x68])",
+            step: Step::Write {
+                address: CRU_BASE + 0x68,
+                value: 0,
+            },
+        },
+        StepRecord {
+            label: "CRU+0x2C: set the bits 0x1C",
+            evidence: "factory file 0x03A204 (bic #0x1fc; bic #3; orr #0x1c)",
+            step: Step::Modify {
+                address: CRU_BASE + 0x2C,
+                clear: 0x1FF,
+                set: 0x1C,
+            },
+        },
+        StepRecord {
+            label: "CRU+0x30: set the bits 0x5C0000",
+            evidence: "factory file 0x03A21C (bic #0xfc0000; bic #3; orr #0x5c0000)",
+            step: Step::Modify {
+                address: CRU_BASE + 0x30,
+                clear: 0xFC0_003,
+                set: 0x5C_0000,
+            },
+        },
+        StepRecord {
+            label: "CRU+0x34: set the bit 0x200000",
+            evidence: "factory file 0x03A234 (bic #0x3fc000; bic #7; orr #0x200000)",
+            step: Step::Modify {
+                address: CRU_BASE + 0x34,
+                clear: 0x3FC_007,
+                set: 0x20_0000,
+            },
+        },
+        StepRecord {
+            label: "GRF+0xC0: clear the bit 0x200000",
+            evidence: "factory file 0x03A244 (bic r1, r1, #0x200000)",
+            step: Step::Clear {
+                address: GRF_BASE + 0xC0,
+                mask: 0x20_0000,
+            },
+        },
+        StepRecord {
+            label: "GRF+0xBC: clear the bit 0x200",
+            evidence: "factory file 0x03A250 (bic r1, r1, #0x200)",
+            step: Step::Clear {
+                address: GRF_BASE + 0xBC,
+                mask: 0x200,
+            },
+        },
+        StepRecord {
+            label: "0x15000000: zero",
+            evidence: "factory file 0x03A260 (str r3, [r2])",
+            step: Step::Write {
+                address: 0x1500_0000,
+                value: 0,
+            },
+        },
+        StepRecord {
+            label: "0x10100000: zero",
+            evidence: "factory file 0x03A268 (str r3, [r2])",
+            step: Step::Write {
+                address: 0x1010_0000,
+                value: 0,
+            },
+        },
+        StepRecord {
+            label: "0x10121C0C: zero",
+            evidence: "factory file 0x03A274 (str r3, [r2, #0xc])",
+            step: Step::Write {
+                address: 0x1012_1C0C,
+                value: 0,
+            },
+        },
+        StepRecord {
+            label: "0x10121C18: zero",
+            evidence: "factory file 0x03A278 (str r3, [r2, #0x18])",
+            step: Step::Write {
+                address: 0x1012_1C18,
+                value: 0,
+            },
+        },
+        StepRecord {
+            label: "0x10121C1C: 0x200",
+            evidence: "factory file 0x03A280 (str r3, [r2, #0x1c])",
+            step: Step::Write {
+                address: 0x1012_1C1C,
+                value: 0x200,
+            },
+        },
+    ]
+}
+
+/// The factory's writes to the **timer 0** — the reason's way across the
+/// reset.
+///
+/// The factory's SRAM-resident routine parks the reason there
+/// (`strne r3, [r2, #8]` and `strne r1, [r2]`, factory file `0x516858` and
+/// `0x51685C`), and the loader reads it back (`ldr r0, [r0]` @ loader file
+/// `0x00C70`). This module does **not** write timer 0 itself: the routine we
+/// enter does it, in the right order and at the right moment.
+pub const TIMER0_BASE: u32 = 0x2003_8000;
+
+/// Offset of timer 0's **counter** register.
+pub const TIMER0_COUNTER_OFFSET: u16 = 0x00;
+
+/// Offset of timer 0's **clear** register.
+pub const TIMER0_CLEAR_OFFSET: u16 = 0x08;
+
+/// Offset of `GRF_MEM_CON` inside the GRF.
+///
+/// The tree's later revision of `reset.c` clears it right before the reset:
+/// `writel(0, RK29_GRF_PHYS + 0xac); /* reset GRF_MEM_CON, else bootloader
+/// usb function may not work properly */`. The factory kernel's own copy of
+/// the routine does **not** have this write — and the factory reaches the
+/// loader's USB mode without it — so this module does not write it either;
+/// it is recorded here for the next reader.
+pub const GRF_MEM_CON_OFFSET: u16 = 0xAC;
+
+// ---------------------------------------------------------------------------
+// Installing the factory's stub
+// ---------------------------------------------------------------------------
+
+/// 4 KiB of zeros — the buffer the factory's `memset`s are done with.
+///
+/// A static, so that the kernel's stack is never asked for 12 KiB.
+static ZEROS: [u8; 4096] = [0; 4096];
+
+/// Zeroes `len` bytes at `address`, in 4 KiB runs.
+fn zero_region(bus: &mut impl Bus, address: u32, len: usize) {
+    let mut written = 0;
+    while written < len {
+        let run = core::cmp::min(4096, len - written);
+        bus.write_bytes(address + written as u32, &ZEROS[..run]);
+        written += run;
+    }
+}
+
+/// Installs the factory's **reset stub** in the always-on CPU SRAM.
+///
+/// This is the factory's `rk29_sram_init` (factory file `0x005950`–`0x005A14`)
+///
+/// 1. `memset(0xFEF00000, 0, 0x3000)` — 12 KiB of zeros at the SRAM base;
+/// 2. `memcpy(0xFEF00000, 0xC091D000, 0x2600)` — the **code block**;
+/// 3. `memset(0xFEF03000, 0, 0x1000)` — 4 KiB of zeros at the data window;
+/// 4. `memcpy(0xFEF03000, 0xC091F600, 0x228)` — the **data block**.
+///
+/// The factory's virtual addresses are translated through its own iomap
+/// table (factory file `0x01EA94`, virtual `0xFEF00000` at **PFN 0**), so
+/// the destinations are physical `0x0000_0000` and `0x0000_3000`.
+///
+/// **Why this matters.** The factory fills the SRAM with this stub at
+/// **every** boot, and the factory's own reset ends with `mov pc, #0` —
+/// address zero. Our kernel used to write nothing there, so the CPU fetched
+/// uninitialised memory after the reset — and, with the MMU off, the
+/// exception vector base is the same address, so an undefined instruction
+/// re-entered itself for ever, with no output at all
+/// (`research/boot/LOADER-HANDOVER-FAILURE.md`).
+pub fn install_sram_stub(bus: &mut impl Bus) {
+    // 1. 12 KiB of zeros at the SRAM base.
+    zero_region(bus, CPU_SRAM_LOW_BASE, 0x3000);
+    // 2. The code block.
+    bus.write_bytes(CPU_SRAM_LOW_BASE, sram_code_block());
+    // 3. 4 KiB of zeros at the data window.
+    zero_region(bus, CPU_SRAM_LOW_BASE + SRAM_DATA_OFFSET, 0x1000);
+    // 4. The data block.
+    bus.write_bytes(CPU_SRAM_LOW_BASE + SRAM_DATA_OFFSET, sram_data_block());
+}
+
+// ---------------------------------------------------------------------------
+// The measurement
+// ---------------------------------------------------------------------------
+
+/// What the hand-over measured before it went on.
+///
+/// The numbers are the ones the owner needs on the console: they say whether
+/// the CPU SRAM is reachable, whether the two aliases are the same word, and
+/// whether the factory's block really is where the CPU will fetch it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Diagnostics {
+    /// The boot reason read back through the **high** alias
+    /// (`0x1013_31CC`).
+    ///
+    /// This is the word the factory's reset routine reads (`ldr r1, [r2, r3]`
+    /// @ factory file `0x516768`), so it is the one that decides the
+    /// hand-over.
+    pub reason_high: u32,
+    /// The boot reason read back through the **low** alias (`0x0000_31CC`).
+    ///
+    /// `None` when the high alias did not come back sane — the low alias is
+    /// only read after that, so that a hang is impossible in the common
+    /// case.
+    pub reason_low: Option<u32>,
+    /// The **eight words at address zero** — physical `0x0000_0000`, where
+    /// the factory's code block goes.
+    ///
+    /// `None` when the high alias did not come back sane.
+    pub zero_words: Option<[u32; 8]>,
+    /// The **eight words at the SRAM's high alias** — physical
+    /// `0x1013_0000`, where the factory's code block **is** when the two
+    /// aliases are the same memory.
+    ///
+    /// This is the jump target: the reset routine is entered at
+    /// `0x1013_1760`, eight words into this block's neighbourhood. If these
+    /// words are not the factory's, the hand-over is refused.
+    pub sram_words: Option<[u32; 8]>,
+}
+
+/// How many words of the block the measurement looks at.
+const DIAGNOSTIC_WORDS: usize = 8;
+
+/// Reads the measurement.
+///
+/// The order is the safe one:
+///
+/// 1. the **high** alias of the reason (`0x1013_31CC`) — the always-on
+///    window, the one address on this board that is known to be readable;
+/// 2. and only if that came back **sane** (the magic), the **low** alias
+///    (`0x0000_31CC`) and the eight words at address zero and at the SRAM's
+///    high alias.
+///
+/// A read of an address that is not mapped can hang the board; the high
+/// alias is the one address whose reachability the factory itself depends
+/// on, so it is the one that is read first.
+pub fn collect_diagnostics(bus: &mut impl Bus) -> Diagnostics {
+    let reason_high = bus.read32(BOOT_REASON_HIGH_ADDRESS);
+    let sane = reason_high == BOOT_REASON_MAGIC;
+
+    let (reason_low, zero_words, sram_words) = if sane {
+        (
+            Some(bus.read32(BOOT_REASON_LOW_ADDRESS)),
+            Some(read_words(bus, CPU_SRAM_LOW_BASE)),
+            Some(read_words(bus, CPU_SRAM_HIGH_BASE)),
+        )
+    } else {
+        (None, None, None)
+    };
+
+    Diagnostics {
+        reason_high,
+        reason_low,
+        zero_words,
+        sram_words,
+    }
+}
+
+/// Reads [`DIAGNOSTIC_WORDS`] words from `address`.
+fn read_words(bus: &mut impl Bus, address: u32) -> [u32; DIAGNOSTIC_WORDS] {
+    let mut words = [0u32; DIAGNOSTIC_WORDS];
+    for (index, word) in words.iter_mut().enumerate() {
+        *word = bus.read32(address + 4 * index as u32);
+    }
+    words
+}
+
+/// Writes the measurement to a console.
+///
+/// The format is one line per fact, so that the owner can read it off a
+/// serial log without a parser.
+pub fn write_diagnostics(w: &mut impl Write, phase: &str, d: &Diagnostics) -> core::fmt::Result {
+    writeln!(
+        w,
+        "loader-reboot: sram [{phase}]: 0x101331cc = 0x{:08x} (the high alias)",
+        d.reason_high
+    )?;
+    match d.reason_low {
+        Some(value) => writeln!(
+            w,
+            "loader-reboot: sram [{phase}]: 0x000031cc = 0x{value:08x} (the low alias)"
+        )?,
+        None => writeln!(
+            w,
+            "loader-reboot: sram [{phase}]: 0x000031cc = not read (the high alias did not come back sane)"
+        )?,
+    }
+    write_words(w, phase, CPU_SRAM_LOW_BASE, d.zero_words)?;
+    write_words(w, phase, CPU_SRAM_HIGH_BASE, d.sram_words)?;
+    Ok(())
+}
+
+/// Writes the eight words of one address, when they were read.
+fn write_words(
+    w: &mut impl Write,
+    phase: &str,
+    address: u32,
+    words: Option<[u32; DIAGNOSTIC_WORDS]>,
+) -> core::fmt::Result {
+    let Some(words) = words else {
+        return writeln!(
+            w,
+            "loader-reboot: sram [{phase}]: 0x{address:08x} = not read (the high alias did not come back sane)"
+        );
+    };
+    write!(w, "loader-reboot: sram [{phase}]: 0x{address:08x} =")?;
+    for word in words {
+        write!(w, " {word:08x}")?;
+    }
+    writeln!(w)
+}
+
+/// Whether the words at the SRAM's high alias are the factory's block.
+///
+/// The reset routine is entered at `0x1013_1760`, which is *inside* the
+/// block — so if the block is not there, the CPU would fetch whatever is
+/// there and the board would die in silence. This is the check that keeps
+/// the hand-over from becoming the failure it is meant to fix.
+pub fn jump_target_is_the_factory_block(d: &Diagnostics) -> bool {
+    let Some(words) = d.sram_words else {
+        return false;
+    };
+    let expected = factory_block_head();
+    words == expected
+}
+
+/// The factory block's first eight words — what the measurement expects to
+/// find at the SRAM's high alias.
+///
+/// They are the block's first instructions: `cmp r1, #0` and the clock
+/// helper that follows it (`0xE3510000`, `0x13A0C001`, …).
+pub fn factory_block_head() -> [u32; DIAGNOSTIC_WORDS] {
+    let mut words = [0u32; DIAGNOSTIC_WORDS];
+    for (index, word) in words.iter_mut().enumerate() {
+        let offset = 4 * index;
+        *word = u32::from_le_bytes([
+            sram_code_block()[offset],
+            sram_code_block()[offset + 1],
+            sram_code_block()[offset + 2],
+            sram_code_block()[offset + 3],
+        ]);
+    }
+    words
+}
+
+// ---------------------------------------------------------------------------
+// The hand-over
+// ---------------------------------------------------------------------------
+
+/// What the preparation decided.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Handover {
+    /// Everything checked out: the board may be handed over.
+    Ready,
+    /// The measurement says the jump target does not hold the factory's
+    /// block, so the hand-over is **refused** and the board stays in this
+    /// kernel. Executing unverified bytes would hang the board with no
+    /// output at all — the failure this fix exists to remove — and a board
+    /// that is alive with a message on the console is worth more than one
+    /// that is silent. The owner's power cycle recovers it either way.
+    Refused,
+}
 
 /// Writes the boot reason — the "reboot into the loader" marker.
 ///
@@ -805,7 +1523,7 @@ fn delay_microseconds(microseconds: u32) {
 /// high one. If the two are the same word — which is what the factory's
 /// design requires — the value read back is the one just written.
 pub fn write_boot_reason(bus: &mut impl Bus) {
-    bus.write32(Block::SramLow, BOOT_REASON_OFFSET, BOOT_REASON_MAGIC);
+    bus.write32(BOOT_REASON_LOW_ADDRESS, BOOT_REASON_MAGIC);
 }
 
 /// Writes the boot mode — `6`, "boot from USB".
@@ -813,61 +1531,85 @@ pub fn write_boot_reason(bus: &mut impl Bus) {
 /// The factory kernel stores it at `GRF + 0xDC` (`0xC0442020`), the register
 /// the ROM reads when it starts.
 pub fn write_boot_mode(bus: &mut impl Bus) {
-    bus.write32(Block::Grf, BOOT_MODE_OFFSET, BOOT_MODE_USB);
+    bus.write32(BOOT_MODE_ADDRESS, BOOT_MODE_USB);
 }
 
-/// The factory's reset: the CRU's soft-reset registers, then the jump.
+/// The factory's **clock gating**, in the factory's order.
 ///
-/// The order is the factory's own (`0xC091E7C0` onwards) and the tree's
-/// `reset.c`:
+/// The factory performs 28 register-write operations — 27 single words and
+/// one 0x40-byte memset — and polls three registers, before it takes the
+/// SoC down (`rk29_arch_reset`, factory file `0x03A030`–`0x03A284`). This
+/// module does the same, from [`phase1_steps`].
 ///
-/// 1. `CRU_SOFTRST2_CON` ← `0x00019A00` — the first, partial reset;
-/// 2. `CRU_SOFTRST2_CON` ← `0xFFFFFFFF`, `CRU_SOFTRST1_CON` ← `0xFFFFFFFF`,
-///    `CRU_SOFTRST0_CON` ← `0xD9FDFDC0` — everything asserted at once;
-/// 3. `CRU_SOFTRST0_CON` ← `0`, `CRU_SOFTRST1_CON` ← `0`,
-///    `CRU_SOFTRST2_CON` ← `0x00019A00`, then `CRU_SOFTRST2_CON` ← `0` —
-///    the release;
-/// 4. timer 0 carries the boot reason across the reset;
-/// 5. the jump to the reset vector, which is the ROM's entry point.
+/// # What could break if a value were wrong
 ///
-/// `VERIFIED` — every write and every value is the factory kernel's own
-/// (`0xC091E7C0`–`0xC091E85C`), and the factory's reset is what put the
-/// board into the loader on 2026-11-08.
-pub fn reset_soc(bus: &mut impl Bus) {
-    // The reason is read **before** the reset, exactly as the factory does
-    // (`ldr r1, [r2, r3]` @ `0xC091E768`): the always-on SRAM is not one of
-    // the blocks the soft reset touches, so it could be read afterwards
-    // too — but the factory reads it first, and so do we.
-    let reason = bus.read32(Block::Sram, BOOT_REASON_OFFSET);
-
-    // 1. The first, partial reset.
-    bus.write32(Block::Cru, CRU_SOFTRST2_OFFSET, CRU_SOFTRST2_FIRST);
-    data_sync_barrier();
-    delay(DELAY_SHORT);
-
-    // 2. Everything at once.
-    bus.write32(Block::Cru, CRU_SOFTRST2_OFFSET, CRU_SOFTRST_ALL);
-    bus.write32(Block::Cru, CRU_SOFTRST1_OFFSET, CRU_SOFTRST_ALL);
-    bus.write32(Block::Cru, CRU_SOFTRST0_OFFSET, CRU_SOFTRST0_ASSERT);
-    data_sync_barrier();
-    delay(DELAY_LONG);
-
-    // 3. The release.
-    bus.write32(Block::Cru, CRU_SOFTRST0_OFFSET, 0);
-    bus.write32(Block::Cru, CRU_SOFTRST1_OFFSET, 0);
-    bus.write32(Block::Cru, CRU_SOFTRST2_OFFSET, CRU_SOFTRST2_FIRST);
-    data_sync_barrier();
-    delay(DELAY_SHORT);
-    bus.write32(Block::Cru, CRU_SOFTRST2_OFFSET, 0);
-    data_sync_barrier();
-    delay(DELAY_SHORT);
-
-    // 4. The boot reason goes across the reset in timer 0 — the factory's
-    //    way (`if (reason) { timer0.clear = 0; timer0.counter = reason; }`).
-    if reason != 0 {
-        bus.write32(Block::Timer0, TIMER0_CLEAR_OFFSET, 0);
-        bus.write32(Block::Timer0, TIMER0_COUNTER_OFFSET, reason);
+/// The gating turns clocks **off**. The two risks are:
+///
+/// * the **console** could stop talking — which is why every diagnostic is
+///   printed *before* the gating starts;
+/// * the **CPU SRAM's** clock could be one of the ones gated off, and the
+///   factory re-enables it through a runtime-table entry that lives in the
+///   factory's **BSS** and therefore cannot be called from here. The
+///   factory's own live hand-over (2026-11-08) reached the loader with the
+///   gating in place, so the gating does not take the SRAM's clock away;
+///   and the measurement printed before the gating says whether the SRAM
+///   answered at all.
+///
+/// # What is missing
+///
+/// The factory calls two **runtime-table** entries (`0x03A290`, `0x03A298`)
+/// right before it enters the SRAM-resident routine. The table lives at
+/// `0xC0920328` — in the factory's **BSS**, not in its image — so its
+/// contents cannot be read and its entries cannot be called. The factory
+/// calls the same table's entry `[0]` before it copies the stub into the
+/// SRAM (`rk29_sram_init`, factory file `0x005980`), which is very probably
+/// the "enable the CPU-SRAM clock" step; if the measurement shows that the
+/// copy did not land, that is where to look next.
+pub fn clock_gating(bus: &mut impl Bus) -> u32 {
+    let mut timed_out = 0;
+    for record in phase1_steps() {
+        match record.step {
+            Step::Write { address, value } => {
+                bus.write32(address, value);
+                data_sync_barrier();
+                delay(DELAY_SHORT);
+            }
+            Step::Clear { address, mask } => {
+                let old = bus.read32(address);
+                bus.write32(address, old & !mask);
+                data_sync_barrier();
+                delay(DELAY_SHORT);
+            }
+            Step::Modify {
+                address,
+                clear,
+                set,
+            } => {
+                let old = bus.read32(address);
+                bus.write32(address, (old & !clear) | set);
+                data_sync_barrier();
+                delay(DELAY_SHORT);
+            }
+            Step::Poll { address, mask } => {
+                let mut spins = 0;
+                while bus.read32(address) & mask != 0 {
+                    spins += 1;
+                    if spins >= POLL_LIMIT {
+                        timed_out += 1;
+                        break;
+                    }
+                }
+                // The factory's long delay follows each of the three polls.
+                delay(DELAY_LONG);
+            }
+            Step::Zero { address, len } => {
+                zero_region(bus, address, len as usize);
+                data_sync_barrier();
+                delay(DELAY_SHORT);
+            }
+        }
     }
+    timed_out
 }
 
 /// Everything the loader entry does, **except** the final jump.
@@ -875,25 +1617,83 @@ pub fn reset_soc(bus: &mut impl Bus) {
 /// The order is the factory's:
 ///
 /// 1. the boot reason — "reboot into the loader";
-/// 2. the boot mode — `6`, "boot from USB";
-/// 3. the interrupts off, so nothing of ours runs while the SoC goes down;
-/// 4. the reset — the CRU's soft-reset dance.
+/// 2. the **measurement** of what is really in the SRAM;
+/// 3. the factory's **stub** — the code block at address zero, the data
+///    block at `0x3000`;
+/// 4. the boot reason **again** — the data block's copy of the word at
+///    `0x31CC` overwrites it, exactly as it does in the factory, where the
+///    reason is written *after* `rk29_sram_init`;
+/// 5. the boot mode — `6`, "boot from USB";
+/// 6. the **measurement** again — now it shows whether the copy landed;
+/// 7. the interrupts off, so nothing of ours runs while the SoC goes down;
+/// 8. the factory's **clock gating**.
 ///
 /// Split out from [`enter_loader_mode`] so that the host can check the
 /// **sequence and the values** without the jump — the jump never returns, so
 /// a test cannot run past it.
-pub fn prepare_loader_entry(bus: &mut impl Bus) {
+pub fn prepare_loader_entry(bus: &mut impl Bus) -> Handover {
+    // 1. The reason, and the measurement of the SRAM as it is now.
     write_boot_reason(bus);
+    let before = collect_diagnostics(bus);
+    print_diagnostics_on_console(&before, "before the copy");
+
+    // 2. The factory's stub.
+    install_sram_stub(bus);
+    print_on_console(format_args!(
+        "loader-reboot: sram: the factory's stub installed: 0x{SRAM_CODE_LEN:x} bytes -> 0x{CPU_SRAM_LOW_BASE:08x}, 0x{SRAM_DATA_LEN:x} bytes -> 0x{:08x}",
+        CPU_SRAM_LOW_BASE + SRAM_DATA_OFFSET
+    ));
+
+    // 3. The reason again: the data block's word at 0x31CC was just
+    //    overwritten with the factory's initial value.
+    write_boot_reason(bus);
+
+    // 4. The boot mode.
     write_boot_mode(bus);
+
+    // 5. The measurement again — now it says whether the copy landed.
+    let after = collect_diagnostics(bus);
+    print_diagnostics_on_console(&after, "after the copy");
+
+    // 6. The jump target must be the factory's block. If it is not, the
+    //    CPU would fetch unverified bytes and the board would die in
+    //    silence — so the hand-over is refused, loudly, and the board
+    //    stays in this kernel.
+    if !jump_target_is_the_factory_block(&after) {
+        print_on_console(format_args!(
+            "loader-reboot: REFUSING the hand-over: 0x{CPU_SRAM_HIGH_BASE:08x} does not hold the factory's block"
+        ));
+        print_on_console(format_args!(
+            "loader-reboot: the copy did not land, or the two aliases are not the same memory"
+        ));
+        return Handover::Refused;
+    }
+
+    print_on_console(format_args!(
+        "loader-reboot: sram: entering the factory's reset routine at 0x{SRAM_RESET_ROUTINE_ADDRESS:08x}"
+    ));
+
+    // 7. Nothing of ours may run while the SoC goes down.
     disable_interrupts();
-    reset_soc(bus);
+
+    // 8. The factory's clock gating — after every diagnostic, so that the
+    //    console is still alive when the owner needs it.
+    let timed_out = clock_gating(bus);
+    if timed_out != 0 {
+        print_on_console(format_args!(
+            "loader-reboot: {timed_out} clock-gate poll(s) timed out"
+        ));
+    }
+
+    Handover::Ready
 }
 
 /// Puts the book into the Rockchip **LOADER** mode.
 ///
-/// [`prepare_loader_entry`] and then the jump to the reset vector, which is
-/// the ROM's entry point — the ROM then starts the loader's USB function
-/// instead of the NAND.
+/// [`prepare_loader_entry`] and then the entry into the factory's
+/// SRAM-resident reset routine, which does the cleanup, the soft reset, the
+/// timer-0 hand-over and the final `mov pc, #0` — in the always-on domain,
+/// with the MMU off, exactly as the factory does it.
 ///
 /// **This function does not return.** On the host (where the tests run) the
 /// jump has no meaning and panics; that is why the sequence itself lives in
@@ -901,12 +1701,26 @@ pub fn prepare_loader_entry(bus: &mut impl Bus) {
 ///
 /// # Safety of the call
 ///
-/// The caller must be on the TB-176FL, with the CRU, the GRF and the
-/// always-on SRAM mapped (they always are — this firmware runs without an
-/// MMU). The reset ends the kernel: nothing after this call runs.
+/// The caller must be on the TB-176FL, with the CRU, the GRF, the always-on
+/// SRAM and the blocks of [`WINDOWS`] mapped (they always are — this
+/// firmware runs without an MMU). The reset ends the kernel: nothing after
+/// this call runs.
 pub fn enter_loader_mode(bus: &mut impl Bus) -> ! {
-    prepare_loader_entry(bus);
-    jump_to_reset_vector()
+    match prepare_loader_entry(bus) {
+        Handover::Ready => jump_to_sram_reset_routine(),
+        Handover::Refused => refuse_to_hand_over(),
+    }
+}
+
+/// Keeps the board in this kernel after a refused hand-over.
+///
+/// The owner sees the refusal on the console and power-cycles the book; a
+/// power cycle always recovers the board, and nothing here has written a
+/// single byte of flash.
+fn refuse_to_hand_over() -> ! {
+    loop {
+        delay(DELAY_SHORT);
+    }
 }
 
 /// Prints the line the console should show before the reset.
@@ -942,75 +1756,119 @@ pub fn disable_interrupts() {
     }
 }
 
-/// Jumps to the reset vector — the ROM's entry point.
+/// Enters the factory's SRAM-resident reset routine.
 ///
-/// The factory's last act before the jump (`0xC091E76C`–`0xC091E888`) is
-/// this block, instruction for instruction:
+/// The routine sits at **block offset `0x1760`** of the code block — the
+/// bytes this module has just copied into the CPU SRAM — and the factory
+/// enters it at physical **`0x1013_1760`** (factory file `0x03A29C`:
+/// `ldr r3, [pc, #0x44]`, literal `0x10131760`, then `blx r3`).
 ///
-/// ```text
-/// mrc p15, 0, r3, c1, c0, 0    @ read the control register
-/// bic r3, r3, #(1 << 0)        @ disable the MMU
-/// bic r3, r3, #(1 << 13)       @ set vector to 0x00000000
-/// bic r3, r3, #(1 << 12)       @ disable the I-cache
-/// bic r3, r3, #(1 << 2)        @ disable the D-cache
-/// bic r3, r3, #(1 << 11)       @ disable branch prediction
-/// bic r3, r3, #(1 << 28)       @ disable TEX remap
-/// mcr p15, 0, r3, c1, c0, 0    @ write it back
-/// mcr p15, 0, r0, c8, c7, 0    @ invalidate the whole TLB
-/// mcr p15, 0, r0, c7, c5, 6    @ invalidate the BTC
-/// mov pc, #0                   @ and go
-/// ```
+/// The routine does, in the always-on domain:
 ///
-/// The MMU bit matters: with the MMU **on**, the vector base is `VBAR`, and
-/// a jump to address zero would land in the wrong place. Disabling the MMU
-/// puts the vector base back at `0x00000000` on ARMv7-A — the ROM's entry
-/// point — whatever this kernel did with `VBAR`.
+/// * read the boot reason back at `0x1013_31CC`;
+/// * turn the MMU, the caches and the branch prediction off, and invalidate
+///   the TLB and the branch-target cache;
+/// * the CRU's soft-reset dance — assert, release, delay;
+/// * park the reason in timer 0, so that the loader finds it;
+/// * `dsb sy` ; `isb sy` ; `mov pc, #0`.
 ///
-/// This is the one place where the kernel leaves Rust's control flow: it is
-/// not a memory access (the CPU fetches the vector itself), and it never
-/// returns.
-pub fn jump_to_reset_vector() -> ! {
+/// The last instruction jumps to the reset vector at address zero — which is
+/// where this module has just put the factory's block.
+pub fn jump_to_sram_reset_routine() -> ! {
     #[cfg(target_arch = "arm")]
     {
-        // Read the control register.
-        let mut sctlr: u32;
-        // SAFETY: `mrc` only reads CP15; it touches no memory and cannot
-        // fault.
-        unsafe {
-            core::arch::asm!("mrc p15, 0, {0}, c1, c0, 0", out(reg) sctlr);
-        }
-        // Clear the MMU (bit 0), the vector base (bit 13), the I-cache
-        // (bit 12), the D-cache (bit 2), branch prediction (bit 11) and the
-        // TEX remap (bit 28) — the factory's bits, one for one.
-        sctlr &= !((1 << 0) | (1 << 13) | (1 << 12) | (1 << 2) | (1 << 11) | (1 << 28));
-        // SAFETY: `mcr` only writes CP15; it touches no memory and cannot
-        // fault.
-        unsafe {
-            core::arch::asm!("mcr p15, 0, {0}, c1, c0, 0", in(reg) sctlr);
-        }
+        // The stub was written through the SRAM's **low** alias and is
+        // executed through its **high** one. If the data cache were on and
+        // write-back, the copy could still be dirty in the cache when the
+        // CPU fetches the jump target, and a fetch that missed the cache
+        // would read memory that does not have the block yet. This kernel
+        // runs with the caches **off** (it never writes SCTLR, so the reset
+        // value stands: `M = 0`, `C = 0`, `I = 0`), and every store
+        // therefore goes straight to memory — but the loader may have left
+        // caches on before it jumped to us, so the SCTLR is checked and the
+        // data cache is cleaned when it is.
+        flush_data_cache();
 
-        let zero: u32 = 0;
-        // SAFETY: the block invalidates the TLB and the branch target
-        // cache, orders the writes, and leaves through the program counter;
-        // it reads no memory, it cannot fault, and it never returns.
+        let target = SRAM_RESET_ROUTINE_ADDRESS;
+        // SAFETY: the routine never returns — its last instruction is
+        // `mov pc, #0` — so the link register it clobbers does not matter.
+        // The address is in the always-on SRAM, which this module has just
+        // filled with the factory's own block, and it has the ARM bit clear,
+        // so `blx` branches to ARM code.
         unsafe {
-            core::arch::asm!(
-                "mcr p15, 0, {0}, c8, c7, 0",
-                "mcr p15, 0, {0}, c7, c5, 6",
-                "dsb",
-                "isb",
-                "mov pc, #0",
-                in(reg) zero,
-                options(noreturn, nostack),
-            );
+            core::arch::asm!("blx {0}", in(reg) target, options(noreturn, nostack));
         }
     }
     #[cfg(not(target_arch = "arm"))]
     {
-        // The host has no reset vector to jump to. The tests call the
-        // sequence and look at the writes.
-        panic!("jump_to_reset_vector is only meaningful on the board");
+        // The host has no SRAM-resident routine to jump to. The tests call
+        // the sequence and look at the writes.
+        panic!("the SRAM-resident reset routine only exists on the board");
     }
+}
+
+/// Cleans the data cache when it is on.
+///
+/// The copy of the factory's block must be in **memory** before the CPU
+/// fetches it through the other alias of the same memory. With the data
+/// cache off — this kernel's normal state — every store has already
+/// reached memory and this does nothing.
+#[cfg(target_arch = "arm")]
+fn flush_data_cache() {
+    // SAFETY: `mrc` only reads CP15; it touches no memory and cannot
+    // fault.
+    let sctlr: u32;
+    unsafe {
+        core::arch::asm!("mrc p15, 0, {0}, c1, c0, 0", out(reg) sctlr);
+    }
+    if sctlr & (1 << 2) == 0 {
+        // The data cache is off: every store has already reached memory.
+        return;
+    }
+
+    // Clean and invalidate the **whole** data cache.
+    //
+    // The whole cache, not just the copied lines, because the copy is
+    // written through the SRAM's **low** alias and is executed through its
+    // **high** one: if the cache is tagged virtually, the dirty line lives
+    // under the low alias's tag and a fetch through the high alias would
+    // read memory that does not have the block yet. Cleaning by set and
+    // way covers every tag.
+    //
+    // The set/way form is used deliberately: it touches **no address**, so
+    // it cannot take an address translation and cannot fault on a mapping
+    // this kernel does not know — unlike the by-address form, which would.
+    // The factory's own instruction here was `mcr p15, 0, r0, c7, c10,
+    // 5` ("clean D-cache to PoU"); the ARMv7 equivalent of that whole-
+    // cache clean is this set/way loop (`c7, c14, 2` — clean **and**
+    // invalidate by set and way), which is at least as strong.
+    //
+    // SAFETY: `mcr`/`mrc` only read CP15, and the cache maintenance
+    // operation only maintains cache lines; none of them touches memory
+    // and none of them can fault.
+    let (sets, ways) = unsafe {
+        // Select the level-0 cache — the data (or unified) cache — and
+        // read its size and shape.
+        core::arch::asm!("mcr p15, 2, {0}, c0, c0, 0", in(reg) 0u32, options(nostack, preserves_flags));
+        let ccsidr: u32;
+        core::arch::asm!("mrc p15, 1, {0}, c0, c0, 0", out(reg) ccsidr);
+        // CCSIDR: bits 30:13 hold "log2(sets) - 1", bits 9:3 hold
+        // "ways - 1".
+        (((ccsidr >> 13) & 0x7FFF) + 1, ((ccsidr >> 3) & 0x3FF) + 1)
+    };
+
+    for way in 0..ways {
+        for set in 0..sets {
+            // The operand: the way in bits 31:30, the set in bits 11:5.
+            let operand = (way << 30) | (set << 5);
+            // SAFETY: as above — a cache maintenance operation.
+            unsafe {
+                core::arch::asm!("mcr p15, 0, {0}, c7, c14, 2", in(reg) operand, options(nostack, preserves_flags));
+            }
+        }
+    }
+
+    data_sync_barrier();
 }
 
 /// A `dsb sy` — the data synchronisation barrier the factory puts between
@@ -1031,11 +1889,68 @@ fn data_sync_barrier() {
 /// The factory's delay loop: a plain decrement loop of `iterations` steps.
 ///
 /// The factory's `LOOP(n * LOOPS_PER_USEC)` compiles to exactly this
-/// (`mov r3, #0x82` / `movw r3, #0x514`; `subs r3, r3, #1`; `bne`).
+/// (`mov r3, #0xd` / `movw r3, #0x1d4c0`; `subs r3, r3, #1`; `bne`).
 fn delay(iterations: u32) {
     for _ in 0..iterations {
         core::hint::spin_loop();
     }
+}
+
+// ---------------------------------------------------------------------------
+// The console
+// ---------------------------------------------------------------------------
+
+/// Prints one line on the board's console.
+///
+/// The kernel's own console handle lives in `main.rs` and this module does
+/// not change `main.rs`, so the module opens its **own** handle to the same
+/// UART. Nothing is re-initialised: the loader configured the port before
+/// it jumped to us, and that configuration is hardware state.
+///
+/// On the host there is no console at all, and the function does nothing —
+/// the host tests call the sequence themselves and look at what it wrote.
+fn print_on_console(args: fmt::Arguments<'_>) {
+    #[cfg(target_arch = "arm")]
+    {
+        let mut uart = console_uart();
+        let mut w = crate::uart::UartWriter::new(&mut uart);
+        let _ = w.write_fmt(args);
+        let _ = w.write_str("\n");
+    }
+    #[cfg(not(target_arch = "arm"))]
+    {
+        let _ = args;
+    }
+}
+
+/// Prints the measurement on the board's console.
+fn print_diagnostics_on_console(d: &Diagnostics, phase: &str) {
+    #[cfg(target_arch = "arm")]
+    {
+        let mut uart = console_uart();
+        let mut w = crate::uart::UartWriter::new(&mut uart);
+        let _ = write_diagnostics(&mut w, phase, d);
+    }
+    #[cfg(not(target_arch = "arm"))]
+    {
+        let _ = (d, phase);
+    }
+}
+
+/// The board's console — UART1, the one on the `TX`/`RX` test pads.
+///
+/// The factory kernel brings its console up as `ttyS1`
+/// (`console=ttyS1,115200n8n`), and the loader's own banner arrives on the
+/// same port (`E-027`, `E-049`, `E-101`).
+#[cfg(all(target_arch = "arm", feature = "rk2918"))]
+fn console_uart() -> crate::uart::Rk2918Uart {
+    crate::uart::Rk2918Uart::console()
+}
+
+/// The model's console — the PL011 of the QEMU board.
+#[cfg(all(target_arch = "arm", not(feature = "rk2918")))]
+fn console_uart() -> crate::uart::Pl011Uart {
+    crate::uart::Pl011Uart::new()
 }
 
 // ---------------------------------------------------------------------------

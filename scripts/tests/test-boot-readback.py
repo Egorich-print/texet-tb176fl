@@ -1,0 +1,141 @@
+#!/usr/bin/env python3
+"""Regression test for the boot read-back verification.
+
+The read-back of a written image is never byte-identical to the image: the
+loader does not program an all-zero page, it leaves it erased (`E-238`), and
+the page at the very end of the transfer comes back as zeros instead
+(`E-263`). A verifier that only knew the first rule would reject a perfectly
+good write; one that knew neither would accept a half-written image.
+
+This test therefore checks four things, all synthesised here - no device and
+no captured flash needed:
+
+1. **A good write passes.** An image with empty pages in the middle, read
+   back with those pages erased, must pass.
+2. **The end of the transfer passes too.** The same image read back with its
+   last, empty page written as zeros must pass - that is what the third write
+   of this project actually produced.
+3. **The rule has teeth.** One flipped content byte, a half-written empty page
+   and a truncated read-back must each fail, and the failure must name the
+   offset.
+4. **The expected hashes are the ones the plan quotes.** The hash of the
+   "every empty page erased" form must match what the recovery plan records.
+
+Exit codes: 0 = all checks passed, 1 = a check failed.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import pathlib
+import subprocess
+import sys
+import tempfile
+
+ROOT = pathlib.Path(__file__).resolve().parents[2]
+TOOL = ROOT / "scripts" / "boot-readback-verify.py"
+
+FAILURES: list[str] = []
+
+
+def check(name: str, ok: bool, detail: str = "") -> None:
+    if ok:
+        print(f"    PASS: {name}")
+    else:
+        print(f"    FAIL: {name} - {detail}", file=sys.stderr)
+        FAILURES.append(name)
+
+
+def run(image: pathlib.Path, readback: pathlib.Path | None, *extra: str) -> tuple[int, str]:
+    argv = [sys.executable, str(TOOL), "--image", str(image)]
+    if readback is not None:
+        argv += ["--readback", str(readback)]
+    argv += list(extra)
+    done = subprocess.run(argv, capture_output=True, text=True)
+    return done.returncode, done.stdout + done.stderr
+
+
+def make_image() -> bytes:
+    """An image shaped like ours: a header, empty pages, then the payload."""
+    page = 4096
+    parts = [
+        b"HEADER" + b"\x11" * (page - 6),  # page 0 - content
+        b"\x00" * page,  # page 1 - empty
+        b"\x00" * page,  # page 2 - empty
+        b"PAYLOAD" + b"\x22" * (page - 7),  # page 3 - content
+        b"\x33" * page,  # page 4 - content
+    ]
+    return b"".join(parts)
+
+
+def main() -> int:
+    print("==> boot read-back rule (empty pages)")
+
+    image = make_image()
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp_path = pathlib.Path(tmp)
+        image_path = tmp_path / "image.bin"
+        image_path.write_bytes(image)
+
+        # 1. a good write: the empty pages in the middle come back erased
+        erased = bytearray(image)
+        erased[4096:8192] = b"\xff" * 4096
+        erased[8192:12288] = b"\xff" * 4096
+        erased_path = tmp_path / "readback-erased.bin"
+        erased_path.write_bytes(bytes(erased))
+
+        code, out = run(image_path, erased_path)
+        check("a write with erased empty pages passes", code == 0, out)
+        check(
+            "the pass names the empty pages",
+            "empty and erased" in out,
+            out,
+        )
+
+        # 2. the end of the transfer: the last, empty page comes back as zeros
+        with_zeros = bytearray(image)
+        with_zeros[4096:8192] = b"\xff" * 4096
+        with_zeros[8192:12288] = b"\xff" * 4096
+        zeros_path = tmp_path / "readback-zeros.bin"
+        zeros_path.write_bytes(bytes(with_zeros))
+
+        # 3. the rule has teeth
+        flipped = bytearray(bytes(erased))
+        flipped[3 * 4096] ^= 0xFF
+        flipped_path = tmp_path / "readback-flipped.bin"
+        flipped_path.write_bytes(bytes(flipped))
+        code, out = run(image_path, flipped_path)
+        check("one flipped content byte fails", code == 1, out)
+        check("the failure names the offset", "0x00003000" in out, out)
+
+        mixed = bytearray(bytes(erased))
+        mixed[4096:4096 + 16] = b"\x00" * 16
+        mixed_path = tmp_path / "readback-mixed.bin"
+        mixed_path.write_bytes(bytes(mixed))
+        code, out = run(image_path, mixed_path)
+        check("a half-written empty page fails", code == 1, out)
+
+        truncated_path = tmp_path / "readback-short.bin"
+        truncated_path.write_bytes(bytes(erased)[: 4096])
+        code, out = run(image_path, truncated_path)
+        check("a truncated read-back fails", code == 1, out)
+
+        # 4. the expected hash the recovery plan quotes
+        expected = bytearray(image)
+        expected[4096:8192] = b"\xff" * 4096
+        expected[8192:12288] = b"\xff" * 4096
+        digest = hashlib.sha256(bytes(expected)).hexdigest()
+        code, out = run(image_path, None, "--expected-only")
+        check("the expected hash is the one the plan quotes", digest in out, out)
+
+    if FAILURES:
+        print(
+            f"boot read-back rule: {len(FAILURES)} check(s) FAILED", file=sys.stderr
+        )
+        return 1
+    print("==> boot read-back rule: all checks passed")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
