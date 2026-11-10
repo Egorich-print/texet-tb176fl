@@ -285,6 +285,64 @@ export interface EinkFacts {
 	modes: ModeFacts[];
 }
 
+/**
+ * One register of the EBC block.
+ *
+ * `offset` is the register's place inside the block; `address` is where it
+ * lives — the block's base plus that offset, computed by the backend, never
+ * typed twice.
+ */
+export interface RegisterRow {
+	name: string;
+	offset: number;
+	address: number;
+	/** What the register is. */
+	what: string;
+	/** How well the claim is known: `VERIFIED`, `INFERRED` or `UNKNOWN`. */
+	confidence: string;
+	/** When the **factory** driver writes it. */
+	factory: string;
+	/** Where the claim comes from. */
+	source: string;
+	/** How many times **our** driver writes it in one full refresh. */
+	ours: number;
+	/** The write numbers (1-based) at which our driver writes it. */
+	ours_at: number[];
+	/** The values our driver writes into it, in that order. */
+	values: string[];
+}
+
+/** One write of the driver's own sequence. */
+export interface RegisterWrite {
+	/** The write's number, counting from 1. */
+	index: number;
+	offset: number;
+	address: number;
+	name: string;
+	value: string;
+}
+
+/**
+ * The EBC register map: the block, every register in it, and the writes our
+ * own driver makes.
+ */
+export interface RegisterMap {
+	base: number;
+	size: number;
+	irq: number;
+	dsp_ram_base: number;
+	dsp_ram_size: number;
+	waveform_window_base: number;
+	waveform_window_size: number;
+	framebuffer_window_base: number;
+	framebuffer_window_size: number;
+	registers: RegisterRow[];
+	/** The driver's own writes, in order. */
+	sequence: RegisterWrite[];
+	/** Where the sequence came from — and whether it is there at all. */
+	sequence_source: string;
+}
+
 /** True when the page is running inside a Tauri webview. */
 export function isTauri(): boolean {
 	return typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
@@ -510,6 +568,18 @@ import MOCK_LAYOUT from './ui-layout.mock.json';
  */
 import MOCK_EINK_FACTS from './eink-facts.mock.json';
 
+/**
+ * The EBC register map, as JSON.
+ *
+ * It is GENERATED from `crates/platform-rk29` — the crate the firmware uses
+ * — and from the driver's own pinned recording, so the browser's fallback
+ * carries the board's own registers and cannot drift away from them:
+ *
+ *   cargo run -p desktop-companion --bin dump-register-map \
+ *       > apps/desktop-companion/src/lib/register-map.mock.json
+ */
+import MOCK_REGISTER_MAP from './register-map.mock.json';
+
 export const api = {
 	listFixtures: () => invoke<FixtureSummary[]>('list_fixtures', {}, () => MOCK_FIXTURES),
 
@@ -712,6 +782,17 @@ export const api = {
 	 */
 	boardEinkFacts: () =>
 		invoke<EinkFacts>('board_eink_facts', {}, () => MOCK_EINK_FACTS),
+
+	/**
+	 * The EBC register map: the block, every register in it, when the
+	 * factory writes it, and what **our** driver writes.
+	 *
+	 * The map is the firmware's own (`crates/platform-rk29/src/regs.rs`), and
+	 * the sequence is the driver's own recording — so neither can drift from
+	 * what the board is actually told.
+	 */
+	boardRegisterMap: () =>
+		invoke<RegisterMap>('board_register_map', {}, () => MOCK_REGISTER_MAP),
 
 	/**
 	 * The on-device interface's layout: the twelve screens and their panels.

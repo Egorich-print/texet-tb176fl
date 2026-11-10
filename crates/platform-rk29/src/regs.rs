@@ -261,9 +261,335 @@ pub const SCAN_CTRL_FLAGS: u32 = 0x6403;
 /// per-frame table), `research/EVIDENCE-INDEX.md` (`E-174`).
 pub const REG_EBC_DSP_RAM_BASE: u32 = EBC_BASE + 0x1000;
 
+/// The size of the DSP RAM aperture — 4 KiB (`base + 0x1000 … base + 0x2000`).
+///
+/// The phase table the EBC scans out of it is copied there in 4 KiB pages
+/// (the factory's `ebc_frame_start`, file `0x19AAD4` and `0x19ABAC`), so the
+/// aperture's size **is** the page size. Evidence:
+/// `crates/platform-rk29/src/dspram.rs`, `research/eink/EBC-FACTORY-DRIVER.md`
+/// §3.
+pub const REG_EBC_DSP_RAM_SIZE: u32 = 0x1000;
+
+// --- The map, as data --------------------------------------------------------
+
+/// When the **factory** driver writes a register.
+///
+/// The factory's EBC driver has six operations
+/// (`research/eink/EBC-REFRESH-SEQUENCE.md` §1), and each of them writes a
+/// different group of registers — and each runs at a different moment:
+///
+/// | operation | registers | when |
+/// |---|---|---|
+/// | `ebc_panel_scan_set` | `0x0C`…`0x1C` | bring-up (`rk29_ebc_probe`) |
+/// | `ebc_win_dsp_set` | `0x20`, `0x2C`…`0x38` | bring-up |
+/// | `ebc_power_set` | `0x04` | **power-on**, before the panel's rail comes up |
+/// | `ebc_dsp_ctl_set` | `0x08`, `0x50` | per frame |
+/// | `ebc_image_addr_set` | `0x24`, `0x28`, `0x50` | per frame |
+/// | `ebc_border_set` | `0x40`…`0x4C` | **never** — its slot is never called |
+///
+/// The frame path adds the two words the ending writes (`0x3C`, `0x00`) and
+/// the DSP RAM copy. Evidence: `research/eink/EBC-FACTORY-DRIVER.md` §3 and
+/// `research/eink/wave3/EBC-BRINGUP.md`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FactoryRole {
+    /// `rk29_ebc_probe` → `ebc_panel_scan_set` → `ebc_win_dsp_set(dev, 0)`
+    /// (factory files `0x19C06C` → `0x19C080`).
+    BringUp,
+    /// `ebc_power_set(dev, 1)` — the power-on path (factory file `0x19D240`).
+    PowerUp,
+    /// While the frame is updated.
+    Frame,
+    /// At bring-up **and** per frame — the line count is the last store of
+    /// every "set" function and of the interrupt handler.
+    BringUpAndFrame,
+    /// The factory's function exists, but its operation-table slot is never
+    /// called: there is no `ldr pc, [rX, #8]` anywhere in the EBC driver.
+    NeverCalled,
+}
+
+impl FactoryRole {
+    /// The role in words — what the console shows.
+    pub const fn label(self) -> &'static str {
+        match self {
+            FactoryRole::BringUp => "bring-up",
+            FactoryRole::PowerUp => "power-up",
+            FactoryRole::Frame => "per frame",
+            FactoryRole::BringUpAndFrame => "bring-up + per frame",
+            FactoryRole::NeverCalled => "never — the function exists, but is never called",
+        }
+    }
+}
+
+/// How well a row's claim is known.
+///
+/// The mission's labels. A register's **offset and the factory's bytes** are
+/// `VERIFIED` wherever they are read off the factory's own instructions; the
+/// *meaning of the fields* is `INFERRED` until the controller's own
+/// documentation says otherwise.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Confidence {
+    /// The offset, the value and the moment are read off the factory's own
+    /// instructions.
+    Verified,
+    /// The offset and the bytes are verified, but what the fields *mean* is
+    /// inferred.
+    Inferred,
+    /// Not known.
+    Unknown,
+}
+
+impl Confidence {
+    /// The label — what the console shows.
+    pub const fn label(self) -> &'static str {
+        match self {
+            Confidence::Verified => "VERIFIED",
+            Confidence::Inferred => "INFERRED",
+            Confidence::Unknown => "UNKNOWN",
+        }
+    }
+}
+
+/// One register of the EBC block.
+#[derive(Debug, Clone, Copy)]
+pub struct RegisterInfo {
+    /// The register's name in this project.
+    pub name: &'static str,
+    /// The offset inside the block — **the constant itself**, so the address
+    /// the console shows can never drift from the map.
+    pub offset: u16,
+    /// What the register is, in one line.
+    pub what: &'static str,
+    /// How well this row's claim is known.
+    pub confidence: Confidence,
+    /// When the **factory** driver writes it.
+    pub factory: FactoryRole,
+    /// Where the claim comes from.
+    pub source: &'static str,
+}
+
+impl RegisterInfo {
+    /// The register's absolute address inside the EBC block.
+    pub const fn address(self) -> u32 {
+        EBC_BASE + self.offset as u32
+    }
+}
+
+/// The EBC register map, as data.
+///
+/// Every register this project knows, in offset order. The **offset** of each
+/// row is the constant itself (`TOP_CTRL`, `SCAN_CTRL`, …), so the address
+/// cannot drift away from the map — the console shows the address this table
+/// computes, not a second list of addresses.
+///
+/// Offsets the factory driver never touches are deliberately absent (ADR
+/// 0009) — with **one** exception that is named and marked rather than
+/// hidden: the border registers exist in the factory's own code, but the
+/// operation that clears them is never called, and a map that hid them would
+/// hide that difference too.
+///
+/// Evidence per row: `research/eink/EBC-FACTORY-DRIVER.md` §3 (the factory's
+/// own writes, with their file offsets), `research/eink/EBC-REFRESH-SEQUENCE.md`
+/// §3 (what each operation writes) and `research/eink/wave3/EBC-BRINGUP.md`
+/// (when each operation runs).
+pub const REGISTERS: &[RegisterInfo] = &[
+    RegisterInfo {
+        name: "TOP_CTRL",
+        offset: TOP_CTRL,
+        what: "the controller's top control word — the \"go\" pulse a frame ends \
+               with (bit 0 set; the factory writes it once with bit 0 clear \
+               first, then again with it set)",
+        confidence: Confidence::Inferred,
+        factory: FactoryRole::Frame,
+        source: "factory @0x19AA2C…0x19AC60 (E-269)",
+    },
+    RegisterInfo {
+        name: "SCAN_CTRL",
+        offset: SCAN_CTRL,
+        what: "the scan/timing control: the panel height in the high half, the \
+               fixed flags 0x6400 | 3 in the low half",
+        confidence: Confidence::Verified,
+        factory: FactoryRole::PowerUp,
+        source: "factory @0x19D240 (`ebc_power_set`)",
+    },
+    RegisterInfo {
+        name: "DSP_CTRL",
+        offset: DSP_CTRL,
+        what: "the DSP control word — one of three values per mode group; bit 27 \
+               is set on the whole-page ending and cleared on the count ending",
+        confidence: Confidence::Verified,
+        factory: FactoryRole::Frame,
+        source: "factory @0x199E24, @0x19A194…0x19A19C",
+    },
+    RegisterInfo {
+        name: "SCAN_PARAM_1",
+        offset: SCAN_PARAM_1,
+        what: "scan parameter 1 of 5 — packed timing fields",
+        confidence: Confidence::Inferred,
+        factory: FactoryRole::BringUp,
+        source: "factory @0x199C70",
+    },
+    RegisterInfo {
+        name: "SCAN_PARAM_2",
+        offset: SCAN_PARAM_2,
+        what: "scan parameter 2 of 5 — packed timing fields",
+        confidence: Confidence::Inferred,
+        factory: FactoryRole::BringUp,
+        source: "factory @0x199C94",
+    },
+    RegisterInfo {
+        name: "SCAN_PARAM_3",
+        offset: SCAN_PARAM_3,
+        what: "scan parameter 3 of 5 — packed timing fields",
+        confidence: Confidence::Inferred,
+        factory: FactoryRole::BringUp,
+        source: "factory @0x199CC0",
+    },
+    RegisterInfo {
+        name: "SCAN_PARAM_4",
+        offset: SCAN_PARAM_4,
+        what: "scan parameter 4 of 5 — packed timing fields",
+        confidence: Confidence::Inferred,
+        factory: FactoryRole::BringUp,
+        source: "factory @0x199CE8",
+    },
+    RegisterInfo {
+        name: "SCAN_PARAM_5",
+        offset: SCAN_PARAM_5,
+        what: "scan parameter 5 of 5 — the panel geometry, width | height << 16",
+        confidence: Confidence::Verified,
+        factory: FactoryRole::BringUp,
+        source: "factory @0x199D04",
+    },
+    RegisterInfo {
+        name: "WIN_DSP",
+        offset: WIN_DSP,
+        what: "the window/DSP control word — the driver's value OR the fixed \
+               flags 0x10400 | 0x3C0",
+        confidence: Confidence::Inferred,
+        factory: FactoryRole::BringUp,
+        source: "factory @0x199D3C",
+    },
+    RegisterInfo {
+        name: "IMAGE_ADDR",
+        offset: IMAGE_ADDR,
+        what: "the address the EBC's DSP reads the drive codes from — the first \
+               of the two address words",
+        confidence: Confidence::Verified,
+        factory: FactoryRole::Frame,
+        source: "factory @0x19AE4C (E-239)",
+    },
+    RegisterInfo {
+        name: "IMAGE_ADDR_2",
+        offset: IMAGE_ADDR_2,
+        what: "the second address word — the factory writes zero into it",
+        confidence: Confidence::Verified,
+        factory: FactoryRole::Frame,
+        source: "factory @0x19AE4C",
+    },
+    RegisterInfo {
+        name: "WIN_DSP_2",
+        offset: WIN_DSP_2,
+        what: "window/DSP geometry, first packed pair — the scan lines and the \
+               pixels per line",
+        confidence: Confidence::Inferred,
+        factory: FactoryRole::BringUp,
+        source: "factory @0x199D58",
+    },
+    RegisterInfo {
+        name: "WIN_DSP_3",
+        offset: WIN_DSP_3,
+        what: "window/DSP geometry, second packed pair — the panel geometry again",
+        confidence: Confidence::Inferred,
+        factory: FactoryRole::BringUp,
+        source: "factory @0x199D74",
+    },
+    RegisterInfo {
+        name: "WIN_DSP_4",
+        offset: WIN_DSP_4,
+        what: "window/DSP geometry, third packed pair — the factory fills it from \
+               the same pair as 0x30",
+        confidence: Confidence::Inferred,
+        factory: FactoryRole::BringUp,
+        source: "factory @0x199D90",
+    },
+    RegisterInfo {
+        name: "WIN_DSP_5",
+        offset: WIN_DSP_5,
+        what: "window/DSP geometry, last word — the timing pair",
+        confidence: Confidence::Inferred,
+        factory: FactoryRole::BringUp,
+        source: "factory @0x199DB8",
+    },
+    RegisterInfo {
+        name: "IRQ_STATUS",
+        offset: IRQ_STATUS,
+        what: "the interrupt status and acknowledge — and, on the frame path, a \
+               register the factory writes whole words into (0x28, 0x8028 or \
+               (count << 9) | 0x28). Bit 1 is the frame-done flag",
+        confidence: Confidence::Verified,
+        factory: FactoryRole::Frame,
+        source: "factory @0x19A8C0, @0x19AAF4, @0x19ABD4; handler @0x19B918 (E-270)",
+    },
+    RegisterInfo {
+        name: "BORDER",
+        offset: BORDER,
+        what: "the border control, first of four registers (0x40…0x4C) that the \
+               factory's `ebc_border_set` clears — and never calls",
+        confidence: Confidence::Verified,
+        factory: FactoryRole::NeverCalled,
+        source: "factory @0x199DEC…0x199E1C; never called",
+    },
+    RegisterInfo {
+        name: "LINE_COUNT",
+        offset: LINE_COUNT,
+        what: "the window line count — 0xFFFF means \"all lines\"",
+        confidence: Confidence::Verified,
+        factory: FactoryRole::BringUpAndFrame,
+        source: "factory @0x199D18, @0x199DCC, and the IRQ handler",
+    },
+];
+
+/// The EBC block and the windows around it.
+#[derive(Debug, Clone, Copy)]
+pub struct EbcBlock {
+    /// The register block's base address.
+    pub base: u32,
+    /// Its size.
+    pub size: u32,
+    /// The interrupt the controller raises.
+    pub irq: u16,
+    /// The DSP RAM aperture — the waveform and command data are copied here.
+    pub dsp_ram_base: u32,
+    /// Its size.
+    pub dsp_ram_size: u32,
+    /// The window the loader fills with the waveform container.
+    pub waveform_window_base: u32,
+    /// Its size.
+    pub waveform_window_size: u32,
+    /// The window the EBC reads the frame from.
+    pub framebuffer_window_base: u32,
+    /// Its size.
+    pub framebuffer_window_size: u32,
+}
+
+/// The EBC block, as the console shows it.
+pub const BLOCK: EbcBlock = EbcBlock {
+    base: EBC_BASE,
+    size: EBC_SIZE,
+    irq: EBC_IRQ,
+    dsp_ram_base: REG_EBC_DSP_RAM_BASE,
+    dsp_ram_size: REG_EBC_DSP_RAM_SIZE,
+    waveform_window_base: WAVEFORM_WINDOW_BASE,
+    waveform_window_size: WAVEFORM_WINDOW_SIZE,
+    framebuffer_window_base: FRAMEBUFFER_WINDOW_BASE,
+    framebuffer_window_size: FRAMEBUFFER_WINDOW_SIZE,
+};
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::vec;
+    use std::vec::Vec;
 
     #[test]
     fn the_scan_parameters_are_the_five_the_factory_writes() {
@@ -297,5 +623,95 @@ mod tests {
             IRQ_FRAME_DONE | IRQ_BIT_10 | IRQ_BIT_40 | IRQ_BIT_80 | IRQ_BIT_100,
             0x1D2
         );
+    }
+
+    #[test]
+    fn the_map_names_every_register_once_and_in_order() {
+        // No offset twice: a second row for the same register would mean two
+        // claims about one address.
+        let mut seen: Vec<u16> = REGISTERS.iter().map(|r| r.offset).collect();
+        let count = seen.len();
+        seen.sort_unstable();
+        seen.dedup();
+        assert_eq!(seen.len(), count, "the map names an offset twice");
+
+        // And the rows are in offset order, so the console's table reads the
+        // way the block does.
+        let offsets: Vec<u16> = REGISTERS.iter().map(|r| r.offset).collect();
+        let mut sorted = offsets.clone();
+        sorted.sort_unstable();
+        assert_eq!(offsets, sorted, "the map is not in offset order");
+
+        // Every offset is inside the block the board data names.
+        for row in REGISTERS {
+            assert!(
+                (row.offset as u32) < BLOCK.size,
+                "{} is outside the block",
+                row.name
+            );
+        }
+    }
+
+    #[test]
+    fn the_address_is_the_block_base_plus_the_offset() {
+        // The address the console shows is computed from the map's own
+        // constants — it cannot be a second list that drifts.
+        for row in REGISTERS {
+            assert_eq!(row.address(), EBC_BASE + row.offset as u32);
+        }
+        assert_eq!(BLOCK.base, EBC_BASE);
+        assert_eq!(BLOCK.dsp_ram_base, EBC_BASE + 0x1000);
+    }
+
+    #[test]
+    fn the_border_is_the_only_register_the_factory_never_writes() {
+        // The factory's `ebc_border_set` exists, but its operation-table slot
+        // is never called (research/eink/EBC-FACTORY-DRIVER.md §4.2, C-8).
+        // The map says so rather than hiding the register.
+        let never: Vec<&str> = REGISTERS
+            .iter()
+            .filter(|r| r.factory == FactoryRole::NeverCalled)
+            .map(|r| r.name)
+            .collect();
+        assert_eq!(never, vec!["BORDER"]);
+        assert_eq!(
+            REGISTERS
+                .iter()
+                .find(|r| r.name == "BORDER")
+                .unwrap()
+                .offset,
+            BORDER
+        );
+    }
+
+    #[test]
+    fn the_map_covers_every_offset_the_driver_uses() {
+        // The driver writes these offsets; the map must name every one of
+        // them. (The reverse — a map row the driver never writes — is
+        // checked in `firmware/drivers`, where the driver itself runs.)
+        for offset in [
+            TOP_CTRL,
+            SCAN_CTRL,
+            DSP_CTRL,
+            SCAN_PARAM_1,
+            SCAN_PARAM_2,
+            SCAN_PARAM_3,
+            SCAN_PARAM_4,
+            SCAN_PARAM_5,
+            WIN_DSP,
+            WIN_DSP_2,
+            WIN_DSP_3,
+            WIN_DSP_4,
+            WIN_DSP_5,
+            IMAGE_ADDR,
+            IMAGE_ADDR_2,
+            IRQ_STATUS,
+            LINE_COUNT,
+        ] {
+            assert!(
+                REGISTERS.iter().any(|r| r.offset == offset),
+                "the map does not name 0x{offset:02X}"
+            );
+        }
     }
 }

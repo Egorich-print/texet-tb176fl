@@ -631,6 +631,52 @@ mod tests {
         );
     }
 
+    /// The **map** and the **driver** must not drift apart.
+    ///
+    /// The map in `texet_platform_rk29::regs` is what the engineering console
+    /// shows: every register this project knows, when the factory writes it
+    /// and where the claim comes from. The driver is what actually writes the
+    /// controller. If the driver writes a register the map does not name, the
+    /// map is out of date — and if the map names a register that nobody
+    /// writes, that register must be one the factory never writes either
+    /// (the border registers: their clearing operation exists, but its slot
+    /// is never called).
+    ///
+    /// This is the check that keeps the console's map honest: it runs the
+    /// **real** driver, through the real recording HAL, and compares what it
+    /// wrote with what the map claims.
+    #[test]
+    fn the_map_and_the_driver_agree() {
+        let mut panel = Rk29Panel::new(FakeHal::default(), OneMode(3), window(), 0x6BF0_0000);
+        panel
+            .drive(&plan(RefreshMode::Full))
+            .expect("the refresh runs");
+        let hal = panel.hal;
+        let written: Vec<u16> = hal.writes.iter().map(|(offset, _)| *offset).collect();
+
+        // Every write lands on a register the map names.
+        for offset in &written {
+            assert!(
+                regs::REGISTERS.iter().any(|r| r.offset == *offset),
+                "the driver writes 0x{offset:02X}, and the map does not name it"
+            );
+        }
+
+        // And every map row the driver does not write is one the factory
+        // does not write either.
+        for row in regs::REGISTERS {
+            if written.contains(&row.offset) {
+                continue;
+            }
+            assert_eq!(
+                row.factory,
+                regs::FactoryRole::NeverCalled,
+                "the map names {}, but neither the factory nor our driver writes it",
+                row.name
+            );
+        }
+    }
+
     #[test]
     fn a_mode_without_a_waveform_is_refused() {
         let mut panel = Rk29Panel::new(FakeHal::default(), OneMode(2), window(), 0x6BF0_0000);

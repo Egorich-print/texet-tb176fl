@@ -275,6 +275,18 @@ waveform tables (`E-280`…`E-282`), the absolute values do not.
    than the board. Measured from the **staged bytes** with this board's own
    container: the old zero array moves **0 of 4** black pixels, the opposite
    extreme moves **4 of 4**.
+5. **The EBC's register map is one table, and the console shows it**
+   (`E-289`). `crates/platform-rk29/src/regs.rs` carries `REGISTERS` — 18
+   rows whose `offset` **is** the constant, so the addresses the console
+   shows are the firmware's own. Each row says what the register is, when the
+   **factory** writes it (bring-up, power-up, per frame — or never, for the
+   border), and where the claim comes from. The **"ours" column is the
+   driver's own recording** (`tests/golden/panel-sequence.txt`, written by the
+   driver through the recording HAL and checked by the gate), not a
+   hand-written list; a test in `firmware/drivers` ties the map to the real
+   driver. The console **does not link `firmware/drivers`** — that crate is
+   GPLv3 and the companion is `Apache-2.0 OR MIT`, so it reads the pinned
+   recording instead.
 
 ---
 

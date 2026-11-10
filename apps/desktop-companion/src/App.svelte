@@ -7,12 +7,14 @@
 	import BootDiag from './lib/BootDiag.svelte';
 	import Interface from './lib/Interface.svelte';
 	import EinkFacts from './lib/EinkFacts.svelte';
+	import Registers from './lib/Registers.svelte';
 	import HardwareTests from './lib/HardwareTests.svelte';
 	import ConsoleLog from './lib/ConsoleLog.svelte';
 
 	type View =
 		| 'preview'
 		| 'panel'
+		| 'registers'
 		| 'reader'
 		| 'interface'
 		| 'system'
@@ -31,6 +33,11 @@
 			id: 'panel',
 			label: 'E-INK PANEL',
 			hint: "this board's panel, waveform container and measured phase table",
+		},
+		{
+			id: 'registers',
+			label: 'REGISTERS',
+			hint: "the EBC's register map — what the factory writes, and what we write",
 		},
 		{ id: 'reader', label: 'READER', hint: 'document -> IR -> pagination' },
 		{
@@ -106,6 +113,8 @@
 			<Preview path={fixture} format={formatOf(fixture)} />
 		{:else if view === 'panel'}
 			<EinkFacts />
+		{:else if view === 'registers'}
+			<Registers />
 		{:else if view === 'reader'}
 			<Reader path={fixture} format={formatOf(fixture)} />
 		{:else if view === 'interface'}

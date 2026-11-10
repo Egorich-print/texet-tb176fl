@@ -3390,3 +3390,96 @@ hinting; the rouble sign is the last coverage hole found, and nothing
 promises it is the only one. Nothing here has run on the physical device:
 the Cyrillic and the bold are the renderer's output, and the panel that
 will show them is `BLOCKED_HARDWARE` until the book is back.
+
+## 42. The EBC's register map, in the console (2026-11-10, 22:45–23:40)
+
+The host-side work of §16.1 had one piece left: the **register map**. The
+addresses were known and scattered — `regs.rs` named them one by one, the
+driver wrote them, the research documents explained them in prose — but
+nothing showed *the whole map at once*, and nothing said **who writes which
+register**: the factory, or us.
+
+### 42.1 The map is data, and the offset *is* the constant
+
+`crates/platform-rk29/src/regs.rs` now carries `REGISTERS` — **18 rows**, in
+offset order. A row's `offset` field is **the constant itself**
+(`TOP_CTRL`, `SCAN_CTRL`, `SCAN_PARAM_1`, …), so the absolute address the
+console shows is `EBC_BASE + offset` computed from the map's own base: there
+is no second list of addresses that could drift from the firmware's. Each row
+also carries
+
+* **what** the register is,
+* a **confidence** label — `VERIFIED` where the offset, the value and the
+  moment are read off the factory's own instructions; `INFERRED` where only
+  the *meaning of the fields* is inferred (`0x0C`…`0x1C`, `0x20`, `0x2C`…
+  `0x38` — the bytes are known, the fields are not),
+* **when the factory writes it**, and
+* **where the claim comes from** — the factory's own file offsets.
+
+### 42.2 When the factory writes a register — resolved, not guessed
+
+This was the part that had to be *read off the factory*, not inferred from
+the driver's shape:
+
+| when | registers | why |
+|---|---|---|
+| **bring-up** | `0x0C`…`0x1C`, `0x20`, `0x2C`…`0x38` | `rk29_ebc_probe` → `ebc_panel_scan_set` → `ebc_win_dsp_set(dev, 0)` (`0x19C06C` → `0x19C080`) |
+| **power-up** | `0x04` | `ebc_power_set(dev, 1)` writes it *before* the panel's rail comes up (`0x19D240` → `tps65185_power_set(1)`) |
+| **per frame** | `0x00`, `0x08`, `0x24`, `0x28`, `0x3C`, `0x50` | the frame path: DSP control → image address → the ending |
+| **never** | `0x40`…`0x4C` | `ebc_border_set` exists, but its operation-table slot is never called |
+
+The border registers are **named and marked**, not hidden: a map that left
+them out would hide the very difference that matters — that the factory
+leaves them at their power-on value and so do we.
+
+### 42.3 "Who writes it in our code" is the driver's own recording
+
+The column was the trap. A hand-written list of "our" registers is a copy
+that rots the first time the driver changes. Instead:
+
+* the **map** lives in the permissive crate the firmware uses;
+* the **sequence** is the driver's own recording — `tests/golden/panel-sequence.txt`,
+  a file the golden test writes from the real driver's writes through the
+  recording HAL, and the gate fails when the file and the driver disagree;
+* and a **test in `firmware/drivers`** ties the two together
+  (`the_map_and_the_driver_agree`): it runs the real driver and requires that
+  every write lands on a register the map names, and that every map row
+  nobody writes is one the factory never writes either. The guard was
+  **proved able to fail**: marking the border as written makes it fail, with
+  the message naming the register.
+
+### 42.4 The console does not link the firmware's drivers — on purpose
+
+`firmware/drivers` is **GPLv3** (Vivanta, ADR 0013) and the companion is
+`Apache-2.0 OR MIT` — the owner's split, in `docs/LICENSE-DECISION.md`.
+Linking the driver into the console would change the console's own terms, so
+it does not: it reads the **pinned recording** instead. That is also *why*
+the map lives in `crates/platform-rk29` — the crate both sides may use.
+
+(This is worth naming: `apps/eink-bench`, a host tool, **does** link the GPL
+crate. Its binary is therefore GPLv3, whatever its manifest's `license` field
+says. The owner's decision covers "host tools" as permissive, so the field
+and the reality disagree there — a one-line fix, but the licence of a tool
+is the owner's call, not mine.)
+
+### 42.5 What the console shows
+
+The **REGISTERS** view: the block (base `0x10114000`, 16 KiB, IRQ 47), the
+DSP RAM aperture (`0x10115000`, 4 KiB), the waveform window (`0x6BE00000`,
+1 MiB) and the framebuffer window (`0x6BF00000`, 9 MiB); the 18 registers
+with their offsets, absolute addresses, meanings, factory roles and
+confidences; and the driver's **31 writes** in order, with their values.
+
+The browser's fallback is generated from the same code
+(`dump-register-map` → `register-map.mock.json`), so the two paths cannot
+show different things.
+
+### 42.6 What it does not claim
+
+The map's absences are deliberate (ADR 0009): an offset nobody has verified
+does not appear. What bit 27 of `0x08` or bit 0 of `0x00` *mean* is still
+`UNKNOWN` — the bytes are known, their meaning is not. The image address in
+the recording is a **stand-in** (`0x6044F330`): on the board it is a
+kernel-heap address in System RAM. And the whole map is still
+`BLOCKED_HARDWARE` in the sense that matters most: no byte of it has been
+seen leave the controller on the real board.

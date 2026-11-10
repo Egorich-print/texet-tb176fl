@@ -415,6 +415,29 @@ against (`crates/eink-simulator/tests/golden_frames.rs`). They are frames of
 the *model*: the target is the reader's real screen, the glass is the model's
 idea of a panel.
 
+### 9.4 The register map shows bytes, not meanings
+
+The console's **REGISTERS** view shows the EBC's register map: 18 registers,
+their addresses, when the factory writes each of them, and the 31 writes our
+own driver makes. What it shows is **the project's own knowledge**, and two
+things in it are not what a reader may take them for:
+
+* **the bits' meanings are still unknown.** The offsets, the values and the
+  moments are `VERIFIED` — they are read off the factory kernel's own
+  instructions — but what bit 27 of `0x08` or bit 0 of `0x00` *do* is
+  `UNKNOWN`. The rows marked `INFERRED` are exactly those where the bytes are
+  known and the fields are not (`0x0C`…`0x1C`, `0x20`, `0x2C`…`0x38`);
+* **the map is not a capture.** The sequence the console shows is the
+  *driver's* recording, pinned in `tests/golden/panel-sequence.txt` — what
+  our code writes, not what the board was seen writing. No byte of the
+  factory's sequence has been read off the controller on the physical board;
+  that remains `BLOCKED_HARDWARE`.
+
+The map's **absences** are deliberate (ADR 0009): an offset nobody has
+verified does not appear. The border registers are the one exception, and
+they are named on purpose — the factory's function that clears them exists
+but is never called, and a map that hid them would hide that difference too.
+
 ---
 
 ## 10. Things that are deliberately not built yet

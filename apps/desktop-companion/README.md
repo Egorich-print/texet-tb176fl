@@ -15,6 +15,7 @@ depend on this app.
 |---|---|---|
 | **E-Ink preview** | The **session glass**: the simulated 600×800 panel, drawn by the reader application the firmware uses — the status bar, the panels and the book's own page, laid out for the page panel and rasterised by the real rasteriser. The console shows **two** pictures: the **glass** (what the panel shows, the ghost included) and the **target** (what the page asked for) — the difference between them *is* the ghost. Grayscale / threshold / dithered views; a dirty-region overlay of the area the scheduler would drive; the scheduler's mode, waveform, region, changed-pixel count, the pixels the panel's own table moved, the ghost left behind and the refresh's **cost in memory** for each refresh intent. A **refresh queue** (steps run one after another against the same glass), a **timed refresh** (an idle refresh every N seconds), a **clean glass** button, and an **export** of the two frames as test frames. | `texet-reader-app`, `texet-eink-raster`, `texet-eink-compositor`, `texet-eink-simulator`, `texet-platform-rk29` |
 | **E-Ink panel** | **This board's own E-Ink facts**: the panel's model and code (`ED060SCET1` / `V220_C200_60_WN8231_ED060SCET1_B`), the waveform container's version, size and SHA-256, the EBC window and its second copy — and the **measured phase table** of that container: every refresh mode against every one of the fourteen temperature bands, with the empty `Mode3` path marked (`EPD_PART_GLD16` is not selectable on this panel). | `texet-platform-rk29` |
+| **Registers** | **The EBC's register map**: the block (base, size, IRQ), the DSP RAM aperture and the two RAM windows; all 18 registers with their offsets, absolute addresses, what each is, its confidence, **when the factory writes it** (bring-up, power-up, per frame — or never, for the border) and where that claim comes from; and the **31 writes our own driver makes**, in order, with their values. The map is the firmware's own table (each row's offset *is* the constant, so the address cannot drift); the sequence is the **driver's own recording**, pinned in `tests/golden/panel-sequence.txt` and checked against the driver by the gate — not a second copy of the list. | `texet-platform-rk29` (`regs`), the pinned driver recording |
 | **Reader** | The parsed DocumentIR (block kinds and text) and the paginated page list, with page navigation. | `texet-document-formats`, `texet-text-layout` |
 | **Interface** | The device's own twelve screens, their panels, where they sit on the 600×800 panel and which may take a partial update — plus a touch emulation that asks the *model* which panel is under the point. | `texet-ui-model` |
 | **System** | The hardware facts with their confidence labels, read from the research documents and the factory parameter block — real data, not hard-coded strings. | `research/hardware/`, `research/factory-firmware/extracted/parameter.txt` |
@@ -71,6 +72,14 @@ show the same measured numbers. Regenerate it after changing the crate:
 ```bash
 cargo run -p desktop-companion --bin dump-eink-facts \
     > apps/desktop-companion/src/lib/eink-facts.mock.json
+```
+
+The **Registers** view is generated the same way — from the same crate and
+from the driver's own pinned recording:
+
+```bash
+cargo run -p desktop-companion --bin dump-register-map \
+    > apps/desktop-companion/src/lib/register-map.mock.json
 ```
 
 The one number the crate does not carry is the container's **SHA-256** — it
@@ -147,6 +156,7 @@ apps/desktop-companion/
 │       ├── Preview.svelte    E-Ink preview, view modes, dirty overlay
 │       ├── Reader.svelte     DocumentIR + pagination
 │       ├── EinkFacts.svelte  this board's panel, container, phase table
+│       ├── Registers.svelte  the EBC's register map and the driver's writes
 │       ├── SystemInfo.svelte hardware facts with confidence
 │       └── BootDiag.svelte   milestone timeline
 ├── src-tauri/
@@ -154,7 +164,8 @@ apps/desktop-companion/
 │       ├── lib.rs            the commands (thin adapters over the crates)
 │       ├── main.rs           the native shell's entry point
 │       └── bin/
-│           └── dump-eink-facts.rs   generates the E-Ink mock dataset
+│           ├── dump-eink-facts.rs     generates the E-Ink mock dataset
+│           └── dump-register-map.rs  generates the register-map mock dataset
 └── package.json
 ```
 

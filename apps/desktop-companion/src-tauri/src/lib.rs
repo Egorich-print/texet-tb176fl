@@ -1652,6 +1652,205 @@ fn board_eink_facts() -> EinkFacts {
     eink_facts()
 }
 
+// --- The EBC register map ----------------------------------------------------
+
+/// One register of the EBC block, as the console shows it.
+#[derive(Debug, Serialize)]
+pub struct RegisterRow {
+    /// The register's name.
+    pub name: String,
+    /// Its offset inside the block.
+    pub offset: u32,
+    /// Its absolute address — computed from the block's base, never typed
+    /// twice.
+    pub address: u32,
+    /// What the register is.
+    pub what: String,
+    /// How well the claim is known: `VERIFIED`, `INFERRED` or `UNKNOWN`.
+    pub confidence: String,
+    /// When the **factory** driver writes it.
+    pub factory: String,
+    /// Where the claim comes from.
+    pub source: String,
+    /// How many times **our** driver writes it in one full refresh.
+    pub ours: u32,
+    /// The write numbers (1-based) at which our driver writes it.
+    pub ours_at: Vec<u32>,
+    /// The values our driver writes into it, in that order.
+    pub values: Vec<String>,
+}
+
+/// One write of the driver's own sequence.
+#[derive(Debug, Serialize)]
+pub struct RegisterWrite {
+    /// The write's number, counting from 1.
+    pub index: u32,
+    /// The register's offset inside the block.
+    pub offset: u32,
+    /// Its absolute address.
+    pub address: u32,
+    /// Its name.
+    pub name: String,
+    /// The value written.
+    pub value: String,
+}
+
+/// The EBC register map, as the console shows it.
+#[derive(Debug, Serialize)]
+pub struct RegisterMap {
+    /// The register block's base address.
+    pub base: u32,
+    /// Its size.
+    pub size: u32,
+    /// The interrupt the controller raises.
+    pub irq: u16,
+    /// The DSP RAM aperture — the waveform and command data are copied here.
+    pub dsp_ram_base: u32,
+    /// Its size.
+    pub dsp_ram_size: u32,
+    /// The window the loader fills with the waveform container.
+    pub waveform_window_base: u32,
+    /// Its size.
+    pub waveform_window_size: u32,
+    /// The window the EBC reads the frame from.
+    pub framebuffer_window_base: u32,
+    /// Its size.
+    pub framebuffer_window_size: u32,
+    /// Every register the project knows.
+    pub registers: Vec<RegisterRow>,
+    /// The driver's own writes, in order.
+    pub sequence: Vec<RegisterWrite>,
+    /// Where the sequence came from — and whether it is there at all.
+    pub sequence_source: String,
+}
+
+/// One hexadecimal word of the golden — `0x0C`, `0C` and `0c` all parse.
+fn hex16(text: &str) -> Option<u16> {
+    u16::from_str_radix(text.trim_start_matches("0x").trim_start_matches("0X"), 16).ok()
+}
+
+/// One hexadecimal word of the golden — `0x01510014`, `1510014` and
+/// `0x1510014` all parse.
+fn hex32(text: &str) -> Option<u32> {
+    u32::from_str_radix(text.trim_start_matches("0x").trim_start_matches("0X"), 16).ok()
+}
+
+/// The driver's own recorded writes, read from the pinned golden.
+///
+/// The file is **written by the driver**: `firmware/drivers`'s golden test
+/// runs the real driver through the recording HAL and writes down every
+/// register write it made, and the gate fails when the file and the driver
+/// disagree. So the console reads the driver's own recording rather than
+/// keeping a second copy of the list.
+///
+/// A missing or malformed file is not fatal: the map still shows every
+/// register, and the console says that the recording is not there.
+fn driver_sequence() -> Option<Vec<(u16, u32)>> {
+    let path = repo_root().join("tests/golden/panel-sequence.txt");
+    let text = std::fs::read_to_string(path).ok()?;
+    let mut writes = Vec::new();
+    for line in text.lines() {
+        let line = line.trim();
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        // `<offset> <register> <value>`, all hexadecimal.
+        let mut parts = line.split_whitespace();
+        let offset = hex16(parts.next()?)?;
+        let _name = parts.next()?;
+        let value = hex32(parts.next()?)?;
+        writes.push((offset, value));
+    }
+    Some(writes)
+}
+
+/// The EBC register map: the block, every register in it, and the writes our
+/// own driver makes.
+///
+/// The **map** is data — `crates/platform-rk29/src/regs.rs`, the crate the
+/// firmware uses. Each row's offset *is* the constant (`TOP_CTRL`,
+/// `SCAN_CTRL`, …), so the address the console shows cannot drift away from
+/// the firmware's own.
+///
+/// The **sequence** is the driver's own recording: the golden
+/// `tests/golden/panel-sequence.txt` is written by the driver itself, and
+/// the gate checks it against the driver on every run.
+///
+/// The console deliberately does **not** link `firmware/drivers` — that crate
+/// is GPL, and the companion is `Apache-2.0 OR MIT`
+/// (`docs/LICENSE-DECISION.md`). Reading the recording keeps both true.
+pub fn register_map() -> RegisterMap {
+    let mut rows: Vec<RegisterRow> = texet_platform_rk29::regs::REGISTERS
+        .iter()
+        .map(|row| RegisterRow {
+            name: row.name.to_string(),
+            offset: row.offset as u32,
+            address: row.address(),
+            what: row.what.to_string(),
+            confidence: row.confidence.label().to_string(),
+            factory: row.factory.label().to_string(),
+            source: row.source.to_string(),
+            ours: 0,
+            ours_at: Vec::new(),
+            values: Vec::new(),
+        })
+        .collect();
+
+    let recorded = driver_sequence();
+    let mut sequence = Vec::new();
+    if let Some(recorded) = &recorded {
+        for (index, (offset, value)) in recorded.iter().enumerate() {
+            let name = texet_platform_rk29::regs::REGISTERS
+                .iter()
+                .find(|row| row.offset == *offset)
+                .map(|row| row.name)
+                .unwrap_or("UNKNOWN");
+            sequence.push(RegisterWrite {
+                index: index as u32 + 1,
+                offset: *offset as u32,
+                address: texet_platform_rk29::regs::EBC_BASE + *offset as u32,
+                name: name.to_string(),
+                value: format!("0x{value:08X}"),
+            });
+            if let Some(row) = rows.iter_mut().find(|row| row.offset == *offset as u32) {
+                row.ours += 1;
+                row.ours_at.push(index as u32 + 1);
+                row.values.push(format!("0x{value:08X}"));
+            }
+        }
+    }
+
+    let block = texet_platform_rk29::regs::BLOCK;
+    RegisterMap {
+        base: block.base,
+        size: block.size,
+        irq: block.irq,
+        dsp_ram_base: block.dsp_ram_base,
+        dsp_ram_size: block.dsp_ram_size,
+        waveform_window_base: block.waveform_window_base,
+        waveform_window_size: block.waveform_window_size,
+        framebuffer_window_base: block.framebuffer_window_base,
+        framebuffer_window_size: block.framebuffer_window_size,
+        registers: rows,
+        sequence,
+        sequence_source: match recorded {
+            Some(_) => "the driver's own recording — tests/golden/panel-sequence.txt, \
+                        written by the driver through the recording HAL and checked \
+                        by the gate"
+                .to_string(),
+            None => "not available here — the pinned recording \
+                     (tests/golden/panel-sequence.txt) could not be read"
+                .to_string(),
+        },
+    }
+}
+
+/// The EBC register map: the block, every register, and the driver's writes.
+#[command]
+fn board_register_map() -> RegisterMap {
+    register_map()
+}
+
 /// The boot milestone sequence, straight from the diagnostics crate.
 #[command]
 fn read_boot_milestones() -> Vec<MilestoneInfo> {
@@ -1723,6 +1922,7 @@ pub fn run() {
             read_console_capture,
             read_console_captures,
             board_eink_facts,
+            board_register_map,
             read_boot_milestones,
             read_ui_layout,
             panel_at,
@@ -1739,6 +1939,70 @@ mod tests {
     use super::*;
     use texet_common::{Gray, Point};
     use texet_eink_core::Frame;
+
+    /// The register map carries the block, every register, and the driver's
+    /// own writes.
+    ///
+    /// The **map** comes from the crate the firmware uses, so the addresses
+    /// the console shows are the firmware's own; the **sequence** comes from
+    /// the pinned recording the driver wrote, so it is the driver's own.
+    #[test]
+    fn the_register_map_carries_the_block_the_registers_and_the_writes() {
+        let map = register_map();
+        assert_eq!(map.base, 0x1011_4000, "the EBC block's base");
+        assert_eq!(map.size, 0x4000);
+        assert_eq!(map.irq, 47);
+        assert_eq!(map.dsp_ram_base, 0x1011_5000, "the DSP RAM aperture");
+        assert_eq!(map.waveform_window_base, 0x6BE0_0000);
+        assert_eq!(map.framebuffer_window_base, 0x6BF0_0000);
+
+        // Every register the map names is in the crate's own table, and
+        // every address is the base plus the offset.
+        assert_eq!(
+            map.registers.len(),
+            texet_platform_rk29::regs::REGISTERS.len()
+        );
+        for row in &map.registers {
+            assert_eq!(row.address, map.base + row.offset);
+        }
+
+        // The recording is there and every write lands on a named register.
+        assert!(
+            !map.sequence.is_empty(),
+            "the driver's own recording was not read: {}",
+            map.sequence_source
+        );
+        for write in &map.sequence {
+            assert!(
+                map.registers.iter().any(|row| row.offset == write.offset),
+                "the driver writes 0x{:02X}, which the map does not name",
+                write.offset
+            );
+            assert_ne!(write.name, "UNKNOWN");
+        }
+
+        // The border registers are named — and marked as the ones nobody
+        // writes.
+        let border = map
+            .registers
+            .iter()
+            .find(|row| row.name == "BORDER")
+            .expect("the border registers are in the map");
+        assert_eq!(border.ours, 0, "nobody writes the border registers");
+        assert!(border.factory.contains("never"));
+    }
+
+    /// The hexadecimal words of the golden parse with and without the
+    /// `0x` prefix.
+    #[test]
+    fn the_golden_s_words_parse() {
+        assert_eq!(hex16("0x0C"), Some(0x0C));
+        assert_eq!(hex16("0C"), Some(0x0C));
+        assert_eq!(hex16("0x3C"), Some(0x3C));
+        assert_eq!(hex32("0x01510014"), Some(0x0151_0014));
+        assert_eq!(hex32("0xFFFF"), Some(0xFFFF));
+        assert_eq!(hex16("nonsense"), None);
+    }
 
     /// The repository root must be the directory that holds the fixtures and
     /// the research documents.

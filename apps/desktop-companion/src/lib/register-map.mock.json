@@ -1,0 +1,545 @@
+{
+  "base": 269565952,
+  "size": 16384,
+  "irq": 47,
+  "dsp_ram_base": 269570048,
+  "dsp_ram_size": 4096,
+  "waveform_window_base": 1809842176,
+  "waveform_window_size": 1048576,
+  "framebuffer_window_base": 1810890752,
+  "framebuffer_window_size": 9437184,
+  "registers": [
+    {
+      "name": "TOP_CTRL",
+      "offset": 0,
+      "address": 269565952,
+      "what": "the controller's top control word — the \"go\" pulse a frame ends with (bit 0 set; the factory writes it once with bit 0 clear first, then again with it set)",
+      "confidence": "INFERRED",
+      "factory": "per frame",
+      "source": "factory @0x19AA2C…0x19AC60 (E-269)",
+      "ours": 2,
+      "ours_at": [
+        23,
+        25
+      ],
+      "values": [
+        "0x000000FC",
+        "0x000000FD"
+      ]
+    },
+    {
+      "name": "SCAN_CTRL",
+      "offset": 4,
+      "address": 269565956,
+      "what": "the scan/timing control: the panel height in the high half, the fixed flags 0x6400 | 3 in the low half",
+      "confidence": "VERIFIED",
+      "factory": "power-up",
+      "source": "factory @0x19D240 (`ebc_power_set`)",
+      "ours": 1,
+      "ours_at": [
+        7
+      ],
+      "values": [
+        "0x00E16403"
+      ]
+    },
+    {
+      "name": "DSP_CTRL",
+      "offset": 8,
+      "address": 269565960,
+      "what": "the DSP control word — one of three values per mode group; bit 27 is set on the whole-page ending and cleared on the count ending",
+      "confidence": "VERIFIED",
+      "factory": "per frame",
+      "source": "factory @0x199E24, @0x19A194…0x19A19C",
+      "ours": 2,
+      "ours_at": [
+        14,
+        22
+      ],
+      "values": [
+        "0xF8030000",
+        "0xF8030000"
+      ]
+    },
+    {
+      "name": "SCAN_PARAM_1",
+      "offset": 12,
+      "address": 269565964,
+      "what": "scan parameter 1 of 5 — packed timing fields",
+      "confidence": "INFERRED",
+      "factory": "bring-up",
+      "source": "factory @0x199C70",
+      "ours": 1,
+      "ours_at": [
+        1
+      ],
+      "values": [
+        "0x01510014"
+      ]
+    },
+    {
+      "name": "SCAN_PARAM_2",
+      "offset": 16,
+      "address": 269565968,
+      "what": "scan parameter 2 of 5 — packed timing fields",
+      "confidence": "INFERRED",
+      "factory": "bring-up",
+      "source": "factory @0x199C94",
+      "ours": 1,
+      "ours_at": [
+        2
+      ],
+      "values": [
+        "0x014F0023"
+      ]
+    },
+    {
+      "name": "SCAN_PARAM_3",
+      "offset": 20,
+      "address": 269565972,
+      "what": "scan parameter 3 of 5 — packed timing fields",
+      "confidence": "INFERRED",
+      "factory": "bring-up",
+      "source": "factory @0x199CC0",
+      "ours": 1,
+      "ours_at": [
+        3
+      ],
+      "values": [
+        "0x02750004"
+      ]
+    },
+    {
+      "name": "SCAN_PARAM_4",
+      "offset": 24,
+      "address": 269565976,
+      "what": "scan parameter 4 of 5 — packed timing fields",
+      "confidence": "INFERRED",
+      "factory": "bring-up",
+      "source": "factory @0x199CE8",
+      "ours": 1,
+      "ours_at": [
+        4
+      ],
+      "values": [
+        "0x02610008"
+      ]
+    },
+    {
+      "name": "SCAN_PARAM_5",
+      "offset": 28,
+      "address": 269565980,
+      "what": "scan parameter 5 of 5 — the panel geometry, width | height << 16",
+      "confidence": "VERIFIED",
+      "factory": "bring-up",
+      "source": "factory @0x199D04",
+      "ours": 1,
+      "ours_at": [
+        5
+      ],
+      "values": [
+        "0x02580320"
+      ]
+    },
+    {
+      "name": "WIN_DSP",
+      "offset": 32,
+      "address": 269565984,
+      "what": "the window/DSP control word — the driver's value OR the fixed flags 0x10400 | 0x3C0",
+      "confidence": "INFERRED",
+      "factory": "bring-up",
+      "source": "factory @0x199D3C",
+      "ours": 1,
+      "ours_at": [
+        8
+      ],
+      "values": [
+        "0x000107C0"
+      ]
+    },
+    {
+      "name": "IMAGE_ADDR",
+      "offset": 36,
+      "address": 269565988,
+      "what": "the address the EBC's DSP reads the drive codes from — the first of the two address words",
+      "confidence": "VERIFIED",
+      "factory": "per frame",
+      "source": "factory @0x19AE4C (E-239)",
+      "ours": 2,
+      "ours_at": [
+        16,
+        19
+      ],
+      "values": [
+        "0x6044F330",
+        "0x6044F330"
+      ]
+    },
+    {
+      "name": "IMAGE_ADDR_2",
+      "offset": 40,
+      "address": 269565992,
+      "what": "the second address word — the factory writes zero into it",
+      "confidence": "VERIFIED",
+      "factory": "per frame",
+      "source": "factory @0x19AE4C",
+      "ours": 2,
+      "ours_at": [
+        17,
+        20
+      ],
+      "values": [
+        "0x00000000",
+        "0x00000000"
+      ]
+    },
+    {
+      "name": "WIN_DSP_2",
+      "offset": 44,
+      "address": 269565996,
+      "what": "window/DSP geometry, first packed pair — the scan lines and the pixels per line",
+      "confidence": "INFERRED",
+      "factory": "bring-up",
+      "source": "factory @0x199D58",
+      "ours": 1,
+      "ours_at": [
+        9
+      ],
+      "values": [
+        "0x02580380"
+      ]
+    },
+    {
+      "name": "WIN_DSP_3",
+      "offset": 48,
+      "address": 269566000,
+      "what": "window/DSP geometry, second packed pair — the panel geometry again",
+      "confidence": "INFERRED",
+      "factory": "bring-up",
+      "source": "factory @0x199D74",
+      "ours": 1,
+      "ours_at": [
+        10
+      ],
+      "values": [
+        "0x02580320"
+      ]
+    },
+    {
+      "name": "WIN_DSP_4",
+      "offset": 52,
+      "address": 269566004,
+      "what": "window/DSP geometry, third packed pair — the factory fills it from the same pair as 0x30",
+      "confidence": "INFERRED",
+      "factory": "bring-up",
+      "source": "factory @0x199D90",
+      "ours": 1,
+      "ours_at": [
+        11
+      ],
+      "values": [
+        "0x02580320"
+      ]
+    },
+    {
+      "name": "WIN_DSP_5",
+      "offset": 56,
+      "address": 269566008,
+      "what": "window/DSP geometry, last word — the timing pair",
+      "confidence": "INFERRED",
+      "factory": "bring-up",
+      "source": "factory @0x199DB8",
+      "ours": 1,
+      "ours_at": [
+        12
+      ],
+      "values": [
+        "0x00080024"
+      ]
+    },
+    {
+      "name": "IRQ_STATUS",
+      "offset": 60,
+      "address": 269566012,
+      "what": "the interrupt status and acknowledge — and, on the frame path, a register the factory writes whole words into (0x28, 0x8028 or (count << 9) | 0x28). Bit 1 is the frame-done flag",
+      "confidence": "VERIFIED",
+      "factory": "per frame",
+      "source": "factory @0x19A8C0, @0x19AAF4, @0x19ABD4; handler @0x19B918 (E-270)",
+      "ours": 6,
+      "ours_at": [
+        21,
+        26,
+        27,
+        28,
+        29,
+        30
+      ],
+      "values": [
+        "0x00008028",
+        "0x00008068",
+        "0x000080E8",
+        "0x000081E8",
+        "0x000081F8",
+        "0x000081E8"
+      ]
+    },
+    {
+      "name": "BORDER",
+      "offset": 64,
+      "address": 269566016,
+      "what": "the border control, first of four registers (0x40…0x4C) that the factory's `ebc_border_set` clears — and never calls",
+      "confidence": "VERIFIED",
+      "factory": "never — the function exists, but is never called",
+      "source": "factory @0x199DEC…0x199E1C; never called",
+      "ours": 0,
+      "ours_at": [],
+      "values": []
+    },
+    {
+      "name": "LINE_COUNT",
+      "offset": 80,
+      "address": 269566032,
+      "what": "the window line count — 0xFFFF means \"all lines\"",
+      "confidence": "VERIFIED",
+      "factory": "bring-up + per frame",
+      "source": "factory @0x199D18, @0x199DCC, and the IRQ handler",
+      "ours": 6,
+      "ours_at": [
+        6,
+        13,
+        15,
+        18,
+        24,
+        31
+      ],
+      "values": [
+        "0x0000FFFF",
+        "0x0000FFFF",
+        "0x0000FFFF",
+        "0x0000FFFF",
+        "0x0000FFFF",
+        "0x0000FFFF"
+      ]
+    }
+  ],
+  "sequence": [
+    {
+      "index": 1,
+      "offset": 12,
+      "address": 269565964,
+      "name": "SCAN_PARAM_1",
+      "value": "0x01510014"
+    },
+    {
+      "index": 2,
+      "offset": 16,
+      "address": 269565968,
+      "name": "SCAN_PARAM_2",
+      "value": "0x014F0023"
+    },
+    {
+      "index": 3,
+      "offset": 20,
+      "address": 269565972,
+      "name": "SCAN_PARAM_3",
+      "value": "0x02750004"
+    },
+    {
+      "index": 4,
+      "offset": 24,
+      "address": 269565976,
+      "name": "SCAN_PARAM_4",
+      "value": "0x02610008"
+    },
+    {
+      "index": 5,
+      "offset": 28,
+      "address": 269565980,
+      "name": "SCAN_PARAM_5",
+      "value": "0x02580320"
+    },
+    {
+      "index": 6,
+      "offset": 80,
+      "address": 269566032,
+      "name": "LINE_COUNT",
+      "value": "0x0000FFFF"
+    },
+    {
+      "index": 7,
+      "offset": 4,
+      "address": 269565956,
+      "name": "SCAN_CTRL",
+      "value": "0x00E16403"
+    },
+    {
+      "index": 8,
+      "offset": 32,
+      "address": 269565984,
+      "name": "WIN_DSP",
+      "value": "0x000107C0"
+    },
+    {
+      "index": 9,
+      "offset": 44,
+      "address": 269565996,
+      "name": "WIN_DSP_2",
+      "value": "0x02580380"
+    },
+    {
+      "index": 10,
+      "offset": 48,
+      "address": 269566000,
+      "name": "WIN_DSP_3",
+      "value": "0x02580320"
+    },
+    {
+      "index": 11,
+      "offset": 52,
+      "address": 269566004,
+      "name": "WIN_DSP_4",
+      "value": "0x02580320"
+    },
+    {
+      "index": 12,
+      "offset": 56,
+      "address": 269566008,
+      "name": "WIN_DSP_5",
+      "value": "0x00080024"
+    },
+    {
+      "index": 13,
+      "offset": 80,
+      "address": 269566032,
+      "name": "LINE_COUNT",
+      "value": "0x0000FFFF"
+    },
+    {
+      "index": 14,
+      "offset": 8,
+      "address": 269565960,
+      "name": "DSP_CTRL",
+      "value": "0xF8030000"
+    },
+    {
+      "index": 15,
+      "offset": 80,
+      "address": 269566032,
+      "name": "LINE_COUNT",
+      "value": "0x0000FFFF"
+    },
+    {
+      "index": 16,
+      "offset": 36,
+      "address": 269565988,
+      "name": "IMAGE_ADDR",
+      "value": "0x6044F330"
+    },
+    {
+      "index": 17,
+      "offset": 40,
+      "address": 269565992,
+      "name": "IMAGE_ADDR_2",
+      "value": "0x00000000"
+    },
+    {
+      "index": 18,
+      "offset": 80,
+      "address": 269566032,
+      "name": "LINE_COUNT",
+      "value": "0x0000FFFF"
+    },
+    {
+      "index": 19,
+      "offset": 36,
+      "address": 269565988,
+      "name": "IMAGE_ADDR",
+      "value": "0x6044F330"
+    },
+    {
+      "index": 20,
+      "offset": 40,
+      "address": 269565992,
+      "name": "IMAGE_ADDR_2",
+      "value": "0x00000000"
+    },
+    {
+      "index": 21,
+      "offset": 60,
+      "address": 269566012,
+      "name": "IRQ_STATUS",
+      "value": "0x00008028"
+    },
+    {
+      "index": 22,
+      "offset": 8,
+      "address": 269565960,
+      "name": "DSP_CTRL",
+      "value": "0xF8030000"
+    },
+    {
+      "index": 23,
+      "offset": 0,
+      "address": 269565952,
+      "name": "TOP_CTRL",
+      "value": "0x000000FC"
+    },
+    {
+      "index": 24,
+      "offset": 80,
+      "address": 269566032,
+      "name": "LINE_COUNT",
+      "value": "0x0000FFFF"
+    },
+    {
+      "index": 25,
+      "offset": 0,
+      "address": 269565952,
+      "name": "TOP_CTRL",
+      "value": "0x000000FD"
+    },
+    {
+      "index": 26,
+      "offset": 60,
+      "address": 269566012,
+      "name": "IRQ_STATUS",
+      "value": "0x00008068"
+    },
+    {
+      "index": 27,
+      "offset": 60,
+      "address": 269566012,
+      "name": "IRQ_STATUS",
+      "value": "0x000080E8"
+    },
+    {
+      "index": 28,
+      "offset": 60,
+      "address": 269566012,
+      "name": "IRQ_STATUS",
+      "value": "0x000081E8"
+    },
+    {
+      "index": 29,
+      "offset": 60,
+      "address": 269566012,
+      "name": "IRQ_STATUS",
+      "value": "0x000081F8"
+    },
+    {
+      "index": 30,
+      "offset": 60,
+      "address": 269566012,
+      "name": "IRQ_STATUS",
+      "value": "0x000081E8"
+    },
+    {
+      "index": 31,
+      "offset": 80,
+      "address": 269566032,
+      "name": "LINE_COUNT",
+      "value": "0x0000FFFF"
+    }
+  ],
+  "sequence_source": "the driver's own recording — tests/golden/panel-sequence.txt, written by the driver through the recording HAL and checked by the gate"
+}
