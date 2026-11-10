@@ -27,11 +27,11 @@ use std::rc::Rc;
 
 use texet_platform_rk29::i2c::{
     BOARD_SCL_HZ, CMD_ADDRESS, CMD_DATA, CMD_DONE, CMD_STOP, CRU_CLKGATE2_OFFSET, CTRL_ENABLE,
-    CTRL_MODE, CTRL_STOP, DEFAULT_POLL_BUDGET, DEFAULT_SCL_HZ, EVENT_ADDRESS_DONE, EVENT_DATA_DONE,
-    I2C0_IRQ, I2C0_PHYS_BASE, I2C1_CLOCK_GATE_BIT, I2C1_IRQ, I2C1_PHYS_BASE, I2C1_SOURCE_HZ,
-    I2C2_IRQ, I2C2_PHYS_BASE, I2C3_IRQ, I2C3_PHYS_BASE, I2cController, I2cError, REG_CMD, REG_CTRL,
-    REG_DATA_IN, REG_DATA_OUT, REG_ENABLE, REG_EVENTS, REG_INT_EN, REG_STATUS, RegisterBus,
-    clock_divider, scl_hz,
+    CTRL_MODE, CTRL_STOP, DEFAULT_POLL_BUDGET, DEFAULT_SCL_HZ, EVENT_ERROR, EVENT_RX_DONE,
+    EVENT_TX_DONE, I2C0_IRQ, I2C0_PHYS_BASE, I2C1_CLOCK_GATE_BIT, I2C1_IRQ, I2C1_PHYS_BASE,
+    I2C1_SOURCE_HZ, I2C2_IRQ, I2C2_PHYS_BASE, I2C3_IRQ, I2C3_PHYS_BASE, I2cController, I2cError,
+    INT_ENABLE_PHASE, REG_CMD, REG_CTRL, REG_DATA_IN, REG_DATA_OUT, REG_ENABLE, REG_EVENTS,
+    REG_INT_EN, REG_STATUS, RegisterBus, clock_divider, scl_hz,
 };
 use texet_platform_rk29::touch::I2cHal;
 
@@ -53,6 +53,14 @@ type RegLog = Rc<RefCell<Vec<Access>>>;
 /// event bit that says the phase ended, the STOP command sets bit 1 of
 /// the command register, and the data register hands out the bytes the
 /// client was scripted to answer with.
+///
+/// ⚠ **The event bit follows the direction of the phase**, not the kind of
+/// phase it is: a byte going **out** ends the phase with the *transmit*
+/// event (bit 0), a byte coming **in** with the *receive* event (bit 1).
+/// That is what the factory's own wait codes say (`E-279`): the address
+/// phase and every written byte wait for the code 1, a read byte for the
+/// code 2. A fake that raised the same bit for every phase hid the bug
+/// that kept the rail down.
 #[derive(Debug)]
 struct FakeController {
     regs: [u32; 16],
@@ -67,6 +75,9 @@ struct FakeController {
     busy_reads: u32,
     /// Whether the controller ever ends a phase.
     completes: bool,
+    /// Whether the controller raises its error event instead of ending
+    /// the phase.
+    error: bool,
 }
 
 impl FakeController {
@@ -80,6 +91,7 @@ impl FakeController {
             nack: false,
             busy_reads: 0,
             completes: true,
+            error: false,
         }
     }
 
@@ -122,9 +134,23 @@ impl RegisterBus for FakeController {
                 if !self.completes {
                     return;
                 }
+                if self.error {
+                    // The controller's own error (file 0x287EFC).
+                    self.events |= EVENT_ERROR;
+                    return;
+                }
                 match value {
-                    CMD_ADDRESS => self.events |= EVENT_ADDRESS_DONE,
-                    CMD_DATA => self.events |= EVENT_DATA_DONE,
+                    CMD_ADDRESS => self.events |= EVENT_TX_DONE,
+                    CMD_DATA => {
+                        // The direction decides which event ends the phase:
+                        // a byte going out is the transmit event, a byte
+                        // coming in is the receive one.
+                        if self.regs[Self::index(REG_CTRL)] & CTRL_MODE != 0 {
+                            self.events |= EVENT_TX_DONE;
+                        } else {
+                            self.events |= EVENT_RX_DONE;
+                        }
+                    }
                     CMD_STOP => self.regs[Self::index(offset)] |= CMD_DONE,
                     _ => {}
                 }
@@ -268,6 +294,10 @@ fn a_write_is_the_factory_s_register_traffic() {
 
     // The address byte (0x68 << 1), the address phase, one data phase per
     // byte, and the STOP at the end (files 0x2878B8 - 0x287A80).
+    //
+    // Each phase is bracketed by the factory's own arming of the
+    // interrupts (file 0x2874E4) and the masking of them again (file
+    // 0x287FE0).
     assert_eq!(
         logs.writes(),
         vec![
@@ -276,16 +306,22 @@ fn a_write_is_the_factory_s_register_traffic() {
             (REG_DATA_OUT, 0xD0),                // the address byte: 0x68, write
             (REG_CTRL, CTRL_ENABLE | CTRL_MODE), // the STOP bit off
             (REG_CMD, CMD_ADDRESS),              // the address phase
+            (REG_INT_EN, INT_ENABLE_PHASE),      // the interrupts armed
             (REG_EVENTS, 0x00),                  // the phase ended
+            (REG_INT_EN, 0x00),                  // the interrupts off again
             (REG_CTRL, CTRL_ENABLE | CTRL_MODE), // the direction: write
             (REG_DATA_OUT, 0x07),                // the register number
             (REG_CTRL, CTRL_ENABLE | CTRL_MODE), // the STOP bit off
             (REG_CMD, CMD_DATA),                 // the data phase
+            (REG_INT_EN, INT_ENABLE_PHASE),      // the interrupts armed
             (REG_EVENTS, 0x00),                  // the phase ended
+            (REG_INT_EN, 0x00),                  // the interrupts off again
             (REG_DATA_OUT, 0xAF),                // the value
             (REG_CTRL, CTRL_ENABLE | CTRL_MODE), // the STOP bit off
             (REG_CMD, CMD_DATA),                 // the data phase
+            (REG_INT_EN, INT_ENABLE_PHASE),      // the interrupts armed
             (REG_EVENTS, 0x00),                  // the phase ended
+            (REG_INT_EN, 0x00),                  // the interrupts off again
             (REG_CMD, CMD_STOP),                 // the STOP
             (REG_EVENTS, 0x00),                  // the event flags cleared again
             (REG_INT_EN, 0x00),                  // the interrupts off again
@@ -383,12 +419,76 @@ fn a_phase_that_never_ends_times_out_instead_of_waiting_forever() {
 }
 
 #[test]
-fn the_poll_budget_is_bounded() {
-    // The factory's phase wait is not bounded at all (it waits for the
-    // interrupt); this driver's polls are.
+fn the_poll_budget_is_the_factory_s_own_bound() {
+    // The factory's phase wait is bounded by **100 ms** — the 100 000 µs at
+    // `dev->[0x128]` (file 0x28778C) — and this driver's polls need a bound
+    // of their own. At the SDK's own calibration (13 polls per µs) two
+    // million polls are a little over 100 ms.
+    //
+    // The **old** bound was 1000 polls — about 77 µs, three times the ~25 µs
+    // a phase takes at 360 kHz. It was enough for a bus that answers at
+    // once and for nothing else.
     let budget = DEFAULT_POLL_BUDGET;
     assert!(budget > 0);
-    assert!(budget <= 4096);
+    assert!(budget >= 100_000, "the bound must outlast a slow phase");
+}
+
+#[test]
+fn a_written_byte_ends_on_the_transmit_event_and_a_read_on_the_receive_one() {
+    // The silicon raises the event that matches the **direction** of the
+    // phase: a byte going out ends it with bit 0, a byte coming in with
+    // bit 1. The fake models exactly that, so a driver that waits for the
+    // wrong bit waits forever — which is what kept the rail down (`E-279`).
+    let mut f = Fixture::new();
+    f.fake.rx = vec![0x65];
+    let mut byte = [0u8; 1];
+    {
+        let mut ctl = f.controller();
+        ctl.write(0x68, &[0x07, 0xAF])
+            .expect("the write ends on the transmit event");
+        ctl.transfer(0x68, &[&[0x07]], &mut byte)
+            .expect("the read ends on the receive event");
+    }
+    assert_eq!(byte[0], 0x65);
+}
+
+#[test]
+fn a_controller_error_is_reported_as_an_error_and_not_as_a_timeout() {
+    // The controller's own error is bit 7 of the event register (file
+    // 0x287EFC); the factory's handler makes the device's status an error
+    // out of it (file 0x287FF04). A driver that does not look at the bit
+    // waits for a phase that will never end, and reports a timeout.
+    let mut f = Fixture::new();
+    f.fake.error = true;
+    let mut ctl = f.controller().with_poll_budget(8);
+    let err = ctl
+        .write(0x68, &[0x07])
+        .expect_err("the controller said no");
+    assert_eq!(err, I2cError::BusError);
+}
+
+#[test]
+fn the_bus_is_waited_for_before_every_message() {
+    // The factory waits for the bus before **every** message (file
+    // 0x287844), not only before the first one — the second message of a
+    // repeated START waits too.
+    let mut f = Fixture::new();
+    f.fake.rx = vec![0x65];
+    let mut byte = [0u8; 1];
+    {
+        let mut ctl = f.controller();
+        ctl.transfer(0x68, &[&[0x07]], &mut byte)
+            .expect("the client answers");
+    }
+    // The status is read for the idle wait before the write message, again
+    // before the read message, and once after each phase.
+    let statuses = f
+        .logs()
+        .reads()
+        .iter()
+        .filter(|offset| **offset == REG_STATUS)
+        .count();
+    assert_eq!(statuses, 5, "two idle waits and three acknowledge checks");
 }
 
 #[test]

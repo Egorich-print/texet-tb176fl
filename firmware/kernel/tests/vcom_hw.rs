@@ -445,8 +445,13 @@ fn the_probe_fails_closed_when_the_rail_does_not_come_up() {
     assert_eq!(
         out,
         "vcom-probe: FAILED: the rail did not come up: \"the chip did not acknowledge\"\n\
-vcom-probe: i2c pads: sda=1 scl=1 (before: sda=0 scl=0)\n\
-vcom-probe: i2c regs: enable=0x00000021 status=0x00000002 events=0x00000080 cmd=0x00000000 ctrl=0x00000000\n\
+vcom: pads sda=1 scl=1\n\
+vcom: pads0 sda=0 scl=0\n\
+vcom: en=0x21 b6run d=divider\n\
+vcom: st=0x02 b0busy b1nack\n\
+vcom: ev=0x80 b0tx b1rx b7err\n\
+vcom: cmd=0x00 5addr 4data 6stop\n\
+vcom: ctrl=0x00 b2on b3dir b4stop\n\
 vcom-probe: rail down\n"
     );
 }
@@ -466,19 +471,33 @@ fn the_failure_report_carries_the_pads_and_the_controllers_registers() {
     // The pads: before and after the mux — so the reader can tell whether
     // they were ever muxed to I²C1.
     assert!(
-        out.contains("vcom-probe: i2c pads: sda=1 scl=1 (before: sda=0 scl=0)"),
+        out.contains("vcom: pads sda=1 scl=1"),
         "the pads are reported: {out}"
+    );
+    assert!(
+        out.contains("vcom: pads0 sda=0 scl=0"),
+        "the pads before the mux are reported: {out}"
     );
     // The controller: the status bit 1 is the NACK bit — the bus reached the
     // chip and the chip refused — and the event bit 7 is the error.
     assert!(
-        out.contains("status=0x00000002"),
+        out.contains("vcom: st=0x02"),
         "the controller's status is reported: {out}"
     );
     assert!(
-        out.contains("events=0x00000080"),
+        out.contains("vcom: ev=0x80"),
         "the controller's events are reported: {out}"
     );
+    // Every line of the **report** is short: the console's adapter drops the
+    // tail of a long burst, and the sixth image's one-line report lost
+    // 100 bytes of itself (E-279).
+    for line in out.lines().filter(|line| line.starts_with("vcom: ")) {
+        assert!(
+            line.len() < 40,
+            "the report's lines stay short: {line:?} is {} bytes",
+            line.len()
+        );
+    }
 }
 
 /// The GRF, as a fake: the mux write is an MMIO write, so it is checked

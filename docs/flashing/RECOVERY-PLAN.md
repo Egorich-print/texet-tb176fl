@@ -5,21 +5,23 @@
 > delivered exactly, the twelve milestones complete, `TB176FL_BOOT_OK`
 > (`E-277`). Its **VCOM probe failed** on the I²C bus — the kernel never
 > muxed the I²C1 pads, which the factory does (`E-278`) — so there was no
-> rail and nothing to measure. The **sixth** image is another **probe**: with
-> the mux, and with a failure report that says what the bus looked like. Its
-> procedure is in the section **The sixth image** below; everything below that
-> section is history and background.
+> rail and nothing to measure. The **sixth** image muxed them, and the bus
+> still timed out: the driver was waiting for the wrong **event bit**
+> (`E-279`). The **seventh** image is another **probe**: with the wait fixed
+> and a failure report that speaks in short lines. Its procedure is in the
+> section **The seventh image** below; everything below that section is
+> history and background.
 >
 > 1. **Bring the loader back** (the owner's hands, about half a minute): hold
 >    **POWER** until the book is off, disconnect the micro-USB, hold **HOME**
 >    («вход в главное меню»), plug the micro-USB **straight into the Mac, no
 >    hub**, and keep holding HOME until `0x2207:0x290a` appears in the USB
 >    tree. The UART capture is already running and records the boot.
-> 2. **Back up** the 704 sectors the sixth image will occupy (`0x8000`…),
+> 2. **Back up** the 704 sectors the seventh image will occupy (`0x8000`…),
 >    then run the preflight — it only reads, it never writes.
-> 3. **Write** the archived sixth image and read it back page-wise. The file
->    is `~/backups/2026-11-10-board6-i2c-fix/our-boot.bin`, sha256
->    `fb6594a1…5d44`, 360 448 B = **704 sectors**. The write itself is
+> 3. **Write** the archived seventh image and read it back page-wise. The file
+>    is `~/backups/2026-11-10-board7-i2c-event/our-boot.bin`, sha256
+>    `6b6377c5…01fa`, 360 448 B = **704 sectors**. The write itself is
 >    owner-approved separately.
 >
 > **The book is not a brick.** When the `boot` partition cannot be loaded, the
@@ -740,14 +742,72 @@ The same four steps as the fifth write — **back up, preflight, write, verify**
 | `vcom-probe: i2c pads: sda=1 scl=1 (before: sda=0 scl=0)` | the pads **were** muxed — so the fault is not the mux |
 | `vcom-probe: i2c regs: enable=0x… status=0x… events=0x… cmd=0x… ctrl=0x…` | `status` bit 1 is the **NACK** bit: the bus reached the chip and the chip refused. A `status` of zero with no events means the controller's **clock is off** — the open `CLKSEL` question (`E-278`) |
 
-## The seventh image: the panel, driven for real (2026-11-10)
+## The seventh image: the probe, with the I²C wait fixed (2026-11-10, 14:30)
 
-The sixth image is still a **probe**: it brings the VCOM rail up, programs the
+The sixth image **muxed the pads** — `vcom-probe: i2c pads: sda=1 scl=1 (before: sda=0 scl=0)` — and the controller answered (`enable=0x00000061`: the divider `0x21` plus the run bit). The transaction still timed out.
+
+The reason is in the factory's own **wait codes**: the controller raises event **bit 0** when the master *sends* a byte and **bit 1** when it *receives* one — the address phase and every **written** byte end with bit 0, and only a **read** byte ends with bit 1 (`E-279`). This kernel waited for bit 1 after every written byte, so the very first byte of the rail's first transaction hung forever.
+
+The seventh image is therefore **another probe**: with the wait fixed, the factory's arming and mask reproduced, the bus-idle wait before every message, the factory's own 100 ms bound, the error bit reported as an error, the reset held for the factory's ~16.8 ms — and with a failure report that speaks in **short lines**, so that the console adapter cannot swallow it (the sixth image's report lost 100 bytes of itself).
+
+| | |
+|---|---|
+| container | `~/backups/2026-11-10-board7-i2c-event/our-boot.bin` |
+| size | 360 448 B = **22 blocks** = **704 sectors** |
+| SHA-256 | `6b6377c5e0974ae73fa05f1819b69d5dbba8675685cff5e53cba9bc5d9cf01fa` |
+| build | `OUT_DIR=… BOARD_VARIANT=probe scripts/build-board-image.sh` |
+| owner approval | **pending** |
+
+### What it adds to the seventh
+
+| | seventh image | eighth image |
+|---|---|---|
+| the I²C wait | bit 1 after a written byte — an event the controller never raises | **bit 0** — the factory's own code |
+| the arming | not reproduced | `0x14 \|= 0x83` before every phase, masked off after |
+| the bus-idle wait | before the first message only | before **every** message |
+| the bound | 1000 polls ≈ 77 µs | ≈ 100 ms — the factory's own bound |
+| the error bit | looked like a timeout | reported as an error |
+| the reset | released at once | held ~16.8 ms — the factory's own wait |
+| the failure report | one line of 95 bytes | one **short** line at a time, with a pause between |
+
+### The procedure
+
+The same four steps as the fifth write — **back up, preflight, write, verify**
+— with the range taken from the new image's size.
+
+### What the boot log must say
+
+| line | expected | why |
+|---|---|---|
+| `TB176FL-HANDOVER r0=0x00000000 r1=0x00000b71 r2=0x60000800` | **present** | our kernel reached its own console |
+| `vcom-probe: rail up (ENABLE 0x20 → 0xAF)` | **new** | the rail came up — the I²C path works end to end, for the first time |
+| `vcom-probe: chip id=0x1A` | **new** | the chip answered |
+| `vcom-probe: chip echoed vcom1=0xD6 vcom2=0x41 → code=470` | **new** | the read-back proves the I²C path |
+| `vcom-probe: code=470 (4700 mV, UNCONFIRMED) — rail up, measure now` | **new** | **the line to measure against** — the window is open for about 30 s |
+| `vcom-probe: holding the rail up ~30 s (a calibrated spin: …)` | **new** | the window's countdown — the meter goes on **VCOM** and **GND** now |
+| `vcom-probe: rail down` | **new** | the rail is taken down again |
+| `panel: hw=mmio mode=0 chunks=0 bytes=0 frame=NO-DONE error=… waveform=container` | **present** | the probe still replaces the panel drive — the glass is not excited (`E-275`) |
+| `TB176FL_BOOT_OK` | **present** | the twelve milestones still complete |
+
+**And if it fails anyway**, the report says **why** — in short lines, so that a
+lost burst costs one line and not the whole report:
+
+| line | reading |
+|---|---|
+| `vcom: pads sda=1 scl=1` and `vcom: pads0 sda=0 scl=0` | the pads **were** muxed — so the fault is not the mux |
+| `vcom: st=0x02 …` | `status` bit 1 is the **NACK** bit: the bus reached the chip and the chip refused |
+| `vcom: st=0x00 …` with `vcom: ev=0x00 …` | the controller ran and **nothing** happened on the bus — the phase never began |
+| `vcom: ev=0x80 …` | the controller's **error** bit — the bus itself failed |
+| `vcom: cmd=0x05 …` / `vcom: cmd=0x04 …` | the phase that was running when the report was taken: the address phase / a data phase |
+
+## The eighth image: the panel, driven for real (2026-11-10)
+
+The seventh image is still a **probe**: it brings the VCOM rail up, programs the
 voltage, reads the chip back and holds the rail for about 30 seconds — and
 the glass is **not** touched. It exists to answer one question the source
 cannot: **what voltage does the rail actually carry?**
 
-The seventh image is the one that **drives the panel**. It carries the three
+The eighth image is the one that **drives the panel**. It carries the three
 fixes the panel drive needs and that the probe cannot exercise:
 
 * the EBC's frame **ending** (`E-269`) — five writes, one formula;
@@ -773,7 +833,7 @@ kernel and in the script.
 
 ### The procedure
 
-**1. Measure.** The sixth image holds the rail up for about 30 s. Put the
+**1. Measure.** The seventh image holds the rail up for about 30 s. Put the
 meter on the rail in that window: one probe on **VCOM**, the other on
 **GND**. Write down what the meter reads — in millivolts — and the date.
 
@@ -782,7 +842,7 @@ says what the rail *carries*. If they differ, the rail does not carry the
 programmed voltage — that is a finding, not a nuisance.
 
 **2. Build.** The voltage is a **build-time** input, and the image comes
-from the branch **`feature/sixth-image`** — the merge of the VCOM build-time
+from the branch **`feature/seventh-image`** — the merge of the VCOM build-time
 input (`E-272`) and the factory's phase table (`E-273`):
 
 ```sh
@@ -794,9 +854,10 @@ The build **refuses** to produce a panel-driving image without a measured
 voltage — the kernel says *"a panel-driving image needs a measured VCOM
 voltage"*, and the script refuses before it starts.
 
-⚠ **The earlier images' bytes do not move; the seventh's are new.** The
-fifth is the archived file (`b632d4a8…`), the sixth is another archive
-(`fb6594a1…`), and the seventh carries the panel path and the phase table —
+⚠ **The earlier images' bytes do not move; the eighth's are new.** The
+fifth is the archived file (`b632d4a8…`), the sixth another archive
+(`fb6594a1…`), the seventh a third (`6b6377c5…`), and the eighth carries the
+panel path and the phase table —
 a different image, and a different size. The sector count for its backup
 comes from the new image, **not** from 704.
 
@@ -820,13 +881,13 @@ byte stores** in the binary, not literals (`E-274`) — read them in the
 **What the log shows now:** the phase table's **size** (`bytes=640`) *and its
 content* (`nz=18 crc=0x8a3288db`) — the vendor's CRC-32 over the 640 bytes
 that went into the EBC's own memory. Before this, the console could not tell
-640 zero bytes from 640 real ones, so the seventh write would have said
+640 zero bytes from 640 real ones, so that write would have said
 **nothing** about the phase table — the very thing it carries. The number is
 pinned by the code (`crates/platform-rk29/src/waveform_vectors.rs`, `E-273`)
 and by the test `the_fingerprint_tells_the_real_table_from_the_zeros`
 (`E-276`).
 
-**What the seventh write is for:** the glass. Everything so far says the
+**What the eighth write is for:** the glass. Everything so far says the
 driver *should* move it — the ending, the acknowledge and the phase table
 are the factory's own bytes (`VERIFIED` instruction by instruction) — but
 whether they do is still `BLOCKED_HARDWARE`. If the glass does not move

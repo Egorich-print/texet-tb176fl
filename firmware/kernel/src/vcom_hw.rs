@@ -174,6 +174,21 @@ pub const I2C_SOURCE_HZ_DEFAULT: u32 = i2c::I2C1_SOURCE_HZ;
 /// to 100 kHz when that field is empty (file `0x287BF8`).
 pub const I2C_TARGET_HZ: u32 = i2c::BOARD_SCL_HZ;
 
+/// How long the I²C controller's reset is held before it is released.
+///
+/// `VERIFIED` — the factory's `rk29_i2c_init_hw` sets the reset bit (file
+/// `0x2873C0`), **waits**, and only then clears it (file `0x2873D8`). The
+/// wait is the `__const_udelay(0x10624C)` at file `0x2873C8`: on the ARM
+/// rule (`x >> 6` for `x >= 0x100000`) that is 16 781 µs — about
+/// **17 ms**.
+///
+/// The wait belongs to the caller: the controller has no clock of its own,
+/// so the delay is the kernel's — the same calibrated spin the rail's own
+/// delays use ([`BoardDelay`]). Releasing the reset straight away leaves
+/// the controller's own state undefined for a moment, and the divider this
+/// kernel writes right afterwards is written into that state.
+pub const I2C_RESET_SETTLE_MS: u32 = 17;
+
 /// The VCOM voltage the kernel programs when nothing else is said: **4700 mV**.
 ///
 /// ⚠ **UNCONFIRMED DEFAULT — this is not a factory-verified value, and no
@@ -418,6 +433,26 @@ impl RailI2c {
     /// [`I2C_TARGET_HZ`].
     pub fn init(&mut self, source_hz: u32, target_hz: u32) -> Result<(), I2cError> {
         self.controller.init(source_hz, target_hz)
+    }
+
+    /// Asserts the controller's reset.
+    ///
+    /// The factory holds the reset for ~17 ms before it releases it — see
+    /// [`I2C_RESET_SETTLE_MS`] — so the two halves are separate methods
+    /// and the caller owns the wait.
+    pub fn assert_reset(&mut self) {
+        self.controller.assert_reset();
+    }
+
+    /// Releases the controller's reset.
+    pub fn release_reset(&mut self) {
+        self.controller.release_reset();
+    }
+
+    /// Programs the divider, masks the interrupts, clears the state and
+    /// lets the controller run.
+    pub fn start(&mut self, source_hz: u32, target_hz: u32) -> Result<(), I2cError> {
+        self.controller.start(source_hz, target_hz)
     }
 
     /// The controller's own registers, for the failure report.
@@ -686,7 +721,31 @@ pub trait ProbeRail: VcomRail {
     fn bus_report(&mut self) -> Option<BusReport> {
         None
     }
+
+    /// Waits a little, between two lines of the failure report.
+    ///
+    /// The console's adapter **drops the tail of a long burst**: the sixth
+    /// image's report came out with 100 bytes missing out of it, and the
+    /// two numbers that said what had happened — the controller's status
+    /// and its event flags — were among the lost ones (`E-279`).
+    ///
+    /// So the report prints **one short line at a time** and pauses
+    /// between them: each line is then a burst of its own, and a burst
+    /// that is lost costs one line, not the whole report.
+    ///
+    /// The default does nothing — a rail that has no clock to spend on a
+    /// pause (the host, the QEMU model) does not need one.
+    fn pace(&mut self) {}
 }
+
+/// How long the failure report pauses between its lines.
+///
+/// The console's adapter drops the tail of a long burst — the sixth
+/// image's report lost 100 bytes of itself (`E-279`). The pause lets the
+/// adapter's buffer drain before the next line goes out. At 115 200 baud
+/// a line of thirty bytes takes 2.6 ms to go out, so this is an order of
+/// magnitude more than a line needs.
+pub const REPORT_PACE_MS: u32 = 40;
 
 /// What the bus looked like when the probe failed.
 ///
@@ -892,21 +951,48 @@ fn report_bus<R: ProbeRail, W: core::fmt::Write>(rail: &mut R, out: &mut W) {
     let Some(report) = rail.bus_report() else {
         return;
     };
+    // **One short line at a time**, with a pause between them — see
+    // [`ProbeRail::pace`]. The sixth image's report was one line of 95
+    // bytes and 100 bytes of it never arrived (`E-279`).
     let _ = writeln!(
         out,
-        "vcom-probe: i2c pads: sda={} scl={} (before: sda={} scl={})",
-        report.pads.sda_after,
-        report.pads.scl_after,
-        report.pads.sda_before,
-        report.pads.scl_before
+        "vcom: pads sda={} scl={}",
+        report.pads.sda_after, report.pads.scl_after
     );
+    rail.pace();
     let _ = writeln!(
         out,
-        "vcom-probe: i2c regs: enable=0x{:08x} status=0x{:08x} events=0x{:08x} cmd=0x{:08x} ctrl=0x{:08x}",
-        report.registers.enable,
-        report.registers.status,
-        report.registers.events,
-        report.registers.cmd,
+        "vcom: pads0 sda={} scl={}",
+        report.pads.sda_before, report.pads.scl_before
+    );
+    rail.pace();
+    let _ = writeln!(
+        out,
+        "vcom: en=0x{:02x} b6run d=divider",
+        report.registers.enable
+    );
+    rail.pace();
+    let _ = writeln!(
+        out,
+        "vcom: st=0x{:02x} b0busy b1nack",
+        report.registers.status
+    );
+    rail.pace();
+    let _ = writeln!(
+        out,
+        "vcom: ev=0x{:02x} b0tx b1rx b7err",
+        report.registers.events
+    );
+    rail.pace();
+    let _ = writeln!(
+        out,
+        "vcom: cmd=0x{:02x} 5addr 4data 6stop",
+        report.registers.cmd
+    );
+    rail.pace();
+    let _ = writeln!(
+        out,
+        "vcom: ctrl=0x{:02x} b2on b3dir b4stop",
         report.registers.ctrl
     );
 }
@@ -993,7 +1079,15 @@ impl VcomHw {
 
         // SAFETY: the caller upholds the mapping precondition above.
         let mut i2c = unsafe { RailI2c::new(i2c::I2C1_PHYS_BASE) };
-        i2c.init(source_hz, I2C_TARGET_HZ)
+        // The factory holds the controller in reset for ~17 ms before it
+        // releases it (file `0x2873C8`) — the wait is the caller's, because
+        // the controller has no clock of its own. The divider this kernel
+        // writes right afterwards goes into the state the reset defines.
+        i2c.assert_reset();
+        let mut delay = BoardDelay;
+        delay.sleep_ms(I2C_RESET_SETTLE_MS)?;
+        i2c.release_reset();
+        i2c.start(source_hz, I2C_TARGET_HZ)
             .map_err(VcomHwError::Bus)?;
         // SAFETY: as above — GPIO port 6 is one of the board's own blocks.
         let gpio = unsafe { RailGpio::new() };
@@ -1071,6 +1165,12 @@ impl ProbeRail for VcomHw {
             pads: self.pads,
             registers,
         })
+    }
+
+    /// The real pause between the report's lines — see [`ProbeRail::pace`].
+    fn pace(&mut self) {
+        let mut delay = BoardDelay;
+        let _ = delay.sleep_ms(REPORT_PACE_MS);
     }
 }
 

@@ -2743,3 +2743,92 @@ image's size. The expected log and the two diagnostic lines are in
 through the cold start, because only that gesture brings the loader up. So
 the sixth image carries the **diagnostic** as well as the fix: it must be
 able to say *which* of the two failures it was.
+
+---
+
+## 34. The I²C defect is named: the wait was for the wrong event bit (2026-11-10, 13:43–14:30)
+
+The sixth image booted and the pads were muxed — and the transaction still
+timed out. The sixth image's own log says what it could:
+
+```
+vcom-probe: i2c pads: sda=1 scl=1 (before: sda=0 scl=0)
+vcom-probe: i2c regs: enable=0x00000061 …
+```
+
+`enable = 0x61` is the divider `0x21` plus the run bit — the controller was
+alive and its clock was running. So the question became: **which event does
+the controller raise, and which one was this driver waiting for?**
+
+### 34.1 The factory's own wait codes
+
+The factory waits for a phase on the interrupt, and the *code* it arms the
+wait with is in the binary three times:
+
+| who waits | the code | file | the phase |
+|---|---|---|---|
+| `rk29_i2c_xfer` | **1** | `0x2878B4` | the **address** phase — of a write *and* of a read message |
+| `rk29_i2c_send_msg` | **1** | `0x287694` | every **written** byte |
+| `rk29_i2c_recv_msg` | **2** | `0x2875D0` | every **read** byte |
+
+The code *is* the event bit: `rk29_wait_event` stores it in `dev->[0x15C]`
+(file `0x2874D8`), and the handler `rk29_i2c_irq` tests **bit 0** for the
+code 1 (file `0x287F24`) and **bit 1** for the code 2 (file `0x287F34`).
+
+**⇒ bit 0 = the master *sent* a byte; bit 1 = the master *received* one.**
+The bit follows the **direction** of the phase, not whether the phase was
+the address phase or a data phase.
+
+This kernel waited for **bit 1 after every written byte** — an event the
+controller only raises when it *reads*. The TPS65185's first transaction is
+a **write** (the register pointer goes out first), so the address phase
+completed and the **first written byte** hung. Exactly the observed
+symptom: a timeout on the rail's very first transaction.
+
+The host test could not see it: the fake raised bit 1 for *every* data
+phase, so the wrong wait passed. The fake now raises the event that
+matches the direction, and the regression test fails with a `Timeout` when
+the driver waits for the wrong bit.
+
+### 34.2 The other four divergences, closed in the same pass
+
+* **the arming** — the factory writes `0x14 |= 0x83` before every phase
+  (file `0x2874E4`) and the handler masks it off again (file `0x287FE0`);
+  the driver now does the same;
+* **the bus-idle wait** — the factory waits for the bus before **every**
+  message (file `0x287844`), not only before the first;
+* **the bound** — the factory's phase wait is bounded by 100 ms (the
+  100 000 µs at `dev->[0x128]`, file `0x28778C`); the driver's 1000-poll
+  bound was ≈77 µs and is now ≈100 ms;
+* **the error bit** — bit 7 of the event register (file `0x287EFC`) is now
+  reported as an error instead of masquerading as a timeout;
+* **the reset** — the factory holds the controller in reset for ~16.8 ms
+  (the `__const_udelay(0x10624C)` at file `0x2873C8`) before releasing it.
+
+**The clock hypothesis is closed by the same disassembly:** the factory's
+own search for 36 MHz and 400 kHz gives **exp 1, rem 4** — the field
+`0x21`, exactly what the board reported. The divider was never wrong.
+
+### 34.3 The console had to be taught to speak in short lines
+
+The sixth image's report was **one line of 95 bytes**, and the CH341A
+adapter dropped **100 bytes** out of the surrounding burst — including the
+controller's status and event flags, the two numbers that would have named
+the defect. The report now prints **one short line at a time** with a
+pause between them, so a lost burst costs one line and not the report.
+
+### 34.4 The seventh image
+
+| | |
+|---|---|
+| container | `~/backups/2026-11-10-board7-i2c-event/our-boot.bin` |
+| size | 360 448 B = 704 sectors |
+| SHA-256 | `6b6377c5e0974ae73fa05f1819b69d5dbba8675685cff5e53cba9bc5d9cf01fa` |
+| build | `OUT_DIR=… BOARD_VARIANT=probe scripts/build-board-image.sh` — the loader's rules PASS |
+| owner approval | **pending** |
+
+Still a **probe**: the panel image cannot be built before the voltage has
+been measured, and the voltage cannot be measured before the bus works.
+**If the bus works, this image opens the measurement window** — the rail
+held up for ~30 s, with the code on the console for the owner to read and
+the multimeter on the VCOM and GND pads.

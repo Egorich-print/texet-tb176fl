@@ -68,7 +68,7 @@
 //! | `0x00` | the byte that goes **out**: the address byte in the address phase, the data byte in the data phase | VERIFIED (file `0x2878B8`, `0x28761C`) |
 //! | `0x04` | the byte that comes **in** | VERIFIED (file `0x287594`) |
 //! | `0x14` | the interrupt enable: cleared at init, `\| 0x83` while a phase runs, cleared again at the end | VERIFIED (file `0x2873F0`, `0x2874E4`, `0x287AC0`) |
-//! | `0x18` | the event flags: cleared before a transfer, read and cleared by the interrupt handler (bit 0 = the address phase ended, bit 1 = the data phase ended, bit 7 = an error) | VERIFIED (file `0x28789C`, `0x287F24`, `0x287F34`, `0x287EFC`) |
+//! | `0x18` | the event flags: cleared before a transfer, read and cleared by the interrupt handler (bit 0 = the master **sent** a byte, bit 1 = the master **received** a byte, bit 7 = an error) | VERIFIED (file `0x28789C`, `0x287F24`, `0x287F34`, `0x287EFC`) |
 //! | `0x1C` | the phase command: `5` = the address phase, `4` = the data phase, `6` = the STOP; bit 1 read back says the last command finished | VERIFIED (file `0x2878E0`, `0x287640`, `0x287A80`, `0x287A9C`) |
 //! | `0x20` | the status: bit 0 = the bus is busy, bit 1 = the client did not acknowledge | VERIFIED (file `0x2878F4`, `0x287654`, `0x287874`) |
 //! | `0x24` | the control: bit 2 = the controller is on, bit 3 = the direction (1 = write, 0 = read), bit 4 = the STOP bit | VERIFIED (file `0x2878A8`, `0x287604`, `0x287560`, `0x2875B8`) |
@@ -102,6 +102,35 @@
 //! follows as the next, and the STOP comes only after the last one — the
 //! STOP bit is cleared again in step 5 of the second message.
 //!
+//! # Which event ends which phase
+//!
+//! The event register carries **two** completion bits, and which one the
+//! controller raises depends on the **direction** of the phase — not on
+//! whether the phase was the address phase or a data phase.
+//!
+//! The factory's own wait codes say so:
+//!
+//! * the **address** phase — `rk29_i2c_xfer` arms the wait with the code
+//!   **1** (file `0x2878B4`), whatever the direction of the message;
+//! * a **written** byte — `rk29_i2c_send_msg` arms it with the code **1**
+//!   as well (file `0x287694`);
+//! * a **read** byte — `rk29_i2c_recv_msg` arms it with the code **2**
+//!   (file `0x2875D0`).
+//!
+//! And the code *is* the event bit: `rk29_wait_event` stores it in
+//! `dev->[0x15C]`, and the handler `rk29_i2c_irq` tests **bit 0** of the
+//! event register for the code 1 and **bit 1** for the code 2 (files
+//! `0x287F24`, `0x287F34`).
+//!
+//! So: **bit 0 = the master sent a byte** (the address phase, and every
+//! written byte), **bit 1 = the master received a byte** (the read phase).
+//!
+//! ⚠ **Waiting for bit 1 after a write hangs forever.** A write's
+//! completion is bit **0**; bit 1 is only ever raised by a *read*. A driver
+//! that waits for the "data done" bit after writing waits for an event that
+//! will never come — and the phase that hangs is the **first written byte**,
+//! which is why the rail never comes up (`E-279`).
+//!
 //! # How the factory waits
 //!
 //! The factory waits for the phases on the **interrupt** (IRQ 73 for
@@ -117,6 +146,23 @@
 //! bits the factory's handler reads are the bits this polls. Every wait
 //! is **bounded**: a phase that never ends becomes [`I2cError::Timeout`]
 //! instead of a hang.
+//!
+//! The factory's **arming** is reproduced all the same: `rk29_wait_event`
+//! writes `0x14 |= 0x83` before it waits (file `0x2874E4`), and the
+//! handler masks the interrupts off again (file `0x287FE0`). This module
+//! arms the same bits before each phase and masks them off after it, so
+//! the controller sees the same register traffic the factory gave it.
+//!
+//! The factory's **bound** is the other one: its wait is
+//! `wait_for_completion_interruptible_timeout` with 100 000 µs (the value
+//! at `dev->[0x128]`, file `0x28778C`) — **100 ms**. The bound here is
+//! [`DEFAULT_POLL_BUDGET`] polls, which at the SDK's own calibration
+//! (13 polls per µs) is a little over 100 ms.
+//!
+//! The factory's **bus-idle wait** (file `0x287844`: 1000 times, then it
+//! gives up and carries on) is done before **every** message, not only
+//! before the first one — the second message of a repeated START waits
+//! for the bus as well.
 //!
 //! # The clock divider
 //!
@@ -317,20 +363,40 @@ pub const CMD_STOP: u32 = 6;
 /// VERIFIED (file `0x287A9C`).
 pub const CMD_DONE: u32 = 0x2;
 
-/// Bit 0 of the event register — the address phase has ended.
+/// Bit 0 of the event register — the master **sent** a byte: the phase
+/// ended with the byte going **out**.
 ///
-/// VERIFIED (file `0x287F24`).
-pub const EVENT_ADDRESS_DONE: u32 = 0x1;
+/// This is the completion of the **address phase** (file `0x2878B4`, the
+/// wait code 1) **and** of every **written** byte (file `0x287694`, the
+/// wait code 1) — the bit depends on the **direction**, not on which
+/// phase it was.
+///
+/// ⚠ **This is the bit a write waits for.** Waiting for
+/// [`EVENT_RX_DONE`] after a write waits for an event the controller only
+/// raises when it *receives* — and the wait never ends (`E-279`).
+pub const EVENT_TX_DONE: u32 = 0x1;
 
-/// Bit 1 of the event register — the data phase has ended.
+/// Bit 1 of the event register — the master **received** a byte: the phase
+/// ended with the byte coming **in**, and the byte is in register `0x04`.
 ///
-/// VERIFIED (file `0x287F34`).
-pub const EVENT_DATA_DONE: u32 = 0x2;
+/// This is the completion of the **read** phase only (file `0x2875D0`, the
+/// wait code 2).
+pub const EVENT_RX_DONE: u32 = 0x2;
 
 /// Bit 7 of the event register — the controller reported an error.
 ///
-/// VERIFIED (file `0x287EFC`).
+/// VERIFIED (file `0x287EFC`). The factory's handler turns it into the
+/// device's own error status (file `0x287FF04`); this driver reports it
+/// as [`I2cError::BusError`] instead of waiting for an event that will
+/// not come.
 pub const EVENT_ERROR: u32 = 0x80;
+
+/// The bits the factory arms in the interrupt enable while it waits for a
+/// phase: the two completion bits and the error bit.
+///
+/// VERIFIED — `rk29_wait_event` writes `0x14 |= 0x83` (file `0x2874E4`)
+/// before every phase.
+pub const INT_ENABLE_PHASE: u32 = 0x83;
 
 /// Bit 0 of the status register — the bus is busy.
 ///
@@ -433,13 +499,21 @@ pub const DEFAULT_SCL_HZ: u32 = 100_000;
 /// reported.
 pub const TOLERATE_LAST_BYTE_NACK: bool = true;
 
-/// How many times a wait may look at its register before it gives up.
+/// How many times a wait for a **phase** may look at its register before
+/// it gives up.
 ///
-/// The factory's bus-idle wait is bounded (1000 times, file `0x287844`),
-/// its STOP wait is bounded (70 times, file `0x287A7C`), and its phase
-/// wait is **not** bounded (it waits for the interrupt). This driver
-/// polls, so every wait needs a bound of its own.
-pub const DEFAULT_POLL_BUDGET: u32 = 1000;
+/// The factory's phase wait is not a poll at all — it waits for the
+/// interrupt, with a **100 ms** bound (the 100 000 µs at `dev->[0x128]`,
+/// file `0x28778C`). This driver polls, so it needs a bound of its own,
+/// and the bound is the factory's: at the SDK's own calibration (13 polls
+/// per µs) two million polls are a little over 100 ms.
+///
+/// ⚠ The **old** bound was 1000 polls — about 77 µs. A phase at 360 kHz
+/// takes ~25 µs, so the old bound was three times the phase and *just*
+/// enough — for a bus that answers at once. A bus that is slow, or a
+/// controller that takes its time, would be declared dead while it was
+/// still working.
+pub const DEFAULT_POLL_BUDGET: u32 = 2_000_000;
 
 /// The register seam the controller needs.
 ///
@@ -473,6 +547,13 @@ pub enum I2cError {
     /// the address phase (file `0x2878F4`) and after every written byte
     /// (file `0x287654`).
     Nack,
+    /// The controller reported an error — the event register's bit 7.
+    ///
+    /// VERIFIED — the factory's handler turns that bit into the device's
+    /// own error status (file `0x287FF04`) and completes the wait with a
+    /// failure. This driver reports it as itself, so a bus error does not
+    /// look like a phase that never ended.
+    BusError,
     /// The controller never finished the phase it was given.
     ///
     /// The factory waits for the interrupt and never gives up; this
@@ -568,12 +649,40 @@ impl<B: RegisterBus> I2cController<B> {
     /// so it is an argument here. `target_hz` is the wanted SCL rate; the
     /// board asks for [`BOARD_SCL_HZ`].
     pub fn init(&mut self, source_hz: u32, target_hz: u32) -> Result<(), I2cError> {
-        // The reset: set, then release (files 0x2873C0 and 0x2873D8).
+        self.assert_reset();
+        self.release_reset();
+        self.start(source_hz, target_hz)
+    }
+
+    /// Asserts the controller's reset — bit 7 of the enable register.
+    ///
+    /// VERIFIED (file `0x2873C0`).
+    ///
+    /// The factory **waits ~16.8 ms** before it releases the reset (the
+    /// `__const_udelay(0x10624C)` at file `0x2873C8`: `0x10624C >> 6` =
+    /// 16 781 µs). That wait belongs to the caller — this module has no
+    /// clock to spend it on — so the two halves are separate methods:
+    /// [`assert_reset`], the caller's delay, then [`release_reset`].
+    /// [`init`] does the three back to back, without the wait.
+    pub fn assert_reset(&mut self) {
         let enable = self.bus.read32(REG_ENABLE);
         self.bus.write32(REG_ENABLE, enable | ENABLE_RESET);
+    }
+
+    /// Releases the controller's reset.
+    ///
+    /// VERIFIED (file `0x2873D8`).
+    pub fn release_reset(&mut self) {
         let enable = self.bus.read32(REG_ENABLE);
         self.bus.write32(REG_ENABLE, enable & !ENABLE_RESET);
+    }
 
+    /// Programs the divider, masks the interrupts, clears the state, and
+    /// lets the controller run.
+    ///
+    /// VERIFIED (files `0x287338`, `0x2873F0`, `0x2873F8`, `0x287400` and
+    /// `0x28740C`).
+    pub fn start(&mut self, source_hz: u32, target_hz: u32) -> Result<(), I2cError> {
         // The clock divider (file 0x287338).
         let divider = clock_divider(source_hz, target_hz).ok_or(I2cError::NoDivider)?;
         let enable = self.bus.read32(REG_ENABLE);
@@ -604,14 +713,17 @@ impl<B: RegisterBus> I2cController<B> {
         writes: &[&[u8]],
         reads: &mut [u8],
     ) -> Result<(), I2cError> {
-        // The bus must be idle before the first phase (file 0x287874).
-        self.wait_idle()?;
-
+        // The bus must be idle before a message's address phase (file
+        // 0x287874). The factory waits before **every** message, not only
+        // before the first one (file 0x287844) — the second message of a
+        // repeated START waits for the bus as well.
         for chunk in writes {
+            self.wait_idle()?;
             self.address_phase(addr, false)?;
             self.write_phase(chunk)?;
         }
         if !reads.is_empty() {
+            self.wait_idle()?;
             self.address_phase(addr, true)?;
             self.read_phase(reads)?;
         }
@@ -639,7 +751,9 @@ impl<B: RegisterBus> I2cController<B> {
 
         // The address phase itself (file 0x2878E0).
         self.bus.write32(REG_CMD, CMD_ADDRESS);
-        self.wait_event(EVENT_ADDRESS_DONE)?;
+        // The factory waits for the code 1 — bit 0 — here (file 0x2878B4),
+        // whatever the direction of the message.
+        self.wait_event(EVENT_TX_DONE)?;
 
         // The client must have acknowledged (file 0x2878F4).
         if self.bus.read32(REG_STATUS) & STATUS_NACK != 0 {
@@ -661,7 +775,10 @@ impl<B: RegisterBus> I2cController<B> {
             let ctrl = self.bus.read32(REG_CTRL);
             self.bus.write32(REG_CTRL, ctrl & !CTRL_STOP);
             self.bus.write32(REG_CMD, CMD_DATA);
-            self.wait_event(EVENT_DATA_DONE)?;
+            // The factory waits for the code 1 — bit 0 — after a **written**
+            // byte (file 0x287694): a byte going out ends the phase with
+            // the *transmit* event, not with the receive one.
+            self.wait_event(EVENT_TX_DONE)?;
 
             // The acknowledge (file 0x287654); the factory tolerates it on
             // the last byte (file 0x28766C).
@@ -685,7 +802,10 @@ impl<B: RegisterBus> I2cController<B> {
             // The data phase (file 0x28757C), then the byte (file
             // 0x287594).
             self.bus.write32(REG_CMD, CMD_DATA);
-            self.wait_event(EVENT_DATA_DONE)?;
+            // The factory waits for the code 2 — bit 1 — after a **read**
+            // byte (file 0x2875D0): a byte coming in ends the phase with
+            // the *receive* event.
+            self.wait_event(EVENT_RX_DONE)?;
             *slot = self.bus.read32(REG_DATA_IN) as u8;
 
             // The STOP bit goes on with the last byte (file 0x2875B8).
@@ -718,6 +838,11 @@ impl<B: RegisterBus> I2cController<B> {
     }
 
     /// Waits until the bus is not busy any more.
+    ///
+    /// The factory's wait is bounded (1000 times, file `0x287844`) and, when
+    /// the bus is still busy at the end of it, the factory **carries on
+    /// anyway** (file `0x28787C`). This driver reports the bus as stuck
+    /// instead — a bus that stays busy is a fact worth having.
     fn wait_idle(&mut self) -> Result<(), I2cError> {
         for _ in 0..self.poll_budget {
             if self.bus.read32(REG_STATUS) & STATUS_BUSY == 0 {
@@ -730,9 +855,39 @@ impl<B: RegisterBus> I2cController<B> {
     /// Waits until the event register says the phase has ended, and clears
     /// the bit — the factory's interrupt handler does the same read and
     /// clear (files `0x287F24`, `0x287F34`, `0x287F40`).
+    ///
+    /// The factory's **arming** is reproduced: `rk29_wait_event` writes
+    /// `0x14 |= 0x83` before it waits (file `0x2874E4`), and the handler
+    /// masks the interrupts off again (file `0x287FE0`).
     fn wait_event(&mut self, bit: u32) -> Result<(), I2cError> {
+        let enabled = self.bus.read32(REG_INT_EN);
+        self.bus.write32(REG_INT_EN, enabled | INT_ENABLE_PHASE);
+
+        let outcome = self.poll_event(bit);
+
+        // The interrupts off again (file 0x287FE0) — the factory's handler
+        // masks them as soon as it is woken.
+        self.bus.write32(REG_INT_EN, 0);
+        outcome
+    }
+
+    /// Polls the event register until the phase has ended.
+    ///
+    /// The event bit that ends a phase depends on the **direction** of the
+    /// phase — see the module's own "Which event ends which phase".
+    fn poll_event(&mut self, bit: u32) -> Result<(), I2cError> {
         for _ in 0..self.poll_budget {
             let events = self.bus.read32(REG_EVENTS);
+
+            // The controller's own error comes first (file 0x287EFC): the
+            // factory's handler tests it before the phase's bit, clears
+            // every event flag (file 0x287FF00) and makes the device's
+            // status an error (file 0x287FF04).
+            if events & EVENT_ERROR != 0 {
+                self.bus.write32(REG_EVENTS, 0);
+                return Err(I2cError::BusError);
+            }
+
             if events & bit != 0 {
                 self.bus.write32(REG_EVENTS, events & !bit);
                 return Ok(());

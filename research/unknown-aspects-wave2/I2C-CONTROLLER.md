@@ -136,7 +136,7 @@ factory's code *does* with each offset.
 | `0x00` | the byte that goes **out** — the address byte in the address phase, the data byte in the data phase | `str r3, [r2]` file `0x2878B8`; `str r2, [r3]` file `0x28761C` | VERIFIED |
 | `0x04` | the byte that comes **in** | `ldr r2, [r2, #4]` file `0x287594` | VERIFIED |
 | `0x14` | the interrupt enable: `0` at init, `\| 0x83` while a phase runs, `0` again at the end | file `0x2873F0`, `0x2874E4`, `0x287AC0` | VERIFIED |
-| `0x18` | the event flags: cleared before a transfer; bit 0 = the address phase ended, bit 1 = the data phase ended, bit 7 = an error | file `0x28789C`, `0x287F24`, `0x287F34`, `0x287EFC` | VERIFIED |
+| `0x18` | the event flags: cleared before a transfer; bit 0 = the master **sent** a byte, bit 1 = the master **received** a byte, bit 7 = an error | file `0x28789C`, `0x287F24`, `0x287F34`, `0x287EFC` | VERIFIED |
 | `0x1C` | the phase command: `5` = the address phase, `4` = the data phase, `6` = the STOP; bit 1 read back = the last command finished | file `0x2878E0`, `0x287640`, `0x287A80`, `0x287A9C` | VERIFIED |
 | `0x20` | the status: bit 0 = the bus is busy, bit 1 = the client did not acknowledge | file `0x287874`, `0x2878F4`, `0x287654` | VERIFIED |
 | `0x24` | the control: bit 2 = the controller is on, bit 3 = the direction (1 = write, 0 = read), bit 4 = the STOP bit | file `0x2878A8`, `0x287604`, `0x287560`, `0x2875B8` | VERIFIED |
@@ -160,7 +160,7 @@ the factory's interrupt handler reads and clears. The four names are
 
 | # | what | file |
 |---|---|---|
-| 1 | wait until the status says the bus is **not busy** (only before the first phase of a transfer) | `0x287874` |
+| 1 | wait until the status says the bus is **not busy** — before **every** message, not only the first (the second message of a repeated START waits too) | `0x287874`, `0x287844` |
 | 2 | clear the event flags (`0x18` = 0) | `0x28789C` |
 | 3 | the control `0x24 \|= 0x0C` | `0x2878A8` |
 | 4 | the **address byte** into `0x00`: the 7-bit address shifted left, bit 0 = 0 for a write | `0x287810`, `0x287828` |
@@ -214,22 +214,47 @@ arms the interrupt enable (`0x14 |= 0x83`, file `0x2874E4`) and sleeps in
 `0x287EE0`), reads the event register (file `0x287EF4`), and
 
 * bit 7 set → an error (file `0x287EFC`);
-* state 1 (the address phase) → bit 0 (file `0x287F24`);
-* state 2 (the data phase) → bit 1 (file `0x287F34`);
+* wait code **1** → bit 0 (file `0x287F24`);
+* wait code **2** → bit 1 (file `0x287F34`);
 
 clearing the bit it consumed with a read-modify-write (file `0x287F40`)
 and completing (file `0x287F74`).
 
+### 5.1 Which event ends which phase — the wait code is the direction
+
+The wait code is **not** "the address phase" against "the data phase". It is
+the **direction** of the phase, and the callers say so:
+
+| who waits | the code | where | the phase |
+|---|---|---|---|
+| `rk29_i2c_xfer` | **1** | `mov r1, #1` (file `0x2878B4`) | the **address** phase — of a write *and* of a read message |
+| `rk29_i2c_send_msg` | **1** | `mov r1, #1` (file `0x287694`) | every **written** byte |
+| `rk29_i2c_recv_msg` | **2** | `mov r1, #2` (file `0x2875D0`) | every **read** byte |
+
+So the controller raises **bit 0** when the master *sends* a byte (the
+address byte and every written byte) and **bit 1** when the master
+*receives* one (the read phase). `VERIFIED` — the chain is the wait code
+(`str r1, [r4, #0x15C]`, file `0x2874D8`) read back by the handler
+(`ldr r0, [r1, #0x15C]`, file `0x287F0C`) and turned into the bit it tests.
+
+⚠ **A driver that waits for bit 1 after a write waits forever.** Bit 1 is
+raised only by a *read*. This kernel waited for it after every written
+byte, and the rail therefore never came up: the first byte of the first
+write hung the transaction (`E-279`). The host test that should have
+caught it raised the same bit for **every** phase — a fake that repeated
+the mistake.
+
 The **only** polling the factory does is
 
-* the **bus-idle wait** before the first phase — up to 1000 times (file
+* the **bus-idle wait** before a message's address phase — up to 1000 times (file
   `0x287844`), each time reading the status and testing bit 0 (file
-  `0x287878`);
+  `0x287878`); when the wait runs out the factory **carries on** (file `0x28787C`);
 * the **STOP wait** — up to 70 times (file `0x287A7C`), reading `0x1C`
   and testing bit 1 (file `0x287AA0`).
 
-The factory's phase wait is **not** bounded: it waits for the interrupt
-forever.
+The factory's phase wait is bounded by the **interruptible timeout**: the
+100 000 µs at `dev->[0x128]` (file `0x28778C`) — **100 ms**. It is the
+*poll* that is unbounded, not the wait.
 
 ---
 
