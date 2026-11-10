@@ -187,7 +187,7 @@ chain was followed to its end:
 | # | what | file | label |
 |---|---|---|---|
 | 1 | `tps65185_vcom_set(level)` — the only writer of the VCOM registers | `0x1A4424` | VERIFIED |
-| 2 | it has exactly **one** caller, in the OEM's `encrypt` ioctl path | `0x2798FC` | VERIFIED |
+| 2 | it has exactly **one** caller — in the **USB mass-storage gadget's SCSI command handler** (the `fsg` code), *not* in an ioctl path (`E-264`) | `0x2798FC` | VERIFIED |
 | 3 | the level is computed there from **two user-space u16s**: `ldrh sl, [r0]` (×10) + `ldrh r0, [sb]` (×1000), then `rsb r0, sl, #0` | `0x2798D8`–`0x2798F8` | VERIFIED |
 | 4 | so `level = -(volts * 1000 + tenths * 10)` mV — the argument carries **whole volts and tenths** | `0x2798F8` | VERIFIED |
 | 5 | the driver's own arithmetic: `papyrus_set_vcom_voltage` computes `(-level) / 10` and splits it into VCOM1 (low byte) and VCOM2 (bit 8) | `0x1A3C90` | VERIFIED |
@@ -201,6 +201,17 @@ space**; the per-preset millivolts are simply not in the kernel image. The
 ioctl's own printk, not a voltage.
 
 ⇒ **The voltage the factory uses for a full refresh is `UNKNOWN`.**
+
+**And the negative is now exhaustive (`E-264`).** The value does not merely
+escape this note's method — it escapes the **device**: the only caller of
+`tps65185_vcom_set` is the USB mass-storage gadget's SCSI handler, and the
+two `u16`s come out of a **vendor CDB pushed by the USB host**
+(`CDB[5] = 0xF3`; `A` = u16 LE at `CDB[6..7]`, `B` = u16 LE at `CDB[8..9]`;
+`mV = −(A×10 + B×1000)`). The full 162 MB factory image, the complete 145 MB
+`system` ext3, all 123 system `.so`, all DEX and all 27 APKs hold **no VCOM
+value anywhere**. ⇒ **a measurement on the rail is the only way to settle
+it**, which is what the `vcom-probe` mode (`E-261`) exists for; the OEM's
+PC-side tool is the only other holder of the number.
 
 ### 5.1 What the kernel uses instead
 

@@ -191,6 +191,24 @@ The **safe interim rule** is:
 
 ### 4.4 The cheapest way to obtain it *without* a scope
 
+> ⚠ **SUPERSEDED 2026-11-10 (`E-264`).** The plan below — pull the library,
+> read the `(A, B)` pair at the ioctl call site — **cannot work**, and the
+> reason is now known: **the value is not on the device at all.** The factory
+> kernel holds no constant and no device-side driver carries it; the
+> millivolts arrive **from the USB host** in a vendor SCSI CDB
+> (`CDB[5] = 0xF3`, `A` = u16 LE at `CDB[6..7]`, `B` = u16 LE at `CDB[8..9]`,
+> `mV = −(A×10 + B×1000)`), handled at kernel file `0x2798A0`–`0x2798FC` — the
+> **only** call site of `tps65185_vcom_set` in the image. The exhaustive
+> negative covers the full 162 MB factory image, the complete 145 MB `system`
+> ext3, all 123 system `.so`, all DEX and all 27 APKs: no VCOM value anywhere.
+> The five `vcom_voltalge1..5` strings are **GPIO request names** on pins
+> 217/209, not millivolts. ⇒ **a measurement on the rail is the only way** —
+> the `vcom-probe` mode (`E-261`) exists for exactly this, and the OEM's
+> PC-side tool is the only other holder of the number.
+>
+> The text below is kept as the record of what was planned and why it was
+> tried.
+
 If a scope is not available, the values can be read out of the factory's own
 user space:
 
