@@ -214,9 +214,24 @@ Both are consistent with the `b` (RESETDEVICE) leaving the SoC in a warm
 state: the always-on SRAM at `0x0000_0000` survives the reset, and so does
 whatever state the loader keeps there. **This is an observation, not a
 conclusion** — and it does not change the diagnosis of the hang, which is
-settled by the SP literal. It is worth one measurement when the board comes
-back: a **cold** power-cycle before the next attempt, so the loader's DDR
-init runs its full path.
+settled by the SP literal.
+
+**The warm path is not the cause, and it is harmless.** In that same boot the
+loader copied the image into DRAM, computed a **SHA-1 over the loaded bytes**
+and compared it with the image's own `id[8]` — and they **matched**
+(`OK! 16953463`, no `SHA ERROR!`). A SHA-1 over 344 KiB of DRAM content
+cannot match unless the DRAM was healthy and the copy was exact. So the DDR
+was configured well enough to hold and hash a quarter of a megabyte. The
+missing line is a **diagnostic** the loader did not print, not a failure.
+
+**⇒ the prediction is falsifiable, and the owner's cold start will test it.**
+After a cold power cycle the loader should print
+`RSLR=0x0 RDGR=0x5A..DDR3..bus width=16 col=10 bank=8 row=14 CS=1` and
+`BUILD=====9` again. If those come back, the warm path is exactly what the
+`b` reset causes and nothing else is wrong. If the DDR line is still
+missing after a cold start, the cause is elsewhere — and that would be worth
+knowing **before** the next write, because it would mean the board's DRAM
+state is not what the loader expects.
 
 ---
 

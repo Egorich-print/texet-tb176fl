@@ -574,6 +574,14 @@ python3 scripts/boot-readback-verify.py \
     --readback /tmp/board5/boot-after.bin
 ```
 
+**There is no cheaper way to try the image.** The RAM boot (`M`/`B`) looks
+like a flash-free rehearsal, but it was **already tried on 2026-11-09 and did
+not boot**: the loader's `EXECUTESDRAM` arm parks the two addresses and
+returns without jumping (`E-222`, `docs/flashing/RAM-BOOT-BRIEF.md` §9), and
+the owner authorised it once, for that run. So the flash write is the only
+route — which is why the image's **layout** is checked before it is written,
+by the tools, rather than by the board.
+
 ### What the boot log must say
 
 | line | expected | why |
