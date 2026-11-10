@@ -24,7 +24,7 @@ use texet_common::{Dimensions, Gray, Rect};
 use texet_document_core::DocumentModel;
 use texet_document_core::reader::search;
 use texet_document_formats::{Format, parse_model};
-use texet_eink_compositor::Compositor;
+use texet_eink_compositor::{Compositor, PanelBackend};
 use texet_eink_core::{Frame, PixelFormat, RefreshIntent};
 use texet_eink_raster::font;
 use texet_eink_raster::{draw_page, frame_to_ascii};
@@ -158,6 +158,26 @@ fn print_usage() {
          [--search TEXT]\n\n     The format is taken from the file's extension when \
          --format is not given."
     );
+}
+
+/// How many pixels of `shown` differ from `target`.
+///
+/// The residual image the model leaves: the glass is not quite what the
+/// page asked for. The **plan** does not see it — the device refreshes the
+/// framebuffer's changed region and cannot read the glass back — but the
+/// picture does, and this is the number that says how much of it.
+fn differing_pixels(shown: &Frame, target: &Frame) -> u64 {
+    let dims = target.dims();
+    let mut count = 0u64;
+    for y in 0..dims.height {
+        for x in 0..dims.width {
+            let p = texet_common::Point::new(x, y);
+            if shown.get(p) != target.get(p) {
+                count += 1;
+            }
+        }
+    }
+    count
 }
 
 /// Detects the format from the file extension when it was not given.
@@ -304,12 +324,26 @@ fn main() -> ExitCode {
     println!("region         : {}", plan.region);
     println!("changed pixels : {}", plan.changed_pixels);
     println!("driven pixels  : {}", plan.driven_pixels);
-    println!("estimated time : {} ms (model)", plan.estimated_ms);
     println!(
-        "phases         : {} (vendor count at {} °C)",
+        "estimated time : {} ms (model — a placeholder, not a measurement)",
+        plan.estimated_ms
+    );
+    println!(
+        "phases         : {} (the board's own vendor waveform, at {} °C)",
         plan.mechanism.phases, options.temp
     );
     println!("escalated      : {}", plan.escalated_to_full);
+
+    // How much of the glass still differs from the target: the residual
+    // image the model leaves. The **plan** does not see it — the device
+    // refreshes the framebuffer's changed region and cannot read the glass
+    // back — but the picture does, and this is the number that says so.
+    let ghost = compositor
+        .backend()
+        .visible_content()
+        .map(|shown| differing_pixels(shown, &frame))
+        .unwrap_or(0);
+    println!("ghost pixels   : {ghost} (the glass differs from the target — model)");
 
     if options.ascii {
         print!("{}", frame_to_ascii(&frame));
@@ -318,7 +352,11 @@ fn main() -> ExitCode {
     if let Some(path) = &options.pgm {
         let pgm = compositor.backend().to_pgm();
         match std::fs::write(path, &pgm) {
-            Ok(()) => println!("pgm written    : {path} ({} bytes)", pgm.len()),
+            Ok(()) => println!(
+                "pgm written    : {path} ({} bytes) — panel space, portrait; the device's own \
+                 framebuffer is landscape (fb0 is U:800x600p-0)",
+                pgm.len()
+            ),
             Err(e) => {
                 eprintln!("tb176fl-sim: cannot write {path}: {e}");
                 return ExitCode::from(2);

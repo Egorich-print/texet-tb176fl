@@ -836,6 +836,15 @@ pub struct SchedulerPolicy {
     /// Maximum number of partial refreshes before a full refresh is forced.
     pub max_partials_before_full: u32,
     /// Maximum age of the residual image before a full refresh is forced.
+    ///
+    /// ⚠ **Inert until something ticks the clock.** The age is measured
+    /// against the scheduler's own `now_ms`, which only moves when the
+    /// caller calls [`texet_eink_compositor::Compositor::tick`] — and
+    /// **nothing does**: the host CLI is a one-shot preview, the
+    /// benchmark suite is deliberately clock-free, and the device has **no
+    /// tick source yet** (`Milestone::TimerReady` is still pending). The
+    /// escalation by *count* ([`SchedulerPolicy::max_partials_before_full`])
+    /// is the one that fires.
     pub max_residual_age_ms: u64,
     /// Above this number of changed pixels a partial update stops paying off.
     pub partial_update_pixel_threshold: u64,

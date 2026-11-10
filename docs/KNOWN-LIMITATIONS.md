@@ -82,10 +82,10 @@ dispatch, the waveform container (per-mode temperature tables, records,
 
 **Still** open (`UNKNOWN` / `BLOCKED_HARDWARE`):
 
-* the panel part number;
-* the **timings** of the 13 refresh modes — their *names* are now known
+* the panel's **timings** — the *names* of the 13 refresh modes are known
   (`EPD_AUTO` … `EPD_A2`, `CORROBORATED` by Rockchip's public `ebc-dev` ABI,
-  `E-097`), but the names were not read off this device;
+  `E-097`), but the names were not read off this device, and the **duration
+  of a phase** is still a placeholder;
 * whether the *device's own* waveform is the OEM `waveform.rkf`. That file
   was re-fetched, **passes the factory kernel's own validation** (magic
   `rkf:v` at `+8`, the `Einks` tag at `+0x1C`, and the trailing CRC-32
@@ -97,6 +97,10 @@ dispatch, the waveform container (per-mode temperature tables, records,
   specified and implemented in `crates/platform-rk29/src/lutcodec.rs`, pinned
   against Python reference vectors;
 * the exact userspace call sites of `requestEpdMode`.
+
+✅ **The panel's part number is known** (updated 2026-11-10): this board's
+own container names the panel **`ED060SCET1`** (600×800 portrait, the
+"Pearl" family — `PANEL_CODE` = `V220_C200_60_WN8231_ED060SCET1_B`, `E-209`).
 
 The refresh *scheduler* in `crates/eink-core` uses the generic vocabulary of
 this panel class (`Full`, `Partial`, `FastMono`, and the
@@ -151,6 +155,28 @@ family**. The simulator's ghosting figures are therefore usable for
 comparing a full update with a partial one across families. The stale row
 labels that produced the confusion (the copy index mistaken for the mode id)
 were corrected in `crates/platform-rk29/src/waveform.rs`.
+
+*Updated 2026-11-10:* **the model was rewritten, because the comparison was
+the defect.** The residue now belongs to the **refresh mode** — the intent,
+and with it the waveform family the mode reads — and the phase count refines
+it **within that mode's own family** (`residue × reference / phases`, the
+reference being that family's own count at 22 °C). So a full refresh leaves
+`0.02`, a partial `0.10` and a fast monochrome drive `0.55` — the order is
+the model's point, the values are **not** measurements (the two legacy
+anchors are kept; the partial's is the geometric mean of them). A colder
+panel runs more phases and lands cleaner, and **no family's count is ever
+compared with another's**. The model also stopped claiming things it cannot:
+the fast monochrome pass (`EPD_A2`) is now **two-level** — its waveform
+asks for black or white, so a grey target is quantised before it is driven —
+and the glass's content is readable through
+`PanelBackend::visible_content`, so a caller can *measure* the residual
+image instead of guessing at it.
+
+⚠ **The plan still does not see the residual image, on purpose.** The device
+refreshes the framebuffer's changed region — the glass cannot be read back —
+so a simulator that planned against the residual would predict a **different**
+refresh than the book performs. The residual belongs in the picture, not in
+the plan (`crates/eink-compositor`, `the_plan_ignores_the_residual_image`).
 
 ---
 

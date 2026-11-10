@@ -46,6 +46,25 @@ pub trait PanelBackend {
 
     /// A human-readable name, used by the simulator and the diagnostics view.
     fn name(&self) -> &str;
+
+    /// The content the panel is **actually showing** — the glass, ghost and
+    /// all.
+    ///
+    /// A backend that models the glass can say what the panel holds: the
+    /// simulator's residual image lives here, and a caller can measure how
+    /// much of the screen still differs from the target.
+    ///
+    /// ⚠ **The plan does not use it, on purpose.** The device refreshes the
+    /// framebuffer's changed region — the glass cannot be read back, so the
+    /// device's plan is a difference between two *desired* images. A
+    /// simulator that planned against the glass would predict a **different**
+    /// refresh than the one the book performs, which is the one thing a
+    /// simulator must not do. The residual image shows in the *picture*, not
+    /// in the plan (`research/simulator/SIMULATOR-REVIEW.md`, item 2 — see
+    /// the addendum for why it was not done).
+    fn visible_content(&self) -> Option<&Frame> {
+        None
+    }
 }
 
 /// Errors a backend can raise.
@@ -385,6 +404,84 @@ mod tests {
         fn name(&self) -> &str {
             "recording"
         }
+    }
+
+    /// A backend that models the **glass**: it keeps a ghost of what it
+    /// showed before and reports what it shows now.
+    struct GhostingBackend {
+        dims: Dimensions,
+        shown: Frame,
+    }
+
+    impl GhostingBackend {
+        fn new(dims: Dimensions) -> Self {
+            let mut shown = Frame::new(dims, PixelFormat::Gray4);
+            shown.fill(Gray::WHITE);
+            GhostingBackend { dims, shown }
+        }
+    }
+
+    impl PanelBackend for GhostingBackend {
+        fn refresh(&mut self, frame: &Frame, _plan: &RefreshPlan) -> Result<(), BackendError> {
+            // The glass moves 90 % of the way to the target.
+            let mut next = frame.clone();
+            for y in 0..self.dims.height {
+                for x in 0..self.dims.width {
+                    let p = Point::new(x, y);
+                    let from = self.shown.get(p).unwrap_or(Gray::WHITE);
+                    let to = frame.get(p).unwrap_or(Gray::WHITE);
+                    next.set(p, mix_tone(from, to));
+                }
+            }
+            self.shown = next;
+            Ok(())
+        }
+        fn dims(&self) -> Dimensions {
+            self.dims
+        }
+        fn name(&self) -> &str {
+            "ghosting"
+        }
+        fn visible_content(&self) -> Option<&Frame> {
+            Some(&self.shown)
+        }
+    }
+
+    /// Moves `from` towards `to`, leaving a tenth of the old tone behind.
+    fn mix_tone(from: Gray, to: Gray) -> Gray {
+        let moved = to.0 as f32 + (from.0 as f32 - to.0 as f32) * 0.1;
+        Gray(((moved.clamp(0.0, 15.0) + 0.5) as u8) & 0x0F)
+    }
+
+    /// The plan must be the **device's** plan: a difference between two
+    /// *desired* images.
+    ///
+    /// The device refreshes the framebuffer's changed region — the glass
+    /// cannot be read back, so a simulator that planned against the
+    /// residual image would predict a refresh the book never performs.
+    /// The residual image belongs in the *picture*, not in the plan.
+    #[test]
+    fn the_plan_ignores_the_residual_image() {
+        let dims = Dimensions::new(32, 32);
+        let mut c = Compositor::new(GhostingBackend::new(dims), dims, PixelFormat::Gray4);
+        c.fill_rect(Rect::new(0, 0, 32, 16), Gray::BLACK);
+        c.refresh(RefreshIntent::Fast).unwrap();
+
+        // The glass does carry a ghost of the black bar.
+        let ghosted = c
+            .backend()
+            .visible_content()
+            .expect("the backend models the glass");
+        let bar = ghosted.get(Point::new(4, 4)).unwrap();
+        assert!(bar.0 > 0, "the glass must carry the ghost, got {bar:?}");
+
+        // And the plan does not know about it: the page has not changed, so
+        // the device would not refresh at all.
+        let plan = c.plan(RefreshIntent::Fast);
+        assert_eq!(
+            plan.changed_pixels, 0,
+            "the plan must stay the device's plan"
+        );
     }
 
     /// A faulted panel must not be driven again, and the residual image must

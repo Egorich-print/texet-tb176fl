@@ -2832,3 +2832,76 @@ been measured, and the voltage cannot be measured before the bus works.
 **If the bus works, this image opens the measurement window** — the rail
 held up for ~30 s, with the code on the console for the owner to read and
 the multimeter on the VCOM and GND pads.
+
+---
+
+## 35. The simulator's correctness pass (2026-11-10, 14:45–16:00)
+
+The owner's instruction, while the book was left running: make the simulator
+**maximally correct**, so that the work on the real device can continue from
+it. The place to start was the project's own review of the simulator
+(`research/simulator/SIMULATOR-REVIEW.md`) — thirteen items, of which the
+headline was the ghosting model's **inverted** phase counts.
+
+### 35.1 The defect: the model compared two different waveform families
+
+The model made the residual fall with the **phase count**, and the phase
+count is a property of a vendor *waveform table* — comparable inside one
+family and meaningless across them (`E-193`). The compositor's full refresh
+reads the **default** table (10 phases at 22 °C) and its partial one the
+**`0xD1`** table (54), so the model claimed that a **full refresh leaves
+2.5× more ghost than a partial one** — backwards, and it was the model's
+headline output.
+
+The residue now belongs to the **mode** — the intent, and with it the
+waveform family the mode reads:
+
+| mode | residue | why |
+|---|---|---|
+| full | **0.02** | a cleaning update leaves almost nothing (the legacy anchor) |
+| partial | **0.10** | a differential update leaves a tenth of the old tone (the geometric mean of the two anchors — a **project choice**) |
+| fast mono | **0.55** | the legacy fast-mono anchor |
+
+and the phase count refines it **inside that mode's own family**
+(`residue × reference / phases`, the reference being that family's count at
+22 °C): a colder panel runs more phases and lands cleaner, and **no family's
+count is ever compared with another's**.
+
+### 35.2 The model's other claims
+
+* **`EPD_A2` is a two-level update** — the fast monochrome pass is now
+  quantised to black and white, so the model cannot show grey in a mode the
+  hardware cannot;
+* **the tone history is off by default** — `RefreshRecord.panel_tone` was a
+  copy of the whole panel (480 000 bytes at the board's geometry) per
+  refresh, and the device's allocator is a bump allocator that never frees;
+* **the glass is readable** — `PanelBackend::visible_content()` says what
+  the panel holds, and the CLI measures the residual with it (`ghost pixels
+  : N`);
+* **what the model does not do** is now listed in the crate's own doc: the
+  phase table, the register sequence, the frontlight, the framebuffer
+  rotation, the battery check.
+
+### 35.3 Two proposals were **refused**, and why
+
+The review's first two items were not done — one of them would have broken a
+verified fact:
+
+* **"fix the mode → phase-row mapping"** — the mapping was already right:
+  the dispatch is the driver's own (`ModePath::for_mode_id`), and the
+  *labels* were what had been stale (`E-193`). The inversion was in the
+  **model**, not in the table.
+* **"make the ghost reach the scheduler"** — the plan must be the **device's**
+  plan: the device refreshes the framebuffer's changed region, because the
+  glass cannot be read back. A simulator that planned against the residual
+  would predict a refresh the book never performs. The residual belongs in
+  the picture, not in the plan — and the decision is pinned by a test.
+
+Both are written down in the review's addendum, with the reasons.
+
+### 35.4 The golden corpus
+
+The simulator's golden frames now pin **three** cycles: the structural
+estimate, the board's own phase counts at the coldest band, and the
+behavioural contracts — a full refresh lands cleaner than a partial one, and
+a partial leaves a ghost that the glass can be asked about.

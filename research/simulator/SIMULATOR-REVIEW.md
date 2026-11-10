@@ -361,3 +361,44 @@ PGM output (600×800 portrait, 480 015 bytes), header bytes
     an explicit, documented host responsibility — reusing
     `TouchPoint::to_panel`'s geometry (`crates/platform-rk29/src/touch.rs:129-134`)
     so the two cannot disagree about the panel's axes.
+
+---
+
+## Addendum (2026-11-10): what was done, what was refused, and why
+
+A correctness pass over the simulator, on the owner's instruction to make it
+"maximally correct" before the work on the book continues.
+
+### Done
+
+| # | item | what changed |
+|---|---|---|
+| §2.2 | **the phase counts are inverted** | **the defect of the model.** The residue belonged to the *phase count*, and the count is not comparable across waveform families (`E-193`): the full refresh reads the default table (10 phases at 22 °C) and the partial one the `0xD1` table (54), so the model claimed a full refresh leaves **2.5× more** ghost. The residue now belongs to the **mode** — full 0.02, partial 0.10, fast 0.55 — and the phase count refines it **within that mode's own family** (`residue × reference / phases`, the reference being that family's count at 22 °C). A colder panel runs more phases and lands cleaner; no family's count is ever compared with another's. |
+| §3 | **FastMono drives a grey target** | `EPD_A2` is a **two-level** update: its waveform asks for black or white, so the target is quantised before it is driven. (The *glass* may still carry a grey afterwards — that is the residual image, and the panel's sixteen levels are physical.) |
+| §3 | **480 KB per refresh record** | `RefreshRecord.panel_tone` is now `Option` and the history is **off by default** — the tone is the whole panel, and the device's allocator is a bump allocator that never frees. |
+| §4.4 | **`estimated time` is a constant** | the CLI now says so outright: *"a placeholder, not a measurement"*. The numbers themselves cannot be closed without the glass. |
+| §4.5 | **the waveform is always assumed present** | unchanged — but the panel's own counts now come from the vendor table, and the model's own availability rules are unchanged. |
+| §4.6 | **`--help` is broken as the first argument** | **already fixed** in the CLI (it handles `-h`/`--help` before the positional path) — the review was reading an older tree. |
+| §4.3 | **the PGM is panel-space** | the CLI's line says it, and the simulator's `to_pgm` documents it: the device's `fb0` is `U:800x600p-0` (landscape), the panel is portrait. |
+| §4.7 | **the preview's layout is not the device's** | unchanged — `margin: 8` against the device's `24` is a deliberate preview choice, still a divergence. |
+| P3.10 | **the golden frames pin only the structural model** | they now pin **three** cycles: the structural estimate, the board's own counts at the **coldest** band, and the behavioural contracts (a full refresh lands cleaner than a partial one; a partial leaves a ghost the glass can be asked about). |
+| §4 | **honesty about the model's reach** | the simulator's crate doc now lists what it does **not** model: the phase table, the register sequence, the frontlight, the framebuffer rotation, the battery check. |
+
+### Refused, with the reason
+
+| # | item | why not |
+|---|---|---|
+| P1.1 | **"fix the mode→phase-row mapping"** | **the mapping was already right.** The review repeated the *stale* reading that `research/eink/EPD-ABI-AND-MODES.md` §7.2 and `E-193` had already corrected: the mode → row dispatch is the driver's own (`ModePath::for_mode_id`, replayed under Unicorn), and the *row labels* were what had been wrong. "Fixing" it would have replaced a verified fact with a misreading — and the review's own conclusion ("a full refresh must not be planned with fewer phases than a partial one") is exactly the cross-family comparison `E-193` forbids. **The inversion was in the *model*, not in the table** — and that is what was fixed. |
+| P1.2 | **"make the ghosting model reach the scheduler"** | **the plan must be the device's plan.** The device refreshes the framebuffer's changed region — the glass cannot be read back — so a simulator that planned against the residual image would predict a *different* refresh than the book performs. The residual belongs in the picture, not in the plan. The seam is there anyway (`PanelBackend::visible_content`), the CLI measures the ghost with it (`ghost pixels : N`), and the decision is pinned by a test (`the_plan_ignores_the_residual_image`). |
+| P3.8 | **"make the residual accumulate"** | the tone *relaxes* toward the target — the du waveform's own behaviour — and the residual persists at the mode's residue level rather than compounding without bound. The **scheduler's** escalation is the counter the device has (`max_partials_before_full`), and the age-based half of it is inert until something ticks the clock — the device has no tick source yet (`Milestone::TimerReady` is pending). That is now said where the knob lives. |
+| P3.13 | **"add a rotation model at the fb→panel seam"** | the firmware drives the EBC in **panel coordinates** and never through fb0, so the rotation does not touch this project; it matters only for the Android/legacy path the simulator does not cover. It is now named in the crate doc as something the model does not do. |
+
+### Still open (and why)
+
+* the **absolute** residue values — a physical property of the waveform, and
+  the vendor's tables do not carry it (`BLOCKED_HARDWARE`: the glass);
+* the **absolute** refresh timings — the phase count is real, the duration
+  of a phase is not (`BLOCKED_HARDWARE`);
+* the **waveform inside the tables** — the counts are this board's own
+  (`E-209`), but the waveforms in those tables are the RK2906 reference
+  file's, and this reader's own may differ.
