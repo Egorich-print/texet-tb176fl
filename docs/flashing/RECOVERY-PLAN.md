@@ -1,6 +1,35 @@
 # Recovery plan — TB-176FL
 
+> **Start here — this is where the project stands (2026-11-10).** The book is
+> wedged in our own (broken) kernel; the loader has to be brought back by
+> hand, and then the **fifth** image is written. The full procedure is in
+> [§ The fifth write](#the-fifth-write-the-same-image-linked-for-the-board-2026-11-10);
+> everything below that section is history and background.
+>
+> 1. **Bring the loader back** (the owner's hands, about half a minute): hold
+>    **POWER** until the book is off, disconnect the micro-USB, hold **HOME**
+>    («вход в главное меню»), plug the micro-USB **straight into the Mac, no
+>    hub**, and keep holding HOME until `0x2207:0x290a` appears in the USB
+>    tree. The UART capture is already running and records the boot.
+> 2. **Back up** the 704 sectors the fifth image will occupy (`0x8000`…),
+>    then run the preflight — it only reads, it never writes.
+> 3. **Write** the archived fifth image and read it back page-wise. The file
+>    is `~/backups/2026-11-10-board5-linkbase-fix/our-boot.bin`, sha256
+>    `b632d4a8…837c3`, 360 448 B = **704 sectors**. The write itself is
+>    owner-approved separately.
+>
+> **The book is not a brick.** When the `boot` partition cannot be loaded, the
+> loader loads the factory image from the `recovery` partition on its own
+> (`E-233`), so a rejected image means "the book boots the factory's Android",
+> not a dead device.
+
 ## Strategy: RAM-only first
+
+*(Historical. The RAM-only route was tried on 2026-11-09 and **does not
+boot**: the loader's `EXECUTESDRAM` arm parks the two addresses and returns
+without jumping (`E-222`). The flash write is the only route — which is why
+the image's layout is checked by the tools rather than by the board.)*
+
 Prefer non-destructive steps before any flash write:
 1. Connect UART (ttyS1, 115200 8N1). TX = GPIO2a5 (`uart1sout`),
    RX = GPIO2a4 (`uart1sin`). Capture boot log. Confirm partition layout via
