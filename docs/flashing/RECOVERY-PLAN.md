@@ -564,6 +564,12 @@ pre-write state of the next write.
 # build (the only path to a board image)
 OUT_DIR=/tmp/board5 scripts/build-board-image.sh
 
+# preflight — reads only; it never writes
+python3 scripts/board-write-preflight.py \
+    --image ~/backups/2026-11-10-board5-linkbase-fix/our-boot.bin \
+    --backup "$HOME/backups/2026-11-10-nand-boot-write-board5" \
+    --expect-sha256 b632d4a8e02b2d8c7b9f6846067afab14ec7e42c528ee7b39c1975ca114837c3
+
 # write (destructive, owner-approved)
 rkflashtool w boot < ~/backups/2026-11-10-board5-linkbase-fix/our-boot.bin
 
@@ -573,6 +579,18 @@ python3 scripts/boot-readback-verify.py \
     --image ~/backups/2026-11-10-board5-linkbase-fix/our-boot.bin \
     --readback /tmp/board5/boot-after.bin
 ```
+
+**The preflight is the fourth write's lesson, made mechanical.** It reads the
+file that is about to be written and checks: the **sha256** is the expected
+one, the **loader's own eight rules** accept it, the kernel payload's **stack
+pointer is inside the System RAM** and its reset vector is a branch (the
+exact defect that hung the board — `E-266`), the **rollback** on disk covers
+the write's range, and it reports whether the **loader is enumerated**. Run
+against the broken fourth image it fails with *"the kernel's stack pointer is
+0x0105d480, outside the board's System RAM — the board would stall on its
+first store, in silence"*.
+
+It reads; it never writes. The write stays a human decision.
 
 **There is no cheaper way to try the image.** The RAM boot (`M`/`B`) looks
 like a flash-free rehearsal, but it was **already tried on 2026-11-09 and did
