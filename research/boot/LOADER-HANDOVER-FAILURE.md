@@ -42,9 +42,11 @@ too, but **none of them explains a total silence on its own**:
 
 1. our kernel performs **none** of the factory's clock gating (25 register writes,
    §Q3);
-2. our kernel never enables the CPU-SRAM clock (the factory calls a runtime
-   function-pointer table at `0xC0920328` *before* the copy, factory file
-   `0x005980`);
+2. our kernel performs **none** of the factory's cache maintenance (the factory
+   calls a hook table at `0xC0920328` *before* the copy, factory file
+   `0x005980`) — **corrected 2026-11-10 (`E-267`)**: that call is the factory's
+   `flush_cache_all()`, **not** an "enable the CPU-SRAM clock" step, and there is
+   **no** CPU-SRAM clock gate at all, so nothing had to be enabled;
 3. our kernel jumps to `0` **from the kernel in DRAM**, whereas the factory jumps to
    `0` **from inside the CPU SRAM**, with the MMU already off and the caches
    already invalidated — the factory's cleanup block runs *in the SRAM* (§Q4).
@@ -287,16 +289,23 @@ never got to speak. Leaving the clocks *on* (which is what our kernel did) is th
 normal state and would not make the DDR initialiser hang. The gating is a real
 difference to fix, but it is not the primary cause. `INFERRED`.
 
-Note also that the factory's reset path is entered through a runtime
+Note also that the factory's reset path is entered through a
 **function-pointer table at `0xC0920328`** (BSS — not in the image file):
 `rk29_sram_init` calls entry `[0]` *before* the copy (factory file `0x005980`, with
 `r0 == 0`) and entry `[3]` after it (cache flush, `0x0059CC`); `rk29_arch_reset`
 calls entries `[0]` and `[1]` right before the SRAM reset (`0x03A290`, `0x03A298`).
-Entry `[0]` is therefore very probably the **"enable the CPU-SRAM clock"** step —
-without it the SRAM may not even be writable. `HYPOTHESIS` (the table is in BSS; its
-contents cannot be read from the image). The block's *first* function is a clock-gate
-helper that writes `0x20004010` and polls `0x2000401C` — the most likely candidate
-for what entry `[0]` points at. `HYPOTHESIS`.
+**Corrected 2026-11-10 (`E-267`):** entry `[0]` is **not** the "enable the
+CPU-SRAM clock" step — that hypothesis is **refuted**. There is **no** CPU-SRAM
+clock gate in the CRU at all, and the factory copies into the SRAM *before* it
+configures a single clock (`rk29_sram_init` at factory file `0x6410`, before
+`rk29_clock_init2` at `0x6420`), so a gated SRAM could not have survived that
+order. The table is the factory's **cache/MMU-maintenance hook table** — its 34
+call sites are `paging_init`, `early_trap_init`, `arm_syscall`,
+`__flush_dcache_page`, `__flush_anon_page`, `dma_cache_maint`, … — and entry `[0]`
+sits exactly where the public `arch/arm/mach-rk29/sram.c` has
+**`flush_cache_all()`**. `VERIFIED`. The block's *first* function is a clock-gate
+helper that writes `0x20004010` and polls `0x2000401C` — that helper is the
+factory's own clock code, **not** what entry `[0]` points at.
 
 ---
 
@@ -380,8 +389,9 @@ survives exactly one warm reset. `VERIFIED`.
 
 **One live risk in our code (not a cause of this failure, but a real one):** our
 `reset_soc` performs the timer-0 write **only `if reason != 0`**, and `reason` is
-read from `0x101331CC`. If that read ever returns 0 (because the CPU-SRAM clock is
-off and the write to `0x000031CC` did not land), the timer-0 handoff is silently
+read from `0x101331CC`. If that read ever returns 0 (because the write to
+`0x000031CC` did not land — **not** because the CPU-SRAM clock is off: there is no
+such gate, `E-267`), the timer-0 handoff is silently
 skipped and the loader would come up in its normal flash-boot path with no
 explanation. Our module never verifies that the write landed. `VERIFIED` (the
 conditional exists) / `INFERRED` (the risk).
@@ -471,7 +481,7 @@ vocabulary is `0x2000xxxx` (APB), `0x1018xxxx`/`0x1010xxxx`/`0x15000000`
 0xC040D964  mov  r5, #0
 0xC040D968  mcr  p15, #0, r5, c8, c7, #0
 0xC040D96C  mcr  p15, #0, r5, c7, c5, #6
-0xC040D974  ldr  r8, [pc, #0x98]    ; pool 0xC040DA18 = 0xC0920328  (runtime fn table)
+0xC040D974  ldr  r8, [pc, #0x98]    ; pool 0xC040DA18 = 0xC0920328  (cache/MMU hook table)
 0xC040D97C  mov  lr, pc
 0xC040D980  ldr  pc, [r8]           ; >>> table[0]  (called BEFORE the copy, r0 == 0)
 0xC040D984  ldr  r4, [pc, #0x90]    ; pool 0xC040DA1C = 0xFEF00000
@@ -511,7 +521,7 @@ brings up the iomap. `VERIFIED` (exhaustive `bl`/`b` scan of the image).
   writes `CRU+0x4010` (`0xFED04010`) and polls `CRU+0x401C` (`0xFED0401C`); it is
   the first thing in the block, `VERIFIED`;
 * a small literal pool at block offset `0x1710` (factory file `0x516710`) holding
-  `0xFE0D0000`, `0x0007A010`, `0x000F4240`, `0xFEF03000` and the runtime-table
+  `0xFE0D0000`, `0x0007A010`, `0x000F4240`, `0xFEF03000` and the hook-table
   pointer `0xC0920328` — `VERIFIED`.
 
 **Inside the data block:** the **boot-reason word** at data offset **0x1CC**
@@ -552,8 +562,9 @@ timer-0 handoff and the final `mov pc,#0`. That is the factory's sequence, byte
 for byte, and the bytes are already in this repository's `kernel-from-device.bin`.
 
 *What it risks.* The blocks are 32-bit ARM code that runs with the MMU off and
-depends on: (i) the CPU-SRAM clock being enabled (the factory's `table[0]`, which
-we cannot read — BSS), (ii) the alias `0x00000000 ≡ 0x10130000` being real (our
+depends on: (i) the cache being clean before the copy (the factory's `table[0]` is
+its `flush_cache_all()`, `E-267` — **not** on a CPU-SRAM clock being enabled:
+there is no such gate), (ii) the alias `0x00000000 ≡ 0x10130000` being real (our
 kernel already reads `0x101331CC`, so the high alias is readable; the low alias we
 already write). If the block is entered with the wrong assumptions it will hang —
 recoverable by a power cycle, exactly as now.
@@ -608,8 +619,9 @@ already at physical zero, and print it:**
 
 1. write `0x1888AAFF` to physical `0x000031CC`;
 2. read back **physical `0x000031CC`** and **physical `0x101331CC`** and print both;
-   if they differ, the CPU-SRAM clock is off or the alias is wrong — *that* is the
-   first thing to know;
+   if they differ, the write did not land or the alias is wrong — *that* is the
+   first thing to know (there is **no** CPU-SRAM clock that could be off,
+   `E-267`);
 3. read the **8 words at physical `0x00000000`** and print them.
 
 Step 3 alone decides the whole question:
@@ -672,10 +684,11 @@ phase 0 and phase 1 is missing from our kernel today.**
 **Phase 0 — boot-time preparation (the factory does this in `rk29_sram_init`,
 factory file `0x005950`; we must do it too, before the first hand-over)**
 
-0. enable the CPU-SRAM clock — the factory calls runtime-table entry `[0]` of
-   `0xC0920328` (factory file `0x005980`); the table is in BSS, so the exact
-   register is `UNKNOWN`; the block's first function writes `0x20004010` and polls
-   `0x2000401C`, which is the most likely candidate (`HYPOTHESIS`)
+0. clean the caches — the factory calls hook-table entry `[0]` of `0xC0920328`
+   (factory file `0x005980`), which is its **`flush_cache_all()`** (`VERIFIED`,
+   `E-267`). **There is no CPU-SRAM clock to enable**: the hypothesis that entry
+   `[0]` was a clock-enable step is **refuted** — the CRU has no CPU-SRAM gate,
+   and the factory copies into the SRAM before it configures any clock
 1. physical `0x00000000` .. `0x00002FFF` ← 0 (12 KiB)
 2. physical `0x00000000` .. `0x000025FF` ← factory code block (0x2600 bytes,
    factory file `0x515000`)
@@ -712,8 +725,8 @@ factory file `0x005950`; we must do it too, before the first hand-over)**
 29. physical `0x10121C0C` ← `0` — `0x03A274`
 30. physical `0x10121C18` ← `0` — `0x03A278`
 31. physical `0x10121C1C` ← `0x200` — `0x03A280`
-32. call runtime-table entry `[0]` of `0xC0920328` — `0x03A290`
-33. call runtime-table entry `[1]` of `0xC0920328` — `0x03A298`
+32. call hook-table entry `[0]` of `0xC0920328` — `0x03A290`
+33. call hook-table entry `[1]` of `0xC0920328` — `0x03A298`
 34. call the CPU-SRAM reset routine at physical `0x10131760` — `0x03A2A0`
 
 **Phase 2 — inside the CPU-SRAM reset routine (factory file `0x516760`–`0x51688C`)**
@@ -754,12 +767,19 @@ step 44 from DRAM instead of from the SRAM.** The fix, in order of importance:
 | # | question | why it is open | the measurement |
 |---|---|---|---|
 | 1 | What executes at physical `0x00000000` after a reset on this board — the mask ROM's entry, or the CPU SRAM's content? | the mask ROM is not in any artefact we hold; the DDR blob is position-independent and contains no entry into the ROM | our kernel reads and prints the 8 words at physical `0x00000000` and at `0x10130000`. Zeros ⇒ the `udf #0`/self-vector hypothesis is confirmed; the factory's `cmp r1,#0` ⇒ the factory's block is still resident and address zero is the CPU SRAM; anything else ⇒ the ROM may be there |
-| 2 | Is `0x000031CC` really the same word as `0x101331CC`? | deduced from the 2026-11-08 live success, not measured directly | the kernel writes `0x1888AAFF` to `0x000031CC`, then reads back `0x000031CC` **and** `0x101331CC` and prints both. Two equal values confirm the alias; two different values mean the write never landed (CPU-SRAM clock off) — and then the timer-0 handoff would also be skipped |
+| 2 | Is `0x000031CC` really the same word as `0x101331CC`? | deduced from the 2026-11-08 live success, not measured directly | the kernel writes `0x1888AAFF` to `0x000031CC`, then reads back `0x000031CC` **and** `0x101331CC` and prints both. Two equal values confirm the alias; two different values mean the write never landed — there is **no** CPU-SRAM clock that could be off (`E-267`) — and then the timer-0 handoff would also be skipped |
 | 3 | What does the ROM do with `GRF+0xDC`, and what does `6` mean to it? | only the mask ROM can answer; the loader never reads the register | set `GRF+0xDC = 6`, do the hand-over, and watch **which** loader comes up: the USB loader (`rk29usbplug`) or the flash loader (`FlashBoot`, which prints `Start RockUsb...` / `Starting kernel...@0x60408000`). The two banners are unmistakable |
 | 4 | Does the ARM core's soft reset fetch its vector from `0x00000000` automatically? | the factory's code reaches address zero with an explicit `mov pc,#0`; whether the hardware does the same on a reset is not visible in any binary we have | after installing the stub, assert `SOFTRST0` and observe whether the core restarts into it (the stub can write a marker to the UART) |
-| 5 | What is runtime-table entry `[0]` of `0xC0920328` (called before the CPU-SRAM copy)? | the table lives in BSS and is not in the image file | read it at runtime — our kernel can print the four words at physical `0xC0920328` and then *call* entry `[0]` before the copy, exactly as the factory does. The entries point into the factory's own code block, so their physical addresses will show us which clock register it touches |
-| 6 | Does the soft-reset pulse clear timer 0? | the factory writes timer 0 *after* the release, our kernel also writes it after the release — so both orders agree, and the question does not arise for us | none needed |
-| 7 | Is the "always-on" window `0x10100000`+ really always-on across a **power** cycle? | the boot reason only has to survive a *warm* reset; the factory's whole design puts it in the CPU SRAM for that reason | already settled by the 2026-11-08 live session for the warm case; the cold case does not matter for this hand-over |
+| 5 | Does the soft-reset pulse clear timer 0? | the factory writes timer 0 *after* the release, our kernel also writes it after the release — so both orders agree, and the question does not arise for us | none needed |
+| 6 | Is the "always-on" window `0x10100000`+ really always-on across a **power** cycle? | the boot reason only has to survive a *warm* reset; the factory's whole design puts it in the CPU SRAM for that reason | already settled by the 2026-11-08 live session for the warm case; the cold case does not matter for this hand-over |
+
+**Resolved since this note was written (2026-11-10, `E-267`):** entry `[0]` of
+`0xC0920328` — the factory's call *before* the CPU-SRAM copy — is its
+**`flush_cache_all()`**. The table is the factory's **cache/MMU-maintenance hook
+table**, not a clock table, and there is **no** CPU-SRAM clock gate at all, so
+nothing had to be enabled before the copy. The remaining question was therefore
+not "which clock does entry `[0]` touch?" but "is the cache clean when the copy
+happens?" — and the fix cleans it, before the copy, in the factory's order.
 
 ---
 

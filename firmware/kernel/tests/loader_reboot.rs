@@ -26,21 +26,29 @@
 //! brings in `std` and leaves the global allocator to the test harness.
 //! That is also why the import below says `crate::` and not `texet_kernel::`:
 //! inside the library, the library **is** `crate`.
+//!
+//! # What the host cannot see
+//!
+//! The factory's cache clean before the copy (`flush_cache_all()`, done by
+//! `install_sram_stub`) is a **no-op on the host** — the host has no cache to
+//! clean — so the ordering of that clean is not observable here. What *is*
+//! observable is everything the bus sees: the copies, the reason, the boot
+//! mode and the factory's 28 gating writes.
 
 use std::collections::BTreeMap;
 
 use crate::loader_reboot::{
     BOOT_MODE_ADDRESS, BOOT_MODE_OFFSET, BOOT_MODE_USB, BOOT_REASON_HIGH_ADDRESS,
     BOOT_REASON_LOW_ADDRESS, BOOT_REASON_MAGIC, BOOT_REASON_OFFSET, Bus, CMDLINE_TOKEN,
-    CPU_SRAM_HIGH_BASE, CPU_SRAM_LOW_BASE, CRU_BASE, CRU_CLOCK_GATE_BASE, GPIO_EXT_PORT_OFFSET,
-    GRF_BASE, Handover, POLL_LIMIT, POWER_KEY_DEBOUNCE_SAMPLES, POWER_KEY_GPIO_NUMBER,
-    POWER_KEY_GPIO_PIN, POWER_KEY_GPIO_PORT, POWER_KEY_LEVEL_ADDRESS, POWER_KEY_MASK,
-    PowerKeyTrigger, SRAM_CODE_LEN, SRAM_CODE_SHA256, SRAM_DATA_LEN, SRAM_DATA_OFFSET,
-    SRAM_DATA_SHA256, SRAM_RESET_ROUTINE_ADDRESS, SRAM_RESET_ROUTINE_OFFSET, Step,
-    TIMER0_CLEAR_OFFSET, TIMER0_COUNTER_OFFSET, TriggerMatcher, UART_TRIGGER, collect_diagnostics,
-    factory_block_head, jump_target_is_the_factory_block, phase1_steps, prepare_loader_entry,
-    read_power_key_pressed, should_enter_loader_mode, sram_code_block, sram_data_block,
-    write_banner, write_diagnostics,
+    CPU_SRAM_HIGH_BASE, CPU_SRAM_LOW_BASE, CPU_SRAM_SIZE, CRU_BASE, CRU_CLOCK_GATE_BASE,
+    GPIO_EXT_PORT_OFFSET, GRF_BASE, Handover, POLL_LIMIT, POWER_KEY_DEBOUNCE_SAMPLES,
+    POWER_KEY_GPIO_NUMBER, POWER_KEY_GPIO_PIN, POWER_KEY_GPIO_PORT, POWER_KEY_LEVEL_ADDRESS,
+    POWER_KEY_MASK, PowerKeyTrigger, SRAM_CODE_LEN, SRAM_CODE_SHA256, SRAM_DATA_LEN,
+    SRAM_DATA_OFFSET, SRAM_DATA_SHA256, SRAM_RESET_ROUTINE_ADDRESS, SRAM_RESET_ROUTINE_OFFSET,
+    Step, TIMER0_CLEAR_OFFSET, TIMER0_COUNTER_OFFSET, TriggerMatcher, UART_TRIGGER,
+    collect_diagnostics, factory_block_head, install_sram_stub, jump_target_is_the_factory_block,
+    phase1_steps, prepare_loader_entry, read_power_key_pressed, should_enter_loader_mode,
+    sram_code_block, sram_data_block, write_banner, write_diagnostics,
 };
 
 // ---------------------------------------------------------------------------
@@ -380,6 +388,30 @@ fn the_stub_lands_where_the_factory_puts_it() {
             bus.memory.get(&address).copied(),
             Some(u32::from_le_bytes(*expected)),
             "the data block at 0x{address:08x}"
+        );
+    }
+}
+
+#[test]
+fn the_stub_install_writes_no_clock_gate() {
+    // There is **no** CPU-SRAM clock gate to open: the always-on SRAM's
+    // clock is not gated at all, and the factory copies into the SRAM
+    // *before* it configures a single clock (`VERIFIED`, `E-267`). The
+    // correct value for "enable the SRAM's clock" is therefore **nothing
+    // to write** — and the install writes nothing outside the SRAM.
+    let mut bus = RecordingBus::new();
+    install_sram_stub(&mut bus);
+
+    assert!(
+        bus.word_writes().is_empty(),
+        "the install writes no single word: no register, no gate"
+    );
+    for (address, len) in bus.runs() {
+        let end = address + len as u32;
+        assert!(
+            (CPU_SRAM_LOW_BASE..CPU_SRAM_LOW_BASE + CPU_SRAM_SIZE).contains(&address)
+                && end <= CPU_SRAM_LOW_BASE + CPU_SRAM_SIZE,
+            "the install writes only into the SRAM: 0x{address:08x}..0x{end:08x}"
         );
     }
 }

@@ -24,7 +24,8 @@ So we now do what the factory does, in the factory's order:
 
 1. **install the factory's stub** in the CPU SRAM — a `0x2600`-byte code
    block at physical `0x0000_0000` and a `0x228`-byte data block at
-   physical `0x0000_3000`, copied **verbatim** from the factory kernel;
+   physical `0x0000_3000`, copied **verbatim** from the factory kernel, with
+   the data cache cleaned first, exactly as the factory does;
 2. write the **boot reason** (physical `0x0000_31CC` ← `0x1888AAFF`) and the
    **boot mode** (physical `0x2000_80DC` ← `6`);
 3. **measure** — read the reason back through both aliases and print the
@@ -101,6 +102,7 @@ value was read from. "the factory" means the factory kernel's own
 
 | # | what | physical address | value | evidence |
 |---|---|---|---|---|
+| 0.0 | the **cache clean** — the factory's own `flush_cache_all()`, **before** the copy | — | — | factory file `0x005978`–`0x005980`: the call into the BSS hook table's entry `[0]`, which sits exactly where the public `arch/arm/mach-rk29/sram.c` has `flush_cache_all()` (`E-267`). This module does the same maintenance itself, with `flush_data_cache()` |
 | 0.1 | zero 12 KiB at the SRAM base | `0x0000_0000` .. `0x0000_2FFF` | `0` | factory file `0x005998` (`memset(0xFEF00000, 0, 0x3000)`) |
 | 0.2 | the **code block** | `0x0000_0000` .. `0x0000_25FF` | the factory's bytes | factory file `0x0059B8` (`memcpy(0xFEF00000, 0xC091D000, 0x2600)`) |
 | 0.3 | zero 4 KiB at the data window | `0x0000_3000` .. `0x0000_3FFF` | `0` | factory file `0x0059A8` (`memset(0xFEF03000, 0, 0x1000)`) |
@@ -250,28 +252,35 @@ difference the note's UNKNOWN #1 is about.)
 
 ## 5. What could break, and what was decided
 
-* **The clock gating** turns clocks off. Two risks: the **console** could
+* **The clock gating** turns clocks off. One risk: the **console** could
   stop talking — which is why every diagnostic is printed *before* the
-  gating; and the **CPU-SRAM clock** could be one of the gated ones. The
-  factory re-enables it through a runtime-table entry that lives in the
-  factory's **BSS** (`0xC0920328`) and therefore cannot be called from
-  here — the factory calls the same table's entry `[0]` before it copies
-  the stub (`rk29_sram_init`, factory file `0x005980`), which is very
-  probably the "enable the CPU-SRAM clock" step. If the measurement shows
-  that the copy did not land, that is where to look next. The factory's own
-  live hand-over (2026-11-08) reached the loader **with the gating in
-  place**, so the gating does not take the SRAM's clock away.
-* **The two runtime-table calls** (`0x03A290`, `0x03A298`) are **not**
-  implemented: the table is in BSS, so its entries cannot be read and
-  cannot be called. This is the one step of the factory's sequence that is
-  missing, and it is missing for a reason that cannot be worked around
-  without the factory's BSS.
+  gating. The **CPU-SRAM clock is not one of the gated ones**: there is
+  **no** CPU-SRAM clock gate in the CRU at all (`VERIFIED`, `E-267`), so
+  nothing in the gating can take the SRAM's clock away, and the correct
+  value for "enable the SRAM's clock" is **nothing to write**. The factory
+  says the same by its order — it copies into the SRAM *before* it configures
+  a single clock (`rk29_sram_init` at factory file `0x6410`, before
+  `rk29_clock_init2` at `0x6420`).
+* **The two hook-table calls** (`0x03A290`, `0x03A298`) are **not**
+  implemented: the table at `0xC0920328` is in BSS, so its entries cannot be
+  read and cannot be called. It is the factory's **cache/MMU-maintenance**
+  hook table — its 34 call sites are `paging_init`, `early_trap_init`,
+  `arm_syscall`, `__flush_dcache_page`, `__flush_anon_page`,
+  `dma_cache_maint`, … — so those two calls are cache maintenance, **not**
+  clock enabling, and this module does the equivalent maintenance itself
+  (`flush_data_cache()`). The same table's entry `[0]` is the factory's
+  `flush_cache_all()`, called before the copy (`rk29_sram_init`, factory file
+  `0x005980`) — this module cleans the data cache **before** the copy too.
 * **The caches.** The stub is written through the SRAM's **low** alias and
   executed through its **high** one. This kernel runs with the caches
   **off** (it never writes SCTLR, so the reset value stands: `M = 0`,
   `C = 0`, `I = 0`) and every store therefore goes straight to memory — but
   the loader may have left caches on before it jumped to us, so the module
   reads SCTLR and **cleans the whole data cache** if the D-cache is on.
+  It cleans it **before** the copy, where the factory does
+  (`flush_cache_all()`, factory file `0x005980`), and once more right
+  before the jump — the factory needs no second clean, because at its own
+  boot the caches were still off (`INFERRED`).
 * **The reason not coming back** does **not** refuse the hand-over. It
   degrades it: the loader then comes up in its normal flash-boot path
   instead of RockUsb, which is a *recovery* and not a hang. Refusing there
@@ -282,22 +291,39 @@ difference the note's UNKNOWN #1 is about.)
 
 ## 6. What remains UNKNOWN
 
+Two of the questions that used to stand here are now **answered** — see §6.1.
+The rest are still open:
+
 | # | question | why it is open | what the next attempt will say |
 |---|---|---|---|
 | 1 | what executes at physical `0x0000_0000` after a reset — the mask ROM's entry, or the CPU SRAM's content? | the mask ROM is not in any artefact we hold | the `0x00000000` and `0x10130000` lines show the SRAM's content before and after the copy. They cannot say what the *ROM* would do — only that address zero is **writable RAM that we control** (the factory writes there too) |
 | 2 | is `0x0000_31CC` really the same word as `0x1013_31CC`? | deduced from the 2026-11-08 live success, not measured | **measured now**: the two lines print both values |
 | 3 | what does the ROM do with `GRF+0xDC`, and what does `6` mean to it? | only the mask ROM can answer | unchanged; the loader's banner is the answer ("Start RockUsb..." vs. the flash loader's) |
 | 4 | does the ARM core's soft reset fetch its vector from `0x0000_0000`? | the factory reaches address zero with an explicit `mov pc,#0` | the factory's own bytes do the same thing we now do, and they work on this board |
-| 5 | what is runtime-table entry `[0]` of `0xC0920328`? | the table is in the factory's BSS | the copy's read-back answers the *practical* question: if the copy did not land, entry `[0]` is the next thing to find |
-| 6 | does the CPU-SRAM clock need enabling before the copy? | the factory calls table `[0]` before it copies, and the table cannot be read | the same read-back answers it |
-| 7 | is the mask ROM mapped at `0x0000_0000` during a reset, and is the SRAM's alias coherent for the *cache*? | the factory's own behaviour is the only evidence | the copy's read-back at `0x10130000` is the practical check: if the two aliases are the same memory **and** the block is there, the jump target is right |
+| 5 | is the mask ROM mapped at `0x0000_0000` during a reset, and is the SRAM's alias coherent for the *cache*? | the factory's own behaviour is the only evidence | the copy's read-back at `0x10130000` is the practical check: if the two aliases are the same memory **and** the block is there, the jump target is right |
+
+### 6.1 Resolved on 2026-11-10 — the SRAM's clock gate and the "runtime table"
+
+Both questions are answered by `E-267`:
+
+| question | answer | evidence |
+|---|---|---|
+| does the CPU-SRAM clock need enabling before the copy? | **no** — there is **no** CPU-SRAM clock gate at all, so the correct value is **"nothing to write"** | the CRU's four gate registers (`CLKGATE0..3` at `CRU+0x5C`, `+0x60`, `+0x64`, `+0x68`) encode **118 gates** (ids `0x00`–`0x75`), and the factory's clock-init table names **every one** of them — **none** is a CPU-SRAM / always-on-SRAM clock; the factory copies into the SRAM *before it configures a single clock* (`rk29_sram_init` at factory file `0x6410`, before `rk29_clock_init2` at `0x6420` and `ddr_init` at `0x6430`), so a clock-gated SRAM could not survive that order; `rk29_sram_init` itself contains **no CRU and no PMU access**; the three decrypted loader blobs never open, close or even read a gate |
+| what is entry `[0]` of the table at `0xC0920328`? | the factory's **`flush_cache_all()`** — the table is a **cache/MMU-maintenance hook table**, **not** a clock table | its 34 call sites are `paging_init`, `early_trap_init`, `arm_syscall`, `__flush_dcache_page`, `__flush_anon_page`, `dma_cache_maint`, `__dma_alloc`, `flush_all_zero_pkmaps`, `unmap_area_sections`, `__arm_ioremap_pfn`, …; the call sits exactly where the public `arch/arm/mach-rk29/sram.c` has `flush_cache_all()`. This module does the same maintenance itself, with `flush_data_cache()` — **before** the copy, in the factory's order |
+
+**What changed in the implementation:** the data cache is now cleaned
+**before** the stub is copied (the factory's `flush_cache_all()` at factory
+file `0x005978`–`0x005980`); the clean before the jump stays, because the
+copy is written through one alias of the SRAM and fetched through the other.
+**No register write was added, removed or changed** — the 28 gating writes
+and the 3 polls are the factory's, byte for byte.
 
 ---
 
 ## 7. The tests
 
 `firmware/kernel/tests/loader_reboot.rs` — **host** tests, run by
-`cargo test --lib` (86 tests in the kernel's library in total, all green).
+`cargo test --lib` (87 tests in the kernel's library in total, all green).
 
 New or changed:
 
@@ -308,6 +334,7 @@ New or changed:
 | `the_entry_address_is_the_factory_s_own` | `0x1013_1760` = the SRAM's high alias + `0x1760` |
 | `the_stub_lands_where_the_factory_puts_it` | the exact bytes, the exact destinations (`0x0000_0000`, `0x0000_3000`) and the exact lengths (`0x2600`, `0x228`) |
 | `the_stub_is_installed_before_the_reason_is_written_the_second_time` | the order: the reason, the stub, the reason again |
+| `the_stub_install_writes_no_clock_gate` | the install writes **nothing outside the SRAM** — there is no CPU-SRAM clock gate to open, so the correct value is "nothing to write" (`E-267`) |
 | `the_sram_is_cleared_before_the_blocks_are_copied` | the factory's two memsets |
 | `the_gating_sequence_is_the_factory_s_own` | the 28 clock-gating writes, in order, with the values they leave behind (the memory is seeded with all ones, so every read-modify-write shows its mask) |
 | `every_gating_step_carries_its_evidence` | every step of the table carries a label and a factory file offset |
