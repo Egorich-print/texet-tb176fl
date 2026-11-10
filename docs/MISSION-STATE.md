@@ -906,13 +906,13 @@ See `docs/adr/` for the full set. The load-bearing ones:
 | Kernel build | `cd firmware/kernel && cargo build --release --target armv7a-none-eabihf` | pass, 80 024-byte ARM ELF |
 | Firmware portability | `scripts/check-firmware-portability.sh` | **PASS** — all firmware crates (incl. `texet-platform-rk29`) + kernel build `no_std` for ARMv7-A |
 | QEMU smoke | `scripts/run-qemu-smoke.sh` | **PASS**, 12/12 milestones in order |
-| **QEMU smoke — the EBC window** | the same script, second boot | **PASS** — this board's **real** container preloaded into the model's window: `waveform=container`, the factory's 28 writes, 1 200 000 drive codes (`E-212`) |
+| **QEMU smoke — the EBC window** | the same script, second boot | **PASS** — this board's **real** container preloaded into the model's window: `waveform=container`, the driver's 31 writes (the factory's ending and acknowledge inside them, `E-269`/`E-270`), 1 200 000 drive codes (`E-212`) |
 | Simulator CLI | `cargo run -p simulator-cli -- tests/fixtures/sample.md --ascii` | renders |
 | Firmware extract | `tools/firmware-extract/extract_firmware.py` | 2 kernels, 2 ramdisks, 2 cpio, 232 ELF |
 | E-Ink benchmark suite | `cargo run --release -p eink-bench -- --check` | **pass** — ten scenarios, six measurements each, over the real driver path (`apps/eink-bench`) |
 | Hardware test suite | `python3 scripts/check-hardware-tests.py` | **pass** — mission §20.5's twelve categories, all `NOT RUN — HARDWARE REQUIRED`, and the policy is machine-checked: a result needs an evidence ID, and no result may carry one (`research/device/HARDWARE-TESTS.md`) |
 | Companion frontend | `pnpm build` | pass — 121 modules |
-| **E-Ink goldens** | `cargo test -p texet-firmware-drivers --test panel_golden` | **2 passed** — the factory's 28-register sequence and the packed frame + drive codes at 600×800 are pinned; a one-bit change in a golden fails the test |
+| **E-Ink goldens** | `cargo test -p texet-firmware-drivers --test panel_golden` | **2 passed** — the driver's 31-register sequence (its closing ending and acknowledge are the factory's) and the packed frame + drive codes at 600×800 are pinned; a one-bit change in a golden fails the test |
 | Companion backend | `cargo check -p desktop-companion` | pass |
 | Companion backend behaviour | `cargo test -p desktop-companion` | **9 passed, 0 failed** — the repository root, the fixtures, a page rendered at 600×800, the scheduler's decision, the interface's twelve screens, the facts against the evidence index, the milestones, the base64 vectors |
 | Companion **native shell** | `cargo tauri dev` | **launched and screenshotted** — `BACKEND: LIVE`, `TARGET: ROCKCHIP RK2906`, `HARDWARE: NOT RUN`; the preview draws a real page through the real paginator, rasteriser and scheduler (`Partial`, region `354x186+8+8`, 3 772 changed px, 65 844 driven) |
@@ -1305,7 +1305,7 @@ the owner's — this is the measurement, not the decision.
 
 | golden | what it freezes |
 |---|---|
-| `tests/golden/panel-sequence.txt` | the **factory's** register sequence for one full refresh — 28 writes, each with its offset, its register name and its value, in the order the factory makes them |
+| `tests/golden/panel-sequence.txt` | the **driver's** register sequence for one full refresh — 31 writes, each with its offset, its register name and its value. The **closing ending and the acknowledge inside it are the factory's**, byte for byte (`E-269`, `E-270`); the preparation writes are ours and are described in `crates/platform-rk29/src/ebc.rs`. The file used to claim to be a capture of the factory's — it was not, it was our own trace, and the claim was removed (§28) |
 | `tests/golden/panel-frame.txt` | the packed 4 bpp frame the EBC reads at the panel's **real** geometry (600×800 → 120 000 words), five sampled words, the 2-bit drive codes the DSP derives from them, and a **vendor CRC-32** of each buffer — so a change anywhere in them is caught |
 
 **Why this deserves a golden.** Three things can break silently, and all three
@@ -1350,7 +1350,9 @@ compiled but not run.
   kernel that reads the window.
 * The trace then reads **`waveform=container`**, the panel is driven with the
   board's **own** phase tables (10 phases at 22 °C), and the register
-  sequence is the factory's 28 writes — unchanged.
+  sequence is the factory's 28 writes — unchanged. (The sequence has since
+  changed: the closing ending and the acknowledge are now the factory's own
+  bytes — see §28.)
 
 **What it proves, and what it does not.** It proves the read, the size bound,
 the parse and the whole "waveform → panel" chain work in a real bare-metal
@@ -2284,3 +2286,77 @@ There is no cheaper rehearsal: the RAM boot was tried on 2026-11-09 and
 and returns without jumping (`E-222`). The flash write is the only route,
 which is why the image's layout is now checked by the tools rather than by
 the board.
+
+## 28. The EBC's ending and its acknowledge (2026-11-10, 06:00–07:10)
+
+The panel has never moved on this board, and until today the reason was a
+guess. It is not one any more: **the driver armed the controller with the
+wrong chunk count and pulsed "go" twice before the real ending arrived.** A
+read-only comparison of the factory kernel against our driver found it, and
+the factory's own bytes were then confirmed instruction by instruction.
+
+### 28.1 The factory's ending — five writes, one formula
+
+Two forms, and which one the factory takes is decided by the **runtime chunk
+count** (`ebc_info[4]`, counted in 64-byte chunks) — **not** by the mode id:
+
+| | whole page (count > 64) | count (count ≤ 64) |
+|---|---|---|
+| `REG 0x3C` | `0x8028` | `(count << 9) \| 0x28` |
+| `REG 0x08` | the shadow, bit 27 **set** | the shadow, bit 27 **clear** |
+| `REG 0x00` | `0xFC` | `((count - 1) << 2) & 0xFF` |
+| `REG 0x50` | `0xFFFF` | `0xFFFF` |
+| `REG 0x00` | `0xFD` | that word, bit 0 set |
+
+`REG 0x00` is written **twice** — the first time with bit 0 clear, the second
+with it set. And the two forms are one formula: a count of 64 gives `0x8028`
+and `0xFC`, so the whole-page words **are** the count words for 64
+(`E-269`, `research/eink/EBC-FRAME-ENDING.md`).
+
+### 28.2 What we wrote, and why it could not work
+
+Our `program_frame_go` wrote the **whole-page** words (`0x8028`, `0xFD`)
+**unconditionally**, and then the tail's own words on top of them: seven
+writes where the factory writes five, the controller armed with a chunk count
+of **63** against a table of **10**, and two "go" pulses carrying that wrong
+count. The factory writes the whole-page words **only** when the count is
+greater than 64 (`cmp r2, #0x40` / `bls`, factory file `0x19AAB0`).
+
+### 28.3 The acknowledge the factory does and we did not
+
+The factory's EBC interrupt handler acknowledges a frame with **five** writes
+to `REG 0x3C`, and what it writes is **the driver's own shadow** — the word
+the ending put into `REG 0x3C` — not the register's value. Bits `0x40`,
+`0x80`, `0x100` and `0x10` are each cleared in the shadow, set again, and the
+accumulated shadow written out; then bit `0x10` is cleared and written once
+more. Finally `REG 0x50 = 0xFFFF`. Our driver polled the frame-done bit and
+wrote **only** the completion word: the controller was never released
+(`E-270`, `research/eink/wave3/EBC-IRQ.md` §2).
+
+### 28.4 The golden file was a mirror, not a witness
+
+`tests/golden/panel-sequence.txt` claimed to be "the factory's register
+sequence". It was **our own trace**: the test compared the driver with
+itself, and the header's claim was a false premise that had been carried
+along for weeks. The file now says what it is — the driver's trace, whose
+closing ending and acknowledge **are** the factory's, byte for byte — and
+the driver's own comments no longer claim a sequence the disassembly does
+not support.
+
+### 28.5 Where this stands
+
+* The change lives on the branch **`feature/ebc-frame-ending`**, not on
+  `main`: `main` still reproduces the approved fifth image (`b632d4a8…837c3`)
+  byte for byte, and the fifth write must not change under the owner's feet.
+* The board image's hash **changes** with the driver — the kernel links the
+  drivers crate — so the fifth image is **not** rebuilt from the current tree:
+  the archived file is the one to write.
+* **None of this has been tried on the board.** The ending and the
+  acknowledge are the factory's own bytes (`VERIFIED` instruction by
+  instruction); what those bytes *mean* — bit 27 of `REG 0x08`, bit 0 of
+  `REG 0x00` — is still `UNKNOWN`, and whether the glass now moves is
+  `BLOCKED_HARDWARE`.
+* The VCOM voltage is still unmeasured. The fifth image is a **probe**: it
+  brings the rail up, programs the VCOM, reads it back and holds the rail
+  for about 30 s — the glass is not excited at all. The image that drives
+  the panel comes after that measurement.

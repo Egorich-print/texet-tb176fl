@@ -1,8 +1,20 @@
-# The factory's EBC register sequence for one full refresh (TB-176FL).
+# The DRIVER's register sequence for one full refresh (TB-176FL).
 # One line per write, in the order the driver makes it:
 #   <offset> <register> <value>
-# The order is the factory's (research/eink/EBC-REFRESH-SEQUENCE.md);
-# the values are this board's own EBC block.
+# This is *our* driver's write sequence, NOT a capture of the factory's:
+# the preparation writes (the scan block, the 0x04 scan-control write,
+# the window block, the image address pair) are ours - they are
+# described in crates/platform-rk29/src/ebc.rs and
+# research/eink/EBC-REFRESH-SEQUENCE.md.
+# The CLOSING ENDING (the last eleven writes: the ending, the
+# acknowledge and the completion) IS the factory's, byte for byte,
+# verified against the factory kernel's own disassembly: the
+# whole-page ending at factory file 0x19AAE4..0x19AB74, the count
+# ending at 0x19ABB4..0x19AC64
+# (research/eink/EBC-FRAME-ENDING.md, E-269), the interrupt
+# acknowledge at 0x19B918..0x19B9FC
+# (research/eink/wave3/EBC-IRQ.md, E-270).
+# The values are this board's own EBC block.
 0x0C SCAN_PARAM_1 0x01510014
 0x10 SCAN_PARAM_2 0x014F0023
 0x14 SCAN_PARAM_3 0x02750004
@@ -25,9 +37,12 @@
 0x28 IMAGE_ADDR_2 0x00000000
 0x3C IRQ_STATUS 0x00008028
 0x08 DSP_CTRL 0xF8030000
-0x00 TOP_CTRL 0x000000FD
+0x00 TOP_CTRL 0x000000FC
 0x50 LINE_COUNT 0x0000FFFF
 0x00 TOP_CTRL 0x000000FD
-0x3C IRQ_STATUS 0x00008028
-0x00 TOP_CTRL 0x000000FD
+0x3C IRQ_STATUS 0x00008068
+0x3C IRQ_STATUS 0x000080E8
+0x3C IRQ_STATUS 0x000081E8
+0x3C IRQ_STATUS 0x000081F8
+0x3C IRQ_STATUS 0x000081E8
 0x50 LINE_COUNT 0x0000FFFF

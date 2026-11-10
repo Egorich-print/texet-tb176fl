@@ -306,9 +306,17 @@ For the boundary values this yields:
 | 1 | 64 | `0x00000228` | `0x00` |
 | 2 | 128 | `0x00000428` | `0x04` |
 | 32 | 2048 | `0x00004028` | `0x7c` |
-| 63 | 4032 | `0x00007e28` | `0xf4` |
-| 64 | 4096 | `0x00008028` | `0xf8` |
+| 63 | 4032 | `0x00007e28` | `0xf8` |
+| 64 | 4096 | `0x00008028` | `0xfc` |
 | full path (any) | 4096 | `0x00008028` | `0xfc` |
+
+⚠ **Two rows corrected on 2026-11-10.** The `base + 0x00` residue is
+`((count - 1) << 2) & 0xFF` — the count **minus one** (the factory computes
+`count - 1` at file `0x19AC00` and shifts it left by two, `0x19AC10`). The
+rows for 63 and 64 carried the value of the count *below* them; recomputed
+from the instruction sequence they are `0xf8` (63) and `0xfc` (64). The
+count-0 row is `0xfc` for a different reason: `count - 1` underflows the byte
+to `0xFF`, and `0xFF << 2 & 0xFF == 0xFC`.
 
 The `0xfc`/`0xf8` proximity is not a coincidence: the full path's *post*-copy
 marker (`0xfc`) is exactly the *count == 0* tail marker, and the *last real

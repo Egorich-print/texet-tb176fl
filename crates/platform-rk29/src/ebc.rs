@@ -490,28 +490,44 @@ impl DispatchPlan {
     }
 }
 
-/// How the frame path ends: the two control words the factory writes after
-/// it has started the address.
+/// How the frame path ends: the factory's **two** endings, and the words
+/// each of them writes.
 ///
-/// The factory has **two** endings, and which one it takes depends on the
-/// **runtime count** — the number of 64-byte chunks it put into the EBC's
-/// own memory (file `0x19AAF4`…`0x19AC60`,
-/// `research/unknown-aspects-wave2/EBC-DSP-0x1000.md` §4–§5):
+/// The factory ends a frame in one of two ways, and **each** of them is
+/// **five** writes in the same order (`E-269`,
+/// `research/eink/EBC-FRAME-ENDING.md` — the factory kernel's own bytes,
+/// disassembled):
 ///
-/// * the **whole-page** path (`count > 64`) — `REG 0x3C` gets `0x8028` and the
-///   top control register `REG 0x00` gets `0xFD`;
-/// * the **count** path (`count <= 64`) — `REG 0x3C` gets `(count << 9) |
-///   0x28` and `REG 0x00` gets `((count - 1) << 2) & 0xFF | 1`, where the
-///   count is a **runtime** value the factory reads from its own structure
-///   (`ebc_info[4]`) — its meaning is not settled statically, so the caller
-///   supplies it.
+/// * the **whole-page** ending (factory file `0x19AAE4`…`0x19AB74`) —
+///   `REG 0x3C = 0x8028`, `REG 0x08 = shadow | bit 27`,
+///   `REG 0x00 = 0xFC`, `REG 0x50 = 0xFFFF`, `REG 0x00 = 0xFD`;
+/// * the **count** ending (factory file `0x19ABB4`…`0x19AC64`) —
+///   `REG 0x3C = (count << 9) | 0x28`, `REG 0x08 = shadow & !bit 27`,
+///   `REG 0x00 = ((count - 1) << 2) & 0xFF`, `REG 0x50 = 0xFFFF`,
+///   `REG 0x00 = ((count - 1) << 2) & 0xFF | 1`.
 ///
-/// ⚠ The two are **not** interchangeable, and the split is **not** by mode id:
-/// an earlier revision of this doc said the mode-group path belonged to
-/// "modes 0, 9, 11, 12", which the disassembly does not support. The count
-/// is what decides. Note that `count = 64` gives `(64 << 9) | 0x28 ==
-/// 0x8028` and `((64 - 1) << 2) | 1 == 0xFD` — the whole-page words — so
-/// **one** expression covers both endings.
+/// The factory writes the `REG 0x00` word **twice** — the first time with
+/// bit 0 **clear**, the second with bit 0 **set** — and that is the only
+/// difference between the two words of that register.
+///
+/// **The two endings are one formula.** `count = 64` gives
+/// `(64 << 9) | 0x28 == 0x8028` and `((64 - 1) << 2) & 0xFF == 0xFC`, so
+/// the whole-page words **are** the count words for a count of 64.
+///
+/// The factory's own branch (file `0x19AAB0`: `cmp r2, #0x40` / `bls`)
+/// sends a **remaining** chunk count of 64 or less to the count ending and
+/// a larger one to the whole-page ending — whose copy loop takes 64 chunks
+/// at a time and then subtracts 64 from the count (file `0x19AB80`). The
+/// count is a **runtime** value the factory reads from its own structure
+/// (`ebc_info[4]`) — what it counts is not settled statically, so the caller
+/// supplies it.
+///
+/// ⚠ The split is **not** by mode id: an earlier revision of this doc said
+/// the mode-group path belonged to "modes 0, 9, 11, 12", which the
+/// disassembly does not support. The count is what decides.
+///
+/// What bit 27 of `REG 0x08` and bit 0 of `REG 0x00` *mean* is still
+/// `UNKNOWN`; only the bytes are known.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FrameTail {
     /// The whole-page ending: a full 4 KiB page of phase blocks was staged.
@@ -522,6 +538,9 @@ pub enum FrameTail {
 
 impl FrameTail {
     /// The value the factory writes to `REG 0x3C`.
+    ///
+    /// `0x8028` on the whole-page ending (factory file `0x19AAF4`) and
+    /// `(count << 9) | 0x28` on the count ending (file `0x19ABD4`).
     pub const fn irq_control(self) -> u32 {
         match self {
             FrameTail::ModeGroup => regs::IRQ_CTRL_GROUP,
@@ -530,6 +549,11 @@ impl FrameTail {
     }
 
     /// The value the factory writes to the top control register `REG 0x00`.
+    ///
+    /// The factory writes this word **twice**: once with bit 0 **clear**
+    /// (file `0x19AB3C` / `0x19AC28`) and once with bit 0 **set** (file
+    /// `0x19AB74` / `0x19AC60`). This method returns the **second** — the
+    /// one with bit 0 set. The first is `self.top_control() & !1`.
     pub const fn top_control(self) -> u32 {
         match self {
             FrameTail::ModeGroup => regs::TOP_CTRL_GO_ALT,
@@ -540,11 +564,11 @@ impl FrameTail {
     /// The DSP control word (`REG 0x08`) as this branch leaves it.
     ///
     /// The factory's **whole-page** path clears the shadow's bit 27 and sets
-    /// it again, so the register carries it **set**; the **tail** path only
-    /// clears it, so the register carries it **clear**
-    /// (`research/unknown-aspects-wave2/EBC-DSP-0x1000.md` §4–§5). What the
-    /// bit *means* is still `UNKNOWN` (§7), but the factory's bytes are
-    /// known — and the two branches differ.
+    /// it again, so the register carries it **set** (file `0x19AB00`…
+    /// `0x19AB18`); the **count** path only clears it, so the register
+    /// carries it **clear** (file `0x19ABE0`…`0x19ABF4`). What the bit
+    /// *means* is still `UNKNOWN`, but the factory's bytes are known — and
+    /// the two branches differ.
     pub const fn dsp_ctrl_word(self, word: u32) -> u32 {
         let word = word | ModeId::OP10_ARG3;
         match self {
@@ -701,41 +725,46 @@ impl EbcDriver {
         hal.write_reg(regs::DSP_CTRL, word)
     }
 
-    /// Runs the frame path's closing control writes.
+    /// Runs the frame path's closing control writes — **the factory's
+    /// ending**, byte for byte.
     ///
-    /// In the factory's order: `REG 0x3C` gets the control word, `REG 0x08`
-    /// is rewritten with the shadow value, the top control register `REG
-    /// 0x00` gets the "go" word, the line count is written, and the tail
-    /// (`REG 0x3C` and `REG 0x00` again) closes it.
+    /// The factory ends a frame with **five** writes, and both of its
+    /// endings use the **same five**, in this order (`E-269`,
+    /// `research/eink/EBC-FRAME-ENDING.md`):
     ///
-    /// **The values are the factory's, on this board** (`E-239`):
+    /// 1. `REG 0x3C` — the control word: `0x8028` on the whole-page ending
+    ///    (factory file `0x19AAF4`), `(count << 9) | 0x28` on the count
+    ///    ending (file `0x19ABD4`);
+    /// 2. `REG 0x08` — the DSP control word: the shadow with bit 27 **set**
+    ///    on the whole-page ending (the factory clears it and sets it again,
+    ///    file `0x19AB00`…`0x19AB18`) and **clear** on the count ending (it
+    ///    only clears it, file `0x19ABE0`…`0x19ABF4`);
+    /// 3. `REG 0x00` — the top control word, **bit 0 clear**
+    ///    (`0xFC` / `0x24`);
+    /// 4. `REG 0x50` — the line count, `0xFFFF` ("all lines");
+    /// 5. `REG 0x00` — the top control word again, **bit 0 set**
+    ///    (`0xFD` / `0x25`).
     ///
-    /// * `REG 0x3C` — the factory writes `0x8028` on the full-page branch
-    ///   (`0x19AAF4`), which is the branch a full-frame refresh takes; the
-    ///   `0x28` form is the *tail* branch's `(count << 9) | 0x28`.
-    /// * `REG 0x00` — the factory's "go" word is its shadow `| 0xFC | 1`
-    ///   (`0x19AB3C`/`0x19AB74`), i.e. `0xFD` when the shadow's other bits
-    ///   are zero. The `0x01` this driver used is the *convergence* path's
-    ///   word, the form of the modes 0/9/11/12 — not this mode's.
-    /// * `REG 0x08` — the DSP control word's **bit 27** follows the same
-    ///   branch: the whole-page path clears it and sets it again, so the
-    ///   register carries it **set** (`0x19AAE4`…`0x19AB18`); the tail path
-    ///   only clears it, so the register carries it **clear**
-    ///   (`0x19ABD8`…`0x19ABF4`). What the bit *means* is still `UNKNOWN`
-    ///   (`research/unknown-aspects-wave2/EBC-DSP-0x1000.md` §7), but the
-    ///   factory's bytes are known — and they differ.
+    /// The factory writes the `REG 0x00` word **twice** — the first time
+    /// with bit 0 clear, the second with bit 0 set (files `0x19AB3C` /
+    /// `0x19AB74` and `0x19AC28` / `0x19AC60`). The previous revision of
+    /// this driver wrote the whole-page words **unconditionally**, and then
+    /// the tail's words on top of them: the controller was armed with a
+    /// chunk count of 63 and got **two** "go" pulses before the real
+    /// ending arrived (`E-269`).
+    ///
+    /// What bit 27 of `REG 0x08` and bit 0 of `REG 0x00` *mean* is still
+    /// `UNKNOWN`; only the bytes are known.
     pub fn program_frame_go<H: EbcHal>(
         &self,
         hal: &mut H,
         dsp_shadow: u32,
         tail: FrameTail,
     ) -> Result<(), H::Error> {
-        hal.write_reg(regs::IRQ_STATUS, regs::IRQ_CTRL_GROUP)?;
-        hal.write_reg(regs::DSP_CTRL, tail.dsp_ctrl_word(dsp_shadow))?;
-        hal.write_reg(regs::TOP_CTRL, regs::TOP_CTRL_GO_ALT)?;
-        self.program_line_count(hal)?;
-        hal.write_reg(regs::TOP_CTRL, regs::TOP_CTRL_GO_ALT)?;
         hal.write_reg(regs::IRQ_STATUS, tail.irq_control())?;
+        hal.write_reg(regs::DSP_CTRL, tail.dsp_ctrl_word(dsp_shadow))?;
+        hal.write_reg(regs::TOP_CTRL, tail.top_control() & !1)?;
+        self.program_line_count(hal)?;
         hal.write_reg(regs::TOP_CTRL, tail.top_control())
     }
 
@@ -754,19 +783,66 @@ impl EbcDriver {
         Ok(())
     }
 
-    /// The IRQ acknowledge for one status bit, matching the factory
-    /// handler's single-register-write pattern: the kernel keeps the
-    /// IRQ-enable shadow in `ebc_info` and issues **one** write of the
-    /// updated shadow to `REG 0x3C` per acked bit. This models the shadow
-    /// locally (read the register as the shadow source, toggle the bit,
-    /// single write).
-    pub fn ack_bit<H: EbcHal>(&self, hal: &mut H, bit: u32) -> Result<(), H::Error> {
-        let shadow = hal.read_reg(regs::IRQ_STATUS)?;
-        hal.write_reg(regs::IRQ_STATUS, (shadow & !bit) | bit)
+    /// The IRQ acknowledge for **one** status bit, as the factory's handler
+    /// makes it.
+    ///
+    /// The factory keeps the interrupt shadow in **its own** structure
+    /// (`drvdata + 0x118`) and writes *that* — never the register's own
+    /// value. The register is read only to test the frame-done bit
+    /// (`ldr r1, [r3, #0x3c]` @ file `0x19B92C`, `tst r1, #2` @ `0x19B934`).
+    /// The caller supplies that shadow: it is the word the frame's ending
+    /// wrote to `REG 0x3C`.
+    ///
+    /// The factory's step for one bit is: clear the bit in the shadow, set
+    /// it again, and write the accumulated shadow to `REG 0x3C` — so the
+    /// bit ends up **set** in the word that reaches the register
+    /// (`bic`/`orr`/`str` @ file `0x19B938`…`0x19B950` and its three
+    /// siblings). `VERIFIED`; what the bit *means* is `UNKNOWN`.
+    pub fn ack_bit<H: EbcHal>(&self, hal: &mut H, shadow: u32, bit: u32) -> Result<(), H::Error> {
+        hal.write_reg(regs::IRQ_STATUS, shadow | bit)
+    }
+
+    /// The factory's **acknowledge**: the five writes its interrupt handler
+    /// makes to `REG 0x3C`, in its order.
+    ///
+    /// `rk29_ebc_irq` (file `0x19B918`…`0x19B9FC`):
+    ///
+    /// 1. reads `REG 0x3C` and tests **bit 1** — the frame-done flag;
+    /// 2. for each of the bits `0x40`, `0x80`, `0x100`, `0x10` **in that
+    ///    order**: clears the bit in the shadow, sets it again, and writes
+    ///    the accumulated shadow to `REG 0x3C` — **four** writes;
+    /// 3. calls the completion routine (file `0x19B7EC`) when the
+    ///    frame-done bit was set;
+    /// 4. clears `0x10` in the shadow and writes it **once more** — the
+    ///    **fifth** write;
+    /// 5. writes `REG 0x50 = 0xFFFF`.
+    ///
+    /// The shadow is the word the frame's ending wrote to `REG 0x3C`, so
+    /// the five words follow from it. For the count ending with a count of
+    /// 10 (`0x1428`) they are `0x1468`, `0x14E8`, `0x15E8`, `0x15F8`,
+    /// `0x15E8`; for the whole-page ending (`0x8028`) they are `0x8068`,
+    /// `0x80E8`, `0x81E8`, `0x81F8`, `0x81E8` — the shadow carries **no
+    /// bit 8**, so ORing `0x100` into it gives `0x81E8`. `VERIFIED`.
+    pub fn acknowledge_frame<H: EbcHal>(&self, hal: &mut H, shadow: u32) -> Result<(), H::Error> {
+        let mut shadow = shadow;
+        for bit in [
+            regs::IRQ_BIT_40,
+            regs::IRQ_BIT_80,
+            regs::IRQ_BIT_100,
+            regs::IRQ_BIT_10,
+        ] {
+            self.ack_bit(hal, shadow, bit)?;
+            shadow |= bit;
+        }
+        // the fifth write: bit 0x10 is cleared again
+        hal.write_reg(regs::IRQ_STATUS, shadow & !regs::IRQ_BIT_10)
     }
 
     /// The completion write the driver issues after an update finishes:
     /// `REG 0x50 = 0xFFFF` ("all lines").
+    ///
+    /// The factory writes it as the **last** store of its interrupt handler
+    /// (file `0x19B9FC`), after the five acknowledge writes.
     pub fn write_completion<H: EbcHal>(&self, hal: &mut H) -> Result<(), H::Error> {
         hal.write_reg(regs::LINE_COUNT, regs::LINE_COUNT_ALL)
     }
@@ -780,6 +856,8 @@ impl EbcDriver {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::vec;
+    use std::vec::Vec;
 
     #[test]
     fn the_scan_parameters_are_the_factory_values() {
@@ -817,6 +895,105 @@ mod tests {
         assert_eq!(FrameTail::Count(1).top_control(), 0x0000_0001);
         assert_eq!(FrameTail::Count(64).irq_control(), 0x0000_8028);
         assert_eq!(FrameTail::Count(64).top_control(), 0x0000_00FD);
+    }
+
+    /// The **ending** the driver writes is the factory's — write for write,
+    /// for **both** of the factory's two endings.
+    ///
+    /// The factory's whole-page ending (file `0x19AAE4`…`0x19AB74`) and its
+    /// count ending (file `0x19ABB4`…`0x19AC64`) are five writes each, in
+    /// the same order; the `REG 0x00` word appears **twice** in both — the
+    /// first with bit 0 clear, the second with bit 0 set. See
+    /// `research/eink/EBC-FRAME-ENDING.md`.
+    #[test]
+    fn the_frame_ending_is_the_factorys_five_writes() {
+        // The DSP word this board's mode produces; bit 27 is set in it, and
+        // the count ending clears it while the whole-page ending keeps it.
+        let shadow = 0xF803_0000u32;
+
+        let mut hal = crate::backend::SimulatorBackend::new();
+        EbcDriver::tb176fl()
+            .program_frame_go(&mut hal, shadow, FrameTail::ModeGroup)
+            .expect("the whole-page ending writes");
+        let writes: Vec<(u16, u32)> = hal.writes().map(|w| (w.offset, w.value)).collect();
+        assert_eq!(
+            writes,
+            vec![
+                (regs::IRQ_STATUS, 0x0000_8028),
+                (regs::DSP_CTRL, 0xF803_0000),
+                (regs::TOP_CTRL, 0x0000_00FC),
+                (regs::LINE_COUNT, 0x0000_FFFF),
+                (regs::TOP_CTRL, 0x0000_00FD),
+            ],
+            "the whole-page ending is the factory's, write for write"
+        );
+
+        let mut hal = crate::backend::SimulatorBackend::new();
+        EbcDriver::tb176fl()
+            .program_frame_go(&mut hal, shadow, FrameTail::Count(10))
+            .expect("the count ending writes");
+        let writes: Vec<(u16, u32)> = hal.writes().map(|w| (w.offset, w.value)).collect();
+        assert_eq!(
+            writes,
+            vec![
+                (regs::IRQ_STATUS, 0x0000_1428),
+                (regs::DSP_CTRL, 0xF003_0000),
+                (regs::TOP_CTRL, 0x0000_0024),
+                (regs::LINE_COUNT, 0x0000_FFFF),
+                (regs::TOP_CTRL, 0x0000_0025),
+            ],
+            "the count ending is the factory's, write for write"
+        );
+    }
+
+    /// The factory's **acknowledge** is five writes to `REG 0x3C`, and the
+    /// shadow it writes is the word the frame's ending wrote there.
+    ///
+    /// `rk29_ebc_irq` (file `0x19B918`…`0x19B9FC`) ORs the bits `0x40`,
+    /// `0x80`, `0x100` and `0x10` into the driver's own shadow in that
+    /// order, writing the accumulated shadow each time, and then clears
+    /// `0x10` and writes once more. See `research/eink/wave3/EBC-IRQ.md`
+    /// and `E-270`.
+    #[test]
+    fn the_acknowledge_is_the_factorys_five_writes() {
+        // The count ending's control word (count = 10) and the whole-page
+        // ending's — the shadow the acknowledge writes.
+        for (shadow, expected) in [
+            (
+                FrameTail::Count(10).irq_control(),
+                vec![
+                    0x0000_1468,
+                    0x0000_14E8,
+                    0x0000_15E8,
+                    0x0000_15F8,
+                    0x0000_15E8,
+                ],
+            ),
+            (
+                FrameTail::ModeGroup.irq_control(),
+                vec![
+                    0x0000_8068,
+                    0x0000_80E8,
+                    0x0000_81E8,
+                    0x0000_81F8,
+                    0x0000_81E8,
+                ],
+            ),
+        ] {
+            let mut hal = crate::backend::SimulatorBackend::new();
+            EbcDriver::tb176fl()
+                .acknowledge_frame(&mut hal, shadow)
+                .expect("the acknowledge writes");
+            let writes: Vec<(u16, u32)> = hal.writes().map(|w| (w.offset, w.value)).collect();
+            let expected: Vec<(u16, u32)> = expected
+                .into_iter()
+                .map(|value| (regs::IRQ_STATUS, value))
+                .collect();
+            assert_eq!(
+                writes, expected,
+                "the acknowledge is the factory's five writes, for the shadow {shadow:#010x}"
+            );
+        }
     }
 
     #[test]

@@ -142,10 +142,12 @@ path `firmware/kernel/src/display.rs::drive_panel`.
 
 ### 3.1 Canonical offset sequence (the "EBC vector")
 
-One frame at 22 °C produces exactly 28 writes. The golden offset vector is:
+One frame at 22 °C produces exactly **31** writes (it was 28 before the
+frame's ending was corrected — `E-269` — and 26 before the factory's
+acknowledge was added — `E-270`). The golden offset vector is:
 
 ```
-0c,10,14,18,1c,50,04,20,2c,30,34,38,50,08,50,24,28,50,24,28,3c,08,00,50,00,3c,00,50
+0c,10,14,18,1c,50,04,20,2c,30,34,38,50,08,50,24,28,50,24,28,3c,08,00,50,00,3c,3c,3c,3c,3c,50
 ```
 
 Rules embedded in this vector:
@@ -158,8 +160,14 @@ Rules embedded in this vector:
 - `24` (image address) is written twice: plain (`24`, `28`), then with the
   factory's **addition** (`address + 0xA000_0000` in word 0 and `0` in word 1);
 - the image address must satisfy `address & 0xA000_0000 == 0` (addition, not OR);
-- the tail is `3c` = `0x0000_8028` (ModeGroup / count 64 case), then `00`,
-  then `50 = 0xFFFF`.
+- the **ending** is the factory's own five writes — `3c` = `0x0000_8028` (the
+  whole-page form; the count form is `(count << 9) | 0x28`), then `08` (the
+  DSP word), then `00` with **bit 0 clear**, then `50 = 0xFFFF`, then `00`
+  again with **bit 0 set** (`research/eink/EBC-FRAME-ENDING.md`);
+- the five `3c` after it are the factory's **acknowledge** — the handler
+  writes its own shadow to `REG 0x3C` five times
+  (`research/eink/wave3/EBC-IRQ.md`);
+- the last `50` is the **completion** write, after the frame is done.
 
 Fixed values a golden vector pins beyond offsets:
 
@@ -192,7 +200,7 @@ DSP control word depends on the mode family:
 Kernel console, at 22 °C, after a successful boot:
 
 ```
-panel: 28 writes seq=factory offs=0c,10,14,18,1c,50,04,20,2c,30,34,38,50,08,50,24,28,50,24,28,3c,08,00,50,00,3c,00,50
+panel: 31 writes seq=factory offs=0c,10,14,18,1c,50,04,20,2c,30,34,38,50,08,50,24,28,50,24,28,3c,08,00,50,00,3c,3c,3c,3c,3c,50
 panel: geometry=600x800 words=120000 irq=0x00000010 img=ok codes=1200000/10ph win=0x02580320
 ```
 

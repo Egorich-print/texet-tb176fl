@@ -1,27 +1,45 @@
-//! The frame's **ending** must be selectable.
+//! The frame's **ending** and its **acknowledge** must be the factory's,
+//! and the ending must be selectable.
 //!
-//! The factory ends a frame in one of two ways
-//! (`research/unknown-aspects-wave2/EBC-DSP-0x1000.md` §4–§5):
+//! The factory ends a frame with **five** writes, in one order, and it has
+//! **two** ways of filling them (`research/eink/EBC-FRAME-ENDING.md`,
+//! `E-269` — the factory kernel's own bytes, disassembled):
 //!
-//! * the **mode-group** form — `REG 0x3C = 0x8028`, `REG 0x00 = 0xFD` —
-//!   taken when the runtime count of 64-byte chunks is **greater than 64**
-//!   (a whole 4 KiB page was staged);
-//! * the **count** form — `REG 0x3C = (count << 9) | 0x28`,
-//!   `REG 0x00 = ((count - 1) << 2) | 1` — taken when the count is **64 or
-//!   less** (a short tail was staged).
+//! * the **whole-page** ending (factory file `0x19AAE4`…`0x19AB74`) —
+//!   `REG 0x3C = 0x8028`, `REG 0x08 = <the shadow> | bit 27`,
+//!   `REG 0x00 = 0xFC`, `REG 0x50 = 0xFFFF`, `REG 0x00 = 0xFD`;
+//! * the **count** ending (factory file `0x19ABB4`…`0x19AC64`) —
+//!   `REG 0x3C = (count << 9) | 0x28`, `REG 0x08 = <the shadow> & !bit 27`,
+//!   `REG 0x00 = ((count - 1) << 2) & 0xFF`, `REG 0x50 = 0xFFFF`,
+//!   `REG 0x00 = ((count - 1) << 2) & 0xFF | 1`.
+//!
+//! The factory writes the `REG 0x00` word **twice** — the first time with
+//! bit 0 **clear**, the second with bit 0 **set** — and that is the only
+//! difference between the two words of that register. **One formula covers
+//! both endings**: a count of 64 gives `(64 << 9) | 0x28 == 0x8028` and
+//! `((64 - 1) << 2) & 0xFF == 0xFC`, the whole-page words.
+//!
+//! After the frame is done, the factory's interrupt handler acknowledges it
+//! with **five** more writes to `REG 0x3C` — its own shadow, never the
+//! register's value (`research/eink/wave3/EBC-IRQ.md`, `E-270`) — and then
+//! writes `REG 0x50 = 0xFFFF`.
 //!
 //! The mode this firmware drives (`Full`, `EPD_FULL_GC16`) runs **10** phases
-//! at the panel's temperature, so it takes the count path. The driver
+//! at the panel's temperature, so it takes the count ending. The driver
 //! therefore has to be able to state the ending — while its **default** stays
-//! the factory's mode-group form, because that is what the pinned full-page
-//! sequence (`tests/golden/panel-sequence.txt`) records.
+//! the whole-page form.
 //!
 //! What is checked here:
 //!
-//! * the default ending still writes the factory's mode-group words;
-//! * `set_frame_tail(FrameTail::Count(10))` writes the count form instead;
-//! * nothing else in the sequence moves — the frame path's own opening write
-//!   to `REG 0x3C` is the factory's in both cases.
+//! * the default ending writes the factory's whole-page words, write for
+//!   write, in the factory's order;
+//! * `set_frame_tail(FrameTail::Count(10))` writes the count form instead,
+//!   write for write;
+//! * the `REG 0x00` word appears **twice**, and the first one has bit 0
+//!   clear;
+//! * the acknowledge is the factory's five writes, for both endings, and the
+//!   completion write comes **after** them;
+//! * nothing else in the sequence moves — only the ending's words differ.
 
 use texet_common::{Dimensions, Rect};
 use texet_eink_core::{MechanismProfile, RefreshMode, RefreshPlan, WaveformProfile};
@@ -36,6 +54,63 @@ const FULL_PHASE_COUNT: u32 = 10;
 
 /// A fixed, usable image address — the same one the golden uses.
 const IMAGE_ADDRESS: u32 = 0x6044_F330;
+
+/// The number of writes the driver makes **before** the ending.
+const PREPARATION_WRITES: usize = 20;
+
+/// The number of writes in the factory's ending.
+const ENDING_WRITES: usize = 5;
+
+/// The number of writes in the factory's acknowledge.
+const ACK_WRITES: usize = 5;
+
+/// The factory's **whole-page** ending, write for write: the offset and the
+/// value of each of the five writes (`E-269`).
+const WHOLE_PAGE_ENDING: [(u16, u32); 5] = [
+    (regs::IRQ_STATUS, 0x0000_8028),
+    (regs::DSP_CTRL, 0xF803_0000),
+    (regs::TOP_CTRL, 0x0000_00FC),
+    (regs::LINE_COUNT, 0x0000_FFFF),
+    (regs::TOP_CTRL, 0x0000_00FD),
+];
+
+/// The factory's **count** ending for a count of 10, write for write
+/// (`E-269`): `(10 << 9) | 0x28 == 0x1428` and `((10 - 1) << 2) & 0xFF ==
+/// 0x24`, then that word with bit 0 set — `0x25`.
+const COUNT_ENDING: [(u16, u32); 5] = [
+    (regs::IRQ_STATUS, 0x0000_1428),
+    (regs::DSP_CTRL, 0xF003_0000),
+    (regs::TOP_CTRL, 0x0000_0024),
+    (regs::LINE_COUNT, 0x0000_FFFF),
+    (regs::TOP_CTRL, 0x0000_0025),
+];
+
+/// The factory's **acknowledge** for the whole-page ending: five writes to
+/// `REG 0x3C`, each carrying the accumulated shadow (`E-270`). The shadow is
+/// the control word the ending wrote — `0x8028` — and the handler ORs the
+/// bits `0x40`, `0x80`, `0x100` and `0x10` into it, then clears `0x10` and
+/// writes once more.
+///
+/// ⚠ `0x8028` carries **no bit 8**, so ORing `0x100` into it gives
+/// `0x81E8`, not `0x90E8`: the shadow's own bits are what the words are made
+/// of.
+const WHOLE_PAGE_ACK: [(u16, u32); 5] = [
+    (regs::IRQ_STATUS, 0x0000_8068),
+    (regs::IRQ_STATUS, 0x0000_80E8),
+    (regs::IRQ_STATUS, 0x0000_81E8),
+    (regs::IRQ_STATUS, 0x0000_81F8),
+    (regs::IRQ_STATUS, 0x0000_81E8),
+];
+
+/// The factory's **acknowledge** for the count ending with a count of 10:
+/// the same five writes, on the shadow `0x1428` (`E-270`).
+const COUNT_ACK: [(u16, u32); 5] = [
+    (regs::IRQ_STATUS, 0x0000_1468),
+    (regs::IRQ_STATUS, 0x0000_14E8),
+    (regs::IRQ_STATUS, 0x0000_15E8),
+    (regs::IRQ_STATUS, 0x0000_15F8),
+    (regs::IRQ_STATUS, 0x0000_15E8),
+];
 
 /// The compositor's plan for a **full** refresh.
 fn full_plan() -> RefreshPlan {
@@ -85,28 +160,40 @@ fn writes_to(writes: &[(u16, u32)], offset: u16) -> Vec<u32> {
         .collect()
 }
 
-/// The default ending is the factory's **mode-group** form.
+/// The frame's **ending**: the five writes before the acknowledge.
+fn ending(writes: &[(u16, u32)]) -> &[(u16, u32)] {
+    let start = writes.len() - ACK_WRITES - 1 - ENDING_WRITES;
+    &writes[start..start + ENDING_WRITES]
+}
+
+/// The factory's **acknowledge**: the five writes before the completion.
+fn acknowledge(writes: &[(u16, u32)]) -> &[(u16, u32)] {
+    let start = writes.len() - ACK_WRITES - 1;
+    &writes[start..start + ACK_WRITES]
+}
+
+/// Everything **before** the ending.
+fn preparation(writes: &[(u16, u32)]) -> &[(u16, u32)] {
+    &writes[..PREPARATION_WRITES]
+}
+
+/// The default ending is the factory's **whole-page** form, write for write.
 #[test]
-fn the_default_ending_is_the_factorys_mode_group_form() {
+fn the_default_ending_is_the_factorys_whole_page_form() {
     let mut panel = panel();
     assert_eq!(
         panel.frame_tail(),
         FrameTail::ModeGroup,
-        "the default is the factory's mode-group form"
+        "the default is the factory's whole-page form"
     );
 
     panel.drive(&full_plan()).expect("the refresh drives");
 
     let writes = panel.hal().writes();
     assert_eq!(
-        last_write(writes, regs::IRQ_STATUS),
-        Some(0x8028),
-        "REG 0x3C ends the frame with the mode-group word"
-    );
-    assert_eq!(
-        last_write(writes, regs::TOP_CTRL),
-        Some(0xFD),
-        "REG 0x00 ends the frame with the mode-group word"
+        ending(writes),
+        WHOLE_PAGE_ENDING,
+        "the ending is the factory's whole-page ending, write for write"
     );
 }
 
@@ -119,25 +206,87 @@ fn the_count_ending_can_be_selected() {
 
     panel.drive(&full_plan()).expect("the refresh drives");
 
-    // (10 << 9) | 0x28 == 0x1428, and ((10 - 1) << 2) | 1 == 0x25
+    // (10 << 9) | 0x28 == 0x1428, and ((10 - 1) << 2) & 0xFF == 0x24
     assert_eq!((FULL_PHASE_COUNT << 9) | 0x28, 0x1428);
-    assert_eq!(((FULL_PHASE_COUNT - 1) << 2) | 1, 0x25);
+    assert_eq!(((FULL_PHASE_COUNT - 1) << 2) & 0xFF, 0x24);
 
     let writes = panel.hal().writes();
     assert_eq!(
-        last_write(writes, regs::IRQ_STATUS),
-        Some(0x1428),
-        "REG 0x3C ends the frame with the count word"
+        ending(writes),
+        COUNT_ENDING,
+        "the ending is the factory's count ending, write for write"
     );
     assert_eq!(
-        last_write(writes, regs::TOP_CTRL),
-        Some(0x25),
-        "REG 0x00 ends the frame with the count word"
+        last_write(writes, regs::IRQ_STATUS),
+        Some(0x15E8),
+        "REG 0x3C ends with the acknowledge's last word"
     );
 }
 
-/// Only the **ending** changes: the frame path's own opening write to
-/// `REG 0x3C` is the factory's `0x8028` in both cases.
+/// The factory writes the `REG 0x00` word **twice**: the first time with
+/// bit 0 **clear**, the second with bit 0 **set**.
+#[test]
+fn the_top_control_word_is_written_twice_bit_zero_clear_first() {
+    for (tail, expected) in [
+        (FrameTail::ModeGroup, [0x0000_00FCu32, 0x0000_00FD]),
+        (
+            FrameTail::Count(FULL_PHASE_COUNT),
+            [0x0000_0024, 0x0000_0025],
+        ),
+    ] {
+        let mut panel = panel();
+        panel.set_frame_tail(tail);
+        panel.drive(&full_plan()).expect("the refresh drives");
+
+        let writes = panel.hal().writes();
+        let top_words = writes_to(ending(writes), regs::TOP_CTRL);
+        assert_eq!(
+            top_words,
+            expected.to_vec(),
+            "the ending writes REG 0x00 twice, {expected:?}"
+        );
+        assert_eq!(
+            top_words[0] & 1,
+            0,
+            "the first REG 0x00 word has bit 0 clear: {expected:?}"
+        );
+        assert_eq!(
+            top_words[1] & 1,
+            1,
+            "the second REG 0x00 word has bit 0 set: {expected:?}"
+        );
+    }
+}
+
+/// The factory's **acknowledge**: five writes to `REG 0x3C`, each carrying
+/// the accumulated shadow, and then the completion write.
+#[test]
+fn the_acknowledge_is_the_factorys_five_writes() {
+    for (tail, expected) in [
+        (FrameTail::ModeGroup, WHOLE_PAGE_ACK),
+        (FrameTail::Count(FULL_PHASE_COUNT), COUNT_ACK),
+    ] {
+        let mut panel = panel();
+        panel.set_frame_tail(tail);
+        panel.drive(&full_plan()).expect("the refresh drives");
+
+        let writes = panel.hal().writes();
+        assert_eq!(
+            acknowledge(writes),
+            expected.as_slice(),
+            "the acknowledge is the factory's five writes"
+        );
+        // The completion write comes **after** the acknowledge.
+        assert_eq!(
+            writes[writes.len() - 1],
+            (regs::LINE_COUNT, 0x0000_FFFF),
+            "the completion write is the last one"
+        );
+    }
+}
+
+/// Only the **ending** changes: everything before it is the same in both
+/// cases, and the acknowledge follows the ending's control word.
 #[test]
 fn only_the_ending_moves() {
     let mut default_panel = panel();
@@ -152,36 +301,53 @@ fn only_the_ending_moves() {
     let default_writes = default_panel.hal().writes();
     let count_writes = count_panel.hal().writes();
 
+    // The driver's sequence: the preparation, the factory's ending, the
+    // factory's acknowledge and the completion write.
+    assert_eq!(
+        default_writes.len(),
+        PREPARATION_WRITES + ENDING_WRITES + ACK_WRITES + 1
+    );
+
     // The same number of writes, in the same order: only the values of the
-    // two closing registers differ.
+    // ending's registers differ.
     let default_offsets: Vec<u16> = default_writes.iter().map(|(o, _)| *o).collect();
     let count_offsets: Vec<u16> = count_writes.iter().map(|(o, _)| *o).collect();
     assert_eq!(default_offsets, count_offsets);
 
     assert_eq!(
-        writes_to(default_writes, regs::IRQ_STATUS),
-        vec![0x8028, 0x8028],
-        "the default writes the mode-group word twice"
+        preparation(default_writes),
+        preparation(count_writes),
+        "everything before the ending is the same in both cases"
     );
-    assert_eq!(
-        writes_to(count_writes, regs::IRQ_STATUS),
-        vec![0x8028, 0x1428],
-        "the frame path's opening word stays the factory's; only the ending changes"
-    );
+
     assert_eq!(
         writes_to(default_writes, regs::TOP_CTRL),
-        vec![0xFD, 0xFD, 0xFD]
+        vec![0xFC, 0xFD],
+        "the whole-page ending writes REG 0x00 twice"
     );
     assert_eq!(
         writes_to(count_writes, regs::TOP_CTRL),
-        vec![0xFD, 0xFD, 0x25]
+        vec![0x24, 0x25],
+        "the count ending writes REG 0x00 twice"
+    );
+    // REG 0x3C carries the ending's control word and then the acknowledge's
+    // five words.
+    assert_eq!(
+        writes_to(default_writes, regs::IRQ_STATUS),
+        vec![0x8028, 0x8068, 0x80E8, 0x81E8, 0x81F8, 0x81E8],
+        "the whole-page ending and its acknowledge"
+    );
+    assert_eq!(
+        writes_to(count_writes, regs::IRQ_STATUS),
+        vec![0x1428, 0x1468, 0x14E8, 0x15E8, 0x15F8, 0x15E8],
+        "the count ending and its acknowledge"
     );
 }
 
-/// The count of 64 chunks is the mode-group form byte for byte — one
+/// The count of 64 chunks is the whole-page form byte for byte — one
 /// expression covers both factory paths.
 #[test]
-fn a_count_of_sixty_four_is_the_mode_group_form() {
+fn a_count_of_sixty_four_is_the_whole_page_form() {
     assert_eq!(
         FrameTail::Count(64).irq_control(),
         FrameTail::ModeGroup.irq_control()
