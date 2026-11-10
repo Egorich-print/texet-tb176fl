@@ -48,7 +48,9 @@ use texet_firmware_drivers::WaveformSource;
 use texet_firmware_drivers::mode_id_for;
 use texet_firmware_drivers::{CodeBuffer, RecordingHal, Rk29Panel, SyntheticWaveform, Window};
 use texet_platform_rk29::backend::MmioBackend;
-use texet_platform_rk29::ebc::{EbcHal, FrameTail, WinDsp, image_address_is_in_ram};
+use texet_platform_rk29::ebc::{
+    EbcHal, FrameTail, WinDsp, image_address_is_in_ram, refresh_footprint_bytes, source_words,
+};
 use texet_platform_rk29::regs;
 use texet_platform_rk29::waveform::{self, WaveformBlob};
 use texet_reader_app::ReaderApp;
@@ -437,7 +439,7 @@ where
     // from the source window and the phase table, and the output index is
     // reset at every phase boundary — so the buffer is
     // `phases × bytes-per-frame` long.
-    let words = (PANEL_WIDTH as usize * PANEL_HEIGHT as usize) / 4;
+    let words = source_words(PANEL_WIDTH, PANEL_HEIGHT) as usize;
 
     // Whether this HAL writes to the chip or only records what would be
     // written to it.
@@ -461,7 +463,12 @@ where
     // (`firmware/kernel/src/heap.rs`), so a refresh that does not fit has
     // to be **refused** — an out-of-memory here would take the kernel
     // down instead of the panel.
-    let needed = words * phases + words * 2 * 2;
+    //
+    // The size is the **device's own**, and it is computed by the crate
+    // that describes the EBC's memory (`texet_platform_rk29::ebc`), so the
+    // simulator and the companion quote the same numbers the refusal is
+    // built on.
+    let needed = refresh_footprint_bytes(PANEL_WIDTH, PANEL_HEIGHT, phases as u32) as usize;
     let free = crate::heap::HEAP_SIZE.saturating_sub(crate::heap::heap_used());
     if needed > free {
         return no_drive(drive_kind, real_waveform, None);

@@ -3085,3 +3085,83 @@ whose effect lives in the per-phase **amplitudes** is invisible to it — the
 that resets the panel (`E-141`). Read that row as "the codes balance", not
 as "the panel does not reset". The absolute residue a drive leaves is still
 `BLOCKED_HARDWARE`.
+
+---
+
+## 38. A panel that remembers, and a cost that is the device's own (2026-11-10, 19:30–21:00)
+
+§37 gave the simulator the board's own answer to *which pixels a refresh
+moves*. Two things the mission asks of the host side were still missing, and
+one of them was worse than missing: the **preview could not ghost at all**.
+
+### 38.1 The preview could not ghost: the panel was thrown away every call
+
+The desktop companion built a **fresh** `SimulatedPanel` for every
+`simulate_refresh` call. So every preview started from a blank glass, and
+the residual image could never accumulate — the "ghosting simulation" the
+mission lists under §16.3 was a *label*, not a behaviour.
+
+Now the companion keeps **one** panel — and the compositor that owns it — for
+the whole session (`apps/desktop-companion/src-tauri/src/lib.rs`,
+`SessionPanel`):
+
+* the **panel state** (what the driver last wrote) is what the scheduler
+  diffs against, so the second refresh plans a *partial* update;
+* the **glass** keeps what the refresh actually left, ghost included;
+* so turning a page twice shows the ghost the first turn left, and the
+  scheduler's escalation to a full refresh appears when it should.
+
+The console now shows **two** pictures: the **glass** (what the panel shows)
+and the **target** (what the page asked for). The difference between them
+*is* the ghost — and it is the difference between a preview and a
+simulation.
+
+### 38.2 The modes §16.3 asks for, and what they now are
+
+| mode | where it lives | what it does |
+|---|---|---|
+| grayscale | `Preview.svelte` | the picture as it is |
+| threshold | `Preview.svelte` | the picture at one level |
+| dithering | `Preview.svelte` | ordered 4×4 Bayer |
+| dirty-region overlay | `Preview.svelte` | the region the scheduler would drive |
+| **ghosting simulation** | **the session glass** | the ghost accumulates between refreshes |
+| **refresh queue** | **the backend** | steps run one after another against the same glass |
+| **timed refresh** | **the frontend** | an idle refresh every N seconds |
+| **export of test frames** | **the backend** | the glass and the target, written out as PGM |
+
+The queue is the device's own serialisation: the controller cannot overlap
+refreshes, and each one costs the panel a frame. Running a **sequence**
+against one glass is what shows what a session does to a panel — the one
+thing a single preview cannot.
+
+### 38.3 The cost of a refresh is now a number, and it is the device's own
+
+The mission's §10.4 asks the host simulator for the **volume of data** of an
+update. It was there in prose ("6.5 MB") and nowhere else. The drive codes
+are one byte per source word, **per phase** (`E-142`), the page is **120 000
+words** at the panel's geometry, and the kernel allocates the codes, the
+source window and the lane array **before** it drives the panel:
+
+| refresh | codes | window + lanes | total |
+|---|---:|---:|---:|
+| GC16, 54 phases (`E-280`) | 6 480 000 B | 480 000 B | **6 960 000 B** |
+| fast mono, 10 phases (`E-282`) | 1 200 000 B | 480 000 B | **1 680 000 B** |
+
+**The cost does not shrink for a smaller region** — the driver always stages
+the whole page and tells the controller which window to scan. A one-line
+partial update costs exactly as much *memory* as a full one; the difference
+is the panel's *time*, not its memory.
+
+The arithmetic now lives in **one** function —
+`texet_platform_rk29::ebc::refresh_footprint_bytes` — which the **kernel**
+takes its refusal threshold from (16 MiB heap, a bump allocator that never
+frees) and which the simulator carries in every refresh record
+(`RefreshCost`). The CLI prints it; the console prints it. The number the
+console shows is the number the device would refuse on (`E-283`).
+
+### 38.4 The handover
+
+Nothing here needs the book. The seventh image still waits for the owner's
+hands; the eighth image's lane array is already built. What changed is that
+the host side can now be **trusted about the glass**: it keeps its ghost, it
+reports the device's own cost, and it exercises the modes §16.3 lists.

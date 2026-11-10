@@ -1,5 +1,11 @@
 <script lang="ts">
-	import { api, decodePgm, type RefreshReport } from './api';
+	import {
+		api,
+		decodePgm,
+		type ExportedFrames,
+		type QueueStep,
+		type RefreshReport,
+	} from './api';
 
 	let { path = $bindable(''), format = $bindable('txt') }: { path?: string; format?: string } =
 		$props();
@@ -11,12 +17,24 @@
 	const HEIGHT = 800;
 
 	let mode = $state<'gray' | 'threshold' | 'dither'>('gray');
+	// Which picture the canvas shows: the **glass** (what the panel really
+	// shows, the ghost included) or the **target** (what the page asked
+	// for). The difference between the two is the ghost.
+	let view = $state<'glass' | 'target'>('glass');
 	let page = $state(0);
 	let intent = $state('fast');
 	let showOverlay = $state(true);
 	let pgm = $state<string>('');
+	let glassPgm = $state<string>('');
 	let report = $state<RefreshReport | null>(null);
 	let busy = $state(false);
+
+	// The refresh queue: refreshes to run, in order, against the same glass.
+	let queue = $state<QueueStep[]>([]);
+	// The timed refresh: an idle refresh, every N seconds.
+	let timed = $state(false);
+	let timedSeconds = $state(5);
+	let exported = $state<ExportedFrames | null>(null);
 
 	let canvas = $state<HTMLCanvasElement | null>(null);
 
@@ -27,6 +45,10 @@
 	/** The leading between the lines, in pixels. */
 	let leading = $state(4);
 	const TEXT_SIZES = ['SMALL', 'NORMAL', 'LARGE', 'HUGE'];
+
+	// A run counter: only the newest refresh may write its result, so a
+	// slow one cannot overwrite a newer picture.
+	let seq = 0;
 
 	/**
 	 * Changes the text size.
@@ -44,6 +66,34 @@
 		leading = state.settings.leading;
 	}
 
+	/**
+	 * Drives one refresh against the session's glass and reads it back.
+	 *
+	 * The glass is the session's **own** panel: it keeps what the last
+	 * refresh left behind, ghost included, so the picture below is what the
+	 * device's glass would show — not a fresh render of the page.
+	 */
+	async function refreshNow(p: string, f: string, pg: number, it: string) {
+		if (!p) return;
+		const mine = ++seq;
+		busy = true;
+		try {
+			const [pagePgm, refresh] = await Promise.all([
+				api.renderPagePgm(p, f, pg, WIDTH, HEIGHT),
+				api.simulateRefresh(p, f, pg, WIDTH, HEIGHT, it),
+			]);
+			// The glass is read **after** the refresh, so it is the state the
+			// refresh left and not the one before it.
+			const glass = await api.panelPgm();
+			if (mine !== seq) return;
+			pgm = pagePgm;
+			report = refresh;
+			glassPgm = glass;
+		} finally {
+			if (mine === seq) busy = false;
+		}
+	}
+
 	// Re-render whenever the document, page, mode or intent changes.
 	$effect(() => {
 		const p = path;
@@ -59,16 +109,7 @@
 		void margin;
 		void leading;
 		if (!p) return;
-		busy = true;
-		Promise.all([
-			api.renderPagePgm(p, f, pg, WIDTH, HEIGHT),
-			api.simulateRefresh(p, f, pg, WIDTH, HEIGHT, it),
-		])
-			.then(([g, r]) => {
-				pgm = g;
-				report = r;
-			})
-			.finally(() => (busy = false));
+		void refreshNow(p, f, pg, it);
 	});
 
 	// The stored settings, so the console shows the size the reader chose.
@@ -82,9 +123,57 @@
 		});
 	});
 
-	// Draw the current page onto the canvas.
+	// The **timed refresh**: an idle refresh every N seconds, against the
+	// same glass. The timer is cleared when it is switched off, when the
+	// interval changes, or when the document changes.
 	$effect(() => {
-		const data = pgm;
+		const on = timed;
+		const secs = timedSeconds;
+		const p = path;
+		if (!on || !p) return;
+		const id = setInterval(() => {
+			void refreshNow(p, format, page, intent);
+		}, Math.max(1, secs) * 1000);
+		return () => clearInterval(id);
+	});
+
+	/** Adds the current intent to the refresh queue. */
+	async function queueStep() {
+		queue = await api.queueRefresh(intent, `${intent} — page ${page + 1}`);
+	}
+
+	/**
+	 * Runs the queue: every step, in order, against the same glass.
+	 *
+	 * The steps are refreshes that **ran**, so the queue empties and the
+	 * glass keeps everything they left behind.
+	 */
+	async function runQueue() {
+		const reports = await api.runRefreshQueue(path, format, page, WIDTH, HEIGHT);
+		queue = [];
+		if (reports.length > 0) report = reports[reports.length - 1];
+		glassPgm = await api.panelPgm();
+	}
+
+	/** Empties the queue without running it. */
+	async function clearQueue() {
+		queue = await api.clearRefreshQueue();
+	}
+
+	/** Wipes the glass: the next refresh starts from a blank panel. */
+	async function resetGlass() {
+		await api.resetPanel();
+		await refreshNow(path, format, page, intent);
+	}
+
+	/** Writes the glass and the target out as test frames. */
+	async function exportFrames() {
+		exported = await api.exportFrames(path, format, page, WIDTH, HEIGHT);
+	}
+
+	// Draw the current picture onto the canvas.
+	$effect(() => {
+		const data = view === 'glass' ? glassPgm : pgm;
 		const m = mode;
 		const overlay = showOverlay;
 		if (!canvas || !data) return;
@@ -134,15 +223,35 @@
 			}
 		}
 	});
+
+	/** A byte count as MiB — the refresh's cost in memory on the device. */
+	function mib(bytes: number): string {
+		return `${(bytes / 1048576).toFixed(2)} MiB`;
+	}
 </script>
 
 <div class="grid">
 	<div class="panel">
-		<h2>SIMULATED PANEL <span class="dim">600×800 · 4bpp</span></h2>
+		<h2>
+			{#if view === 'glass'}
+				THE GLASS <span class="dim">what the panel shows — the ghost included</span>
+			{:else}
+				THE TARGET <span class="dim">what the page asked for</span>
+			{/if}
+		</h2>
+		<div class="segmented">
+			<button class:active={view === 'glass'} onclick={() => (view = 'glass')}>GLASS</button>
+			<button class:active={view === 'target'} onclick={() => (view = 'target')}>TARGET</button>
+		</div>
 		<div class="screen">
 			<canvas bind:this={canvas} width={WIDTH} height={HEIGHT}></canvas>
 			{#if busy}<div class="busy">RENDERING…</div>{/if}
 		</div>
+		<p class="note">
+			The glass is the session's own panel: it keeps what the last refresh left behind, so
+			turning a page twice shows the ghost the first turn left. The target is what the page
+			asked for — the difference between the two pictures is the ghost.
+		</p>
 	</div>
 
 	<div class="panel side">
@@ -183,6 +292,47 @@
 			{/each}
 		</div>
 
+		<h2>REFRESH QUEUE</h2>
+		<div class="segmented wrap">
+			<button onclick={queueStep}>QUEUE {intent.toUpperCase()}</button>
+			<button onclick={runQueue} disabled={queue.length === 0}>RUN {queue.length}</button>
+			<button onclick={clearQueue} disabled={queue.length === 0}>CLEAR</button>
+		</div>
+		{#if queue.length > 0}
+			<ol class="queue">
+				{#each queue as step, i (i)}
+					<li><span class="dim">{step.intent}</span> — {step.label}</li>
+				{/each}
+			</ol>
+		{/if}
+		<p class="note">
+			The device's controller serialises the refreshes: they cannot overlap, and each one
+			costs the panel a frame. The queue runs them one after another against the same glass.
+		</p>
+
+		<h2>TIMED REFRESH</h2>
+		<label class="check">
+			<input type="checkbox" bind:checked={timed} />
+			REFRESH EVERY
+			<input class="num" type="number" min="1" max="600" bind:value={timedSeconds} />
+			SEC
+		</label>
+		<p class="note">An idle refresh, against the same glass — what the device does when the
+			reader leaves the page alone.</p>
+
+		<h2>GLASS</h2>
+		<div class="segmented wrap">
+			<button onclick={resetGlass}>WIPE THE GLASS</button>
+			<button onclick={exportFrames}>EXPORT FRAMES</button>
+		</div>
+		{#if exported}
+			<p class="note">
+				Written to <span class="hl">{exported.directory}</span><br />
+				glass: <span class="hl">{exported.glass}</span><br />
+				target: <span class="hl">{exported.target}</span>
+			</p>
+		{/if}
+
 		{#if report}
 			<h2>SCHEDULER DECISION</h2>
 			<dl>
@@ -196,14 +346,33 @@
 				<dd>{report.changed_pixels.toLocaleString()}</dd>
 				<dt>driven px</dt>
 				<dd>{report.driven_pixels.toLocaleString()}</dd>
+				<dt>moved px</dt>
+				<dd>
+					{report.moved_pixels.toLocaleString()}
+					<span class="dim">(the panel's own table)</span>
+				</dd>
+				<dt>ghost px</dt>
+				<dd class:warn={report.ghost_pixels > 0}>
+					{report.ghost_pixels.toLocaleString()}
+					<span class="dim">(the glass differs from the page)</span>
+				</dd>
+				<dt>session</dt>
+				<dd>{report.session_refreshes} refresh(es) on this glass</dd>
 				<dt>est. time</dt>
 				<dd>{report.estimated_ms} ms <span class="dim">(model)</span></dd>
+				<dt>data volume</dt>
+				<dd>
+					{mib(report.code_bytes)} of codes
+					<span class="dim">({report.phases} phases)</span><br />
+					{mib(report.total_bytes)} with the window and the lanes
+				</dd>
 				<dt>escalated</dt>
 				<dd class:warn={report.escalated_to_full}>{report.escalated_to_full}</dd>
 			</dl>
 			<p class="note">
 				Refresh times come from the scheduler's placeholder policy, not from the panel. Real
-				timings are HARDWARE REQUIRED.
+				timings are HARDWARE REQUIRED. The data volume is the device's own: one byte of
+				drive codes per source word, per phase, for the whole panel.
 			</p>
 		{/if}
 	</div>
@@ -234,11 +403,15 @@
 		color: #44505e;
 		letter-spacing: 0.08em;
 	}
+	.hl {
+		color: #37d67a;
+	}
 	.screen {
 		position: relative;
 		border: 1px solid #2a3644;
 		background: #000;
 		line-height: 0;
+		margin-top: 6px;
 	}
 	canvas {
 		width: 100%;
@@ -276,12 +449,16 @@
 		color: #37d67a;
 		background: #0f1a14;
 	}
+	.segmented button:disabled {
+		opacity: 0.45;
+	}
 	.pageno {
 		padding: 5px 10px;
 		color: #c8d2dc;
 		background: #11161d;
 		border: 1px solid #223040;
 		font-size: 10px;
+		letter-spacing: 0.08em;
 	}
 	.check {
 		display: flex;
@@ -291,6 +468,21 @@
 		letter-spacing: 0.1em;
 		color: #7d8c9c;
 		margin-top: 8px;
+	}
+	.num {
+		width: 56px;
+		background: #11161d;
+		border: 1px solid #223040;
+		color: #c8d2dc;
+		font-size: 10px;
+		padding: 3px 4px;
+	}
+	.queue {
+		margin: 6px 0 0;
+		padding-left: 18px;
+		font-size: 10px;
+		color: #c8d2dc;
+		line-height: 1.6;
 	}
 	dl {
 		display: grid;

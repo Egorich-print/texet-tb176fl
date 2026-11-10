@@ -360,6 +360,56 @@ fn mono(tone: Gray) -> Gray {
     if tone.0 < 8 { Gray::BLACK } else { Gray::WHITE }
 }
 
+/// What a refresh costs **in memory** on the device.
+///
+/// These three buffers are the ones the kernel allocates **before** it
+/// drives the panel (`firmware/kernel/src/display.rs`): the EBC's
+/// **drive-code** buffer, the **source window** and the **lane array**. The
+/// sizes come from the crate that describes the EBC's own memory
+/// ([`texet_platform_rk29::ebc`]), so the number the simulator prints is the
+/// number the kernel's refusal is built on — and not an estimate of it.
+///
+/// The cost does **not** depend on the refreshed region: the driver always
+/// stages the whole page and tells the controller which window to scan.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RefreshCost {
+    /// How many phases the refresh drives the panel through.
+    pub phases: u8,
+    /// Whether `phases` is the panel's **own** count (the vendor table's) or
+    /// the structural estimate.
+    pub measured: bool,
+    /// How many **source words** the panel's geometry has — one word carries
+    /// four pixels.
+    pub source_words: u32,
+    /// The EBC's drive-code buffer: one byte per source word, per phase.
+    pub code_bytes: u32,
+    /// The source window: one 16-bit word per source word.
+    pub source_window_bytes: u32,
+    /// The lane array: one 16-bit word per source word.
+    pub lane_array_bytes: u32,
+    /// All of it — what the kernel must find in the heap before it drives.
+    pub total_bytes: u32,
+}
+
+impl RefreshCost {
+    /// The cost of a refresh of this geometry, running this many phases.
+    pub fn for_geometry(width: u32, height: u32, phases: u8, measured: bool) -> Self {
+        let source_words = texet_platform_rk29::ebc::source_words(width, height);
+        let code_bytes = texet_platform_rk29::ebc::code_buffer_bytes(width, height, phases as u32);
+        let source_window_bytes = texet_platform_rk29::ebc::source_window_bytes(width, height);
+        let lane_array_bytes = texet_platform_rk29::ebc::lane_array_bytes(width, height);
+        RefreshCost {
+            phases,
+            measured,
+            source_words,
+            code_bytes,
+            source_window_bytes,
+            lane_array_bytes,
+            total_bytes: code_bytes + source_window_bytes + lane_array_bytes,
+        }
+    }
+}
+
 /// One recorded refresh event.
 #[derive(Debug, Clone, PartialEq)]
 pub struct RefreshRecord {
@@ -374,6 +424,8 @@ pub struct RefreshRecord {
     /// their drive balances out the pixel stays where it is (`E-282`).
     pub moved_pixels: u64,
     pub estimated_ms: u32,
+    /// What the refresh cost **in memory** on the device.
+    pub cost: RefreshCost,
     /// Tone of the panel right after this refresh, as the model sees it.
     ///
     /// `None` unless the simulator was asked to keep the history: the tone
@@ -593,6 +645,12 @@ impl PanelBackend for SimulatedPanel {
             driven_pixels: plan.driven_pixels,
             moved_pixels: moved,
             estimated_ms: plan.estimated_ms,
+            cost: RefreshCost::for_geometry(
+                self.dims.width,
+                self.dims.height,
+                plan.mechanism.phases,
+                plan.mechanism.measured,
+            ),
             panel_tone: if self.record_tones {
                 Some(self.tone_vector())
             } else {
@@ -998,5 +1056,54 @@ mod tests {
         let pgm = panel.to_pgm();
         assert!(pgm.starts_with(b"P5\n4 3\n255\n"));
         assert_eq!(pgm.len(), 11 + 12);
+    }
+
+    /// A refresh's **memory cost** is the device's own, and the record says
+    /// so: the drive codes, the source window and the lane array, at the
+    /// panel's real geometry and the plan's phase count.
+    ///
+    /// The cost does not shrink for a smaller region — the driver always
+    /// stages the whole page — and it does not shrink for the fast
+    /// monochrome pass either, except through its ten phases.
+    #[test]
+    fn a_refresh_costs_the_device_its_own_buffers() {
+        let dims = Dimensions::new(600, 800);
+        let mut frame = blank_frame(dims, PixelFormat::Gray4);
+        frame.fill(Gray::BLACK);
+
+        // The GC16 waveform's 54 phases at 22 °C (`E-280`).
+        let mut panel = SimulatedPanel::new(dims);
+        let plan = RefreshPlan {
+            mode: RefreshMode::Partial,
+            waveform: texet_eink_core::WaveformProfile::Partial,
+            mechanism: texet_eink_core::MechanismProfile::with_measured_phases(
+                RefreshMode::Partial,
+                54,
+            ),
+            region: dims.bounds(),
+            changed_pixels: 1,
+            driven_pixels: 1,
+            estimated_ms: 180,
+            escalated_to_full: false,
+            update_possible: true,
+        };
+        panel.refresh(&frame, &plan).unwrap();
+        let cost = panel.history[0].cost;
+        assert_eq!(cost.phases, 54);
+        assert!(
+            cost.measured,
+            "the plan carried the panel's own phase count"
+        );
+        // One byte of codes per source word, per phase.
+        assert_eq!(cost.code_bytes, 6_480_000);
+        assert_eq!(cost.source_window_bytes, 240_000);
+        assert_eq!(cost.lane_array_bytes, 240_000);
+        assert_eq!(cost.total_bytes, 6_960_000);
+
+        // The fast monochrome pass runs ten phases, so its codes are a
+        // tenth of the GC16 ones (`E-282`).
+        let fast = RefreshCost::for_geometry(600, 800, 10, true);
+        assert_eq!(fast.code_bytes, 1_200_000);
+        assert_eq!(fast.total_bytes, 1_680_000);
     }
 }

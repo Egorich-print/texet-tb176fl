@@ -484,3 +484,55 @@ and it was worth the measurement.
 register sequence (§3) are still absent, and the timings are still
 placeholders. The *ghosting* — §2's subject — is now derived from the
 board's own tables rather than from a law over the phase count.
+
+### The fourth part (2026-11-10, night): a panel that remembers, and a cost that is the device's own
+
+Two things the mission asks of the host simulator were still prose rather than
+numbers, and one of them was worse than prose: **the preview could not ghost
+at all**.
+
+**The glass now remembers.** The desktop companion built a **fresh**
+`SimulatedPanel` for every call — so every preview started from a blank
+glass, and the residual image could never accumulate. The companion now keeps
+**one** panel (and the compositor that owns it) for the whole session
+(`apps/desktop-companion/src-tauri/src/lib.rs`, `SessionPanel`):
+
+* the second refresh is planned against the **panel state** — what the driver
+  last wrote — while the **glass** keeps what the refresh actually left;
+* turning a page twice therefore shows the ghost the first turn left, and the
+  scheduler's escalation to a full refresh appears when it should;
+* the console shows **two** pictures: the *glass* (what the panel shows, ghost
+  included) and the *target* (what the page asked for). The difference
+  between them **is** the ghost.
+
+The companion also gained the modes the mission lists and the console did not
+have: a **refresh queue** (steps run one after another against the same glass
+— the device's controller serialises refreshes, and a *sequence* is what
+shows what a session does to a panel), a **timed refresh** (an idle refresh
+every N seconds), and an **export of the test frames** (the glass and the
+target, written out unchanged, so they can be compared with the golden frames
+the compositor is checked against).
+
+**The cost is now a number, and it is the device's own.** The review's §5
+complained that the CLI reported "cost" in the sense of *pixels*, while the
+thing that actually costs the device is **memory**. The drive codes are one
+byte per source word, per phase (`E-142`), the page is **120 000 words** at
+the panel's geometry, and the kernel allocates the codes, the source window
+and the lane array **before** it drives the panel. So:
+
+| refresh | codes | window + lanes | total |
+|---|---:|---:|---:|
+| GC16, 54 phases (`E-280`) | 6 480 000 B | 480 000 B | **6 960 000 B** |
+| fast mono, 10 phases (`E-282`) | 1 200 000 B | 480 000 B | **1 680 000 B** |
+
+These are the numbers the kernel's **refusal** is built on (16 MiB heap, a
+bump allocator that never frees), and they now live in **one** function —
+`texet_platform_rk29::ebc::refresh_footprint_bytes` — which the kernel calls
+for its threshold and the simulator carries in every refresh record
+(`RefreshCost`). The CLI prints them; the companion prints them.
+
+**What the review's verdict would now say.** The geometry (§1) and the
+register sequence (§3) are still absent, and the timings are still
+placeholders. The ghosting (§2) is derived from the board's own tables, the
+panel now *keeps* its ghost, and the refresh's **cost** is the device's own
+arithmetic rather than a sentence about pixels.

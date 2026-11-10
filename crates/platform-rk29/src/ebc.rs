@@ -152,6 +152,55 @@ impl PixelWord {
     }
 }
 
+/// The number of **source words** a frame of this geometry occupies.
+///
+/// One word carries four pixels (`PixelWord::PIXELS`), so the EBC's source
+/// window holds `width * height / 4` of them.
+pub const fn source_words(width: u32, height: u32) -> u32 {
+    width * height / PixelWord::PIXELS as u32
+}
+
+/// The size of the EBC's **drive-code buffer**: one byte of codes per source
+/// word, **per phase**.
+///
+/// `VERIFIED` — this is the factory's own buffer shape (`E-142`). The
+/// driver's own check refuses a buffer of any other length
+/// (`firmware/drivers/src/lib.rs`, `transform`: `buffer.len() != words *
+/// phases` → refuse), and the kernel allocates exactly `words * phases`
+/// (`firmware/kernel/src/display.rs`).
+pub const fn code_buffer_bytes(width: u32, height: u32, phases: u32) -> u32 {
+    source_words(width, height) * phases
+}
+
+/// The size of the **source window**: one 16-bit word per source word.
+pub const fn source_window_bytes(width: u32, height: u32) -> u32 {
+    source_words(width, height) * 2
+}
+
+/// The size of the **lane array**: one 16-bit word per source word.
+///
+/// The lane array is the tone the driver carries for every pixel (`E-281`),
+/// packed the same way as the frame itself.
+pub const fn lane_array_bytes(width: u32, height: u32) -> u32 {
+    source_words(width, height) * 2
+}
+
+/// The whole memory a refresh costs on the device.
+///
+/// These three buffers are what the kernel allocates **before** it drives
+/// the panel, and it refuses the refresh when they do not fit: the
+/// allocator is a bump allocator that never frees
+/// (`firmware/kernel/src/heap.rs`), so a refresh that does not fit would
+/// take the kernel down instead of the panel.
+///
+/// The size does **not** depend on the refreshed region: the driver always
+/// stages the whole page and tells the controller which window to scan.
+pub const fn refresh_footprint_bytes(width: u32, height: u32, phases: u32) -> u32 {
+    code_buffer_bytes(width, height, phases)
+        + source_window_bytes(width, height)
+        + lane_array_bytes(width, height)
+}
+
 /// Converts a 4 bpp greyscale frame into the EBC's word format.
 ///
 /// **Source layout** — the compositor's `PixelFormat::Gray4`: two pixels per
@@ -1179,5 +1228,47 @@ mod tests {
         let m4 = DispatchPlan::for_mode(ModeId::new(4).unwrap());
         assert!(!m4.op10_a && !m4.op14 && !m4.op10_b);
         assert_eq!(m0.args, (5, 0, 0));
+    }
+
+    /// **What a refresh costs in memory** — the numbers the kernel's refusal
+    /// is built on, pinned here so the simulator, the CLI and the companion
+    /// cannot quote a cost the device does not have.
+    ///
+    /// The formula is the factory's own buffer shape (`E-142`): one byte of
+    /// drive codes per source word, per phase; plus the 16-bit source window
+    /// and the 16-bit lane array, one word each per source word.
+    #[test]
+    fn a_refresh_costs_the_boards_own_buffers() {
+        let (w, h) = (
+            u32::from(PanelGeometry::TB176FL.width),
+            u32::from(PanelGeometry::TB176FL.height),
+        );
+        assert_eq!((w, h), (600, 800));
+
+        // One word carries four pixels.
+        assert_eq!(source_words(w, h), 120_000);
+
+        // The GC16 waveform's 54 phases at 22 °C (`E-280`).
+        let codes = code_buffer_bytes(w, h, 54);
+        assert_eq!(codes, 6_480_000);
+        // One byte per source word, per phase — the shape the driver
+        // refuses to work with otherwise.
+        assert_eq!(codes, source_words(w, h) * 54);
+
+        // The window and the lane array: one 16-bit word per source word.
+        assert_eq!(source_window_bytes(w, h), 240_000);
+        assert_eq!(lane_array_bytes(w, h), 240_000);
+
+        // All of it — and it does not shrink for a smaller region: the
+        // driver always stages the whole page.
+        assert_eq!(
+            refresh_footprint_bytes(w, h, 54),
+            6_960_000,
+            "a GC16 refresh stages the whole panel's codes plus its window and lanes"
+        );
+
+        // The fast monochrome pass runs ten phases, so it costs a tenth of
+        // the codes (`E-282`).
+        assert_eq!(code_buffer_bytes(w, h, 10), 1_200_000);
     }
 }

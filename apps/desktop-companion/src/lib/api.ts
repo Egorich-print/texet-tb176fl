@@ -141,11 +141,39 @@ export interface RefreshReport {
 	region: string;
 	changed_pixels: number;
 	driven_pixels: number;
+	/** The pixels the panel's own table actually moved (`E-282`). */
+	moved_pixels: number;
+	/** How much of the glass still differs from the page — the residual image. */
+	ghost_pixels: number;
+	/** How many refreshes the session has driven in all. */
+	session_refreshes: number;
 	estimated_ms: number;
+	/** The refresh's cost in memory on the device: the drive codes and the phase count. */
+	phases: number;
+	code_bytes: number;
+	total_bytes: number;
 	escalated_to_full: boolean;
 	stats_refreshes: number;
 	stats_full_refreshes: number;
 	stats_partial_refreshes: number;
+}
+
+/** One step of the refresh queue. */
+export interface QueueStep {
+	/** The refresh intent the step runs with. */
+	intent: string;
+	/** What the step is for. */
+	label: string;
+}
+
+/** The frames the console exported. */
+export interface ExportedFrames {
+	/** The glass — what the panel shows, the ghost included. */
+	glass: string;
+	/** The target — what the page asked for. */
+	target: string;
+	/** The directory they were written to. */
+	directory: string;
 }
 
 export interface MilestoneInfo {
@@ -301,7 +329,13 @@ const MOCK_REFRESH: RefreshReport = {
 	region: '550x204+8+8',
 	changed_pixels: 12700,
 	driven_pixels: 112200,
+	moved_pixels: 12700,
+	ghost_pixels: 12700,
+	session_refreshes: 1,
 	estimated_ms: 180,
+	phases: 54,
+	code_bytes: 6480000,
+	total_bytes: 6960000,
 	escalated_to_full: false,
 	stats_refreshes: 1,
 	stats_full_refreshes: 0,
@@ -485,6 +519,67 @@ export const api = {
 			'simulate_refresh',
 			{ path, format, page, width, height, intent },
 			() => MOCK_REFRESH,
+		),
+
+	/**
+	 * The session's glass: what the panel really shows, the ghost included.
+	 *
+	 * The preview's other picture is the *target* — what the page asked for.
+	 * The difference between the two **is** the ghost.
+	 */
+	panelPgm: () => invoke<string>('panel_pgm', {}, () => mockPgmBase64()),
+
+	/**
+	 * Wipes the glass: the next refresh starts from a blank panel.
+	 */
+	resetPanel: () => invoke<void>('reset_panel', {}, () => undefined),
+
+	/** Adds a step to the refresh queue. */
+	queueRefresh: (intent: string, label: string) =>
+		invoke<QueueStep[]>('queue_refresh', { intent, label }, () => []),
+
+	/** Empties the refresh queue. */
+	clearRefreshQueue: () => invoke<QueueStep[]>('clear_refresh_queue', {}, () => []),
+
+	/** The refresh queue, as it stands. */
+	readRefreshQueue: () => invoke<QueueStep[]>('read_refresh_queue', {}, () => []),
+
+	/**
+	 * Runs every queued step, in order, against the same glass.
+	 *
+	 * The queue is emptied afterwards: the steps are refreshes that **ran**.
+	 */
+	runRefreshQueue: (
+		path: string,
+		format: string,
+		page: number,
+		width: number,
+		height: number,
+	) =>
+		invoke<RefreshReport[]>(
+			'run_refresh_queue',
+			{ path, format, page, width, height },
+			() => [MOCK_REFRESH],
+		),
+
+	/**
+	 * Writes the session's frames out: the glass and the target.
+	 *
+	 * These are the **test frames** — the two pictures the console works
+	 * with, unchanged, so they can be compared with the golden frames the
+	 * compositor is checked against.
+	 */
+	exportFrames: (
+		path: string,
+		format: string,
+		page: number,
+		width: number,
+		height: number,
+	) =>
+		invoke<ExportedFrames>(
+			'export_frames',
+			{ path, format, page, width, height },
+			() => ({ glass: '', target: '', directory: '' }),
 		),
 
 	readHardwareFacts: () => invoke<Fact[]>('read_hardware_facts', {}, () => MOCK_FACTS),

@@ -13,7 +13,7 @@ depend on this app.
 
 | View | What it shows | Where the data comes from |
 |---|---|---|
-| **E-Ink preview** | The simulated 600×800 panel — **the device's screen**, drawn by the reader application the firmware uses: the status bar, the panels and the book's own page, laid out for the page panel and rasterised by the real rasteriser. Grayscale / threshold / dithered views; a dirty-region overlay of the area the scheduler would drive; the scheduler's mode, waveform, region, changed-pixel count and estimated cost for each refresh intent. | `texet-reader-app`, `texet-eink-raster`, `texet-eink-compositor`, `texet-eink-simulator` |
+| **E-Ink preview** | The **session glass**: the simulated 600×800 panel, drawn by the reader application the firmware uses — the status bar, the panels and the book's own page, laid out for the page panel and rasterised by the real rasteriser. The console shows **two** pictures: the **glass** (what the panel shows, the ghost included) and the **target** (what the page asked for) — the difference between them *is* the ghost. Grayscale / threshold / dithered views; a dirty-region overlay of the area the scheduler would drive; the scheduler's mode, waveform, region, changed-pixel count, the pixels the panel's own table moved, the ghost left behind and the refresh's **cost in memory** for each refresh intent. A **refresh queue** (steps run one after another against the same glass), a **timed refresh** (an idle refresh every N seconds), a **clean glass** button, and an **export** of the two frames as test frames. | `texet-reader-app`, `texet-eink-raster`, `texet-eink-compositor`, `texet-eink-simulator`, `texet-platform-rk29` |
 | **E-Ink panel** | **This board's own E-Ink facts**: the panel's model and code (`ED060SCET1` / `V220_C200_60_WN8231_ED060SCET1_B`), the waveform container's version, size and SHA-256, the EBC window and its second copy — and the **measured phase table** of that container: every refresh mode against every one of the fourteen temperature bands, with the empty `Mode3` path marked (`EPD_PART_GLD16` is not selectable on this panel). | `texet-platform-rk29` |
 | **Reader** | The parsed DocumentIR (block kinds and text) and the paginated page list, with page navigation. | `texet-document-formats`, `texet-text-layout` |
 | **Interface** | The device's own twelve screens, their panels, where they sit on the 600×800 panel and which may take a partial update — plus a touch emulation that asks the *model* which panel is under the point. | `texet-ui-model` |
@@ -86,7 +86,7 @@ companion's backend (`BOARD_CONTAINER_SHA256`) with its source:
 |---|---|---|
 | Frontend build | `pnpm build` | **pass** — 121 modules, `dist/` produced |
 | Backend compiles | `cargo check -p desktop-companion` | **pass** |
-| Backend commands exercised | `cargo test -p desktop-companion` | **pass** — 9 tests: the repository root, the fixtures, a rendered page at 600×800, the scheduler's decision, the interface's twelve screens, the facts against the evidence index, the milestones, the base64 vectors |
+| Backend commands exercised | `cargo test -p desktop-companion` | **pass** — the repository root, the fixtures, a rendered page at 600×800, the scheduler's decision, **the glass remembering between refreshes**, **the refresh queue running its steps in order**, **the refresh reporting the device's own cost**, **the frames being exported**, the interface's twelve screens, the facts against the evidence index, the milestones, the base64 vectors |
 | Native shell on macOS | `cargo tauri dev` | **pass** — launched and screenshotted: the window opens, the header reads `BACKEND: LIVE` / `TARGET: ROCKCHIP RK2906` / `HARDWARE: NOT RUN`, and the preview draws a real page (the golden fixture) through the real paginator, rasteriser and scheduler — `Partial` waveform, region `354x186+8+8`, 3 772 changed pixels, 65 844 driven |
 
 ### What the native launch found
@@ -113,10 +113,18 @@ now carry the same rows, and a test keeps them there.
 
 The commands are real and they call the real domain crates:
 `list_fixtures`, `load_document`, `paginate`, `render_page_pgm`,
-`simulate_refresh`, `read_hardware_facts`, `board_eink_facts`,
+`simulate_refresh`, `panel_pgm`, `reset_panel`, `queue_refresh`,
+`clear_refresh_queue`, `read_refresh_queue`, `run_refresh_queue`,
+`export_frames`, `read_hardware_facts`, `board_eink_facts`,
 `read_boot_milestones`. The backend contains **no** duplicated rendering or
 scheduling logic — if this console and the CLI ever disagree, the fix
 belongs in the shared crate.
+
+The **session glass** is the one piece of state the console keeps: the
+simulated panel *is* the glass, so it keeps what the last refresh left
+behind, ghost included, and the next refresh is planned against what the
+driver last wrote. A fresh panel per call — what this console used to do —
+cannot ghost at all.
 
 `board_eink_facts` is the same rule applied to the hardware: it answers out
 of `texet-platform-rk29`, the crate the firmware uses, so the console shows

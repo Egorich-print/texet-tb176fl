@@ -11,19 +11,20 @@
 //! firmware (ADR 0006).
 
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 
 use serde::Serialize;
 use tauri::command;
 
-use texet_common::Dimensions;
+use texet_common::{Dimensions, Gray, Point, Rect};
 use texet_diagnostics::Milestone;
 use texet_document_core::reader::search;
 use texet_document_core::{Block, DocumentModel};
 use texet_document_formats::{Format, parse_model};
-use texet_eink_compositor::Compositor;
-use texet_eink_core::{PixelFormat, RefreshIntent};
+use texet_eink_compositor::{Compositor, PanelBackend};
+use texet_eink_core::{Frame, PixelFormat, RefreshIntent};
 use texet_eink_raster::frame_to_pgm;
-use texet_eink_simulator::SimulatedPanel;
+use texet_eink_simulator::{NOMINAL_TEMPERATURE_C, SimulatedPanel, vendor_phase_counts};
 use texet_platform_rk29::mode::{ModeId, ModeKind};
 use texet_platform_rk29::waveform::{
     BOARD_CONTAINER_SIZE, BOARD_CONTAINER_VERSION, EBC_WINDOW_BASE, EBC_WINDOW_COPY, MAGIC,
@@ -191,11 +192,51 @@ pub struct RefreshReport {
     pub region: String,
     pub changed_pixels: u64,
     pub driven_pixels: u64,
+    /// The pixels the panel's **own table** actually moved.
+    ///
+    /// The plan's `driven_pixels` is the region the driver addressed; where
+    /// the waveform's drive balances out, the pixel stays where it is and
+    /// keeps its tone (`E-282`).
+    pub moved_pixels: u64,
+    /// How much of the glass still differs from the page.
+    ///
+    /// This is the residual image the model leaves: the device cannot read
+    /// the glass back, so the scheduler never sees it — but the picture
+    /// does, and this is the number that says how much of it there is.
+    pub ghost_pixels: u64,
+    /// How many refreshes the session has driven in all — the panel's own
+    /// history, and what the scheduler escalates on.
+    pub session_refreshes: u32,
     pub estimated_ms: u32,
+    /// The refresh's cost **in memory** on the device: the drive codes the
+    /// EBC reads, and the three buffers together.
+    pub phases: u8,
+    pub code_bytes: u32,
+    pub total_bytes: u32,
     pub escalated_to_full: bool,
     pub stats_refreshes: u32,
     pub stats_full_refreshes: u32,
     pub stats_partial_refreshes: u32,
+}
+
+/// One step of a refresh queue.
+#[derive(Debug, Clone, Serialize)]
+pub struct QueueStep {
+    /// The refresh intent the step runs with.
+    pub intent: String,
+    /// What the step is for, in the console's own words.
+    pub label: String,
+}
+
+/// The frames the console exported.
+#[derive(Serialize)]
+pub struct ExportedFrames {
+    /// The glass — what the panel shows, the ghost included.
+    pub glass: String,
+    /// The target — what the page asked for.
+    pub target: String,
+    /// The directory they were written to.
+    pub directory: String,
 }
 
 #[derive(Serialize)]
@@ -612,10 +653,170 @@ fn render_page_pgm(
     Ok(base64_encode(&frame_to_pgm(&frame)))
 }
 
-/// Runs the real compositor and scheduler against a simulated panel and
+/// The companion's **session glass**: the panel that remembers.
+///
+/// The simulated panel is the glass: it keeps the tone a refresh left — the
+/// ghost included — and the next refresh is planned against what the driver
+/// last wrote. So the companion keeps **one** panel for the whole session
+/// instead of building a fresh one per call: a preview that started from a
+/// blank glass every time would never show a ghost at all, which is the one
+/// thing the ghosting simulation exists to show.
+///
+/// The compositor is kept, not just the panel, because the compositor also
+/// keeps the **panel state** — what the driver believes it last wrote. The
+/// scheduler diffs that belief against the new frame, which is why a second
+/// refresh plans a *partial* update while the glass still carries the first
+/// one's ghost.
+#[derive(Default)]
+pub struct SessionPanel {
+    /// The compositor — and with it the glass.
+    compositor: Option<Compositor<SimulatedPanel>>,
+    /// The geometry the compositor was built for.
+    dims: Option<Dimensions>,
+}
+
+impl SessionPanel {
+    /// The compositor for this geometry.
+    ///
+    /// A **new** one when the geometry changed: a different panel is a
+    /// different glass, and the old one does not carry over.
+    fn compositor(&mut self, dims: Dimensions) -> &mut Compositor<SimulatedPanel> {
+        if self.dims != Some(dims) || self.compositor.is_none() {
+            let panel = SimulatedPanel::new(dims);
+            let mut compositor = Compositor::new(panel, dims, PixelFormat::Gray4);
+            // The panel's own conditions and phase counts: the vendor
+            // waveform carries the counts, and they decide how long the
+            // update takes and how much memory it costs.
+            compositor
+                .panel_mut()
+                .set_conditions(true, NOMINAL_TEMPERATURE_C);
+            compositor.set_phase_counts(vendor_phase_counts(NOMINAL_TEMPERATURE_C));
+            self.compositor = Some(compositor);
+            self.dims = Some(dims);
+        }
+        self.compositor
+            .as_mut()
+            .expect("the compositor was just built")
+    }
+
+    /// Wipes the glass: a new panel, as blank as the device's after a power
+    /// cycle.
+    fn reset(&mut self) {
+        self.compositor = None;
+        self.dims = None;
+    }
+}
+
+/// The companion's **refresh queue**: refreshes to run, in order.
+///
+/// The device's controller serialises the refreshes the application asks
+/// for — they cannot overlap, and each one costs the panel a frame's worth
+/// of time. The queue is that serialisation, made visible: the steps run
+/// one after another against the same glass, so the console shows what a
+/// **sequence** of updates does to the panel — which is the one thing a
+/// single preview cannot show.
+#[derive(Debug, Default)]
+pub struct RefreshQueue {
+    steps: Vec<QueueStep>,
+}
+
+/// How many pixels of `shown` differ from `target`.
+///
+/// The residual image the model leaves: the glass is not quite what the page
+/// asked for. The **plan** does not see it — the device refreshes the
+/// framebuffer's changed region and cannot read the glass back — but the
+/// picture does, and this is the number that says how much of it.
+fn differing_pixels(shown: &Frame, target: &Frame) -> u64 {
+    let dims = target.dims();
+    let mut count = 0u64;
+    for y in 0..dims.height {
+        for x in 0..dims.width {
+            let p = Point::new(x, y);
+            if shown.get(p) != target.get(p) {
+                count += 1;
+            }
+        }
+    }
+    count
+}
+
+/// Drives one refresh against the session's glass and reports what the
+/// scheduler decided.
+///
+/// The frame the panel is driven with is the **device's screen** — the same
+/// one the kernel draws — so the scheduler's decision is the device's
+/// decision.
+fn refresh_once(
+    session: &mut SessionPanel,
+    path: &str,
+    format: &str,
+    page: u32,
+    dims: Dimensions,
+    intent: &str,
+) -> Result<RefreshReport, String> {
+    let mut app = reader_app(path, format, dims)?;
+    if page as usize >= app.page_count() {
+        return Err(format!(
+            "page {page} out of range ({} pages)",
+            app.page_count()
+        ));
+    }
+    app.go_to_page(page as usize);
+    let raster = app.render_to_frame();
+
+    let compositor = session.compositor(dims);
+    // The framebuffer is cleared before the page is drawn: the device's
+    // screen is redrawn from scratch on every page, and the scheduler
+    // diffs the **panel state** against the new frame — so a frame that
+    // still held the previous page would plan against the wrong content.
+    compositor.frame_mut().fill(Gray::WHITE);
+    compositor.draw(&texet_eink_compositor::Surface {
+        rect: Rect::new(0, 0, dims.width, dims.height),
+        content: raster.clone(),
+    });
+    let plan = compositor
+        .refresh(intent_from_str(intent))
+        .map_err(|e| e.to_string())?;
+    let stats = compositor.stats();
+
+    // What the panel's own table moved, and what the refresh cost in
+    // memory: both come out of the panel's own history.
+    let last = compositor.backend().history.last();
+    let moved = last.map(|record| record.moved_pixels).unwrap_or(0);
+    let cost = last.map(|record| record.cost);
+    // How much of the glass still differs from the page.
+    let ghost = compositor
+        .backend()
+        .visible_content()
+        .map(|shown| differing_pixels(shown, &raster))
+        .unwrap_or(0);
+    let session_refreshes = compositor.backend().history.len() as u32;
+
+    Ok(RefreshReport {
+        mode: format!("{:?}", plan.mode),
+        waveform: format!("{:?}", plan.waveform),
+        region: plan.region.to_string(),
+        changed_pixels: plan.changed_pixels,
+        driven_pixels: plan.driven_pixels,
+        moved_pixels: moved,
+        ghost_pixels: ghost,
+        session_refreshes,
+        estimated_ms: plan.estimated_ms,
+        phases: cost.map(|c| c.phases).unwrap_or(0),
+        code_bytes: cost.map(|c| c.code_bytes).unwrap_or(0),
+        total_bytes: cost.map(|c| c.total_bytes).unwrap_or(0),
+        escalated_to_full: plan.escalated_to_full,
+        stats_refreshes: stats.refreshes,
+        stats_full_refreshes: stats.full_refreshes,
+        stats_partial_refreshes: stats.partial_refreshes,
+    })
+}
+
+/// Runs the real compositor and scheduler against the session's glass and
 /// reports what the scheduler decided.
 #[command]
 fn simulate_refresh(
+    session: tauri::State<'_, Mutex<SessionPanel>>,
     path: String,
     format: String,
     page: u32,
@@ -624,7 +825,187 @@ fn simulate_refresh(
     intent: String,
 ) -> Result<RefreshReport, String> {
     let dims = Dimensions::new(width, height);
-    let mut app = reader_app(&path, &format, dims)?;
+    let mut session = session
+        .lock()
+        .map_err(|_| "the session panel is poisoned".to_string())?;
+    refresh_once(&mut session, &path, &format, page, dims, &intent)
+}
+
+/// The session's glass, as a base64-encoded binary PGM.
+///
+/// This is what the panel **really shows** after the last refresh — the
+/// ghost included. The preview's other picture is the *target*: what the
+/// page asked for. The difference between the two pictures **is** the ghost.
+#[command]
+fn panel_pgm(session: tauri::State<'_, Mutex<SessionPanel>>) -> Result<String, String> {
+    let session = session
+        .lock()
+        .map_err(|_| "the session panel is poisoned".to_string())?;
+    let compositor = session
+        .compositor
+        .as_ref()
+        .ok_or("no refresh has been driven yet")?;
+    let glass = compositor
+        .backend()
+        .visible_content()
+        .ok_or("the panel keeps no history")?;
+    Ok(base64_encode(&frame_to_pgm(glass)))
+}
+
+/// Wipes the session's glass: the next refresh starts from a blank panel.
+#[command]
+fn reset_panel(session: tauri::State<'_, Mutex<SessionPanel>>) {
+    if let Ok(mut session) = session.lock() {
+        session.reset();
+    }
+}
+
+/// Adds a step to the refresh queue.
+#[command]
+fn queue_refresh(
+    queue: tauri::State<'_, Mutex<RefreshQueue>>,
+    intent: String,
+    label: String,
+) -> Result<Vec<QueueStep>, String> {
+    let mut queue = queue
+        .lock()
+        .map_err(|_| "the refresh queue is poisoned".to_string())?;
+    queue.steps.push(QueueStep { intent, label });
+    Ok(queue.steps.clone())
+}
+
+/// Empties the refresh queue.
+#[command]
+fn clear_refresh_queue(
+    queue: tauri::State<'_, Mutex<RefreshQueue>>,
+) -> Result<Vec<QueueStep>, String> {
+    let mut queue = queue
+        .lock()
+        .map_err(|_| "the refresh queue is poisoned".to_string())?;
+    queue.steps.clear();
+    Ok(Vec::new())
+}
+
+/// The refresh queue, as it stands.
+#[command]
+fn read_refresh_queue(
+    queue: tauri::State<'_, Mutex<RefreshQueue>>,
+) -> Result<Vec<QueueStep>, String> {
+    Ok(queue
+        .lock()
+        .map_err(|_| "the refresh queue is poisoned".to_string())?
+        .steps
+        .clone())
+}
+
+/// Runs every queued step, in order, against the session's glass.
+///
+/// The queue is emptied afterwards: the steps are refreshes that **ran**,
+/// not intentions that are still held. The reports come back in the order
+/// the steps ran, and the glass keeps everything they left behind.
+#[command]
+fn run_refresh_queue(
+    queue: tauri::State<'_, Mutex<RefreshQueue>>,
+    session: tauri::State<'_, Mutex<SessionPanel>>,
+    path: String,
+    format: String,
+    page: u32,
+    width: u32,
+    height: u32,
+) -> Result<Vec<RefreshReport>, String> {
+    let steps = {
+        let mut queue = queue
+            .lock()
+            .map_err(|_| "the refresh queue is poisoned".to_string())?;
+        let steps = queue.steps.clone();
+        queue.steps.clear();
+        steps
+    };
+    let dims = Dimensions::new(width, height);
+    let mut session = session
+        .lock()
+        .map_err(|_| "the session panel is poisoned".to_string())?;
+    run_steps(&mut session, &steps, &path, &format, page, dims)
+}
+
+/// Runs queued steps, in order, against the session's glass.
+///
+/// Each step is a refresh on its own, and the glass keeps what the previous
+/// one left: that is the whole point of running them as a **sequence**.
+fn run_steps(
+    session: &mut SessionPanel,
+    steps: &[QueueStep],
+    path: &str,
+    format: &str,
+    page: u32,
+    dims: Dimensions,
+) -> Result<Vec<RefreshReport>, String> {
+    let mut reports = Vec::with_capacity(steps.len());
+    for step in steps {
+        reports.push(refresh_once(
+            session,
+            path,
+            format,
+            page,
+            dims,
+            &step.intent,
+        )?);
+    }
+    Ok(reports)
+}
+
+/// Where the exported frames go.
+///
+/// Beside the reader's own state (`~/.texet`), because that is where the
+/// console already keeps what it writes.
+fn frames_dir() -> PathBuf {
+    // `TEXET_FRAMES_DIR` overrides it, so a development console can be kept
+    // apart from the real one — and so a test can write into a scratch
+    // directory instead of the owner's home.
+    if let Ok(path) = std::env::var("TEXET_FRAMES_DIR") {
+        return PathBuf::from(path);
+    }
+    let home = std::env::var("HOME").unwrap_or_else(|_| ".".to_string());
+    PathBuf::from(home).join(".texet").join("frames")
+}
+
+/// Writes the session's frames to disk: the glass (ghost included) and the
+/// target the page asks for.
+///
+/// These are the **test frames**: the two pictures the console works with,
+/// written out unchanged so they can be compared with the golden frames the
+/// compositor is checked against.
+#[command]
+fn export_frames(
+    session: tauri::State<'_, Mutex<SessionPanel>>,
+    path: String,
+    format: String,
+    page: u32,
+    width: u32,
+    height: u32,
+) -> Result<ExportedFrames, String> {
+    let dims = Dimensions::new(width, height);
+    let session = session
+        .lock()
+        .map_err(|_| "the session panel is poisoned".to_string())?;
+    export_frames_to(&frames_dir(), &session, &path, &format, page, dims)
+}
+
+/// Writes the frames into `dir`: the glass (ghost included) and the target
+/// the page asks for.
+///
+/// These are the **test frames**: the two pictures the console works with,
+/// written out unchanged so they can be compared with the golden frames the
+/// compositor is checked against.
+fn export_frames_to(
+    dir: &Path,
+    session: &SessionPanel,
+    path: &str,
+    format: &str,
+    page: u32,
+    dims: Dimensions,
+) -> Result<ExportedFrames, String> {
+    let mut app = reader_app(path, format, dims)?;
     if page as usize >= app.page_count() {
         return Err(format!(
             "page {page} out of range ({} pages)",
@@ -632,32 +1013,40 @@ fn simulate_refresh(
         ));
     }
     app.go_to_page(page as usize);
-    // The frame is the device's screen — the same one the panel is driven
-    // with — so the scheduler's decision is the device's decision.
-    let raster = app.render_to_frame();
+    let target = app.render_to_frame();
 
-    let panel = SimulatedPanel::new(dims);
-    let mut compositor = Compositor::new(panel, dims, PixelFormat::Gray4);
-    compositor.draw(&texet_eink_compositor::Surface {
-        rect: texet_common::Rect::new(0, 0, dims.width, dims.height),
-        content: raster,
-    });
-    let plan = compositor
-        .refresh(intent_from_str(&intent))
-        .map_err(|e| e.to_string())?;
-    let stats = compositor.stats();
+    let compositor = session
+        .compositor
+        .as_ref()
+        .ok_or("no refresh has been driven yet")?;
+    let glass = compositor
+        .backend()
+        .visible_content()
+        .ok_or("the panel keeps no history")?;
 
-    Ok(RefreshReport {
-        mode: format!("{:?}", plan.mode),
-        waveform: format!("{:?}", plan.waveform),
-        region: plan.region.to_string(),
-        changed_pixels: plan.changed_pixels,
-        driven_pixels: plan.driven_pixels,
-        estimated_ms: plan.estimated_ms,
-        escalated_to_full: plan.escalated_to_full,
-        stats_refreshes: stats.refreshes,
-        stats_full_refreshes: stats.full_refreshes,
-        stats_partial_refreshes: stats.partial_refreshes,
+    std::fs::create_dir_all(dir).map_err(|e| format!("cannot create {}: {e}", dir.display()))?;
+    // The frames are numbered, so an export never overwrites an earlier
+    // one: the sequence of exports is the sequence of states.
+    let index = std::fs::read_dir(dir)
+        .map(|entries| {
+            entries
+                .flatten()
+                .filter(|e| e.file_name().to_string_lossy().starts_with("glass-"))
+                .count()
+        })
+        .unwrap_or(0)
+        + 1;
+    let glass_path = dir.join(format!("glass-{index:04}.pgm"));
+    let target_path = dir.join(format!("target-{index:04}.pgm"));
+    std::fs::write(&glass_path, frame_to_pgm(glass))
+        .map_err(|e| format!("cannot write {}: {e}", glass_path.display()))?;
+    std::fs::write(&target_path, frame_to_pgm(&target))
+        .map_err(|e| format!("cannot write {}: {e}", target_path.display()))?;
+
+    Ok(ExportedFrames {
+        glass: glass_path.display().to_string(),
+        target: target_path.display().to_string(),
+        directory: dir.display().to_string(),
     })
 }
 
@@ -1086,6 +1475,11 @@ fn base64_encode(data: &[u8]) -> String {
 
 pub fn run() {
     tauri::Builder::default()
+        // The **session glass** and the refresh queue live for as long as
+        // the console does: the panel remembers what the last refresh left
+        // behind, and that memory is the ghosting simulation.
+        .manage(Mutex::new(SessionPanel::default()))
+        .manage(Mutex::new(RefreshQueue::default()))
         .invoke_handler(tauri::generate_handler![
             list_fixtures,
             search_document,
@@ -1097,6 +1491,13 @@ pub fn run() {
             set_reader_settings,
             render_page_pgm,
             simulate_refresh,
+            panel_pgm,
+            reset_panel,
+            queue_refresh,
+            clear_refresh_queue,
+            read_refresh_queue,
+            run_refresh_queue,
+            export_frames,
             read_hardware_facts,
             board_eink_facts,
             read_boot_milestones,
@@ -1399,18 +1800,142 @@ mod tests {
     /// The scheduler really runs, against the simulated panel.
     #[test]
     fn the_scheduler_reports_a_decision() {
-        let report = simulate_refresh(
-            "golden-doc.md".into(),
-            "md".into(),
+        let mut session = SessionPanel::default();
+        let report = refresh_once(
+            &mut session,
+            "golden-doc.md",
+            "md",
             0,
-            600,
-            800,
-            "fast".into(),
+            Dimensions::new(600, 800),
+            "fast",
         )
         .expect("the refresh must be planned");
         assert!(report.changed_pixels > 0, "nothing changed");
         assert!(report.driven_pixels > 0, "nothing was driven");
         assert!(!report.region.is_empty(), "the plan has no region");
+    }
+
+    /// **The session glass remembers.** This is the whole point of the
+    /// ghosting simulation: one panel for the whole console, so the second
+    /// refresh is planned against the first one's result and the glass keeps
+    /// what the first one left behind.
+    ///
+    /// The companion used to build a **fresh** panel for every call, so every
+    /// preview started from a blank glass and the ghost never accumulated —
+    /// the simulation showed a panel that could not ghost at all.
+    #[test]
+    fn the_glass_remembers_between_refreshes() {
+        let dims = Dimensions::new(600, 800);
+        let mut session = SessionPanel::default();
+
+        // A partial update leaves a ghost: the drive moves the tone most of
+        // the way towards the target, not all of it.
+        let first = refresh_once(&mut session, "golden-doc.md", "md", 0, dims, "fast")
+            .expect("the first refresh must be planned");
+        assert!(
+            first.ghost_pixels > 0,
+            "a partial refresh must leave a ghost on the glass"
+        );
+        assert_eq!(first.session_refreshes, 1);
+
+        // The **same** session drives the next refresh — so the glass carries
+        // the first one's ghost into it.
+        let second = refresh_once(&mut session, "golden-doc.md", "md", 0, dims, "quality")
+            .expect("the second refresh must be planned");
+        assert_eq!(
+            second.session_refreshes, 2,
+            "the session kept its panel instead of building a new one"
+        );
+
+        // And the full refresh cleans: it drives every pixel as if it were
+        // at the far end of the scale, which is the one thing the partial
+        // cannot do.
+        assert!(
+            second.ghost_pixels < first.ghost_pixels,
+            "a full refresh must clean what the partial left: {} vs {} ghost pixels",
+            second.ghost_pixels,
+            first.ghost_pixels
+        );
+    }
+
+    /// The **refresh queue** runs its steps one after another against the
+    /// same glass — and the glass keeps everything the sequence left.
+    #[test]
+    fn the_refresh_queue_runs_its_steps_in_order() {
+        let dims = Dimensions::new(600, 800);
+        let mut session = SessionPanel::default();
+        let steps = vec![
+            QueueStep {
+                intent: "fast".into(),
+                label: "partial".into(),
+            },
+            QueueStep {
+                intent: "fast".into(),
+                label: "partial again".into(),
+            },
+        ];
+        let reports = run_steps(&mut session, &steps, "golden-doc.md", "md", 0, dims)
+            .expect("the queue must run");
+        assert_eq!(reports.len(), 2, "both steps must run");
+        // The second step is planned against the first one's result — the
+        // panel state says the page is already there, so there is nothing
+        // left to change.
+        assert_eq!(
+            reports[1].changed_pixels, 0,
+            "the second refresh has nothing to change — the first one wrote the page"
+        );
+        assert_eq!(reports[1].session_refreshes, 2);
+    }
+
+    /// The refresh's **cost in memory** is the device's own, and the console
+    /// reports it: the EBC's drive codes for the whole panel, at the mode's
+    /// own phase count.
+    #[test]
+    fn the_refresh_reports_the_devices_own_cost() {
+        let dims = Dimensions::new(600, 800);
+        let mut session = SessionPanel::default();
+        let report = refresh_once(&mut session, "golden-doc.md", "md", 0, dims, "fast")
+            .expect("the refresh must be planned");
+        assert!(report.phases > 0, "the plan must carry a phase count");
+        // One byte of codes per source word, per phase: the panel has
+        // 120 000 words at this geometry.
+        assert_eq!(
+            report.code_bytes,
+            report.phases as u32 * 120_000,
+            "the drive codes are one byte per source word, per phase"
+        );
+        assert!(
+            report.total_bytes > report.code_bytes,
+            "the window and the lane array are on top of the codes"
+        );
+    }
+
+    /// The exported frames are the **test frames**: the glass and the
+    /// target, written out unchanged.
+    #[test]
+    fn the_frames_are_exported_for_the_test() {
+        let dir = std::env::temp_dir().join("texet-companion-export-test");
+        let _ = std::fs::remove_dir_all(&dir);
+
+        let dims = Dimensions::new(600, 800);
+        let mut session = SessionPanel::default();
+        refresh_once(&mut session, "golden-doc.md", "md", 0, dims, "fast")
+            .expect("the refresh must be planned");
+
+        let exported = export_frames_to(&dir, &session, "golden-doc.md", "md", 0, dims)
+            .expect("the frames must be exported");
+
+        let glass = std::fs::read(&exported.glass).expect("the glass must be written");
+        let target = std::fs::read(&exported.target).expect("the target must be written");
+        assert!(glass.starts_with(b"P5\n600 800\n255\n"), "a PGM header");
+        assert_eq!(
+            glass.len(),
+            target.len(),
+            "both frames are the panel's size"
+        );
+        assert_eq!(glass.len(), 15 + 600 * 800);
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// The E-Ink facts are **this board's own**: the panel the container

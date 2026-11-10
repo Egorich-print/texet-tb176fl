@@ -232,6 +232,31 @@ panel: geometry=600x800 words=120000 irq=0x00000010 img=ok
 TB176FL_BOOT_OK
 ```
 
+### The host side, as it stands (2026-11-10)
+
+Two facts a newcomer needs, because they are not visible from the code and
+they decide what the preview is worth:
+
+1. **The companion keeps ONE panel for the whole session**
+   (`apps/desktop-companion/src-tauri/src/lib.rs`, `SessionPanel`). The
+   simulated panel *is* the glass: it keeps what the last refresh left, ghost
+   included, and the next refresh is planned against what the driver last
+   wrote. So the console shows **two** pictures — the **glass** and the
+   **target** — and the difference between them is the ghost. (Before this,
+   a fresh panel was built per call, so the preview could not ghost at all.)
+2. **A refresh's cost in memory is the device's own** (`E-283`): one byte of
+   drive codes per source word, **per phase** — **6 960 000 B** for a 54-phase
+   GC16 refresh at the panel's 120 000 words, **1 680 000 B** for the fast
+   monochrome pass's ten phases, plus the source window and the lane array.
+   The arithmetic lives in `texet_platform_rk29::ebc::refresh_footprint_bytes`,
+   which the **kernel** takes its refusal threshold from, so the console and
+   the kernel cannot disagree. The cost does **not** shrink for a smaller
+   region: the driver always stages the whole page.
+
+The simulator's residue curve is still a **calibration**, not a measurement
+(`docs/KNOWN-LIMITATIONS.md` §4): the *shape* comes from the board's own
+waveform tables (`E-280`…`E-282`), the absolute values do not.
+
 ---
 
 ## 5. How the project is organised

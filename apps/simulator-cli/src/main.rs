@@ -365,16 +365,31 @@ fn main() -> ExitCode {
     // tables decide which of those pixels are actually moved — where the
     // waveform's drive balances out, the pixel stays where it is
     // (`E-282`).
-    let moved = compositor
-        .backend()
-        .history
-        .last()
-        .map(|record| record.moved_pixels)
-        .unwrap_or(0);
+    let last = compositor.backend().history.last();
+    let moved = last.map(|record| record.moved_pixels).unwrap_or(0);
     println!(
         "moved pixels   : {moved} (the board's own table decides — a pixel the \
          waveform leaves alone keeps its tone)"
     );
+
+    // What the refresh costs **in memory** on the device: the EBC's
+    // drive-code buffer (one byte per source word, per phase), the source
+    // window and the lane array. The kernel allocates all three **before** it
+    // drives the panel and refuses the refresh when they do not fit in the
+    // heap — so this is the number that refusal is built on, not an estimate
+    // of it. The size does not shrink for a smaller region: the driver
+    // always stages the whole page.
+    if let Some(cost) = last.map(|record| record.cost) {
+        println!(
+            "data volume   : {} B of drive codes ({} phases × {} words) + {} B of \
+             window and lanes = {} B",
+            cost.code_bytes,
+            cost.phases,
+            cost.source_words,
+            cost.source_window_bytes + cost.lane_array_bytes,
+            cost.total_bytes
+        );
+    }
 
     // How much of the glass still differs from the target: the residual
     // image the model leaves. The **plan** does not see it — the device

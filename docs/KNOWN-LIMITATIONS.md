@@ -327,6 +327,49 @@ simulates the panel, so every timing it reports is the scheduler's
 placeholder policy, not the panel's. See
 `apps/desktop-companion/README.md` for the exact state.
 
+### 9.1 The session glass is a model of a glass, not a measurement of one
+
+The console now keeps **one** panel for the whole session
+(`apps/desktop-companion/src-tauri/src/lib.rs`, `SessionPanel`), so the ghost
+accumulates the way the device's does: the second refresh is planned against
+what the driver last wrote, while the glass keeps what the refresh actually
+left. That makes the ghosting simulation real — but it makes it a **model of
+the model's own residue curve**, and the limits of §4 apply to it in full:
+
+* the residue a refresh leaves is the **calibration** (`0.02` / `0.10` /
+  `0.02`), not a measurement — the *shape* comes from the board's own tables
+  (`E-282`), the absolute value does not;
+* which pixels a refresh moves is the board's own table's answer (`E-282`),
+  but the **amplitudes** behind the codes are `UNKNOWN`, and a waveform
+  whose effect lives in the amplitudes is invisible to a count of codes;
+* the glass is the **model's** glass: it is not read back from a panel, and
+  the companion has no idea what a real teXet screen shows after three page
+  turns.
+
+What the session glass *does* buy is the thing the mission asks for: a
+**sequence** of updates and its visible consequence, on the host, without a
+device.
+
+### 9.2 The data volume is arithmetic, not a measurement of the board's heap
+
+The console now prints what a refresh costs **in memory**: the drive codes
+(one byte per source word, per phase), the source window and the lane array
+(`E-283`). Those numbers are the device's own arithmetic — the same function
+the kernel takes its refusal threshold from — but they are **not** a
+measurement of the board running out of memory: the heap's size and its
+bump allocator are the kernel's own configuration, and what the controller
+does with the staged buffer is `UNKNOWN`.
+
+### 9.3 The exported frames are frames of the model
+
+The export writes the **glass** and the **target** as PGM files into
+`~/.texet/frames/` (`TEXET_FRAMES_DIR` overrides the directory). They are the
+two pictures the console works with, unchanged — useful as **test frames**
+for comparing a run against the golden frames the compositor is checked
+against (`crates/eink-simulator/tests/golden_frames.rs`). They are frames of
+the *model*: the target is the reader's real screen, the glass is the model's
+idea of a panel.
+
 ---
 
 ## 10. Things that are deliberately not built yet
