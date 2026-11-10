@@ -33,6 +33,21 @@
 #
 # This script never talks to the device. Writing the image is a separate,
 # owner-approved step (`docs/flashing/RECOVERY-PLAN.md`).
+#
+# # The image's SHA-256 depends on **where the repository sits**
+#
+# The kernel is its own cargo workspace, and its path dependencies
+# (`../crates/…`) live **outside** that workspace's root, so rustc records
+# their **absolute** source paths in the panic-location strings — and those
+# strings are in the release ELF, and the ELF is in the image. The same
+# commit therefore hashes **differently** in two checkouts:
+#
+#   /Volumes/Netac_SSD/ai-workstation/Projects/texet-tb176fl  →  b632d4a8…837c3
+#   /tmp/any-other-path                                      →  32f3e7d4…7710c
+#
+# Both are correct images; they are simply different bytes. So an approved
+# image is bound to the path it was built at: **write the archived file, do
+# not rebuild it somewhere else** (`E-271`).
 
 set -euo pipefail
 

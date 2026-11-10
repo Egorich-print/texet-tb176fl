@@ -560,8 +560,19 @@ pre-write state of the next write.
 
 ### Build, write and verify
 
+**The image to write is the archived file, not a fresh build.** The build
+below is in the plan for the record — it reproduces the approved bytes
+**only in this checkout's path**: the kernel is its own cargo workspace, its
+path dependencies live outside it, and rustc therefore writes their
+**absolute** source paths into the ELF — so the same commit hashes
+differently elsewhere (`b632d4a8…` here, `32f3e7d4…` in `/tmp`). Both are
+correct images; they are different bytes, and only the archived one is the
+approved one (`E-271`). **Write the archived file; do not rebuild it
+somewhere else.**
+
 ```sh
-# build (the only path to a board image)
+# build (the only path to a board image) — reproduces the approved bytes
+# only at this path; the archived copy below is the one to write
 OUT_DIR=/tmp/board5 scripts/build-board-image.sh
 
 # preflight — reads only; it never writes
@@ -579,6 +590,14 @@ python3 scripts/boot-readback-verify.py \
     --image ~/backups/2026-11-10-board5-linkbase-fix/our-boot.bin \
     --readback /tmp/board5/boot-after.bin
 ```
+
+**The EBC fix does not touch this image.** The branch `feature/ebc-frame-ending`
+changes the panel's frame path, and this image is a **probe**: under the
+`vcom-probe` feature the frame path is unreachable, the linker drops it, and
+the branch builds the *same* bytes as `main` (`b632d4a8…`, verified from
+scratch). So merging that branch cannot change what the fifth write puts on
+the board — the frame path arrives with the **sixth** image, the one that
+actually drives the glass (`E-271`).
 
 **The preflight is the fourth write's lesson, made mechanical.** It reads the
 file that is about to be written and checks: the **sha256** is the expected
