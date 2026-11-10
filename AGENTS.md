@@ -38,6 +38,19 @@ MIT` (see `docs/LICENSE-DECISION.md`).
 - Keep kernel crates dependency-free (`scripts/check-firmware-portability.sh`).
 - Do not modify vendor blobs / proprietary artefacts (excluded by
   `docs/THIRD-PARTY-LICENSES.md`).
+- **A board image is built only by `scripts/build-board-image.sh`.** The
+  kernel's own `firmware/kernel/.cargo/config.toml` links the **QEMU
+  model**, whose `ORIGIN` is 0; the board's `linker/board.ld` is selected by
+  `RUSTFLAGS`, which **replaces** the config's `rustflags` rather than
+  adding to them. A build without it produces a well-formed image whose
+  every absolute address is 16 MiB too low — the stack pointer lands outside
+  DRAM, the first store stalls the CPU on the bus, and the board hangs
+  **in silence** (`E-266`, `research/boot/BOARD-LINK-BASE.md`). That is how
+  the fourth write failed. `scripts/ram-boot-image.py --board` refuses such
+  an image, the gate builds and checks the real one, and
+  `scripts/board-write-preflight.py` checks the file about to be written.
+  Do not link a board image by hand, and do not reuse the release ELF from
+  the default target directory — the QEMU smoke test overwrites it.
 
 ## CI gate
 
