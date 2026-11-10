@@ -2019,6 +2019,56 @@ mod tests {
         }
     }
 
+    /// The simulator's movement criterion must agree with **the bytes the
+    /// driver would actually send**.
+    ///
+    /// `waveform_moves()` says a pair is moved when the table's imbalance is
+    /// not zero; the driver sends the codes `apply_phase_table` computes for
+    /// that pair. If the two disagreed, the model would move pixels the
+    /// board does not — and leave alone the ones it does.
+    #[test]
+    fn the_movement_criterion_agrees_with_the_codes_the_driver_sends() {
+        let Some(blob) = board_blob() else {
+            eprintln!("skipped: the vendor waveform artefact is not present");
+            return;
+        };
+        let parsed = WaveformBlob::parse(&blob).expect("the board's container parses");
+        for mode in [3u8, 7, 12] {
+            let Some(table) = parsed.phase_table(mode, 22) else {
+                continue;
+            };
+            let phases = table.len() / 64;
+            for grey in 0..16u8 {
+                for lane in 0..16u8 {
+                    // One pixel: its grey in the low nibble of the source
+                    // word, the carried tone in the low nibble of the lane
+                    // word — the positions `apply_phase_lut` reads.
+                    let source = [grey as u16];
+                    let lanes = [lane as u16];
+                    let mut out = vec![0u8; phases];
+                    assert!(
+                        apply_phase_table(&source, &lanes, table, phases, &mut out),
+                        "mode {mode}: the table does not apply"
+                    );
+                    let mut one = 0i32;
+                    let mut two = 0i32;
+                    for code in out.iter().map(|byte| byte & 3) {
+                        match code {
+                            1 => one += 1,
+                            2 => two += 1,
+                            _ => {}
+                        }
+                    }
+                    assert_eq!(
+                        one != two,
+                        waveform_moves(mode, grey, lane),
+                        "mode {mode} grey {grey} lane {lane}: {one} of one polarity against {two} of the other"
+                    );
+                }
+            }
+        }
+    }
+
     /// The greys of the GC16 row collapse into eleven distinguishable states,
     /// and a pixel at its target is never moved (`E-282`).
     #[test]

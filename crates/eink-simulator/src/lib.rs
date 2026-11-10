@@ -13,7 +13,7 @@
 //! driver decomposes every waveform into `phases × 16 grey levels`,
 //! and the model makes the surviving residual fall off with the phase
 //! count — `residue = floor + span / phases`. The two calibration constants
-//! are the old measured points: `floor` is what a full refresh leaves
+//! were the old measured points: `floor` is what a full refresh leaves
 //! (0.02), `span` is set so a single-phase drive leaves the old fast-mono
 //! residue (0.55). The per-mode phase counts are **known**: they were read
 //! out of the recovered OEM waveform blob and ship as
@@ -22,6 +22,15 @@
 //! ([`texet_eink_core::MechanismProfile`]) still supplies the minimums for a
 //! mode the blob does not cover. The numbers must still not be quoted as
 //! panel characteristics.
+//!
+//! ⚠ **What came after this shape** (2026-11-10): the phase count turned
+//! out not to be comparable across waveform families (`E-193`), so the
+//! residue belongs to the **mode** and the count refines it **within that
+//! mode's own family**; the `single-phase → 0.55` anchor described a drive
+//! this board does not have (`E-282`); and the panel's own tables now decide
+//! **which pixels a refresh moves** at all (`E-281`, `E-282`). The two
+//! sections below are the current model; this one is the shape it grew
+//! out of.
 //!
 //! # What changed, and why (2026-11-10)
 //!
@@ -162,11 +171,12 @@ pub const NOMINAL_TEMPERATURE_C: i32 = 22;
 /// phases: the phase count is a property of a waveform table and is
 /// comparable only **within** one family (`E-193`).
 ///
-/// The default calibration keeps the two legacy anchors — a full refresh
-/// leaves `0.02` and a fast monochrome drive `0.55` — and adds the
+/// The default calibration **started** with the two legacy anchors — a full
+/// refresh leaves `0.02` and a fast monochrome drive `0.55` — and added the
 /// partial's `0.10`, chosen as the **geometric mean** of the two
-/// (`√(0.02 × 0.55) = 0.105`): the order (full < partial < fast) is what
-/// the model is for, and the absolute values are **not** measurements.
+/// (`√(0.02 × 0.55) = 0.105`): the order (full < partial < fast) was what
+/// the model was for, and the absolute values are **not** measurements. One
+/// of the three has since moved — see below.
 ///
 /// ⚠ **The fast monochrome anchor has changed, because its premise was
 /// measured and found false (`E-282`).** The `0.55` came from the old
@@ -394,6 +404,11 @@ pub struct SimulatedPanel {
     /// only what it last wrote. The board's own tables are indexed by
     /// (target, carried tone), so this frame is what decides **which
     /// pixels a refresh moves** (`E-282`).
+    ///
+    /// It costs one more panel-sized frame — 240 KB at the board's
+    /// geometry, in Gray4 — and the simulator is a host tool; the crate is
+    /// built `no_std` for the firmware path, where `SimulatedPanel` is
+    /// never driven.
     source: Frame,
     ghosting: GhostingModel,
     /// Whether every refresh records the tone it left behind.

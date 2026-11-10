@@ -756,7 +756,13 @@ The seventh image is therefore **another probe**: with the wait fixed, the facto
 | size | 360 448 B = **22 blocks** = **704 sectors** |
 | SHA-256 | `6b6377c5e0974ae73fa05f1819b69d5dbba8675685cff5e53cba9bc5d9cf01fa` |
 | build | `OUT_DIR=… BOARD_VARIANT=probe scripts/build-board-image.sh` |
-| owner approval | **pending** |
+| owner approval | **given** (2026-11-10) — the write itself still needs the owner's hands: a cold start with HOME held |
+
+⚠ **Write the archived container, do not rebuild it.** The tree has moved on
+since that image was built — the eighth image's lane array (`E-281`,
+`E-282`) is in it now — so a rebuild would produce a **different** image
+with a different SHA-256, and the check below would refuse the one that
+was verified. The archived file is the one the approval covers.
 
 ### What it adds to the seventh
 

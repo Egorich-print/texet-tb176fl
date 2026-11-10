@@ -4,6 +4,15 @@
 
 Accepted (MISSION-002 P3).
 
+*Amended 2026-11-10:* the **separation** stands, and the "data, not new
+constants" promise was kept — but the **phase-count curve** did not: the
+phase count is not comparable across waveform families (`E-193`), so the
+residue now belongs to the **mode** and the count refines it **within that
+mode's own family**; and the panel's own tables now decide **which pixels a
+refresh moves** (`E-281`, `E-282`). The `single-phase → 0.55` anchor below
+rested on a single-phase drive this board does not have. See
+`docs/KNOWN-LIMITATIONS.md` §4 and `docs/MISSION-STATE.md` §37.
+
 ## Context
 
 The refresh vocabulary in `texet-eink-core` was generic (`Full` / `Partial` /
