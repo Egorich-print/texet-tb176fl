@@ -129,6 +129,7 @@ pub fn drive(
         reader,
         temperature_c,
         phases,
+        fingerprint: None,
         probe: None,
     };
 
@@ -174,6 +175,10 @@ struct BoardPreparation<'a> {
     temperature_c: i32,
     /// The number of phases the frame is driven with.
     phases: usize,
+    /// The **content** of the phase table that was staged — what the console
+    /// reports as `nz=` and `crc=`, so the log can tell the factory's table
+    /// from a run of zeros (`E-273`).
+    fingerprint: Option<texet_platform_rk29::waveform::TableFingerprint>,
     /// What the frame produced.
     probe: Option<PanelProbe>,
 }
@@ -181,6 +186,10 @@ struct BoardPreparation<'a> {
 impl PreFrame for &mut BoardPreparation<'_> {
     fn prepare(&mut self, mode_id: u8) -> Result<u32, &'static str> {
         (**self).prepare(mode_id)
+    }
+
+    fn staged_fingerprint(&self) -> Option<texet_platform_rk29::waveform::TableFingerprint> {
+        self.fingerprint
     }
 }
 
@@ -205,6 +214,11 @@ impl BoardPreparation<'_> {
             return Err("the phase table has no page to stage");
         };
         let chunks = page.phases() as u32;
+        // What went in, measured: the table's own content. The count says how
+        // much; this says what — and it is the difference between the
+        // factory's table and the run of zeros the old rule produced
+        // (`E-273`).
+        self.fingerprint = Some(texet_platform_rk29::waveform::fingerprint(image.table()));
         // The window's error type is `Infallible`: the write cannot fail.
         dspram::write_page(self.window, &page).unwrap_or(());
         Ok(chunks)
@@ -272,6 +286,7 @@ fn failed(message: &str, real_waveform: bool) -> PanelProbe {
             mode_id: 0,
             staged_chunks: 0,
             staged_bytes: 0,
+            table: Default::default(),
             frame_done: false,
             message: Some(String::from(message)),
         }),

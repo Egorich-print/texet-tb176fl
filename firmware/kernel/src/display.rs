@@ -127,6 +127,13 @@ pub struct HwReport {
     pub staged_chunks: u32,
     /// The number of bytes staged.
     pub staged_bytes: u32,
+    /// The **content** of the table that was staged — how many of its bytes
+    /// carried a code and what the vendor's CRC-32 over them is.
+    ///
+    /// This is what tells the factory's phase table from a run of zeros: the
+    /// two have the same length, so the log cannot tell them apart without
+    /// it (`E-273`).
+    pub table: texet_platform_rk29::waveform::TableFingerprint,
     /// Whether the EBC reported the frame done.
     pub frame_done: bool,
     /// What went wrong, if anything.
@@ -142,6 +149,14 @@ impl HwReport {
         text.push_str(&self.staged_chunks.to_string());
         text.push_str(" bytes=");
         text.push_str(&self.staged_bytes.to_string());
+        // The table's own content: `nz` is how many of the staged bytes
+        // carried a code, `crc` is the vendor's CRC-32 over them. A table of
+        // zeros would read `nz=0` — and that is the defect this project
+        // spent its phase-table work on (`E-273`).
+        text.push_str(" nz=");
+        text.push_str(&self.table.nonzero.to_string());
+        text.push_str(" crc=0x");
+        text.push_str(&format!("{:08x}", self.table.crc));
         text.push_str(if self.frame_done {
             " frame=done"
         } else {
@@ -226,6 +241,16 @@ pub trait PreFrame {
     /// factory's *count*, which decides which of the two endings the frame
     /// gets (`crates/platform-rk29/src/ebc.rs`, `FrameTail`).
     fn prepare(&mut self, mode_id: u8) -> Result<u32, &'static str>;
+
+    /// The **content** of the phase table that was staged.
+    ///
+    /// `None` when nothing measurable was staged — the host's path, where
+    /// the panel is recorded rather than driven. On the board it is what the
+    /// console reports as `nz=` and `crc=`, and it is the only thing that
+    /// tells the factory's table from a run of zeros (`E-273`).
+    fn staged_fingerprint(&self) -> Option<texet_platform_rk29::waveform::TableFingerprint> {
+        None
+    }
 }
 
 /// The host's preparation: there is no panel here, so nothing is prepared.
@@ -490,6 +515,7 @@ where
                 mode_id: 0,
                 staged_chunks: 0,
                 staged_bytes: 0,
+                table: Default::default(),
                 frame_done: false,
                 message: Some(String::from("the refresh mode has no vendor mode id")),
             }),
@@ -505,12 +531,16 @@ where
                     mode_id,
                     staged_chunks: 0,
                     staged_bytes: 0,
+                    table: Default::default(),
                     frame_done: false,
                     message: Some(String::from(message)),
                 }),
             );
         }
     };
+    // The table's own content — what actually went into the EBC's memory.
+    // The count above says how much; this says what.
+    let table = prepare.staged_fingerprint().unwrap_or_default();
     compositor
         .backend_mut()
         .set_frame_tail(FrameTail::Count(staged.max(1)));
@@ -528,6 +558,7 @@ where
             mode_id,
             staged_chunks: staged,
             staged_bytes: staged * 64,
+            table,
             frame_done: driven.is_ok(),
             message: driven.err().map(|error| format!("{error:?}")),
         })

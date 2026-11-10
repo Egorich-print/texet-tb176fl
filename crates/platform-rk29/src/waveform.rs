@@ -269,6 +269,39 @@ pub fn crc32_vendor(data: &[u8]) -> u32 {
     crc
 }
 
+/// A phase table's **content**, measured.
+///
+/// The console can say how many bytes went into the EBC's own memory, but not
+/// what they were: 640 zero bytes and 640 real bytes look the same from the
+/// outside. These three numbers say which it was — and they are the ones that
+/// tell the factory's real table from the run of zeros the old rule produced
+/// (`E-273`).
+///
+/// The CRC is the **vendor's own** CRC-32 (`crc32_vendor`), so the number the
+/// board prints can be compared with the number the host computes from the
+/// same bytes — no second algorithm, no second opinion.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct TableFingerprint {
+    /// How many bytes the table holds.
+    pub bytes: u32,
+    /// How many of them are not zero.
+    pub nonzero: u32,
+    /// The vendor's CRC-32 over the table's bytes.
+    pub crc: u32,
+}
+
+/// Measures a decoded phase table.
+///
+/// This is what the board's console reports after it has staged the table, so
+/// that the log can tell the factory's table from a run of zeros.
+pub fn fingerprint(table: &[u8]) -> TableFingerprint {
+    TableFingerprint {
+        bytes: table.len() as u32,
+        nonzero: table.iter().filter(|byte| **byte != 0).count() as u32,
+        crc: crc32_vendor(table),
+    }
+}
+
 /// The vendor tag of a blob, if it has one.
 pub fn magic(blob: &[u8]) -> Option<Magic> {
     if blob.get(TAG_OFFSET..TAG_OFFSET + 5) == Some(b"Einks") {
@@ -1306,6 +1339,44 @@ mod tests {
             "the old rule staged an all-zero table"
         );
         assert_ne!(table.as_slice(), &BOARD_MODE2_TABLE[..]);
+    }
+
+    /// The **fingerprint** the board's console reports after staging the
+    /// table must tell the factory's table from the zeros — otherwise the
+    /// log cannot say whether the fix is on the board, and 640 zero bytes and
+    /// 640 real bytes look the same from the outside.
+    #[test]
+    fn the_fingerprint_tells_the_real_table_from_the_zeros() {
+        let real = fingerprint(&BOARD_MODE2_TABLE);
+        assert_eq!(real.bytes, 640);
+        assert_eq!(real.nonzero, 18, "the factory's table carries 18 codes");
+        // The number the board's console prints — pinned, so the expected log
+        // in `docs/flashing/RECOVERY-PLAN.md` is a number the code carries.
+        assert_eq!(real.crc, 0x8a32_88db, "the vendor CRC-32 of the table");
+
+        // the old rule's table, decoded the same way
+        let tree = crate::lutcodec::build_tree(&BOARD_MODE2_WEIGHTS);
+        let mut out = Vec::new();
+        crate::lutcodec::decode(
+            &BOARD_MODE2_STREAM,
+            &tree,
+            LutSlot::Slot1.decode_len(10),
+            &mut out,
+        )
+        .expect("the record decodes with the recovered codec");
+        let zeros = expand_rst(&out, 10).expect("the RST expansion");
+        let old = fingerprint(&zeros);
+        assert_eq!(old.bytes, 640, "the same length — that is the whole trap");
+        assert_eq!(old.nonzero, 0, "the old rule staged zeros");
+        // The vendor's CRC starts at zero and is not inverted, so a table of
+        // zeros hashes to zero: `crc=0x00000000` in the log means "there was
+        // no table there".
+        assert_eq!(old.crc, 0);
+        assert_ne!(old.crc, real.crc, "and the CRC tells them apart");
+        assert_ne!(
+            old, real,
+            "the log must be able to tell the two tables apart"
+        );
     }
 
     /// The gray-2 form (slot 4, mode 6) is a port of
