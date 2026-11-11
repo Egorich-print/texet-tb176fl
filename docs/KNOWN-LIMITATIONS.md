@@ -128,6 +128,25 @@ dispatch, the waveform container (per-mode temperature tables, records,
   and `scripts/build-board-image.sh` refuses the same build before it
   starts. ⇒ the **meter** is still the only *measurement* of the rail, and
   it is `BLOCKED_HARDWARE` until the owner's probe image runs;
+
+  *Updated 2026-11-11 (`E-309`):* **why the probe image of 2026-11-11 failed
+  to bring the rail up is now known — and it was not the I²C driver.* The
+  console's own words were `ctrl=0x0c` (the controller is driving),
+  `st=0x01` (busy), `ev=0x00` (no event), **no NACK**: the address phase
+  started and never ended, because the clock never rose. Every step of our
+  I²C path was then compared with the factory's own code, instruction
+  against instruction — the gate, the divider, the pads' mux, the address,
+  the chip's power edge, the transaction's shape, the arming order, the GPIO
+  registers — and **they are the same**. What was missing was the *board's*
+  state: the factory's boot **powers the panel's rail** (GPIO 186 low at
+  0.563 s) and sets the EBC's bus mux (0.895 s) **before** the chip answers
+  (1.105 s), and the VCOM probe called the factory's bring-up from the
+  *panel* path only — so it asked a chip that was not in the state the
+  factory's chip was in. The probe now establishes that state first
+  (`bringup::boot_state_ops`). Whether the panel's rail is what powers the
+  TPS65185 — or whether the **ACT8931**, the main PMIC the factory programs
+  and we never touch, is — is the next experiment. The full comparison is in
+  `research/eink/VCOM-I2C-THE-FACTORY-PATH.md`;
 * the exact userspace call sites of `requestEpdMode`.
 
 ✅ **The panel's part number is known** (updated 2026-11-10): this board's

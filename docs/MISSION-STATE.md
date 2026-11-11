@@ -4825,3 +4825,120 @@ tone that lands and the duration. The movement criterion is the one thing
 that could be checked offline, and it is checked.
 
 ⇒ **evidence:** `E-308`.
+
+---
+
+## 57. The rail's silence, read instruction by instruction against the factory (2026-11-11, 19:20–22:40)
+
+The book was disconnected, so this session was spent **offline** — and the one
+question worth an offline answer was the one that has blocked every hardware
+visit since the rail first came up: **why does the TPS65185 not answer?**
+
+### What the console said
+
+The probe image (#10b) had reported:
+
+```
+vcom: FAILED: the rail did not come up: Bus(Timeout)
+vcom: en=0x61 b6run d=divider
+vcom: st=0x01 b0busy b1nack
+vcom: ev=0x00 b0tx b1rx b7err
+vcom: ctrl=0x0c b2on b3dir b4stop
+```
+
+Read as a whole, that is a very specific sentence: the controller **started**
+the address phase (`ctrl` = 0x0C — on, and driving), the bus says **busy**,
+there is **no event** and **no NACK**, and the phase never ends. A chip that
+is *there* and refuses says **NACK**. A chip that is not in a state to answer
+says exactly this.
+
+### The comparison
+
+The factory's kernel found the chip on the first try
+(`papyrus: detected device with ID=65`), so it is the only path on this board
+known to work. Every step of it was disassembled and set against ours —
+instruction against instruction, not "they look similar":
+
+| step | the factory | ours |
+|---|---|---|
+| controller | `i2c-1` = `0x2005_4000` | the same |
+| clock gate | **CRU `+0x64`, bit 12** (the `"i2c1"` node's id is `0x4C`; `gate_mode` clears the bit to enable) | the same, and read back |
+| divider | `0x21` = exp 1 / rem 4 = **360 kHz** | the same |
+| pads' mux | `GRF[0x50]`, shifts 14/12, mask `0x2` ⇒ `0x5000` | the same |
+| the chip | address **`0x68`**, adapter **1**, id register **`0x10`** | the same |
+| the chip's power edge | GPIO 217 low → 110 ms → high; GPIO 209 high; 50 ms | the same |
+| the transaction | one write message + one read message, one `i2c_transfer` | the same |
+| the phases | address → data → STOP, `0x14 \|= 0x83` armed **after** the command | the same |
+| the GPIO | `DR` at `+0x00`, `DDR` at `+0x04`, direction before data | the same |
+
+**⇒ there is no difference in the I²C path at all.** The failure is not in the
+driver.
+
+### The one line that was missing
+
+The factory's own boot log is the proof of the order:
+
+| when | what |
+|---|---|
+| 0.563 s | `RK29 Backlight Driver Initialized..` — **GPIO 186 low** (the panel's power line, active low) |
+| 0.895 s | `rk29_ebc io mux set ok!` — **GRF[0xC0]** |
+| ~0.9 s | **GPIO 152 low** (the CABC enable) |
+| **1.105 s** | **`papyrus: detected device with ID=65`** |
+
+Our `bring_up()` — the factory's EBC bring-up — was called from **one** place
+only: the *panel* path. **The VCOM probe never called it**, so it asked the
+chip for its id on a board where the panel's rail was not powered and the
+bus mux was not set. A PMIC whose supply is not up does not answer: the clock
+never rises, the phase never ends, and the driver's bounded wait reports a
+timeout.
+
+**⇒ the fix is the board's state, not a driver change.** The probe now
+establishes the factory's *boot* state first
+(`texet_platform_rk29::bringup::boot_state_ops`): the panel's power line low,
+the CABC enable low, the EBC's bus mux set. It is the **power** state — no EBC
+register is written, no waveform is staged, the glass is not excited.
+
+### And a real bug of ours, found on the way
+
+The factory's `rk29_gpiolib_PullUpDown` **clears** the bit for a pull-up
+(`orreq` on `set == 0`, `bicne` otherwise), and its own touch driver asks for
+a pull-up with the value 1. Our `iomux::set_pull_up(up = true)` did the
+opposite — it asked for a pull-**down**, and a pull-down on SCL is a bus whose
+clock can never rise. On this board the write was a no-op (the reset value is
+`0xE0`, measured), so it never broke anything; but the function now mirrors
+the factory's mechanism, and the probe does not write the register at all —
+the factory does not write it for these pads, and the board's own external
+pull-ups are what hold the bus high.
+
+### What is still open
+
+Whether the panel's rail is what powers the TPS65185 is the **next
+experiment** — one visit, one image. The alternative candidate is the
+**ACT8931**, the main PMIC: the factory's driver probed it at 0.246 s and
+programmed it at 0.306 s, and our kernel never touches it. The board's rail
+topology is `UNKNOWN` (`research/hardware/POWER-TREE.md`).
+
+⇒ **evidence:** `E-309`; the full comparison is
+`research/eink/VCOM-I2C-THE-FACTORY-PATH.md`.
+
+### ⇒ the chain the next visit walks
+
+The rail's silence was the **head** of the chain: nothing downstream of it could
+start. With the boot state in place, the chain is:
+
+1. **the probe image** (variant `probe`) with the boot state — built by
+   `scripts/build-board-image.sh`, written only after the owner's approval of
+   its SHA-256;
+2. **`vcom hold`** — the rail comes up and stays up; the owner reads the
+   **rail's** voltage with the multimeter (against GND, the panel's VCOM pin);
+3. the measured voltage → `TEXET_VCOM_MV=<measured> TEXET_VCOM_MEASURED=<date>
+   BOARD_VARIANT=panel bash scripts/build-board-image.sh` → the **panel**
+   image, which is also what measures the **price of a phase** (the board's
+   clock is up: 74 856 240 Hz);
+4. the panel image drives the calibration pattern → **three photographs**
+   (A fast, B full, C differential) → the three residues.
+
+⇒ **the three remaining numbers are one visit away — if the probe image
+answers.** And if it does not answer, the next candidate is named and
+testable: the **ACT8931**'s rails (`act_ldo1`…`act_ldo3`), which the factory
+programs at boot and our kernel never touches.

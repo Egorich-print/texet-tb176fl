@@ -127,7 +127,6 @@
 
 use core::fmt::Write;
 
-#[cfg(feature = "panel-hw")]
 use texet_platform_rk29::backend;
 use texet_platform_rk29::bringup;
 use texet_platform_rk29::i2c::{self, I2cController, I2cError, I2cSnapshot};
@@ -1407,7 +1406,35 @@ impl VcomHw {
     pub unsafe fn board(source_hz: u32) -> Result<Self, VcomHwError> {
         // The clock comes first: without it the controller does not work at
         // all, and every register write to it is meaningless.
+        //
+        // It is also the **fail-closed** guard: on a build with no CRU to
+        // write (the host, the QEMU model) this returns before anything is
+        // touched, so the board's registers below are never addressed there.
         Self::require_i2c_clock()?;
+
+        // The board's **power state** comes next — before the controller is
+        // talked to, and long before the chip.
+        //
+        // The factory's own boot log is the proof of the order: the panel's
+        // power line goes low at 0.563 s, the EBC's bus mux is set at 0.895 s,
+        // and the chip answers at **1.105 s**. A probe that asks a TPS65185 for
+        // its id without that state is asking a chip that is not in the state
+        // the factory's chip was in — and a chip whose supply is not up does
+        // not answer: the controller starts the address phase, the clock never
+        // rises, the phase never ends (`status` = busy, **no** events, **no**
+        // NACK) and the driver times out. That is exactly what the probe
+        // reported (`st=0x01`, `ev=0x00`, `Bus(Timeout)`).
+        //
+        // This is the **power** state and nothing more: no EBC register is
+        // written, no waveform is staged, the glass is not touched.
+        //
+        // SAFETY: the board build — the CRU, the GRF and the two GPIO banks
+        // are mapped in this firmware's address space (this kernel runs
+        // without an MMU).
+        let mut power_bus = unsafe { backend::MmioBus::new() };
+        for op in bringup::boot_state_ops() {
+            op.apply(&mut power_bus);
+        }
 
         // The **pads**: the factory muxes `gpio1a7_i2c1scl` and
         // `gpio1a6_i2c1sda` to function 1 in its own `rk29_i2c1_io_init`
@@ -1423,22 +1450,30 @@ impl VcomHw {
         let pads = mux_i2c1_pads(&mut grf);
 
         // The pads' **electrical** state: the live levels and the pull
-        // register, before this kernel touches the pull.
+        // register, as they are — **left alone**.
         //
-        // The factory does not write the pull register **for these pads** —
-        // a static scan of the recovered kernel finds no reference to one
-        // at all, because the factory's own gpiolib computes the address at
-        // run time (`E-291`) — so the pads keep whatever the hardware reset
-        // left in them. An I²C bus needs its lines **pulled up**, and a pad
-        // that is pulled **down** holds SCL low: the master starts a
-        // transfer, the clock never rises, and the phase never ends — which
-        // is exactly what the console showed (`st=0x01` busy, `ev=0x00` no
-        // event, and the address phase's silence).
+        // The factory does not write the pull register **for these pads**: the
+        // address is computed at run time (`GRF + (port + 30) * 4`), so a
+        // static scan cannot see it, but the only caller of the factory's
+        // pull API is `gpio_pull_updown`, and the factory's three call sites
+        // are the touch driver's line (GPIO 2), the battery ADC's lines
+        // (GPIO 130/131, port 4) and the keys' line — **none of them an I²C
+        // pad** (`E-309`). The pads therefore keep whatever the hardware
+        // reset left in them, and the factory's own I²C works with that.
         //
-        // The factory's own gpiolib settles the encoding: **one bit per
-        // pad**, **set means pull-up** (`rk29_gpiolib_PullUpDown`, file
-        // `0x1E4510`), and the port's pull register is at
-        // `GRF + (port + 30) * 4`.
+        // ⇒ **this kernel does not write it either.** It used to, with the
+        // pull's polarity the wrong way round: the factory's
+        // `rk29_gpiolib_PullUpDown` **clears** the bit for a pull-up (file
+        // `0x1E4510`), so "set the bit" is a pull-**down** — and a pull-down
+        // on SCL is exactly a bus that can never raise its clock. The write
+        // was a no-op on this board (the reset value is `0xE0`, bits 6 and 7
+        // already set), but a no-op with the wrong polarity is one reset away
+        // from breaking the bus. The register is now only **read**, and
+        // printed.
+        //
+        // The factory's own gpiolib settles the layout: **one bit per pad**,
+        // and the port's pull register is at `GRF + (port + 30) * 4` — so
+        // port 1's is at `GRF + 0x7C`.
         let gpio1 = unsafe {
             MmioWindow::with_size(bringup::Block::Gpio1.base(), bringup::Block::Gpio1.size())
         };
@@ -1446,8 +1481,6 @@ impl VcomHw {
             gpio1.read32(bringup::GPIO_EXT_PORT_OFFSET),
             grf.read32(iomux::pull_offset(1).unwrap_or(0)),
         );
-        iomux::set_pull_up(&mut grf, 1, I2C1_SDA_PIN, true);
-        iomux::set_pull_up(&mut grf, 1, I2C1_SCL_PIN, true);
 
         // SAFETY: the caller upholds the mapping precondition above.
         let mut i2c = unsafe { RailI2c::new(i2c::I2C1_PHYS_BASE) };

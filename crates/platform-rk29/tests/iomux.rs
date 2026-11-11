@@ -16,8 +16,8 @@
 
 use texet_platform_rk29::iomux::{
     FIELD_MASK, FUNCTION_GPIO, GRF_BASE, GRF_SIZE, MUX_BANKS, MUX_FIRST_OFFSET, RESET_VALUE,
-    field_mask, field_shift, mux_bank, read_function, register_address, reset_function,
-    set_function,
+    field_mask, field_shift, mux_bank, pull_offset, read_function, register_address,
+    reset_function, set_function, set_pull_up,
 };
 
 /// A host-side GRF: a register file plus a log of every access.
@@ -215,4 +215,41 @@ fn the_field_is_two_bits_wide() {
     assert_eq!(field_shift(16), 0);
     assert_eq!(field_shift(26), 20);
     assert_eq!(field_shift(31), 30);
+}
+
+#[test]
+fn a_pull_up_clears_the_bit_the_way_the_factory_does() {
+    // The factory's `rk29_gpiolib_PullUpDown` (file `0x1E4510`) branches on its
+    // third argument: `set == 0` **sets** the bit, `set != 0` **clears** it.
+    // The argument is the caller's request, and the factory's own touch
+    // driver asks for a pull-up with the value 1 (`gpio_pull_updown(2, 1)`,
+    // file `0x27EBE4`) — so a pull-up **clears** the bit.
+    //
+    // ⇒ a driver that *sets* the bit for a pull-up asks for a pull-**down**,
+    // and a pull-down on SCL is a bus whose clock can never rise.
+    let mut grf = FakeGrf::new();
+
+    // The port's pull register is at `GRF + (port + 30) * 4` — port 1's is
+    // at `+0x7C`.
+    grf.seed(0x7C, 0xE0);
+
+    set_pull_up(&mut grf, 1, 6, true);
+    assert_eq!(
+        grf.reg(0x7C),
+        0xA0,
+        "a pull-up must clear the bit, not set it"
+    );
+
+    // And a pull-down sets it.
+    let mut grf = FakeGrf::new();
+    grf.seed(0x7C, 0xA0);
+    set_pull_up(&mut grf, 1, 6, false);
+    assert_eq!(grf.reg(0x7C), 0xE0, "a pull-down must set the bit");
+
+    // The register's address is the factory's: `GRF + 0x78` for port 0,
+    // `+0x7C` for port 1.
+    assert_eq!(pull_offset(0), Some(0x78));
+    assert_eq!(pull_offset(1), Some(0x7C));
+    assert_eq!(pull_offset(6), Some(0x90));
+    assert_eq!(pull_offset(7), None);
 }

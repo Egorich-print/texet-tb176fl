@@ -15,8 +15,8 @@
 
 use texet_platform_rk29::bringup::{
     Block, Bus, CABC_ENABLE_GPIO, CRU_CLKGATE3_OFFSET, EBC_MUX_MASK, GPIO_DDR_OFFSET,
-    GPIO_DR_OFFSET, GRF_EBC_MUX_OFFSET, HCLK_EBOOK_GATE_BIT, PANEL_POWER_GPIO, VCOM_GPIO, bring_up,
-    tear_down,
+    GPIO_DR_OFFSET, GRF_EBC_MUX_OFFSET, HCLK_EBOOK_GATE_BIT, PANEL_POWER_GPIO, VCOM_GPIO,
+    boot_state_ops, bring_up, tear_down,
 };
 
 /// A host-side bus: a register file per block plus a write log.
@@ -231,5 +231,63 @@ fn the_tear_down_is_the_mirror_of_the_bring_up() {
     assert_eq!(
         bus.reg(Block::Gpio6, GPIO_DR_OFFSET) & (1u32 << VCOM_GPIO.pin),
         0
+    );
+}
+
+#[test]
+fn the_boot_state_is_the_state_the_factory_answers_the_chip_in() {
+    // The factory's own boot log is the proof of the order: the panel's
+    // power line goes low at 0.563 s (`rk29_backlight_io_init`, file
+    // `0x404A8`), the EBC's bus mux is set at 0.895 s (`ebc_io_init`, file
+    // `0x40078`), the CABC line is driven low at boot (`rk29_fb_io_init`,
+    // file `0x402D4`) — and the TPS65185 answers at **1.105 s**.
+    //
+    // A probe that asks the chip without this state asks a chip that is not
+    // in the state the factory's chip was in, and a chip whose supply is not
+    // up does not answer at all: the controller starts the address phase,
+    // the clock never rises, the phase never ends.
+    let mut bus = FakeBus::new();
+    for op in boot_state_ops() {
+        op.apply(&mut bus);
+    }
+
+    // GPIO 186 — the panel's power line, active low: an output, driven low.
+    // This is the line the probe was missing.
+    let mask186 = 1u32 << PANEL_POWER_GPIO.pin;
+    assert_eq!(bus.reg(Block::Gpio5, GPIO_DDR_OFFSET) & mask186, mask186);
+    assert_eq!(
+        bus.reg(Block::Gpio5, GPIO_DR_OFFSET) & mask186,
+        0,
+        "the panel's power line must be low — that is the factory's boot state"
+    );
+
+    // GPIO 152 — the CABC enable: an output, driven **low** (the factory's
+    // boot state; `ebc_power_on` drives it high, and a probe does not power
+    // the EBC up).
+    let mask152 = 1u32 << CABC_ENABLE_GPIO.pin;
+    assert_eq!(bus.reg(Block::Gpio4, GPIO_DDR_OFFSET) & mask152, mask152);
+    assert_eq!(bus.reg(Block::Gpio4, GPIO_DR_OFFSET) & mask152, 0);
+
+    // And the EBC's bus mux, exactly as `ebc_io_init` leaves it.
+    assert_eq!(bus.reg(Block::Grf, GRF_EBC_MUX_OFFSET), EBC_MUX_MASK);
+
+    // The EBC's **clock** is deliberately not opened: nothing the TPS65185
+    // does depends on the EBC's bus clock, and the probe does not touch the
+    // EBC at all.
+    assert!(
+        !bus.writes()
+            .iter()
+            .any(|(b, o, _)| *b == Block::Cru && *o == CRU_CLKGATE3_OFFSET),
+        "the boot state must not touch the EBC's clock gate"
+    );
+
+    // And it does not drive the VCOM control line: the rail's own driver
+    // does that, in the factory's order (the enable line, then the VCOM
+    // line).
+    assert!(
+        !bus.writes()
+            .iter()
+            .any(|(b, o, _)| *b == Block::Gpio6 && *o == GPIO_DR_OFFSET),
+        "the boot state must not drive the rail's own pins"
     );
 }

@@ -307,14 +307,28 @@ pub const fn pull_offset(port: u8) -> Option<u16> {
 ///
 /// The factory's own gpiolib settles the encoding. `rk29_gpiolib_PullUpDown`
 /// (kernel file `0x1E4510`) computes the port's pull register as
-/// `GRF + (port + 30) * 4` — `GRF + 0x78` for port 0 — and it uses **one bit
-/// per pad**: the bit is **set** when a pull-**up** is asked for and
-/// **cleared** for a pull-down (`mov r4, #1`; `orr r1, r0, r4, lsl r1` /
-/// `bic r1, r0, r4, lsl r1`).
+/// `GRF + (port + 30) * 4` — `GRF + 0x78` for port 0, `+0x7C` for port 1 —
+/// and it uses **one bit per pad**.
 ///
-/// ⇒ the bit at `pin` is the pad's pull, and **one means pull-up**
-/// (`INFERRED` — from the function's own name and argument; the bit's
-/// layout is `VERIFIED`).
+/// ⚠ **The bit is cleared for a pull-up.** The factory's function branches on
+/// its third argument: `set == 0` **sets** the bit (`orreq r1, r0, r4, lsl
+/// r1`), `set != 0` **clears** it (`bicne r1, r0, r4, lsl r1`, file
+/// `0x1E454C`). The argument is the caller's request, passed straight
+/// through by `gpio_pull_updown` (file `0x1E26C`, `blx r3` at file
+/// `0x1E2374`), and the factory's own touch driver asks for a **pull-up**
+/// with the value **1** (`gpio_pull_updown(2, 1)`, file `0x27EBE4`).
+///
+/// ⇒ **a pull-up clears the bit; a pull-down sets it** (`VERIFIED` — the
+/// factory's own code and the factory's own call site).
+///
+/// ⚠ **What the bit means electrically is still open.** If "set" means
+/// pull-down, then the reset value of port 1's pull register — **`0xE0`**,
+/// measured on the board, bits 5, 6 and 7 — holds the I²C pads *down*, and
+/// the factory's working I²C proves the **board** carries external pull-ups
+/// on them. Either way the consequence for this project is the same: **the
+/// pads' pull register is left exactly as the factory leaves it** (it never
+/// writes it for these pads — `E-291`), and the board's own resistors are
+/// what hold the bus high.
 ///
 /// The value that is read back is the pad's, whatever it was: the factory
 /// never writes this register for the I²C pads, so a kernel that does has
@@ -325,7 +339,8 @@ pub fn set_pull_up(bus: &mut impl GrfBus, port: u8, pin: u8, up: bool) -> bool {
     };
     let mask = 1u32 << (pin % 32);
     let value = bus.read32(offset);
-    let value = if up { value | mask } else { value & !mask };
+    // The factory's mechanism: a pull-up **clears** the bit.
+    let value = if up { value & !mask } else { value | mask };
     bus.write32(offset, value);
     true
 }

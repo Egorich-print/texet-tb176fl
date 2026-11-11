@@ -14,6 +14,18 @@
 //! (`research/eink/wave3/EBC-BRINGUP.md` §4). Steps 4 and later belong to
 //! the driver core ([`crate::ebc`]), not here.
 //!
+//! # Two sequences, not one
+//!
+//! [`bring_up_ops`] is the factory's **panel-powered** state: what the board
+//! looks like while the EBC is driving the glass.
+//!
+//! [`boot_state_ops`] is the factory's **boot** state: what the board looked
+//! like while the TPS65185 was answering on I²C — the panel's power line low,
+//! the CABC enable low, the bus mux set, and **no** EBC clock. A VCOM probe
+//! needs that one, not this one: the chip does not answer unless it is in the
+//! state the factory's chip was in (`E-309`,
+//! `research/eink/VCOM-I2C-THE-FACTORY-PATH.md`).
+//!
 //! # Address space: physical, not virtual
 //!
 //! The factory kernel runs with its MMU on and ioremaps the CRU and the GRF
@@ -399,6 +411,56 @@ pub fn bring_up_ops() -> [Op; 5] {
         Op::DriveGpio {
             pin: VCOM_GPIO,
             level: VCOM_POWER_ON_LEVEL,
+        },
+    ]
+}
+
+/// The factory's **boot-time** panel state — what the board looks like while
+/// the TPS65185 is answering on I²C.
+///
+/// **Why this exists.** The factory's own boot log puts the three writes of
+/// this state *before* the chip is detected:
+///
+/// | when | what | where |
+/// |---|---|---|
+/// | 0.563 s | GPIO 186 → **low** (the panel's power line, active low) | `rk29_backlight_io_init`, file `0x404A8` |
+/// | 0.895 s | `GRF[0xC0] \|= 0x00C00000` (the EBC's bus mux) | `ebc_io_init`, file `0x40078` |
+/// | ~0.9 s | GPIO 152 → **low** (the CABC enable) | `rk29_fb_io_init`, file `0x402D4` |
+/// | **1.105 s** | **`papyrus: detected device with ID=65`** | the chip answers |
+///
+/// A probe that asks the chip for its id **without** this state is asking a
+/// chip that is not in the state the factory's chip was in — and a
+/// TPS65185 whose supply is not up does not answer at all: the controller
+/// starts the address phase, the clock never rises, the phase never ends
+/// (`status` = busy, **no** events, **no** NACK), and the driver times out.
+///
+/// ⇒ **the VCOM probe establishes this state before it talks to the chip.**
+/// It is the *power* state, not a frame: the panel's glass is still never
+/// driven (no EBC register is written, no waveform is staged).
+///
+/// The EBC's own clock gate is deliberately **not** part of this: the
+/// factory's EBC probe opens it, but nothing the TPS65185 does depends on
+/// the EBC's bus clock, and the probe does not touch the EBC at all.
+pub fn boot_state_ops() -> [Op; 3] {
+    [
+        // The panel's power line first: active low, so low = powered.
+        Op::DriveGpio {
+            pin: PANEL_POWER_GPIO,
+            level: PANEL_POWER_ON_LEVEL,
+        },
+        // The CABC enable: the factory's boot state is **low**
+        // (`rk29_fb_io_init`); it goes high only when the EBC is powered
+        // (`ebc_power_on`), which is not what a probe does.
+        Op::DriveGpio {
+            pin: CABC_ENABLE_GPIO,
+            level: false,
+        },
+        // And the EBC's bus mux, exactly as the factory's `ebc_io_init`
+        // leaves it (`GRF[0xC0] |= 0x00C00000`).
+        Op::SetBits {
+            block: Block::Grf,
+            offset: GRF_EBC_MUX_OFFSET,
+            bits: EBC_MUX_MASK,
         },
     ]
 }
