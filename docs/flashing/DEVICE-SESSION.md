@@ -204,6 +204,20 @@ python3 scripts/uart-send.py "vcom hold"
 #   vcom: ... still up (~3 s)
 ```
 
+**⇒ what the probe does *before* it asks the chip anything.** The board's
+**power state** comes first: the factory's own boot state — the panel's
+power line, the CABC enable and the EBC's bus mux — and only then is the
+chip addressed (`E-309`). That order used to be invisible; it is now a
+**step of the sequence**, and the host checks it (`E-310`), so it cannot rot
+silently between one visit and the next.
+
+⇒ **the line to watch is `chip id=0x65`.** The factory's own probe printed
+exactly that on this board (`papyrus: detected device with ID=65`), so the
+line is the proof that the bus, the pads **and the chip's supply** are all
+right. If the rail does not come up, the console's own report says which of
+them is missing (`vcom: en=…`, `vcom: grf …`, `vcom: ext …`) — those lines
+are the diagnosis for the next image.
+
 **⇒ the rail is NEGATIVE — read the sign.** The panel's common back-plane
 is a **negative** voltage: E Ink's ED060 datasheet states it as **−2.5 …
 −0.3 V**, i.e. a magnitude of **300 … 2500 mV** (`E-304`). The chip's code

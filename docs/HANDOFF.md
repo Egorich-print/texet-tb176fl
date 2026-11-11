@@ -582,6 +582,41 @@ than a full one; on this board the two read the **same** waveform row
 pass runs ten phases (`E-303`). The estimate is one anchor shaped by the
 plan's own phase counts — the absolute is still a placeholder and says so.
 
+### Correction (2026-11-11, evening) — the book is disconnected, the rail's silence is explained, and the simulator is closed
+
+**⇒ the owner disconnected the book and the UART** ("Я отключил UART и книгу
+временно, потом подключу"). Everything since is **offline** work: the
+analysis, the fix, the tests and the inventory.
+
+**⇒ the image in the flash is the tenth image's *second* build**, sha
+`4e47e83f…c05c0` (393 216 B, the **probe** variant, source commit
+`a2e6551`) — the `4bbdeb92…2265` above was the build *before* the read-back
+checks, and the manifest says so: `board10b-clock-probe` is **written**,
+`board10-clock-probe` is **superseded**.
+
+**⇒ and the rail's silence is explained (`E-309`).** It was **not** the I²C
+driver: every step of our path is the factory's, instruction against
+instruction. What was missing was the **board's state** — the factory powers
+the panel's rail (GPIO 186 low, 0.563 s) and sets the EBC's bus mux
+(0.895 s) **before** the chip answers (1.105 s), and our probe asked a chip
+that was not in the state the factory's chip was in: the address phase
+started, the clock never rose, and the driver reported a timeout with the
+controller **busy** and **no NACK** (`st=0x01`, `ev=0x00`). The fix is in the
+tree, and the order it restores is now **host-tested** (`E-310`) — the board's
+power state is a *step of the sequence*, so "the state before the chip" can
+no longer rot silently between one visit and the next. **⇒ the fix is not on
+silicon yet**: the next visit is what tests it. If the probe still does not
+answer, the next candidate is already named — the **ACT8931**, the main PMIC
+the factory programs at boot and our kernel never touches.
+
+**⇒ and the simulator is closed on everything that can be closed without the
+book.** `research/simulator/INVENTORY.md` is the inventory: what is left is
+**four numbers and one gate** — the gate is the rail's voltage, without which
+the four cannot be reached — and the whole remainder is **one visit**. The
+limits that stay limits (the rotation, the register sequence, the per-pair
+residue, the inert age escalation) are listed there as **decisions**, with
+the reason, so they are not mistaken for gaps waiting to be filled.
+
 ## 8. What to do next — MISSION-002
 
 > **Read this before the list below.** The plan below is the *original*

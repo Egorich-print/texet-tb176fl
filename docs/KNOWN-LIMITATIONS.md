@@ -147,6 +147,25 @@ dispatch, the waveform container (per-mode temperature tables, records,
   TPS65185 — or whether the **ACT8931**, the main PMIC the factory programs
   and we never touch, is — is the next experiment. The full comparison is in
   `research/eink/VCOM-I2C-THE-FACTORY-PATH.md`;
+
+  *Updated 2026-11-11 (`E-310`):* **the fix is now a *step of the sequence*
+  and the order is checked on the host.** The board's power state used to be
+  applied while the rail was *built*, which put it and the chip's first
+  question in different places — so nothing could say *"the chip was asked
+  before the board was in the state the factory's chip was in"*, which is
+  exactly the question that cost a visit to the book. It is now
+  `vcom_hw::BoardState` / `vcom_hw::BoardPower`, established by the probe,
+  the hold and the panel drive **immediately before** `rail.power_on()` (the
+  call that first addresses the chip), and two host tests pin the order. The
+  writes are the same three, and the chip is still addressed only after the
+  state — what changed is that the fix can no longer rot silently.
+  **⇒ and the honest remainder:** the fix is still **not on silicon**. The
+  rail's voltage is `BLOCKED_HARDWARE` until the owner's probe image runs,
+  and the next visit is what tests it. Two of the simulator's own documents
+  also said more than the code does — that the residual image *"reaches the
+  scheduler"* — and now say what is true: the ghost belongs in the **picture**
+  (the CLI prints `ghost pixels : N`), and the plan stays the **device's**
+  plan;
 * the exact userspace call sites of `requestEpdMode`.
 
 ✅ **The panel's part number is known** (updated 2026-11-10): this board's

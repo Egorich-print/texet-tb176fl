@@ -4942,3 +4942,80 @@ start. With the boot state in place, the chain is:
 answers.** And if it does not answer, the next candidate is named and
 testable: the **ACT8931**'s rails (`act_ldo1`…`act_ldo3`), which the factory
 programs at boot and our kernel never touches.
+
+---
+
+## 58. The inventory: what is left of the simulator, and who closes it (2026-11-11, offline)
+
+The mandate was *"добирать всё что нужно для симулятора чтобы не обращаться
+постоянно к книге"* — do everything the simulator needs **without** the book,
+so that the book is asked as rarely as possible and each visit produces as
+much as possible.
+
+⇒ **the answer is an inventory**, and it is short: the simulator is closed on
+everything that can be closed without silicon. What is left is **four numbers
+and one gate** — and the gate is the rail's voltage, without which the four
+cannot be reached. The whole remainder is **one visit**
+(`research/simulator/INVENTORY.md`).
+
+| # | what | state | closes with |
+|---|---|---|---|
+| 1 | the **VCOM rail's voltage** | `UNKNOWN` — the chip could not be read | the probe + the multimeter (`E-309`) |
+| 2 | the **price of one phase** | `None` | the panel image's capture: `per-phase=<N> ms over <P> phases` (`E-295`) |
+| 3 | the **partial** residue | `None` | photograph C (`E-298`, `E-299`) |
+| 4 | the **full** residue | `None` | photograph B (`E-299`) |
+| 5 | the **fast monochrome** residue | `None` | photograph A (`E-299`) |
+
+### The order the probe was missing is now **host-tested**
+
+§57 found the rail's silence and fixed it — and the fix was applied where the
+state was **built**, which made it invisible: the state and the chip's first
+question lived in different places, so nothing could say *"the chip was asked
+before the board was in the state the factory's chip was in"*. That is
+precisely the question that cost a whole visit.
+
+⇒ **the board's power state is now a *step of the sequence***, not a side
+effect of building the rail: `vcom_hw::BoardState` (the trait) and
+`vcom_hw::BoardPower` (the board's own three writes) — and the probe, the
+hold and the panel drive all establish it **immediately before the rail comes
+up**. Two host tests pin the order
+(`firmware/kernel/tests/vcom_hw.rs`): *the board state comes before the chip
+is asked* and *…before the rail in the panel drive*.
+
+⇒ and the order now matches the **factory's** own: the factory's panel power
+line goes low at **0.563 s** and the EBC's bus mux is set at **0.895 s**,
+and the chip answers at **1.105 s** — so the board's state comes *before* the
+chip, and the chip is the only thing that needs it. (The factory's **I²C
+pads** are muxed in its board init, `rk29_i2c1_io_init`; the log does not say
+when, so their place relative to the panel's power line is not observed — and
+nothing here depends on it.)
+
+### Two documents that lied
+
+The simulator's own doc said the residual image *"reaches the scheduler"* and
+that a ghosted pixel is *"a pixel the next plan still has to change"*. The
+compositor does the **opposite** — on purpose: the device cannot read the
+glass back, so its plan is a difference between two *desired* images, and a
+simulator that planned against the glass would predict a **different** refresh
+than the book performs (`SIMULATOR-REVIEW.md` item 2, and the addendum that
+says why it was refused; the decision is pinned by `the_plan_ignores_the_
+residual_image`). The ghost belongs in the **picture** — the CLI measures it
+and prints `ghost pixels : N` — and not in the plan.
+
+⇒ the two passages now say so, and `eink-core`'s `changed_pixels` says what
+it really counts: the difference from the panel's last **committed** picture.
+
+### One knob that is inert everywhere — and stays that way
+
+`SchedulerPolicy::max_residual_age_ms` (30 s) **cannot fire**: nothing ticks
+the compositor's clock — not the CLI, not the desktop companion, not the
+kernel (`Compositor::tick` has no caller anywhere in the tree). It *could* be
+made live: the kernel has a clock now (`E-295`) and `crate::clock::now_ns()`
+exists. It is **not** made live, because the threshold is unmeasured and
+switching it on would make the device start doing full refreshes on a guess.
+
+⇒ **recorded, not activated** — and named in the inventory, so that it reads
+as a decision and not as an oversight.
+
+⇒ **evidence:** `E-309` (the cause), and this session's inventory and order
+test; the numbers themselves stay `BLOCKED_HARDWARE` until the rail answers.
