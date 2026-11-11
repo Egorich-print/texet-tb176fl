@@ -255,6 +255,17 @@ recovered pin map.
   `0xC05A5500`) is `mov r0,#1; bx lr`, so `rk29_ebc_probe` (VA `0xC05A40DC`)
   branches to the NAND path and the SPI path is **dead code** (`E-190`).
   `REJECTED` as a source, on both counts.
+* **The module's own flash — and here it is not merely unreachable, it is
+  unconnected.** E Ink says the VCOM lives in the **panel module's own
+  storage**, an SPI device on the FPC. E Ink's ED060 datasheet §5.1 gives
+  this panel's connector (`AXT434124`, 34 pins) in full: `VNEG, VPOS,
+  VNEG, VPOS, VDD, VSS, VDD, VSS, XCL, XLE, XOE, XSTL, D0…D7, VCOM, NC,
+  VCOM, NC, VGG, MODE1, VEE, CKV, VEE, SPV, NC, BORDER, NC, NC` — **no SCL,
+  no NCS, no SDI, no SDO**. ⇒ the module's storage is **not brought out** on
+  this panel's FPC: there is no pin to read it through, so no driver on this
+  board could reach it even if one existed. `REJECTED` **structurally**
+  (`E-305`) — the factory's SPI path is dead code here because this panel
+  has no module bus to talk to.
 
 ## 5. The host-side program is not in this tree — `VERIFIED` (absent)
 
@@ -289,17 +300,17 @@ and it is on the panel module, not on the board.** `CORROBORATED` (E Ink's own
 documents, via a public copy) — and unreachable to us, because the factory
 software never reads that flash either (§4).
 
-## 7. What is left: three hardware places, and one published band — `BLOCKED_HARDWARE`
+## 7. What is left: two hardware places, and one published band — `BLOCKED_HARDWARE`
 
 | Where | What it would give | Status |
 |---|---|---|
 | **The TPS65185's held VCOM registers** (`0x03`/`0x04`, over I²C bus 1 at `0x68`) | the last voltage **this unit was told** to use — what the chip was *told*, not what it puts out | `BLOCKED_HARDWARE`; the read is already implemented (`firmware/kernel/src/vcom_hw.rs` prints `chip held code=… (… mV) before this kernel wrote anything`) and `INFERRED` as the factory's value, since a code may be a leftover of an earlier run |
-| **The panel module's own flash** (`VCOM` + `VCOM_OFFSET`, §6) | the **lot's** VCOM — the value the panel actually wants | `BLOCKED_HARDWARE` (the module must be opened; the factory's own SPI path is dead, §4) |
+| **The panel module's own flash** (`VCOM` + `VCOM_OFFSET`, §6) | the **lot's** VCOM — the value the panel actually wants | `REJECTED` **structurally** (`E-305`): this panel's connector has **no SPI pins**, so the module's storage is not brought out and no program on this board could read it — the factory's own SPI path is dead here for the same structural reason (§4) |
 | **The rail itself, with a meter** | the truth | `BLOCKED_HARDWARE` — `H-014`; this is exactly what the `vcom-probe` variant exists for (`research/eink/VCOM-MEASURED-VOLTAGE.md`) |
 
-**⇒ and a fourth constraint, which is a band and not a place (`E-304`).** The
+**⇒ and the third constraint is a band, not a place (`E-304`).** The
 panel's own datasheet bounds the number: **−2.5 … −0.3 V**, i.e. a magnitude
-of **300 … 2500 mV**. None of the three places above stays inside that band
+of **300 … 2500 mV**. Neither of the two places above stays inside that band
 on its own — the chip's registers hold whatever the unit was *told* (a
 leftover of an earlier run of this project's own image is as possible as the
 factory's value), and the **meter reads the chip's output**, which the chip

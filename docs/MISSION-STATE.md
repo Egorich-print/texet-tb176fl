@@ -4585,4 +4585,15 @@ board still cannot measure its own rail — there is no hwmon voltage input
 and no ADC path for it in the factory kernel (checked on 2026‑11‑11, the
 strings are the chip's register names in the kernel's own symbol table).
 
+**⇒ and the third place E Ink names is out of reach by construction.** The
+lot's VCOM lives, per E Ink's own model, in the **panel module's own flash**
+— an SPI device on the FPC. The datasheet's own pin table (§5.1: the
+ED060SCE's connector `AXT434124`, 34 pins) has **no SPI pins at all** — no
+SCL, no NCS, no SDI, no SDO — so the module's storage is not brought out on
+this panel, and no program on this board could read it with any driver
+(`E-305`). ⇒ of the three places the voltage lives, only **two** are
+reachable at all: the chip's held registers (which a cold start erases) and
+the meter. The meter is not a convenience in this project; it is the only
+instrument that can answer.
+
 ⇒ **evidence:** `E-304`.

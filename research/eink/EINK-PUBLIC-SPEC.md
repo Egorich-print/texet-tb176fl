@@ -33,9 +33,14 @@ own flash** (an SPI EEPROM on the FPC) and the waveform carries an offset to
 it; *"the right value is a property of the individual panel lot"*.
 
 **⇒ the consequence for us.** The voltage is **not** in the Rockchip data
-packet the loader stages — it is in the panel module's own storage, behind an
-SPI bus this project has no driver for. The project's own conclusion stands
-(`E-252`, `E-264`): the number comes from the device or from a meter.
+packet the loader stages — it is in the panel module's own storage, and that
+storage is **not reachable on this board**: the ED060SCE's own connector
+(`AXT434124`, 34 pins) has **no SPI pins at all** — no SCL, no NCS, no SDI,
+no SDO (the datasheet's §5.1 pin table, read in full). ⇒ the module's flash
+is not brought out on this panel's FPC, so no program here can read it, with
+any driver (`E-305`). The project's own conclusion stands (`E-252`,
+`E-264`): the number comes from the device or from a meter — and of the
+three places E Ink names, only two are reachable at all.
 
 **⇒ and we can now *prove* the container does not carry it.** The two
 containers in S4 have **identical** bytes where a per-panel voltage would
