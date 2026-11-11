@@ -5829,3 +5829,82 @@ thirteenth.
 `tools/kernel-recover/act8931_rails.py`; `docs/flashing/DEVICE-SESSION.md` §4;
 `docs/hardware/POWER-TREE.md`.
 
+
+## 76. The chip in the book says which chip it is — and the table that was being looked for is not a table (2026-11-12, offline)
+
+The last open question of P4 was written down in
+`research/media/RK29-VPU-REVERSE.md` §j.1: *which `dec_hw_ids` value does the
+TB176FL's VDPU actually report?* — and the plan behind it was to find the
+table that maps a hardware ID to a chip's capabilities.
+
+⇒ **the identity was already in the house.** The live factory boot log this
+project holds (`research/boot/live/factory-boot-20261109.txt`, the capture
+whose SHA-256 `638a39bf…` is recorded by `E-225`) says, at lines 110–113:
+
+```text
+.[    0.794483] VPU_SERVICE: HW ID = 0x67311148.
+.[    0.799186] VPU_SERVICE: Compatible HW found at 0x10104200.
+.[    0.805374] VPU_SERVICE: HW ID = 0x82701110.
+.[    0.810076] VPU_SERVICE: Compatible HW found at 0x10104000.
+```
+
+⇒ the **decoder is `0x6731`** (the last entry of `dec_hw_ids`) and the
+**encoder is `0x8270`** (the last of `enc_hw_ids`). The decoder's ID had been
+reported as *lost* — it was in the log all along; the earlier reading had
+taken only the encoder's line. And the check itself is unambiguous
+(`vpu_service_check_hw_id`, VA `0xC0446974`): the ID register is at
+**offset 0** of the window and the comparison uses its **upper 16 bits**.
+
+⇒ **⇒ and the table does not exist.** The factory kernel's `vpu_service_init`
+(the board's own copy, VA `0xC040DBB8`) and the factory client `libvpu.so`
+(`vpu_get_dec_info` at `0x17EC`, `vpu_get_enc_info` at `0x1B8C`) both
+**decode** the capabilities, and both use the hardware ID for exactly one
+thing: three comparisons against `0x6731`, `0x818F`, `0x916F`, folded into
+*"this is the old generation"* and *"this is newer than the 10-bit
+generation"*. Those flags clear the JPEG-extension bit, gate the REAL-video
+bits, and mark the `0x6731` generation's reference-picture buffering — and
+**nothing else**. The codecs and the width come from the **registers**:
+`VPU_DEC_HWCFG0` (50), `VPU_DEC_HWCFG1` (51), `VPU_DEC_HW_FUSE_CFG` (57),
+`VPU_PP_HW_SYNTH_CFG` (40), `VPU_PP_HW_FUSE_CFG` (41) — the very indices the
+public RK2918 tree's `vpu_service.h` names. ⇒ and a search of the whole
+162 MB factory image for `maxDec`, `maxEnc`, `maxPp`, `maxDecPicWidth`,
+`maxDecSupport`, `maxEncSupport`, `maxPPWidth` returns **zero** hits: the
+structure is never named in the firmware, only in the header.
+
+⇒ **the client's own library was recovered whole.** `/lib/libvpu.so`: inode
+421, **21 980 B**, SHA-256 `d2f0db7fe82af66b…`, its 22 data blocks in the
+`system` image **not contiguous**, first block at factory-image offset
+`0x7584240`. ⇒ **and the trap is worth remembering:** carving "21 980 bytes at
+`0x7584240`" yields the library's *first block followed by unrelated
+filesystem data* — a plausible ELF header, right symbol strings and **zeroed
+code**. The file had to be recovered by walking the filesystem, which is what
+the new `tools/kernel-recover/ext3.py` does (a read-only ext2/ext3 reader,
+`ls`/`stat`/`cat`, no dependencies and no mounting; its superblock offsets are
+the revision-1 ones, and it *finds* the group descriptor table by checking the
+descriptors rather than by trusting `s_block_group_nr`).
+
+⇒ **⇒ and the decoder now runs the factory's own code.** `tools/media/vpu-caps.py`
+does not re-implement the decoding: it runs the vendor's machine code under
+Unicorn and reports what the factory reports — because the two instructions
+that adjust the post-processor's function mask take their constant from the
+**literal pool**, and `objdump` resolves that pool wrongly (`and r3,r3,#-33554432`
+where the effective mask is `0xFC000000`). A hand-written decoder that trusts
+the disassembler gets those masks wrong, silently. ⇒ the tool's `--selftest`
+proves the field→bit map **on the vendor's own code**: it sweeps every input
+bit and checks that the field the bit moves is the field the public header
+names. Two things came out of that sweep that the disassembly alone did not
+give: the width field is **eleven** bits (`(x<<21)>>21` keeps 11, not 21), and
+a chip older than `0x818F` **returns early** and never consults its fuses at
+all — the board's `0x6731` is not in that branch.
+
+⇒ **what is left is a read, not a reversing.** The register *contents* on
+this board are `UNKNOWN` — six words at six addresses, which the tool turns
+into the factory's own answer (the 19 fields of `VPUHwDecConfig_t` and the 9
+of `VPUHwEncConfig_t`). ⇒ **that read is deliberately not part of the next
+board visit:** it would cost a new image, a new SHA-256 and a new owner
+approval (`E-271`) for **no simulator number**, while the numbers the
+simulator actually needs are the VCOM rail, the price of a refresh phase and
+three photographs (`E-261`, `E-295`, `E-321`). **The E-Ink numbers first; the
+video codec only if the reader ever needs one.**
+
+**Record:** `research/media/VPU-SILICON-IDENTITY.md` · **Evidence:** `E-326`.

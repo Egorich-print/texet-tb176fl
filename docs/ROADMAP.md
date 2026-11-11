@@ -377,11 +377,24 @@ the EPD controller.
   commands into a frame. The two paths are byte-identical by test
   (`the_executor_and_the_paginator_agree`), so the new seam cannot drift from
   the old one.
-* ▶ **P4 — hardware H.264** *(priority raised by the owner)*. The VPU is
-  real — the RK2906 datasheet substantiates H.264/VP8 decode and the factory
-  ROM carries a Rockchip VPU service. The kernel tree ships only a prebuilt
-  blob (`vpu_service.uu`); that blob is the next reverse-engineering target
-  after the EPD path.
+* ✅ **P4 — the VPU's silicon identity is closed (2026-11-12, `E-326`).** The
+  board's **decoder is `0x6731`** (`HW ID = 0x67311148`) and its **encoder is
+  `0x8270`** (`0x82701110`) — read out of the board's own factory boot log,
+  which this repository already holds. The driver compares the **upper 16
+  bits** of the register at **offset 0** of each window against `dec_hw_ids` /
+  `enc_hw_ids`. ⇒ **and the "capability table keyed by the hardware ID" does
+  not exist**: the factory kernel and the factory client both *decode* the
+  capabilities from the fuse and configuration registers, and the ID is only a
+  generation discriminator (three constants: `0x6731`, `0x818F`, `0x916F`).
+  The user's own client was recovered whole (`/lib/libvpu.so`, 21 980 B,
+  sha256 `d2f0db7f…`) with a new read-only ext3 reader
+  (`tools/kernel-recover/ext3.py`), and `tools/media/vpu-caps.py` answers
+  "what can this codec do?" by **running the factory's own decoder** on the
+  registers — with a self-test that proves the field→bit map on the vendor's
+  machine code. **Remaining: six register words** (six addresses, a run-time
+  read) — **not** worth a board visit, an image, a new SHA-256 and a new
+  owner approval while the simulator's missing numbers are the E-Ink ones
+  (`E-261`, `E-295`, `E-321`). Record: `research/media/VPU-SILICON-IDENTITY.md`.
 
 ## M9 — Hardware bring-up · ▶ open, one physical step away
 
