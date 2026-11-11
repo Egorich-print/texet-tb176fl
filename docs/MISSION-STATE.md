@@ -4571,9 +4571,12 @@ readable refusal before anything is compiled).
 the panel could take — or the session stops and the number is treated as what
 it is. The **tenth image is rebuilt** (its candidate and its console lines
 changed), so its hash changes and the owner's approval has to be given for the
-new one. The **panel image** (the eleventh) can now only be built with a
-measured voltage **inside** 300 … 2500 mV — which is what the meter on the
-rail gives, as long as the reading is in that band.
+new one: `~/backups/2026-11-11-board10b-clock-probe`, sha256
+`4e47e83f…c05c0`, 768 sectors, built from `a2e6551`. The earlier build
+(`4bbdeb92…2265`) is **superseded** in the manifest and was never written.
+The **panel image** (the eleventh) can now only be built with a measured
+voltage **inside** 300 … 2500 mV — which is what the meter on the rail
+gives, as long as the reading is in that band.
 
 **⇒ what does not change.** The lot's assigned value is still `UNKNOWN`; the
 meter is still the only *measurement* of the rail; the absolute duration and

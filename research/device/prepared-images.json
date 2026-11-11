@@ -220,8 +220,8 @@
       "title": "the tenth image — the kernel's own clock, the refresh's measured duration, the chip's own last VCOM, and the loader's stub with its addresses made physical",
       "why": "the ninth image was never written; this one adds the pull-up fix, the measured time base (the delays were 208x too long, E-292), the refresh's own duration measured between the GO word and the frame-done bit (E-295), the chip's VCOM read BEFORE the kernel writes its own (E-296), the patched SRAM stub and the I-cache invalidate before the jump (E-293)",
       "variant": "probe",
-      "status": "prepared",
-      "status_note": "built and verified, not written — the book is in EXCEPTION_HALT and needs the owner's power cycle",
+      "status": "superseded",
+      "status_note": "never written — superseded by board10b-clock-probe on 2026-11-11: this build's VCOM candidate (4700 mV) is outside the panel's own range (300 … 2500 mV, E-304), so the probe would have measured a voltage the glass cannot take",
       "written": null,
       "archive": "~/backups/2026-11-11-board10-clock-probe",
       "record": "docs/MISSION-STATE.md §46",
@@ -254,6 +254,47 @@
           }
         ],
         "built_at": "2026-11-11T02:13:43Z"
+      }
+    },
+    {
+      "id": "board10b-clock-probe",
+      "title": "the tenth image, rebuilt — the kernel's own clock, the refresh's measured duration, the chip's own last VCOM, and the loader's stub with its addresses made physical",
+      "why": "the same image as the tenth, with the VCOM candidate corrected: the panel's own range is 300 … 2500 mV (E Ink's ED060 datasheet §6.2, E-304) and the old candidate (4700 mV) was outside it, so the old probe would have measured a voltage the glass cannot take; this one holds the rail at the chip's own code when that code is inside the band, and at 1500 mV otherwise",
+      "variant": "probe",
+      "status": "prepared",
+      "status_note": "built 2026-11-11 from a2e6551, verified, not written — it supersedes board10-clock-probe (sha 4bbdeb92…), which was never written either; the owner's approval is needed for this hash",
+      "written": null,
+      "archive": "/Users/egorich/backups/2026-11-11-board10b-clock-probe",
+      "record": "docs/MISSION-STATE.md §46, §52",
+      "stamp": {
+        "schema": 1,
+        "kind": "build",
+        "variant": "probe",
+        "features": "rk2918,ebc-window,atag-block,panel-hw,vcom-probe",
+        "vcom": {
+          "mv": null,
+          "code": null,
+          "measured": null,
+          "state": "not the panel's bias — this image holds the rail up for a measurement and never touches the glass"
+        },
+        "source": {
+          "commit": "a2e65514db0986336a0c60b778d1ff65c194eac7",
+          "branch": "feature/seventh-image",
+          "state": "the tree the build ran in"
+        },
+        "files": [
+          {
+            "name": "our-boot.bin",
+            "bytes": 393216,
+            "sha256": "4e47e83f22e2bf650f25622ec87b8efd5afb54b2fe53b5517db25b1675bc05c0"
+          },
+          {
+            "name": "tb176fl-kernel.bin",
+            "bytes": 364000,
+            "sha256": "80b0b41bf4fe1492ffa9e61c067e0b4e50b727605d68be4b7f1a7f911c247e36"
+          }
+        ],
+        "built_at": "2026-11-11T12:20:20Z"
       }
     }
   ]

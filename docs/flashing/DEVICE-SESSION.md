@@ -96,11 +96,20 @@ takes RockUsb (`E-250`, `E-251`) — the path that worked on 2026-11-09.
 `docs/flashing/RECOVERY-PLAN.md`): it closes the power button through the
 owner's 5 V relay and waits for the board to appear on the USB bus.
 
-**⇒ the image to write is the tenth** (`~/backups/2026-11-11-board10-clock-probe`,
-sha256 `4bbdeb92…2265`, 768 sectors, the **probe** variant): the ninth
-image's pull-up fix, the kernel's **own clock** (`E-295`), the refresh's
-measured duration, the patched SRAM stub and the I-cache invalidate before
-the hand-over jump (`E-293`). The glass is **not** touched by it.
+**⇒ the image to write is the tenth, as rebuilt**
+(`~/backups/2026-11-11-board10b-clock-probe`, sha256 `4e47e83f…c05c0`, 768
+sectors, the **probe** variant): the ninth image's pull-up fix, the kernel's
+**own clock** (`E-295`), the refresh's measured duration, the patched SRAM
+stub and the I-cache invalidate before the hand-over jump (`E-293`), and the
+VCOM candidate **inside the panel's own range** (`E-304`: 1500 mV, or the
+code the chip already holds when that one is inside the band). The glass is
+**not** touched by it.
+
+⇒ **the earlier build of the same image (`4bbdeb92…2265`) is superseded**:
+its VCOM candidate (4700 mV) was outside the range the panel can take, so
+the probe would have measured a voltage the glass cannot use. It was never
+written, and the owner's approval is needed for the **new** hash — the
+manifest says so (`research/device/prepared-images.json`: `board10b-clock-probe`).
 
 ## 2. The write (the agent, autonomous)
 
@@ -249,6 +258,26 @@ could not take.
 
 With the voltage measured, the **panel** variant is built and written (the
 same steps as §2), and the capture of §3 now carries a real refresh.
+
+**⇒ the three commands, with the measured number in them.** The voltage is
+the meter's reading **in millivolts, as a magnitude** (the rail reads
+negative), and the measurement says where it came from — a date and a note.
+`<mv>` is the number; the build refuses it if it is outside the panel's band
+(300 … 2500 mV, `E-304`):
+
+```sh
+TEXET_VCOM_MV=<mv> TEXET_VCOM_MEASURED="<date>, the owner's multimeter on the rail" \
+  BOARD_VARIANT=panel OUT_DIR="$HOME/backups/<date>-board11-panel" \
+  scripts/build-board-image.sh
+
+python3 scripts/prepared-images.py add --id board11-panel \
+  --archive "$HOME/backups/<date>-board11-panel" \
+  --title "the eleventh image — the panel is driven for real" \
+  --why "the voltage is measured (<mv> mV), so the glass may be excited" \
+  --status prepared --variant panel --record "docs/MISSION-STATE.md §53"
+
+python3 scripts/check-prepared-images.py
+```
 
 **⇒ the duration comes from the board, not from the host's timestamps.** The
 kernel measures the wait for the frame-done bit with its own clock and
