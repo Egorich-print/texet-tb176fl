@@ -907,6 +907,20 @@ pub struct SchedulerPolicy {
     /// is the price of one phase of *that* table, and multiplying it by a
     /// structural phase count would compare two different things.
     pub measured_phase_ms: Option<u32>,
+    /// The panel's **declared** frame rate, in hertz — the rate its own
+    /// datasheet states (`E-306`) — or `None` when it is not known.
+    ///
+    /// This is the **prediction** that stands in for the measurement until the
+    /// board has been measured: the waveform's phases are applied at the
+    /// panel's declared rate, so a refresh of `n` phases takes `n / rate`
+    /// seconds. It is a *published* number rather than a typed-in one, and it
+    /// is **falsifiable** — the board's own measurement either agrees with it
+    /// or refutes it, and the measurement wins.
+    ///
+    /// It is used **only** when the phase count is the panel's own: the
+    /// declared rate describes the panel's waveform, and multiplying it by a
+    /// structural phase count would compare two different things.
+    pub declared_refresh_hz: Option<u32>,
     /// Consecutive failed refreshes after which the panel is put into the
     /// **safe state** and must not be driven again.
     ///
@@ -932,6 +946,7 @@ impl Default for SchedulerPolicy {
             partial_update_pixel_threshold: 120_000,
             full_refresh_ms: 1_200,
             measured_phase_ms: None,
+            declared_refresh_hz: None,
             max_consecutive_failures: 3,
             available_waveforms: WaveformAvailability::ALL,
         }
@@ -1079,28 +1094,50 @@ impl RefreshScheduler {
 
         // The refresh's own duration.
         //
-        // With a **measured** price per phase, the estimate is the phase
-        // count times that price — a cost model instead of a constant
-        // placeholder (`E-295`). The measurement is applied only when the
-        // phase count is the panel's **own**: the measured price is the
-        // price of one phase of *that* table, so multiplying it by the
-        // structural estimate would compare two different things.
+        // Three sources, in this order:
         //
-        // Without a measurement the placeholder is used — but **shaped by the
-        // same phase counts**, so the *relation* between the modes is the
-        // board's and not a guess: on this board the full and the partial
-        // refresh read the same waveform row and cost the same, and the fast
-        // monochrome pass costs its ten phases (`E-280`, `E-298`).
+        // 1. the **measured** price of a phase (`E-295`) — the board's own
+        //    number, between the `GO` word and the frame-done bit;
+        // 2. the panel's **declared** rate (`E-306`) — the rate its own
+        //    datasheet states, which turns the phase count into a duration
+        //    without inventing anything;
+        // 3. the **placeholder** anchor, shaped by the same phase counts, so
+        //    even the relation between the modes is the board's and not a
+        //    guess: on this board the full and the partial refresh read the
+        //    same waveform row and cost the same, and the fast monochrome
+        //    pass costs its ten phases (`E-280`, `E-298`).
+        //
+        // The measured and the declared prices are used **only** when the
+        // phase count is the panel's **own**: both describe this panel's
+        // waveform, and multiplying either by a structural phase count would
+        // compare two different things.
         let phase_counts = panel.phase_counts();
+        // The panel's **bus traffic** is the window the driver programs, not
+        // the whole panel: the EBC is given one x/y/w/h window (`E-174`), so a
+        // region-limited drive moves the data of that region only. The price
+        // of a phase therefore scales with the **driven area** (`INFERRED`).
+        let total_pixels = u64::from(desired.dims().width) * u64::from(desired.dims().height);
+        let area_permille = driven_pixels
+            .saturating_mul(1_000)
+            .checked_div(total_pixels)
+            .unwrap_or(1_000)
+            .clamp(1, 1_000);
         let estimated_ms = match self.policy.measured_phase_ms {
             Some(per_phase) if phase_counts != PhaseCounts::STRUCTURAL => {
-                u32::from(phase_counts.for_mode(mode)).saturating_mul(per_phase)
-            }
-            _ => {
-                let full_phases = u64::from(phase_counts.full.max(1));
                 let phases = u64::from(phase_counts.for_mode(mode));
-                (u64::from(self.policy.full_refresh_ms) * phases / full_phases) as u32
+                (phases * u64::from(per_phase) * area_permille / 1_000) as u32
             }
+            _ => match self.policy.declared_refresh_hz {
+                Some(hz) if hz > 0 && phase_counts != PhaseCounts::STRUCTURAL => {
+                    let phases = u64::from(phase_counts.for_mode(mode));
+                    (phases * 1_000 / u64::from(hz) * area_permille / 1_000) as u32
+                }
+                _ => {
+                    let full_phases = u64::from(phase_counts.full.max(1));
+                    let phases = u64::from(phase_counts.for_mode(mode));
+                    (u64::from(self.policy.full_refresh_ms) * phases / full_phases) as u32
+                }
+            },
         };
 
         RefreshPlan {
@@ -1406,6 +1443,48 @@ mod tests {
             plan.estimated_ms,
             SchedulerPolicy::default().full_refresh_ms
         );
+    }
+
+    /// The panel's **declared** rate prices a refresh before the board has
+    /// been measured — and a region-limited drive costs the **driven area**'s
+    /// share of it (`E-306`).
+    ///
+    /// The rate is a published number (the panel's own datasheet), so the
+    /// estimate is a *prediction* and not a measurement — and the board's own
+    /// measurement will confirm or refute it.
+    #[test]
+    fn the_declared_rate_prices_a_refresh_and_the_driven_area_scales_it() {
+        let dims = Dimensions::new(64, 64);
+        let mut panel = PanelState::new(dims);
+        panel.set_phase_counts(PhaseCounts {
+            full: 54,
+            partial: 54,
+            fast_mono: 10,
+        });
+        let scheduler = RefreshScheduler::new(SchedulerPolicy {
+            declared_refresh_hz: Some(85),
+            ..SchedulerPolicy::default()
+        });
+
+        // A full refresh drives **every** pixel, so the whole panel's pass
+        // counts: 54 phases at the panel's declared 85 Hz.
+        let mut desired = Frame::new(dims, PixelFormat::Gray4);
+        desired.fill(Gray::WHITE);
+        let plan = scheduler.plan(&panel, &desired, RefreshIntent::Full, 0);
+        assert_eq!(plan.driven_pixels, 64 * 64);
+        assert_eq!(plan.estimated_ms, 54 * 1000 / 85);
+        assert_eq!(plan.estimated_ms, 635, "the panel's own rate and phases");
+
+        // A partial refresh drives a **region**: the same 54 phases over a
+        // quarter of the panel cost a quarter of the time — the EBC is given
+        // one x/y/w/h window, so that is how much data crosses the panel bus.
+        let mut desired = Frame::new(dims, PixelFormat::Gray4);
+        desired.fill(Gray::WHITE);
+        desired.fill_rect(Rect::new(0, 0, 32, 32), Gray::BLACK);
+        let plan = scheduler.plan(&panel, &desired, RefreshIntent::Fast, 0);
+        assert_eq!(plan.mode, RefreshMode::Partial);
+        assert_eq!(plan.driven_pixels, 32 * 32);
+        assert_eq!(plan.estimated_ms, 635 * 250 / 1_000);
     }
 
     /// The placeholder's **shape** is the panel's own, even before the price

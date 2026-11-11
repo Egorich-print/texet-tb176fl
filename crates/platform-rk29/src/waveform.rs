@@ -316,6 +316,44 @@ pub fn measured_phase() -> (Option<u32>, &'static str) {
     (MEASURED_PHASE_MS, MEASURED_PHASE_PROVENANCE)
 }
 
+// ---------------------------------------------------------------------------
+// The panel's declared rate
+// ---------------------------------------------------------------------------
+
+/// The panel's **declared** frame rate, in hertz.
+///
+/// `VERIFIED` (`E-306`) — E Ink's own specification for this panel's model
+/// (`ED060SCE`, the family the container's `ED060SCET1` belongs to), §8-1
+/// *"Refresh Rate"*: *"The module ED60SCE is applied at a maximum screen
+/// refresh rate of 85Hz."*  The sibling vendor copy of the same sheet says the
+/// same, and both sheets measure their power figures *"using 85Hz waveform"* —
+/// so the number belongs to the **waveform**, not to the glass.
+///
+/// ⇒ **what it is not.** It is not the speed at which the *image* appears: an
+/// electrophoretic panel settles over seconds, and this number says nothing
+/// about that. It is the rate at which the waveform's passes reach the panel.
+pub const PANEL_DECLARED_REFRESH_HZ: u32 = 85;
+
+/// The time one **full-panel pass** takes at the declared rate, in
+/// milliseconds — `1000 / 85 = 11.76 ms` per pass.
+///
+/// `INFERRED` (`E-306`): one *phase* of the waveform is one full-panel pass of
+/// the source data — the panel's frame is presented once per phase, and the
+/// phases are applied at the declared rate.  The cross-check that makes the
+/// step plausible: E Ink's own published update times for this family
+/// (`800-1101 Rev01` §3) are **450 ms** (GC16), **120 ms** (A2) and
+/// **2000 ms** (INIT), and those are **38.25**, **10.2** and **170.1** passes
+/// at 85 Hz — near-integers, and the A2 one lands on the **ten phases** this
+/// board's own fast monochrome row really has.
+///
+/// ⚠ **It is a prediction, not a measurement.** The board's own number wins
+/// as soon as it exists ([`MEASURED_PHASE_MS`]); this is what the simulator can
+/// say before that, and it is what the board's measurement will confirm or
+/// refute.
+pub fn declared_pass_ms(phases: u8) -> u32 {
+    u32::from(phases) * 1000 / PANEL_DECLARED_REFRESH_HZ
+}
+
 /// The shape of one mode's waveform table on this board.
 ///
 /// The table is `phases × 64` bytes: sixteen grey levels, each with a u32 of

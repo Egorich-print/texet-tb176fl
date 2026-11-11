@@ -234,12 +234,25 @@ panel's own work. The console prints `refresh=<ms> ms` and
 `per-phase=<ms> ms over <n> phases`; without a clock it prints
 `refresh=unmeasured`, because a zero would be a claim and an absence is not.
 
+*Updated 2026-11-11 (`E-306`):* the placeholder's **absolute** is no longer a
+typed-in number either. The panel's own datasheet states its **declared**
+refresh rate — **85 Hz** (E Ink's `ED060SCE` §8-1) — and the waveform's
+phases are applied at that rate, so the estimate is now the plan's **own
+phase count** over the panel's **own rate**, scaled by the **driven area**
+(the EBC is given one x/y/w/h window): a full refresh on this board is
+**635 ms**, a quarter-panel partial **158 ms**, the fast monochrome pass
+(ten phases) **117 ms**. That is a **prediction from a published rate**, and
+the tools say so in words (`estimated time : 635 ms (a prediction from the
+panel's declared 85 Hz — …)`). It is **falsifiable**: the board's own
+measurement (`E-295`) confirms or refutes it, and wins.
+
 **What is still missing is the number, not the mechanism:** the book has
 been hung in `EXCEPTION_HALT` since 2026-11-11 03:00, so the price of a
 phase has never been read off the glass. Until it is, the simulator's
-duration is the policy's placeholder — and every tool says so in words
-(`estimated time : 180 ms (a placeholder, not a measurement — …)`). The
-measured price lives in one place
+duration is the panel's **declared rate** turned into a prediction — and
+every tool says so in words
+(`estimated time : 635 ms (a prediction from the panel's declared 85 Hz — …)`).
+The measured price lives in one place
 (`texet_platform_rk29::waveform::measured_phase()`) with its provenance
 beside it, and it is `None` until the panel is measured.
 

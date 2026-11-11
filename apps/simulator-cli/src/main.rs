@@ -335,12 +335,15 @@ fn main() -> ExitCode {
     // refresh decision is measured rather than asserted.
     //
     // The scheduler's policy carries the **measured** price of a phase when
-    // the panel has been measured, and the project's own placeholders when it
-    // has not. The line below says which of the two the duration it prints
-    // is — a number without that is a guess.
+    // the panel has been measured, the panel's **declared** rate when it has
+    // not, and the project's own placeholder when neither is known. The line
+    // below says which of the three the duration it prints is — a number
+    // without that is a guess.
     let (measured_phase_ms, provenance) = texet_eink_simulator::measured_phase();
+    let (declared_refresh_hz, declared_provenance) = texet_eink_simulator::declared_refresh();
     let policy = texet_eink_core::SchedulerPolicy {
         measured_phase_ms,
+        declared_refresh_hz,
         ..texet_eink_core::SchedulerPolicy::default()
     };
     let panel = SimulatedPanel::new(dims);
@@ -375,10 +378,16 @@ fn main() -> ExitCode {
         plan.estimated_ms,
         match measured_phase_ms {
             Some(per_phase) => format!(
-                "measured on the board — {} phases x {per_phase} ms per phase; {provenance}",
+                "measured on the board — {} phases x {per_phase} ms per full-panel pass, over the driven area; {provenance}",
                 plan.mechanism.phases
             ),
-            None => format!("a placeholder, not a measurement — {provenance}"),
+            None => match declared_refresh_hz {
+                Some(hz) => format!(
+                    "a prediction from the panel's declared {hz} Hz — {} phases over the driven area; {declared_provenance}",
+                    plan.mechanism.phases
+                ),
+                None => format!("a placeholder, not a measurement — {provenance}"),
+            },
         }
     );
     println!(

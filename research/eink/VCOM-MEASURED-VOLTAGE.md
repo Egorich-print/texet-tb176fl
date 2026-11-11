@@ -51,6 +51,15 @@ number nobody can trace, and a number the glass cannot take.
   (`E-304`). ⇒ a **panel-driving** image is refused **at compile time**
   outside 300 … 2500 mV, and `scripts/build-board-image.sh` refuses the same
   build before it starts.
+  **⚠ Corrected 2026-11-11 (`E-306`): the sheet behind that citation, read
+  again.** The file the project holds as "E Ink's ED060 family datasheet" is
+  **Waveshare's** copy for the **600 × 800** module — the right one — and it
+  states the same row; but **E Ink's own** document for the model is
+  `ED060SCE-V1.pdf` (§6-2: `Common voltage VCOM Min −2.5 Typ Adjusted Max
+  −0.3 V`), and that is what the band is now cited to. The sheet the project
+  called "the sibling 6inch HD / ED060SCT" is a **1072 × 1448** module with
+  `−3.5 … −1.5 V` — **not this panel**, and its band must never be used here.
+  **The number does not change.**
 * A **panel-driving** image — the configuration that puts the bias on the
   glass, i.e. `panel-hw` **without** `vcom-probe` — **cannot be built at
   all** without a measured voltage: the kernel refuses the build

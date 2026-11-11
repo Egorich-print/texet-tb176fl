@@ -756,12 +756,15 @@ impl SessionPanel {
         if self.dims != Some(dims) || self.compositor.is_none() {
             let panel = SimulatedPanel::new(dims);
             // The policy carries the **measured** price of a phase when the
-            // panel has been measured, and the project's own placeholders when
-            // it has not. The companion and the CLI must not drift apart:
-            // both show the same duration, and both say which kind it is.
+            // panel has been measured, the panel's **declared** rate when it
+            // has not, and the project's own placeholder when neither is
+            // known. The companion and the CLI must not drift apart: both
+            // show the same duration, and both say which kind it is.
             let (measured_phase_ms, _) = measured_phase();
+            let (declared_refresh_hz, _) = texet_eink_simulator::declared_refresh();
             let policy = texet_eink_core::SchedulerPolicy {
                 measured_phase_ms,
+                declared_refresh_hz,
                 ..texet_eink_core::SchedulerPolicy::default()
             };
             let mut compositor = Compositor::with_policy(panel, dims, PixelFormat::Gray4, policy);

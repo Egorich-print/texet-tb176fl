@@ -18,8 +18,30 @@ shows what the vendor's own published material does and does not add.
 |---|---|---|---|
 | S1 | **E Ink `800-1101 Rev01`** — *AF 16 Tone Grayscale 5-Bit Waveform Flash File Product Specification* (2017-01-11, 5 pages) | E Ink's **own** description of the waveform file's structure and of the **standard update-mode taxonomy** with its typical times and ghosting ratings | a board vendor's product page (Waveshare) — E Ink publishes panel specifications **under NDA**, so a public copy is a third-hand excerpt. It **never names** our panel |
 | S2 | **E Ink's ED060 family datasheets** — `ED060SCE`, `ED060SCM`, `ED060SCT` (600×800, 16 grey levels) | the panel's **geometry, the rails and the pinout**; VCOM is stated as *"recommended to be set in the range of the assigned value ± 0.1 V"*, and §6.2 *"Panel DC characteristics"* gives the common voltage itself — **−2.5 … −0.3 V**, typ **"Adjusted"** — i.e. the panel's **range** and the **sign**, but not the per-lot **value** (`E-304`) | public (`beyondinfinite.com`, Waveshare) |
+| S2′ | **E Ink's own `ED060SCE-V1.pdf`** (24 pages, "E Ink Holdings Inc.", `P-511-614 (V:1) Ver:001`, sha256 `cd77ded0…f92f14`) — the **authoritative** document for the model the container names (`ED060SCET1`) | the same rows as S2, in E Ink's own words: §5-1 *"Connector type: AXT434124"*, §6-2 `Common voltage VCOM Min −2.5 Typ Adjusted Max −0.3 V`, §8-1 *"The module ED60SCE is applied at a maximum screen refresh rate of **85Hz**"* | public (`beyondinfinite.com`) |
 | S3 | `github.com/developing-today/hardware-doc` — the e-paper subject guide (compiled 2026-08-30) | a community compilation that **quotes S1** and links the ED052TC4/TPS65186 records; it is a **secondary** source and says so | public |
 | S4 | the **factory's own waveform container** (`research/eink/artifacts/waveform-tb176fl-board.rkf`) and the RK2906 OEM packet beside it | this board's container and a **second, different** panel's container | read off the device (`E-209`) and fetched from the OEM tools |
+
+### 1a. Which of the sheets is **ours** (2026-11-11, `E-306`)
+
+The project held **two** Waveshare sheets and had them the other way round.
+
+| | `6inch-e-paper-datasheet.pdf` | `6inch_HD_e-Paper_Specification.pdf` |
+|---|---|---|
+| module | **600 × 800** — *this* panel (`E-043b`) | **1072 × 1448** — a different panel class |
+| connector | `AXT434124`, 34 pins | `FH34S-34S-0.5SH(50)`, 34 pins |
+| logic VDD | 3.0 … 3.6 V | 1.7 … 2.1 V |
+| `VCOM` | **−2.5 … −0.3 V** (300 … 2500 mV) | −3.5 … −1.5 V |
+| its own §"Refresh Rate" | *"The module **ED060SCT** is applied at a maximum screen refresh rate of 85Hz"* | *"The module is applied at a maximum screen refresh rate of 85Hz"* |
+
+⇒ the **600 × 800** sheet is the right one, so **the VCOM band the project
+uses is right** — and it is now cited to **E Ink's own** `ED060SCE-V1.pdf`
+(S2′), which states the same rows. ⇒ the **naming slip is the vendor's**: the
+Waveshare copy calls the module `ED060SCT`, E Ink's own sheet calls it
+`ED060SCE` (and EPDiy lists **both** as 6-inch 600 × 800, 34-pin modules — so
+they are siblings, and the *HD* sheet belongs to neither). ⇒ the *HD* sheet's
+`−3.5 … −1.5 V` belongs to a **1072 × 1448** panel and must never be used for
+ours.
 
 ---
 
@@ -156,6 +178,34 @@ neither a substitute for a measurement on *this* glass:
 
 **⇒ what it does *not* give.** The absolute residue. The ghosting rating is
 a word, and the value behind it is a property of the film and the lot.
+
+### 3a. The 85 Hz is **the panel's own** rate — and the typical times are counted in it
+
+**The rate is not only in S1.** The panel's own datasheet states it (§8-1 of
+E Ink's `ED060SCE-V1.pdf`: *"The module ED60SCE is applied at a maximum screen
+refresh rate of 85Hz"*), and both sheets measure their power figures *"using
+85Hz waveform"* — so the 85 Hz belongs to the **waveform**, not to the glass
+(`E-306`).
+
+**⇒ and S1's typical times are given *at* that rate** — which makes them
+countable:
+
+| mode | S1's typical | passes at 85 Hz | this board's own row |
+|---|---:|---:|---|
+| GC16 | 450 ms | 38.25 | `0xD1`, **54** phases at 22 °C |
+| A2 | 120 ms | **10.2** | `0x111`, **10** phases at 22 °C |
+| INIT | 2000 ms | 170.1 | — |
+
+⇒ **one waveform phase is one full-panel pass** (`INFERRED`, `E-306`): the
+phases are applied at the declared rate, so a refresh of `n` phases takes
+`n / 85` seconds. The A2 row is the sharpest check — E Ink's own typical time
+for it is **120 ms**, and this board's fast monochrome row has **ten** phases,
+which at 85 Hz is **117.6 ms**.
+
+⇒ **what that buys the simulator.** A *prediction* instead of a typed-in
+placeholder: the plan's own phase count over the panel's own declared rate,
+scaled by the driven area (`EBC` window, `E-174`). It is **falsifiable** —
+the board's measurement (`E-295`) confirms or refutes it, and wins.
 
 **⇒ E Ink's own guidance on the white flash**, which explains a behaviour
 every e-reader shows (S1, quoted by S3 §6.1): *"The use of a white image in

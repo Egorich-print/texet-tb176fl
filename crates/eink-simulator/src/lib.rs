@@ -383,6 +383,24 @@ pub fn measured_phase() -> (Option<u32>, &'static str) {
     texet_platform_rk29::waveform::measured_phase()
 }
 
+/// The panel's **declared** frame rate, and where that number comes from.
+///
+/// The rate is the panel's **own** — E Ink's specification for this panel's
+/// model states it (`E-306`) — so the simulator can turn a phase count into a
+/// duration *before* the board has been measured. It is a published number,
+/// not one this project typed in, and it is **falsifiable**: the board's own
+/// measurement either agrees with it or refutes it.
+///
+/// ⚠ **It is a prediction, not a measurement.** The board's number wins as
+/// soon as it exists ([`measured_phase`]), and every tool says which of the
+/// two it is showing.
+pub fn declared_refresh() -> (Option<u32>, &'static str) {
+    (
+        Some(texet_platform_rk29::waveform::PANEL_DECLARED_REFRESH_HZ),
+        "E Ink's ED060SCE §8-1 (E-306) — a published rate, not a measurement of this board",
+    )
+}
+
 /// The phase count a mode's **own family** runs at the nominal temperature.
 ///
 /// This is the reference the residue's temperature refinement is measured

@@ -318,13 +318,25 @@ lines sit inside its bracket, and to within the capture's own resolution
 (the tool prints it). ⇒ **the visit cannot end without a number either way**,
 and the provenance says which source it was.
 
-**⇒ until the number exists, the simulator says so.** The policy's
-`full_refresh_ms` is still a placeholder — and every tool prints it as such:
-`estimated time : 1200 ms (a placeholder, not a measurement — …)`. The
-*relation* between the modes is already the board's: the estimate is shaped by
-the phase counts the plan actually runs, so a partial refresh costs what a
-full one costs on this board and the fast monochrome pass costs its ten
-phases (`E-303`).
+**⇒ until the number exists, the simulator says so — and it has something
+better than a placeholder to say.** The panel's own datasheet states its
+**declared** rate, **85 Hz** (E Ink's `ED060SCE` §8-1, `E-306`), and the
+waveform's phases are applied at that rate — so the simulator's estimate is
+already a **prediction**: the plan's own phase count over the panel's own
+rate, scaled by the driven area. For this board at 22 °C: a full refresh
+(54 phases, the whole glass) **635 ms**, the fast monochrome pass (ten
+phases) **117 ms**.
+
+⇒ **the visit is the test of that prediction.** The board's own line —
+`per-phase=<N> ms over 54 phases` — either agrees with **11.8 ms per phase**
+or refutes it, and the measurement **replaces** the prediction wherever the
+two differ. That is the point of a prediction: it can be wrong, and the
+board says so.
+
+⇒ the *relation* between the modes was already the board's before that (the
+estimate is shaped by the phase counts the plan actually runs, so a partial
+refresh costs what a full one costs on this board and the fast monochrome
+pass costs its ten phases, `E-303`); the prediction adds the **absolute**.
 
 ## 6. The glass — and the photographs (the owner's camera, three times)
 

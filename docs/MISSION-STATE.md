@@ -4597,3 +4597,92 @@ the meter. The meter is not a convenience in this project; it is the only
 instrument that can answer.
 
 ⇒ **evidence:** `E-304`.
+
+## 53. The panel's own datasheet, read at last — and with it a duration the simulator can predict (2026-11-11, 15:45–16:40)
+
+**The finding.** The two datasheets the project has been quoting were **attributed to each other**, and the one it quoted the panel's VCOM from is not the one it thought it was. Read again, carefully, and with E Ink's own document of the same module beside the vendor's copy:
+
+| | the sheet the project calls "ED060SCE" | the sheet the project calls "the 6inch HD / ED060SCT" |
+|---|---|---|
+| who wrote it | **Waveshare** (26 pages, "6inch e-Paper") | Waveshare (26 pages, "6inch HD e-Paper", 2014) |
+| resolution | **600 × 800** | **1072 × 1448** |
+| connector | `AXT434124`, 34 pins | `FH34S-34S-0.5SH(50)`, 34 pins |
+| logic VDD | 3.0 … 3.6 V | 1.7 … 2.1 V |
+| `VCOM` (border and common) | **−2.5 … −0.3 V** | −3.5 … −1.5 V |
+| what it says its module is | §6-3: *"The module **ED060SCT** is applied at a maximum screen refresh rate of 85Hz"* | §8: *"The module is applied at a maximum screen refresh rate of 85Hz"* |
+
+⇒ the **600 × 800** sheet is the one that describes **this** panel (the board's
+own geometry is 600 × 800 portrait, `E-043b`), and it is the sheet the VCOM
+band came from — so **the number does not change**: 300 … 2500 mV, and the
+candidate 1500 mV inside it.
+
+⇒ but **E Ink's own document** for that model is a different file, and it is
+the authoritative one: `ED060SCE-V1.pdf` (24 pages, "E Ink Holdings Inc.",
+`P-511-614 (V:1) Ver:001`, sha256 `cd77ded0…f92f14`). It says **the same
+things** — §5-1 *"Connector type: AXT434124"*, §6-2 `Common voltage VCOM Min
+−2.5, Typ Adjusted, Max −0.3 V` — and its §8-1 says *"The module **ED60SCE**
+is applied at a maximum screen refresh rate of 85Hz"*.
+
+⇒ **the naming slip is the vendor's**: Waveshare's copy calls the module
+`ED060SCT` in one line, while E Ink's own sheet calls it `ED060SCE`; the
+project's note had them the other way round, and the "6inch HD" sheet — the
+**1072 × 1448** module — is not this panel at all. (For the record: EPDiy's
+panel list has **both** `ED060SCE` and `ED060SCT` as 6-inch **600 × 800**,
+34-pin modules, so the two names are siblings; the *HD* sheet belongs to
+neither of them.) ⇒ the fail-closed band is now cited to **E Ink's own
+sheet**, and the sibling sheet is named for what it is, so that nobody later
+"corrects" the band from a 1072 × 1448 panel.
+
+**⇒ and the sheet carries a number the simulator was missing: 85 Hz.** The
+panel's **declared** maximum screen refresh rate, and — the part that matters —
+the rate belongs to the **waveform**, not to the glass: both sheets measure
+their power figures *"using 85Hz waveform"*, and E Ink's own waveform
+specification (`800-1101 Rev01`) carries a frame rate for the same reason.
+
+**⇒ one phase is one full-panel pass (`INFERRED`, and it is checkable).** The
+waveform's phases are applied at the declared rate, so a refresh of `n`
+phases takes `n / 85` seconds. The cross-check that makes the step plausible:
+E Ink's **own published** update times for this family are **450 ms** (GC16),
+**120 ms** (A2) and **2000 ms** (INIT) — and those are **38.25**, **10.2** and
+**170.1** passes at 85 Hz. Near-integers, all three; and the A2 one lands on
+the **ten phases** this board's own fast-monochrome row really has.
+
+**⇒ so the simulator's duration stops being a typed-in number.** The estimate
+is now the plan's **own phase count** over the panel's **own declared rate**,
+scaled by the **driven area** — the EBC is programmed with one x/y/w/h window
+(`E-174`), so a region-limited drive moves that region's data and no more.
+For this board, at 22 °C:
+
+| the plan | the prediction |
+|---|---|
+| a full refresh (54 phases, the whole panel) | **635 ms** |
+| a partial refresh (54 phases over a quarter of the glass) | **158 ms** |
+| the fast monochrome pass (10 phases, the whole panel) | **117 ms** |
+
+⇒ and E Ink's published typicables — **450 / 120 / 2000 ms** — sit right where
+they should: a GC16 update (their waveform, 38 phases) and an A2 pass (ten
+phases, ours too).
+
+**⇒ it is a prediction, and it says so.** Every tool prints which kind of
+number it is: `estimated time : 635 ms (a prediction from the panel's declared
+85 Hz — 54 phases over the driven area; E Ink's ED060SCE §8-1 (E-306) — a
+published rate, not a measurement of this board)`. **The board's measurement
+wins when it exists** (`E-295`), and the measurement is the *test* of the
+prediction: the visit's own `per-phase=<N> ms over 54 phases` either agrees
+with 11.8 ms per phase or refutes it. **That is the point of a prediction.**
+
+**⇒ and the container does not carry the rate.** The board's own container was
+dumped field by field: the header carries the size, the header word, the two
+version strings, the vendor tag, the panel code and two constants — and **no
+frame rate**; and the **three bytes after the phase count** in every record
+are **zero** in both containers (the board's own and the RK2906 reference
+packet's). ⇒ the rate comes from the **datasheet**, and the container cannot
+answer it.
+
+**⇒ what does not change.** The lot's VCOM is still `UNKNOWN` and the meter
+still decides (`E-304`, `E-305`); the three residues are still
+`BLOCKED_HARDWARE` (`E-298`, `E-299`); and the board's **measurement** of the
+duration is still the source of truth — the prediction only fills the gap
+until it arrives.
+
+⇒ **evidence:** `E-306`.
