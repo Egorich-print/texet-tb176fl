@@ -348,8 +348,8 @@
    "title": "the eleventh image, rebuilt — the probe with the board's state, and a report that says what it ran at",
    "why": "the same probe as board11 (the board's state is established before the chip is asked, the order the factory uses - E-309, E-310), with the kernel's two additions: the clock's own rate is printed at the END of the boot, so a capture that began late still carries it, and the probe's failure report names the bus's own speed and the source it assumed - because the tree our kernel inherits is the loader's, not the factory's (research/boot/CLOCK.md 3.4), so 360 kHz is an assumption until the measured rate says otherwise",
    "variant": "probe",
-   "status": "approved",
-   "status_note": "built 2026-11-11 from the tree at 34efc03; the write preflight passes every line (the sha, the loader's own rules, the layout - stack 0x61471038 inside System RAM - the stamp, the rollback's coverage). Approved by the owner on 2026-11-11 for this hash; the approval is bound to it, so a rebuild needs a new one (E-271). The write waits for the book to be reconnected, and the multimeter is to be found by then.",
+   "status": "superseded",
+   "status_note": "built 2026-11-11 from the tree at 34efc03 and approved by the owner for the hash ed3a918a...5639, but **superseded before the write**: the kernel changed (the bus's source is now the tree's measured rate and the target is 100 kHz - E-322), so the tree no longer produces these bytes. The approval was for that hash and does not carry over (E-271). The image is superseded by board12, which is the same probe with the bus running at a speed the chip can answer at.",
    "archive": "~/backups/2026-11-11-board11b-bootstate-clock",
    "record": "docs/MISSION-STATE.md 67",
    "stamp": {
@@ -387,6 +387,46 @@
     "by": "the owner",
     "sha256": "ed3a918ab0493256978a2d865eca5ed3086743c66b30f275a6f1f9dc29045639",
     "scope": "the write of this file into the boot partition - 768 sectors at 0x8000. The approval is bound to this hash: a rebuild hashes differently and needs a new approval (E-271). It supersedes the approval of board11's hash, whose bytes the kernel's two added lines replaced (E-317, E-318)."
+   }
+  },
+  {
+   "id": "board12-busspeed",
+   "title": "the twelfth image — the probe with the board's state, and a bus that runs at a speed the chip can answer at",
+   "why": "the same probe as board11 and board11b (the board's state is established before the chip is asked, the order the factory uses - E-309, E-310), with the one thing the failed probe's own capture was already saying: the bus ran at 748 562 Hz, because the divider was computed from the factory's NOMINAL 36 MHz while the tree the loader left ticks at 74 856 240 Hz - measured on the board (E-322). The divider's source is now the tree's MEASURED rate, the target is 100 kHz (standard mode) instead of the board's 400 kHz - so the bus lands at 94 kHz whatever the source is within a factor of four - and the probe names the source it used and whether it is measured or the nominal, on the success path as well as the failure path",
+   "variant": "probe",
+   "status": "prepared",
+   "status_note": "built 2026-11-11 from the tree at 5fb91e3; the write preflight passes every line (the sha, the loader's own rules, the layout - stack 0x61470fa8 inside System RAM - the stamp, the rollback's coverage). **Waiting for the owner's approval of this hash**: the approval of board11b's hash does not carry over - the tree changed, so the bytes did (E-271). The write waits for the book to be reconnected, and the multimeter is to be found by then.",
+   "archive": "~/backups/2026-11-11-board12-busspeed",
+   "record": "docs/MISSION-STATE.md §73",
+   "stamp": {
+    "schema": 1,
+    "kind": "build",
+    "variant": "probe",
+    "features": "rk2918,ebc-window,atag-block,panel-hw,vcom-probe",
+    "vcom": {
+     "mv": 1500,
+     "code": 150,
+     "measured": null,
+     "state": "UNCONFIRMED — the project's own default, not a measured voltage"
+    },
+    "source": {
+     "commit": "5fb91e3bbc049ca5f69237ce9886e7403d81879d",
+     "branch": "feature/seventh-image",
+     "state": "the tree the build ran in"
+    },
+    "files": [
+     {
+      "name": "our-boot.bin",
+      "bytes": 393216,
+      "sha256": "6e32288191565126dd6f423e4a9e6a24cb1153164d84f5bb00eeac98c8c887d9"
+     },
+     {
+      "name": "tb176fl-kernel.bin",
+      "bytes": 364448,
+      "sha256": "d5f38430b72c677cdd2ffea8552ae229017d0792a25eaacd940da42969f446f5"
+     }
+    ],
+    "built_at": "2026-11-11T20:29:37Z"
    }
   }
  ]

@@ -5630,3 +5630,102 @@ in a register, computed from a constant that the board itself had already
 contradicted. ⇒ **the hardware's own numbers are read, not assumed.**
 
 ⇒ **evidence:** `E-322`.
+
+---
+
+## 73. The twelfth image — the probe whose bus runs at a speed the chip can answer at (2026-11-11, offline)
+
+The eleventh image was approved and waiting. The tree has since learned
+something the eleventh image's own capture had been saying all along, so the
+image is **rebuilt** — and the approval, which is bound to the bytes
+(`E-271`), is asked again for the new hash.
+
+⇒ **what changed.** `E-322`: the bus ran at **748 562 Hz**, because the
+divider was computed from the factory's **nominal** 36 MHz while the tree the
+loader left ticks at **74 856 240 Hz** — the board's own measurement
+(`research/boot/live/probe-fail-clock-20261111.txt`). Now:
+
+* the divider's **source** is the tree's **measured** rate;
+* the **target** is **100 kHz** (standard mode) instead of the board's
+  400 kHz — so the divider's search lands the bus in **[50 kHz, 118 kHz] for
+  any source from 1 MHz to 1.2 GHz**, and a source that is wrong by a factor
+  of four still works;
+* the probe **names** the source it used and says whether it is **measured**
+  or the nominal — on the success path as well as the failure path.
+
+⇒ **the image.**
+
+| what | value |
+|---|---|
+| id | `board12-busspeed` |
+| sha256 | `6e32288191565126dd6f423e4a9e6a24cb1153164d84f5bb00eeac98c8c887d9` |
+| size | 393 216 B (768 sectors at `0x8000`) |
+| source | the tree at `5fb91e3` |
+| layout | `stack=0x61470fa8` (inside System RAM) |
+| archive | `~/backups/2026-11-11-board12-busspeed` |
+| preflight | **every line PASS** (sha, the loader's own rules, the layout, the stamp, the rollback's coverage) |
+| status | **`prepared`** — waiting for the owner's approval of **this** hash |
+
+⇒ **the eleventh image is `superseded`**, not rejected: it was right about
+the board's state and wrong about the bus's speed, and the tree no longer
+produces its bytes. The owner's approval of `ed3a918a…5639` was for those
+bytes and does not carry over.
+
+⇒ **⇒ what the visit gains.** The probe now asks the chip at **94 kHz** —
+a speed the TPS65185 answers at in any case — and the console says which
+source it used. ⇒ if the chip answers, the rail's voltage is one multimeter
+reading away; if it does not, the report says the bus ran at a speed that
+**is** legal, and the cause is the board's state (or the chip), not the bus.
+
+⇒ **evidence:** `E-322`; `docs/MISSION-STATE.md` §72.
+
+---
+
+## 74. The board says where to put the probe — `VCOM` and `GND`, side by side (2026-11-11, offline)
+
+The runbook said the multimeter's probes go on "**VCOM** and **GND**" — and
+the board has no schematic in this repository, so the instruction was a
+promise the visit could not keep.
+
+⇒ **the board keeps it.** The teardown photo carries a **second** column of
+round test pads on the **right** edge of the main board, and the silkscreen
+names them, top to bottom:
+
+```text
+VCOM  GND      ← the pair the multimeter wants
+SW-   SW+
+VBAT+ MIC
+VLED+ 3.3V
+2G    1.5V
+```
+
+⇒ the column is plainly a list of **signals to measure** — `3.3V`, `1.5V`,
+`VBAT+` and `VLED+` are all rails, and a `GND` pad sits beside them. So the
+board has a **named `VCOM` pad** and a **`GND` pad beside it**, and the
+multimeter needs no schematic to find them. (The crop is in the tree:
+`research/device/teardown/markings/vcom-signal-pad.jpg`; and the **other**
+`GND` — the UART's, on the *left* edge — is not this one.)
+
+⇒ **but the silkscreen cannot say what the pad carries**, and the two
+candidates are different in kind: the **TPS65185's VCOM output** (the bias
+rail, which reads **negative**) or the **EBC's `EBC_VCOM` control line** (a
+SoC GPIO, `GPIO0b5`, which reads **0 V or 3.3 V**).
+
+⇒ **the reading tells them apart.** The rail is negative; the control line
+is not. A reading of **−0.3 … −2.5 V** *is* the rail; anything else means the
+pad is the control line, and the meter moves to the **TPS65185's own VCOM
+output pin** — the IC next to the panel connector, the only endpoint of that
+net that is on the board and identifiable.
+
+⇒ **and the wrong pad cannot become a number.** `scripts/vcom-from-meter.py`
+**refuses** every reading outside **300 … 2500 mV** — so a 0 V or 3.3 V
+reading is refused, loudly, with the reason, and never reaches the next
+image's build.
+
+⇒ **⇒ the rule, the fifth time.** `E-314` (a chunk boundary cut a price),
+`E-317` (a late capture cut a rate), `E-321` (a short capture would have cut
+a stage), `E-322` (a nominal computed a speed) — and now `E-323`: **a
+reading is only a measurement if you know what you measured.** The board
+had the answer silkscreened all along; nobody had read the photo.
+
+⇒ **evidence:** `E-323`.

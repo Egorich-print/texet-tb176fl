@@ -169,24 +169,26 @@ the destructive verb (`AGENTS.md`, rule 19.1). The extraction has its own
 test (`SELF_TEST=1`, in the gate), and so has the chain that fills the
 record.
 
-**⇒ the image to write is prepared and waiting.** `board11b-bootstate-clock`
-— sha256 `ed3a918ab0493256978a2d865eca5ed3086743c66b30f275a6f1f9dc29045639`,
+**⇒ the image to write is prepared and waiting.** `board12-busspeed`
+— sha256 `6e32288191565126dd6f423e4a9e6a24cb1153164d84f5bb00eeac98c8c887d9`,
 393 216 B, 768 sectors, archive
-`~/backups/2026-11-11-board11b-bootstate-clock` (`E-315`, `E-317`,
-`E-318`). It is the probe that establishes the board's **state** before the
-chip is asked — the order the factory uses (`E-309`, `E-310`) — and it
-carries two additions: the clock's own rate is printed at the **end** of the
-boot, so a capture that began late still carries it, and the probe's failure
-report names the bus's own speed and the source it assumed. The write
-preflight has already passed every line of it.
+`~/backups/2026-11-11-board12-busspeed` (`E-315`, `E-317`, `E-318`,
+`E-322`). It is the probe that establishes the board's **state** before the
+chip is asked — the order the factory uses (`E-309`, `E-310`) — it prints the
+clock's own rate at the **end** of the boot, so a capture that began late
+still carries it, and it runs the **bus at a speed the chip can answer at**:
+the divider's source is the tree's **measured** rate and the target is
+100 kHz, so the bus lands in standard mode whatever the loader's tree is
+(`E-322`). The probe names the source it used — measured or nominal — on the
+success path as well as on the failure path. The write preflight has already
+passed every line of it.
 
-**⇒ and the owner has approved that hash** (2026-11-11), so this step is
-**not** a question to ask again — the manifest says `approved`, with the
-approval recorded against the hash. The previous build of this image
-(`8dedf2a7…aad7f`) **was** approved too, and the kernel's two additions
-superseded its bytes: an approval is bound to a hash (`E-271`), so the new
-one was asked for and given. What the write still waits for is the book
-itself.
+**⇒ and the owner has to approve that hash.** The eleventh image
+(`ed3a918a…5639`) **was** approved, and so was the one before it
+(`8dedf2a7…aad7f`): each time the kernel changed, the bytes changed, and an
+approval is bound to a hash (`E-271`) — so the new hash is asked for again.
+The manifest says `prepared` until it is given. What the write waits for is
+the book itself.
 
 ## 3. The capture (the agent)
 
@@ -308,6 +310,29 @@ python3 scripts/uart-send.py "vcom release"
 and the number read off — **the magnitude**, in millivolts. That number is
 the session's most valuable output: it is the one fact that turns "1500 mV,
 the project's own default" into a measurement.
+
+**⇒ and the board says where: a silkscreened `VCOM` pad.** The teardown photo
+carries a column of round test pads on the **right** edge of the main board —
+`VCOM`, `GND`, `SW-`, `SW+`, `VBAT+`, `MIC`, `VLED+`, `3.3V`, `2G`, `1.5V`
+(`research/device/teardown/markings/vcom-signal-pad.jpg`) — and the `VCOM` and
+`GND` pads sit **side by side at the top of that column** (`E-323`). ⇒ **the
+probes go there**: the black tip on the round pad under `VCOM`, the other on
+the pad under `GND` — *that* `GND`, the one beside it, not the UART's.
+
+**⇒ and the reading says which net it is.** The pad may carry the
+**TPS65185's VCOM output** — the bias rail, which reads **negative**
+(−0.3 … −2.5 V) — or the **EBC's `EBC_VCOM` control line**, a SoC GPIO that
+reads **0 V or 3.3 V**. A silkscreen cannot tell them apart; the **reading**
+can, because the rail is negative and the control line is not.
+
+⇒ **so:** a reading of **−0.3 … −2.5 V** is the rail — take its **magnitude**
+and go on. Anything else means the pad is the control line: the meter moves
+to the **TPS65185's own VCOM output pin** (the IC next to the panel
+connector — the only endpoint of that net that is on the board and
+identifiable), and the pad is not the answer. ⇒ **and the wrong pad cannot
+become the image's voltage anyway**: `scripts/vcom-from-meter.py` refuses
+every reading outside **300 … 2500 mV**, so a 0 V or 3.3 V reading is
+refused, loudly, with the reason.
 
 **⇒ and the reading becomes the next image's voltage by one command.**
 The arithmetic is where a slip is invisible — the **sign** (the rail is

@@ -68,18 +68,25 @@ could start (`E-309`). With the boot state in place, the chain is four steps,
 and each one is prepared:
 
 1. **the probe image** (variant `probe`) — **prepared and waiting**:
-   `board11b-bootstate-clock`, sha256 `ed3a918a…5639`, 768 sectors, built
-   from `34efc03`; the write preflight passes every line of it (the layout
-   check included: `stack=0x61471038`, a board address) and the **owner
-   approved that hash on 2026-11-11** — the manifest says `approved`. The
-   write waits for the book, which is disconnected (`E-315`, `E-317`,
-   `E-318`);
+   `board12-busspeed`, sha256 `6e322881…87d9`, 768 sectors, built from
+   `5fb91e3`; the write preflight passes every line of it (the layout check
+   included: `stack=0x61470fa8`, a board address). It is **waiting for the
+   owner's approval of that hash** — the eleventh image's approval was for
+   its own bytes and does not carry over (`E-271`, `E-322`). The write waits
+   for the book, which is disconnected (`E-315`, `E-317`, `E-318`);
 2. **`vcom hold`** — the rail comes up and stays up; the owner reads the
-   **rail's** voltage with the multimeter (against GND, the panel's VCOM pin);
+   **rail's** voltage with the multimeter, on the board's **silkscreened
+   `VCOM` pad** with the **`GND` pad beside it** (the right edge of the main
+   board; `research/device/teardown/markings/vcom-signal-pad.jpg`, `E-323`).
+   ⇒ the **reading** says which net the pad carries: the rail reads
+   **negative** (−0.3 … −2.5 V) and the EBC's `EBC_VCOM` control line reads
+   0 V or 3.3 V; a reading outside **300 … 2500 mV** is refused by the tool,
+   so the wrong pad cannot become the image's voltage;
 3. the measured voltage → `TEXET_VCOM_MV=<measured> TEXET_VCOM_MEASURED=<date>
    BOARD_VARIANT=panel bash scripts/build-board-image.sh` → the **panel**
    image — which is also what measures the **price of a phase** (the board's
-   clock is up: 74 856 240 Hz);
+   clock is up: **74 856 240 Hz** — the tree the loader left, measured on the
+   board, `research/boot/live/probe-fail-clock-20261111.txt`);
 4. the panel image drives the calibration pattern → **three photographs**
    (A fast, B full, C differential) → the three residues.
 
@@ -160,6 +167,8 @@ So that the next agent does not walk these again:
 | `E-309` | the rail's silence was **the board's state**, not the driver: the factory powers the panel (GPIO 186 low, 0.563 s) and raises the EBC's bus mux (`GRF[0xC0]`, 0.895 s) **before** the chip answers (1.105 s); the probe asked a chip that was not in that state | `E-309` |
 | `E-314` | the **reader** was losing the number: the console's lines are longer than the adapter's 40-byte chunks, and the panel's price (`per-phase=`) sits at the **end** of a ~140-character line — so it appears **zero** times in the raw log (measured on the board's own capture). Every reader now rebuilds the lines first (`scripts/capture_lines.py`), and the rehearsal asserts the defect so a reader cannot quietly go back to `grep` | `E-314` |
 | `E-315` | the **probe image with the board's state** is prepared and waiting (`board11-bootstate-probe`, sha256 `8dedf2a7…aad7f`) — the image on the board predates the fix by fourteen commits, and the preflight has already passed this one. **Do not rebuild it**: the hash is bound to the path and the commit | `E-315` |
+| `E-322` | the **bus's speed** was the probe's other fault, and the board's own capture had been saying so: the tree the loader left ticks at **74 856 240 Hz**, the divider was computed from the factory's **nominal** 36 MHz, and the bus ran at **748 562 Hz** — past the rail's chip. The source is now the **measured** rate, the target is **100 kHz** (so the bus lands in standard mode for any source within a factor of four), and the probe **names** the source it used. ⇒ **the twelfth image** (`board12-busspeed`, sha256 `6e322881…87d9`) replaces the eleventh, and it waits for the owner's approval of its own hash | `E-322` |
+| `E-323` | the **meter's probe point** was a promise the board could not keep — the runbook said "VCOM and GND" and there is no schematic in the tree. The teardown photo shows the board's **silkscreened `VCOM` pad with a `GND` pad beside it**, on the right edge of the main board — and the **reading** says which net it is (the rail is negative, the EBC's control line is not), with the tool refusing anything outside the panel's band | `E-323` |
 | — | the **measurement's whole path is one command** (`scripts/fill-panel-measurements.py`), and the console port is **found, not remembered** (`scripts/console_lines.py`) | — |
 | — | **the order the probe was missing is now host-tested**: the board's power state is a **step of the sequence** (`vcom_hw::BoardState`), not a side effect of building the rail — so "the state before the chip" is a fact the host checks, and not a fact the next visit to the book finds out | this session |
 

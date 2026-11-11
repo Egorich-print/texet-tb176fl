@@ -186,8 +186,50 @@ console=ttyS1,115200n8n
 This is the single most useful thing the teardown produced: it replaces the
 "no data service on the LAN" dead end with a first-class access path.
 
-### 2.7 Touch panel `VERIFIED` (flex), controller `UNKNOWN`
+### 2.6b The **signal pads** on the right edge — `VCOM  GND  SW-  SW+  VBAT+  MIC  VLED+  3.3V  2G  1.5V` `VERIFIED` (the silkscreen) / `UNKNOWN` (what `VCOM` carries)
 
+A **second** column of round test pads, on the **right** edge of the main
+board — a different set from the UART's four (§2.6, on the *left* edge).
+Read off the teardown photo
+(`markings/vcom-signal-pad.jpg`, a crop of `photo2-board-full.jpg`), the
+silkscreen names them, top to bottom:
+
+```text
+VCOM  GND      ← the pair the multimeter wants
+SW-   SW+
+VBAT+ MIC
+VLED+ 3.3V
+2G    1.5V
+```
+
+⇒ **the column is a list of signals to measure against the board's ground** —
+that is what `3.3V`, `1.5V`, `VBAT+` and `VLED+` are, and why a `GND` pad
+sits beside them. So the board **has a named `VCOM` pad**, and the rail's
+voltage could be read there without opening anything or identifying a chip.
+
+⚠ **But what that pad carries is `UNKNOWN` — and the two candidates are
+different in kind:**
+
+| the pad could be | what a meter would read | the label |
+|---|---|---|
+| the **TPS65185's VCOM output** — the bias rail the glass needs | **−0.3 … −2.5 V** (the rail is **negative**, E Ink's ED060 §6.2) | `INFERRED` — the label and the column's purpose fit a rail |
+| the **EBC's `EBC_VCOM` control line** — a SoC GPIO (`GPIO0b5`, `E-102`) | **0 V or 3.3 V** — a logic level | `INFERRED` — the board has a GPIO by that name, and the EBC's own control pin is called `EBC_VCOM` |
+
+⇒ **the reading settles it, and the project's own tooling refuses the wrong
+one.** The rail is negative and the control line is not: a reading of
+−0.3 … −2.5 V *is* the rail, and anything else is not. And
+`scripts/vcom-from-meter.py` **refuses** every reading outside
+**300 … 2500 mV** — so a probe on the wrong pad cannot become the next
+image's voltage: it is refused, loudly, with the reason.
+
+⇒ **the fallback is unchanged** and stays the recommendation of
+`research/unknown-aspects-wave2/VCOM-VOLTAGE-AND-I2C-CLOCK.md` §4.2: the
+**TPS65185's own VCOM output pin** is the point that is *knowable* without a
+schematic, because the IC is the only endpoint of that net that is on the
+board and identifiable. The pad is the **cheapest first try**; the chip's pin
+is the **certain** one.
+
+### 2.7 Touch panel `VERIFIED` (flex), controller `UNKNOWN`
 An orange flex marked `-01A-V2` with a chip-on-flex controller (marking not
 legible) and its own component designators `C2 C3 C4 C5`, `R1`, `R2`, `D1`, `L1`
 — the classic capacitive-touch electrode network. The factory image names a
