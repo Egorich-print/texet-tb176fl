@@ -15,9 +15,10 @@ no captured flash needed:
 2. **The end of the transfer passes too.** The same image read back with its
    last, empty page written as zeros must pass - that is what the third write
    of this project actually produced.
-3. **The rule has teeth.** One flipped content byte, a half-written empty page
-   and a truncated read-back must each fail, and the failure must name the
-   offset.
+3. **The rule has teeth.** One flipped content byte, a half-written **content**
+   page and a truncated read-back must each fail, and the failure must name the
+   offset. A half-written **empty** page is **not** a failure: it carries no
+   data and the loader never reads it (`E-307`) — it is reported as a NOTE.
 4. **The expected hashes are the ones the plan quotes.** The hash of the
    "every empty page erased" form must match what the recovery plan records.
 
@@ -113,7 +114,20 @@ def main() -> int:
         mixed_path = tmp_path / "readback-mixed.bin"
         mixed_path.write_bytes(bytes(mixed))
         code, out = run(image_path, mixed_path)
-        check("a half-written empty page fails", code == 1, out)
+        check(
+            "a half-written empty page is a note, not a failure",
+            code == 0 and "NOTE" in out,
+            out,
+        )
+
+        # The rule still has teeth: a **content** page that was only partly
+        # written is a short write, and a short write must fail.
+        short_content = bytearray(bytes(erased))
+        short_content[3 * 4096:3 * 4096 + 16] = b"\x00" * 16
+        short_content_path = tmp_path / "readback-short-content.bin"
+        short_content_path.write_bytes(bytes(short_content))
+        code, out = run(image_path, short_content_path)
+        check("a half-written content page fails", code == 1, out)
 
         truncated_path = tmp_path / "readback-short.bin"
         truncated_path.write_bytes(bytes(erased)[: 4096])

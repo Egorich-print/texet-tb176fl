@@ -74,6 +74,7 @@ import console_lines
 import argparse
 import errno
 import fcntl
+import glob
 import os
 import select
 import signal
@@ -110,6 +111,27 @@ def _handle_signal(signum: int, _frame) -> None:
     global STOP_SIGNAL
     if STOP_SIGNAL is None:
         STOP_SIGNAL = signal.Signals(signum).name
+
+
+def find_console_port() -> str | None:
+    """The console adapter's port, whatever number macOS gave it.
+
+    The CH341A's device node is numbered by the order in which the adapters
+    appeared — `/dev/cu.wchusbserial10` becomes `...110` after the next one
+    is plugged in — so the port has to be **found** on every run, not
+    remembered. The highest number is the most recently attached adapter.
+
+    `None` when no adapter is there at all.
+    """
+    candidates = glob.glob("/dev/cu.wchusbserial*")
+    if not candidates:
+        return None
+
+    def number(path: str) -> int:
+        tail = path.rsplit("wchusbserial", 1)[-1]
+        return int(tail) if tail.isdigit() else -1
+
+    return max(candidates, key=number)
 
 
 def open_port(port: str, baud: int) -> int:
@@ -187,9 +209,9 @@ def main(argv: list[str]) -> int:
         ),
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
-    parser.add_argument("--port", default=DEFAULT_PORT,
+    parser.add_argument("--port", default=None,
                         help="console serial port "
-                             f"(default: {DEFAULT_PORT})")
+                             "(default: the adapter that is plugged in)")
     parser.add_argument("--baud", type=int, default=DEFAULT_BAUD,
                         help="console speed in baud "
                              f"(default: {DEFAULT_BAUD})")
@@ -228,15 +250,28 @@ def main(argv: list[str]) -> int:
               "the capture will stop immediately. Remove it first.",
               file=sys.stderr, flush=True)
 
+    # The console port is **found**, not remembered.
+    #
+    # macOS numbers the CH341A's device node by the order in which the
+    # adapters appeared — `/dev/cu.wchusbserial10` becomes `...110` when the
+    # next one is plugged in — so a remembered default goes stale, and a
+    # stale default silently loses the whole capture (`E-307`).
+    port = args.port or find_console_port()
+    if port is None:
+        print("uart-capture: device error — no /dev/cu.wchusbserial* found. "
+              "Is the console adapter plugged in?",
+              file=sys.stderr)
+        return EXIT_DEVICE
+
     # Installed before anything else can block, so a Ctrl-C during the setup
     # asks for a clean stop instead of raising a traceback.
     signal.signal(signal.SIGINT, _handle_signal)
     signal.signal(signal.SIGTERM, _handle_signal)
 
     try:
-        fd = open_port(args.port, args.baud)
+        fd = open_port(port, args.baud)
     except OSError as exc:
-        print(f"uart-capture: device error — cannot open {args.port}: "
+        print(f"uart-capture: device error — cannot open {port}: "
               f"[{errno.errorcode.get(exc.errno, exc.errno)}] {exc.strerror}",
               file=sys.stderr)
         return EXIT_DEVICE
@@ -264,7 +299,7 @@ def main(argv: list[str]) -> int:
               file=sys.stderr)
         return EXIT_USAGE
 
-    print(f"uart-capture: {args.port} @ {args.baud} -> {log_path} "
+    print(f"uart-capture: {port} @ {args.baud} -> {log_path} "
           f"(text) / {raw_path} (raw)", flush=True)
     print(f"uart-capture: stopping after {args.duration:g}s"
           + (f" or when {stop_path} appears" if stop_path else ""),
@@ -343,7 +378,7 @@ def main(argv: list[str]) -> int:
         code = getattr(device_error, "errno", None)
         detail = f"[{errno.errorcode.get(code, code)}] {device_error.strerror}" \
             if isinstance(device_error, OSError) else str(device_error)
-        print(f"uart-capture: device error — the port {args.port} disappeared "
+        print(f"uart-capture: device error — the port {port} disappeared "
               f"mid-run: {detail}", file=sys.stderr)
         print("uart-capture: the capture is incomplete; the bytes captured "
               "so far are in the log.", file=sys.stderr)

@@ -75,6 +75,19 @@
 # Both are correct images; they are simply different bytes. So an approved
 # image is bound to the path it was built at: **write the archived file, do
 # not rebuild it somewhere else** (`E-271`).
+#
+# # The image's SHA-256 depends on **which commit** it was built from
+#
+# The same is true of the commit: the kernel links the host crates, and any
+# change in them changes the release ELF and the image. A rebuild from a
+# newer commit therefore hashes **differently** — and that is not a defect:
+# the prepared image in the manifest is an artefact of **its** commit (the
+# stamp says which), and it is the file the owner approved.
+#
+# ⇒ **write the archived file.** Do not rebuild an approved image "to be
+# sure" — the rebuild is a *different* image and needs its own approval. If
+# the code changed, build a **new** image (a new id, a new stamp, a new
+# entry in the manifest) and say so.
 
 set -euo pipefail
 

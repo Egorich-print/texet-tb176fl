@@ -81,15 +81,6 @@ if [ "${SELF_TEST:-0}" = "1" ]; then
     exit $?
 fi
 
-show "the boot's verdict"      'TB176FL_BOOT_OK|EXCEPTION|HALT'
-show "the clock's own rate"    'clock: source='
-show "the clock's milestone"   'TIMER_READY'
-show "the chip's held code"    'chip held code='
-show "the rail's verdict"      'vcom-probe:|vcom: chip'
-show "the refresh's duration"  'panel: .*refresh='
-show "the phase price"         'per-phase='
-show "the photo cues"          'PHOTO [ABC]'
-
 if [ -z "$IMAGE" ]; then
     echo "session-after-write: --image is required" >&2
     exit 2
@@ -144,6 +135,18 @@ show() {
         printf '    %-22s (absent from the capture)\n' "$what:"
     fi
 }
+
+# The lines the visit needs, each with the line it was read from.  They are
+# read **after** the capture — the board has to have said them first — and
+# the helper that reads them has to be defined before it is called.
+show "the boot's verdict"      'TB176FL_BOOT_OK|EXCEPTION|HALT'
+show "the clock's own rate"    'clock: source='
+show "the clock's milestone"   'TIMER_READY'
+show "the chip's held code"    'chip held code='
+show "the rail's verdict"      'vcom-probe:|vcom: chip'
+show "the refresh's duration"  'panel: .*refresh='
+show "the phase price"         'per-phase='
+show "the photo cues"          'PHOTO [ABC]'
 
 if [ "$WANT_PLAN" -eq 1 ]; then
     echo
