@@ -4458,3 +4458,30 @@ model, so it has **its own test**: a synthetic log carrying the board's line
 shapes, in the gate (`session driver (a synthetic boot log)`). The script
 carries no destructive verb: `r` (read) and `v` (version), plus the `b`
 (RESETDEVICE) inside `scripts/loader-reset.sh`.
+
+### 51.7 The last step of the session was rehearsed, not planned
+
+The session ends with four numbers going into the model, and the record that
+holds them (`research/simulator/panel-measurements.json`) has to agree with
+the Rust constants that consume them — a number and its provenance cannot
+drift apart. The checker enforces that, but only the **negative** side had
+ever been tried: a record without a number is refused.
+
+⇒ the **positive** path was rehearsed on 2026‑11‑11, on a scratch worktree
+(`git worktree add --detach`), with placeholder numbers:
+
+* the filled state passes — five checks, rc 0;
+* and every wrong state is refused: the record and the constant disagreeing,
+  the provenance citing the wrong evidence ID, the provenance without the
+  artefact's hash, a residue outside 0…1, a record without a date.
+
+⇒ the placeholders never touched the tree — the worktree was removed and the
+tree's own constants are still `None` (the checker says "no measurement yet,
+and the constant says so"). The rehearsal found **one trap**: the full and
+the fast-monochrome residues cite **E‑299**, not E‑298, and a provenance
+with the wrong ID is refused.
+
+⇒ the mechanics are now written down where the next hand will look for them
+— in the record's own `how_to_fill_this_in`: what to fill in, which constant
+consumes it, what the provenance must cite (the entry's evidence ID and the
+artefact's first 16 hex characters) and what the checker then proves.

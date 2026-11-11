@@ -13,7 +13,14 @@
     "residue_partial": "photograph C (the differential stage), then `scripts/residue-from-photo.py --plan <plan.json> --stage differential --photo <photo>`. The tool's `summary.mean_residue` is the value; the photograph is the artefact and the tool's JSON output is the reading.",
     "residue_full": "photograph B (the full stage), then the same tool with `--stage full`.",
     "residue_fast_mono": "photograph A (the fast stage), then the same tool with `--stage fast`.",
-    "note": "the photographs must be flatly and evenly lit, and the crop must be right — the tool refuses to give a clean number otherwise (scripts/residue-from-photo.py)."
+    "note": "the photographs must be flatly and evenly lit, and the crop must be right — the tool refuses to give a clean number otherwise (scripts/residue-from-photo.py).",
+    "mechanics": [
+      "1. fill this file's entry: `value`, `confidence` VERIFIED, `measured_on` (the date), `source.sha256` (the artefact's SHA-256), `source.path` (where it is on the disk), `source.reads` (what was read off it).",
+      "2. set the Rust constant the entry names in `consumer` to the same number: `texet_platform_rk29::waveform::MEASURED_PHASE_MS`, `texet_eink_simulator::MEASURED_RESIDUE_PARTIAL`, `..._FULL`, `..._FAST_MONO`.",
+      "3. rewrite that constant's provenance string so that it (a) cites the evidence ID **this entry names** — E-295 for the phase, E-298 for the partial, E-299 for the full and the fast monochrome — and (b) carries the **first 16 hex characters** of the artefact's SHA-256. A number without a source is a guess, and the checker says so.",
+      "4. run `python3 scripts/check-panel-measurements.py`: it must pass. It checks **both directions** — a number without a record and a record without a number are both refused — and the evidence ID, the hash prefix, the date and the plausibility (a residue is a fraction of the old tone, a phase costs time)."
+    ],
+    "rehearsal": "The whole path was rehearsed on 2026-11-11 on a scratch worktree with placeholder numbers: the filled state passes, and every wrong state is refused — the record and the constant disagreeing, the provenance citing the wrong evidence ID, the provenance without the artefact's hash, a residue outside 0…1, a record without a date. The placeholders never touched the tree, and the rehearsal found one trap worth keeping in mind: the full and the fast-monochrome residues cite **E-299**, not E-298."
   },
   "measurements": {
     "phase_ms": {
