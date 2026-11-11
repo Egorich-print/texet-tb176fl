@@ -68,6 +68,22 @@ thing to try after the cycle is the loader, not the console:**
 rkflashtool v          # the board is a Rockchip device → write the tenth image
 ```
 
+**⇒ the owner's power cycle may bring the book up in the loader** — and the
+**order** of the two gestures matters, because of the chip:
+
+| gesture | what it does | what it costs |
+|---|---|---|
+| **hold ~15 s → release ~3 s → press ~1 s** (the USB cable stays plugged) | the SoC is power-cycled; the **USB stays up**, so the TPS65185 stays powered and **keeps its registers** | it only works if the PMIC acts on the long press by itself — the board is hung in `EXCEPTION_HALT`, and the CPU that would normally watch the key is stopped |
+| **unplug the micro-USB and plug it back in** | a cold start, always | the chip's registers are lost with it — and the chip's registers are where the **factory's own VCOM code** is (`E-296`, `E-297`) |
+
+⇒ **⇒ hold first, unplug second.** If the hold does nothing after ~20 s,
+unplug and replug — the loader's RockUsb path works either way, but the
+chip's held voltage code survives only the first way.
+
+⇒ the capture says which happened: if the board comes up on the **eighth
+image** (it prints its trace), the hold worked and the chip kept its
+registers; if it comes up as a **Rockchip device**, the loader took it.
+
 If it does not enumerate, the eighth image boots again — it is **alive** and
 answers the console — but *its* hand-over is the broken one, and the fix is
 in the tenth image, which is not in the flash yet. That is the deadlock this
