@@ -359,7 +359,12 @@
 				<dt>session</dt>
 				<dd>{report.session_refreshes} refresh(es) on this glass</dd>
 				<dt>est. time</dt>
-				<dd>{report.estimated_ms} ms <span class="dim">(model)</span></dd>
+				<dd>
+					{report.estimated_ms} ms
+					<span class="dim">
+						({report.timing_measured ? 'measured on the board' : 'a model, not a measurement'})
+					</span>
+				</dd>
 				<dt>data volume</dt>
 				<dd>
 					{mib(report.code_bytes)} of codes

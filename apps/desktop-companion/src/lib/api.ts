@@ -148,6 +148,8 @@ export interface RefreshReport {
 	/** How many refreshes the session has driven in all. */
 	session_refreshes: number;
 	estimated_ms: number;
+	/** Whether the duration is a measurement from the board or the model's placeholder (`E-295`). */
+	timing_measured: boolean;
 	/** The refresh's cost in memory on the device: the drive codes and the phase count. */
 	phases: number;
 	code_bytes: number;
@@ -537,6 +539,7 @@ const MOCK_REFRESH: RefreshReport = {
 	ghost_pixels: 12700,
 	session_refreshes: 1,
 	estimated_ms: 180,
+	timing_measured: false,
 	phases: 54,
 	code_bytes: 6480000,
 	total_bytes: 6960000,

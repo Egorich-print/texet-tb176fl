@@ -24,7 +24,9 @@ use texet_document_formats::{Format, parse_model};
 use texet_eink_compositor::{Compositor, PanelBackend};
 use texet_eink_core::{Frame, PixelFormat, RefreshIntent};
 use texet_eink_raster::frame_to_pgm;
-use texet_eink_simulator::{NOMINAL_TEMPERATURE_C, SimulatedPanel, vendor_phase_counts};
+use texet_eink_simulator::{
+    NOMINAL_TEMPERATURE_C, SimulatedPanel, measured_phase, vendor_phase_counts,
+};
 use texet_platform_rk29::mode::{ModeId, ModeKind};
 use texet_platform_rk29::waveform::{
     BOARD_CONTAINER_SIZE, BOARD_CONTAINER_VERSION, EBC_WINDOW_BASE, EBC_WINDOW_COPY, MAGIC,
@@ -208,6 +210,12 @@ pub struct RefreshReport {
     /// history, and what the scheduler escalates on.
     pub session_refreshes: u32,
     pub estimated_ms: u32,
+    /// Whether the duration is a **measurement** or the model's placeholder.
+    ///
+    /// The number alone does not say: 180 ms is what the policy guesses and
+    /// what a measured panel might also cost. The flag is what the console
+    /// shows next to it (`E-295`).
+    pub timing_measured: bool,
     /// The refresh's cost **in memory** on the device: the drive codes the
     /// EBC reads, and the three buffers together.
     pub phases: u8,
@@ -722,7 +730,16 @@ impl SessionPanel {
     fn compositor(&mut self, dims: Dimensions) -> &mut Compositor<SimulatedPanel> {
         if self.dims != Some(dims) || self.compositor.is_none() {
             let panel = SimulatedPanel::new(dims);
-            let mut compositor = Compositor::new(panel, dims, PixelFormat::Gray4);
+            // The policy carries the **measured** price of a phase when the
+            // panel has been measured, and the project's own placeholders when
+            // it has not. The companion and the CLI must not drift apart:
+            // both show the same duration, and both say which kind it is.
+            let (measured_phase_ms, _) = measured_phase();
+            let policy = texet_eink_core::SchedulerPolicy {
+                measured_phase_ms,
+                ..texet_eink_core::SchedulerPolicy::default()
+            };
+            let mut compositor = Compositor::with_policy(panel, dims, PixelFormat::Gray4, policy);
             // The panel's own conditions and phase counts: the vendor
             // waveform carries the counts, and they decide how long the
             // update takes and how much memory it costs.
@@ -841,6 +858,7 @@ fn refresh_once(
         ghost_pixels: ghost,
         session_refreshes,
         estimated_ms: plan.estimated_ms,
+        timing_measured: measured_phase().0.is_some(),
         phases: cost.map(|c| c.phases).unwrap_or(0),
         code_bytes: cost.map(|c| c.code_bytes).unwrap_or(0),
         total_bytes: cost.map(|c| c.total_bytes).unwrap_or(0),
