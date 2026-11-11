@@ -67,11 +67,12 @@ The rail's silence was the **head** of the chain: nothing downstream of it
 could start (`E-309`). With the boot state in place, the chain is four steps,
 and each one is prepared:
 
-1. **the probe image** (variant `probe`) — **prepared and waiting**:
-   `board11-bootstate-probe`, sha256 `8dedf2a7…aad7f`, 768 sectors, built
-   from `fac1bae`; the write preflight passes every line of it (the layout
-   check included: `stack=0x61470958`, a board address) and the manifest
-   says `prepared`. **Written only after the owner approves its SHA-256**
+1. **the probe image** (variant `probe`) — **prepared, approved and
+   waiting**: `board11-bootstate-probe`, sha256 `8dedf2a7…aad7f`, 768
+   sectors, built from `fac1bae`; the write preflight passes every line of
+   it (the layout check included: `stack=0x61470958`, a board address) and
+   the **owner approved that hash on 2026-11-11** — the manifest says
+   `approved`. The write waits for the book, which is disconnected
    (`E-315`);
 2. **`vcom hold`** — the rail comes up and stays up; the owner reads the
    **rail's** voltage with the multimeter (against GND, the panel's VCOM pin);

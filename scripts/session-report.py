@@ -15,6 +15,17 @@ in the bytes.
 ⇒ the lines are rebuilt first (`scripts/capture_lines.py`), and only then
 searched. **A number the board printed is a number this tool finds.**
 
+And when a number is **not** there, the tool says **why**. Two reasons are
+distinguished, because they call for different repairs:
+
+* the capture **began too late** — the kernel's first line
+  (`TB176FL-HANDOVER`, the proof that the loader reached us) is not in it, so
+  the lines before that moment were never captured (`E-317`);
+* the capture is complete and the board never said it.
+
+⇒ a number that reads as *absent* without a reason is the worst kind of
+missing number, because it is a plausible one.
+
 What it prints
 --------------
 
@@ -42,6 +53,8 @@ Exit codes
 from __future__ import annotations
 
 import argparse
+import contextlib
+import io
 import re
 import sys
 import tempfile
@@ -70,6 +83,10 @@ ITEMS = [
     # that carries the word "EXCEPTION" inside it, and a pattern loose
     # enough to match it would report a milestone as the board's verdict.
     Item("the board's verdict", r"TB176FL_BOOT_OK|EXCEPTION_HALT|KERNEL_PANIC_HALT"),
+    # The handover is the kernel's **first** line — the proof that the loader
+    # reached us. Its absence is therefore a fact about the **capture**, not
+    # about the board: the capture began too late (see `report`).
+    Item("the boot's handover", r"TB176FL-HANDOVER"),
     Item(
         "the clock's own rate",
         r"clock: source=",
@@ -150,38 +167,65 @@ def report(path: Path) -> int:
         return 1
 
     found = collect(lines)
+    out: list[str] = []
 
     for item in ITEMS:
         entry = found.get(item.label)
         if item.every:
             if entry:
-                print(f"    {item.label}:")
+                out.append(f"    {item.label}:")
                 for seconds, text in entry:
-                    print(f"      [{seconds:9.3f}s] {text}")
+                    out.append(f"      [{seconds:9.3f}s] {text}")
             else:
-                print(f"    {item.label:<24} (absent from the capture)")
+                out.append(f"    {item.label:<24} (absent from the capture)")
             continue
         if entry is None:
-            print(f"    {item.label:<24} (absent from the capture)")
+            out.append(f"    {item.label:<24} (absent from the capture)")
             continue
         seconds, text, value = entry
         shown = value if value else text
-        print(f"    {item.label:<24} {shown}")
+        out.append(f"    {item.label:<24} {shown}")
 
     # The panel's report line, once, whole: it carries the crc, the waveform
     # and the counts that the two numbers above were read out of.
     for seconds, text in lines:
         if PANEL_LINE.search(text):
-            print()
-            print("    the line the panel's numbers came from:")
-            print(f"      [{seconds:9.3f}s] {text}")
+            out.append("")
+            out.append("    the line the panel's numbers came from:")
+            out.append(f"      [{seconds:9.3f}s] {text}")
             break
 
+    # **The capture may have begun too late.**
+    #
+    # The handover is the kernel's **first** line — the proof that the loader
+    # reached us — so a capture without it did not see the boot begin. The
+    # lines before the handover's moment (the vectors, the clock's own rate,
+    # the bootinfo) were then never captured, and a number that reads as
+    # *absent* is really *too early*.
+    #
+    # This is the same failure as a lost chunk (E-314), one level up: the
+    # number is not missing from the board's output, it is missing from the
+    # **capture**, and the report has to say which.
+    if found.get("the boot's handover") is None:
+        out.append("")
+        out.append("    the capture began AFTER the kernel's first output.")
+        out.append("      The handover is the kernel's FIRST line — the proof that the")
+        out.append("      loader reached us — so a capture without it started too late,")
+        out.append("      and the lines before that moment (the handover, the vectors,")
+        out.append("      the clock's own rate, the bootinfo) were never captured.")
+        out.append("      A number that reads as absent above may simply be too early")
+        out.append("      in the boot — start the capture BEFORE the board boots.")
+
+    for line in out:
+        print(line)
     return 0
 
 
 # The board's own line shapes — the shapes a visit must be able to read.
 SYNTHETIC_LINES = [
+    # The kernel's **first** line — the proof that the loader reached us. Its
+    # presence is what says the capture saw the boot begin.
+    (2.100, "TB176FL-HANDOVER r0=0x00000000 r1=0x00000b71 r2=0x60000800"),
     # The milestone that carries "EXCEPTION" inside it comes **before** the
     # verdict, as it does on the board — so a pattern loose enough to match
     # it would report a milestone as the board's verdict.
@@ -217,6 +261,14 @@ SYNTHETIC_LINES = [
 def write_synthetic(path: Path) -> None:
     """Write a synthetic capture in the **adapter's own format**."""
     path.write_text(render_capture(SYNTHETIC_LINES), encoding="utf-8")
+
+
+def _report_text(path: Path) -> str:
+    """The report's own text — what the reader would see."""
+    buffer = io.StringIO()
+    with contextlib.redirect_stdout(buffer):
+        report(path)
+    return buffer.getvalue()
 
 
 def self_test() -> int:
@@ -283,6 +335,36 @@ def self_test() -> int:
         check("the photo cues", len(found["the photo cues"]), 2)
         check("the panel's line is whole", "per-phase=11 ms over 54 phases" in found["the refresh's duration"][1], True)
 
+        # **A capture that began too late.** The handover is the kernel's
+        # FIRST line, so a capture without it never saw the boot begin — and
+        # every number that reads as *absent* may simply be too early. The
+        # report has to say that, not leave the reader to guess.
+        complete = _report_text(capture)
+        check(
+            "a complete capture raises no warning",
+            "began AFTER the kernel's first output" in complete,
+            False,
+        )
+        check("the handover is reported", "TB176FL-HANDOVER" in complete, True)
+
+        late = Path(folder) / "late.log"
+        late.write_text(
+            render_capture([line for line in SYNTHETIC_LINES
+                            if "HANDOVER" not in line[1]]),
+            encoding="utf-8",
+        )
+        late_text = _report_text(late)
+        check(
+            "a late capture is named as late",
+            "began AFTER the kernel's first output" in late_text,
+            True,
+        )
+        check(
+            "a late capture still finds the price",
+            "11 ms over 54 phases" in late_text,
+            True,
+        )
+
     if failures:
         print("session-report: the self-test FAILED", file=sys.stderr)
         for failure in failures:
@@ -293,6 +375,7 @@ def self_test() -> int:
     print("    every number the board prints is found in the rebuilt lines")
     print("    and the raw log does NOT carry the price — that is the defect")
     print("    this tool exists to keep fixed")
+    print("    a capture that began too late is named as late, not as empty")
     return 0
 
 

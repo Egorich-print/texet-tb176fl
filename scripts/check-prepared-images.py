@@ -131,6 +131,19 @@ def main() -> int:
 
         vcom = stamp.get("vcom") or {}
         millivolts = vcom.get("mv")
+
+        # An image the owner is about to write must **say** what it puts on
+        # the rail. A probe programs the kernel's own default when the chip
+        # holds nothing it may keep — so the image carries a voltage even
+        # though that voltage is **not** a measurement. An approved image
+        # that says nothing about its voltage cannot be described to the
+        # owner before it goes on the device, so it is refused here.
+        if entry.get("status") == "approved" and millivolts is None:
+            failures.append(
+                f"{image_id} is approved but says no voltage — an image about to go "
+                f"on the device must say what it puts on the rail"
+            )
+
         if millivolts is not None:
             if vcom.get("code") != millivolts // CODE_STEP:
                 failures.append(

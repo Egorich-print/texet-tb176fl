@@ -303,6 +303,13 @@ STAMP_ARGS=(
 )
 if [ -n "$VCOM_VALUE" ]; then
     STAMP_ARGS+=(--vcom-mv "$VCOM_VALUE" --vcom-measured "$VCOM_MEASURED")
+else
+    # A **probe** image has no measured voltage — that is the whole point of
+    # it — but it still **programs** one: the kernel's own default, which the
+    # stamp names so that the console can say what the image puts on the
+    # rail before it goes on the device. No `--vcom-measured`: this voltage
+    # is the project's own, not a measurement.
+    STAMP_ARGS+=(--vcom-mv "$DEFAULT_MV")
 fi
 python3 "$ROOT/scripts/board-image-stamp.py" write "$OUT_DIR" "${STAMP_ARGS[@]}"
 

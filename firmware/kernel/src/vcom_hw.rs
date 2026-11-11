@@ -1390,6 +1390,28 @@ fn report_bus<R: ProbeRail, W: core::fmt::Write>(rail: &mut R, out: &mut W) {
         report.registers.enable
     );
     rail.pace();
+    // The bus's own clock, from the **divider this kernel wrote** — and the
+    // source it assumed to compute it from.
+    //
+    // The source is an **assumption**: `pclk_periph` is 36 MHz in the
+    // *factory's* clock tree, but our kernel inherits the **loader's** tree,
+    // and that one is `UNKNOWN` (`research/boot/CLOCK.md` §3.4). The
+    // clock's own measured rate says what the tree really is — the kernel
+    // prints it at the end of the boot (`E-317`) — so these lines and that
+    // one together say whether the bus ran at the speed we meant it to.
+    //
+    // Two lines, and **short**: the console's adapter drops the tail of a
+    // long burst, so a report line must stay under 40 bytes (`E-279`).
+    let divider = (report.registers.enable & 0x3F) as u8;
+    let _ = writeln!(
+        out,
+        "vcom: i2c1 scl={} Hz div=0x{:02x}",
+        i2c::scl_hz(i2c::I2C1_SOURCE_HZ, divider),
+        divider
+    );
+    rail.pace();
+    let _ = writeln!(out, "vcom: i2c1 src=36 MHz assumed pclk");
+    rail.pace();
     let _ = writeln!(
         out,
         "vcom: st=0x{:02x} b0busy b1nack",

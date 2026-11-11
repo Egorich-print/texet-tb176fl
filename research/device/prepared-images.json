@@ -302,8 +302,8 @@
    "title": "the eleventh image — the probe with the board's state, so the chip is asked the way the factory asks it",
    "why": "the tenth image was built before the rail's silence was found: the probe asked the chip while the board was not in the state the factory's chip was in — the panel's power (GPIO 186 low) and the EBC's bus mux (GRF[0xC0]) are raised by the factory *before* the chip answers (E-309). This image establishes that state as a step of the sequence, immediately before the chip is addressed for the first time, and the order is host-tested (E-310) — so the next visit asks the question the board can answer",
    "variant": "probe",
-   "status": "prepared",
-   "status_note": "built 2026-11-11 from the tree at fac1bae; the write preflight passes every line (sha, the loader's rules, the layout — stack 0x61470958 inside System RAM, the stamp, the rollback's coverage); not yet written — the write needs the owner's approval of this hash",
+   "status": "approved",
+   "status_note": "built 2026-11-11 from the tree at fac1bae; the write preflight passes every line (the sha, the loader's own rules, the layout - stack 0x61470958 inside System RAM - the stamp, the rollback's coverage). Approved by the owner on 2026-11-11 for this hash; the approval is bound to it, so a rebuild needs a new one (E-271). The write waits for the book to be reconnected, and the multimeter is to be found by then.",
    "archive": "~/backups/2026-11-11-board11-bootstate-probe",
    "record": "docs/MISSION-STATE.md §62",
    "stamp": {
@@ -312,13 +312,13 @@
     "variant": "probe",
     "features": "rk2918,ebc-window,atag-block,panel-hw,vcom-probe",
     "vcom": {
-     "mv": null,
-     "code": null,
+     "mv": 1500,
+     "code": 150,
      "measured": null,
-     "state": "not the panel's bias — this image holds the rail up for a measurement and never touches the glass"
+     "state": "UNCONFIRMED — the project's own default, not a measured voltage"
     },
     "source": {
-     "commit": "fac1bae9e3f61661989cadd2b9f12e12b402fc86",
+     "commit": "54220621b48d166bfcab8043f5a19867398d6c1f",
      "branch": "feature/seventh-image",
      "state": "the tree the build ran in"
     },
@@ -334,7 +334,13 @@
       "sha256": "2270e515f981066e085adf03d78a24bbb974871366ea87b7e6b19529826c2734"
      }
     ],
-    "built_at": "2026-11-11T18:13:44Z"
+    "built_at": "2026-11-11T18:39:12Z"
+   },
+   "approval": {
+    "date": "2026-11-11",
+    "by": "the owner",
+    "sha256": "8dedf2a7495bc11f72d60673440d8969824212d8b1f3c6bd81211bb3af8aad7f",
+    "scope": "the write of this file into the boot partition - 768 sectors at 0x8000. The approval is bound to this hash: a rebuild hashes differently and needs a new approval (E-271)."
    }
   }
  ]

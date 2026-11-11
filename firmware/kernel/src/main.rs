@@ -704,6 +704,21 @@ pub extern "C" fn rust_boot_main(r0: u32, r1: u32, r2: u32) -> ! {
             heap::heap_used(),
             &boot.sink().iter().copied().collect::<Vec<_>>(),
         );
+        // The clock's line, **again** — here, at the end of the boot.
+        //
+        // The milestones and the trace are printed at the **end** of the boot,
+        // so they survive a capture that began late; the early line does not
+        // (the capture of 2026-11-11 began 26 s into the boot and lost it —
+        // `E-317`). The early line stays where it is: it is the record of
+        // the moment the clock came up, and a boot that dies before the end
+        // has only that one.
+        //
+        // And this number is not only a number: it is what says what the
+        // board's peripheral clock tree **really** is — the I²C divider is
+        // computed from `pclk_periph`, and the tree our kernel inherits is
+        // the **loader's**, not the factory's (`research/boot/CLOCK.md` §3.4).
+        let _ = clock_report.write_line(&mut w);
+        let _ = writeln!(w);
     }
 
     // 10. Watch for the loader command.

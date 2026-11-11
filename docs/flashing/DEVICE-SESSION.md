@@ -170,8 +170,13 @@ destructive verb (`AGENTS.md`, rule 19.1). The extraction has its own test
 393 216 B, 768 sectors, archive `~/backups/2026-11-11-board11-bootstate-probe`
 (`E-315`). It is the probe that establishes the board's **state** before the
 chip is asked — the order the factory uses (`E-309`, `E-310`) — and the
-write preflight has already passed every line of it. The manifest says
-`prepared`, so the write still needs the owner's approval of that hash.
+write preflight has already passed every line of it.
+
+**⇒ and the owner has already approved that hash** (2026-11-11), so this
+step is **not** a question to ask again — the manifest says `approved`, with
+the approval recorded against the hash. The approval is bound to the hash:
+if the image is ever rebuilt, it hashes differently and needs a **new**
+approval (`E-271`). What the write still waits for is the book itself.
 
 ## 3. The capture (the agent)
 
@@ -212,6 +217,16 @@ On the board's real capture of 2026-11-11 that string appears **zero** times
 in the raw log, while the number is there, whole. `scripts/capture_lines.py`
 rebuilds the lines and `scripts/session-report.py` reads the numbers out of
 them (`E-314`); `scripts/session-after-write.sh` calls the latter.
+
+**⇒ and the capture must be running BEFORE the board's first line.** The
+kernel's first line is `TB176FL-HANDOVER` — the proof that the loader
+reached us — so a capture without it did not see the boot begin, and every
+line before that moment (the handover, the vectors, the clock's own rate,
+the bootinfo) was never captured. The capture of 2026-11-11 began **26
+seconds** into the boot and lost exactly those lines (`E-317`). The report
+**names** that case rather than leaving the numbers to read as *absent*, and
+the kernel prints the clock's line a second time at the end of the boot, so
+the rate survives a late capture either way.
 
 ## 4. The rail, and the owner's multimeter
 

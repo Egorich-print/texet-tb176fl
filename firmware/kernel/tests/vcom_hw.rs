@@ -573,6 +573,8 @@ fn the_probe_fails_closed_when_the_rail_does_not_come_up() {
 vcom: pads sda=1 scl=1\n\
 vcom: pads0 sda=0 scl=0\n\
 vcom: en=0x21 b6run d=divider\n\
+vcom: i2c1 scl=360000 Hz div=0x21\n\
+vcom: i2c1 src=36 MHz assumed pclk\n\
 vcom: st=0x02 b0busy b1nack\n\
 vcom: ev=0x80 b0tx b1rx b7err\n\
 vcom: cmd=0x00 5addr 4data 6stop\n\
@@ -616,6 +618,18 @@ fn the_failure_report_carries_the_pads_and_the_controllers_registers() {
     assert!(
         out.contains("vcom: ev=0x80"),
         "the controller's events are reported: {out}"
+    );
+    // The bus's own clock — from the divider this kernel wrote, and the
+    // source it **assumed** to compute it from. The tree our kernel
+    // inherits is the loader's, not the factory's, and that one is
+    // `UNKNOWN` (`research/boot/CLOCK.md` §3.4).
+    assert!(
+        out.contains("vcom: i2c1 scl=360000 Hz div=0x21"),
+        "the bus's clock is reported: {out}"
+    );
+    assert!(
+        out.contains("vcom: i2c1 src=36 MHz assumed pclk"),
+        "the bus's source is named as an assumption: {out}"
     );
     // Every line of the **report** is short: the console's adapter drops the
     // tail of a long burst, and the sixth image's one-line report lost

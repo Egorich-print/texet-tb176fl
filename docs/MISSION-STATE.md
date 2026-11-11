@@ -5226,3 +5226,165 @@ needs the owner's approval of this hash, and that approval is the owner's
 to give.
 
 ⇒ **evidence:** `E-315`.
+
+---
+
+## 63. The owner approved the write of the eleventh image (2026-11-11, 21:31)
+
+Asked, and answered:
+
+* **the write of image №11 is approved** — sha256
+  `8dedf2a7495bc11f72d60673440d8969824212d8b1f3c6bd81211bb3af8aad7f`,
+  768 sectors at `0x8000`, the **probe** variant (the glass is never
+  touched). The approval is **bound to that hash**: the image is the
+  archived file, and a rebuild hashes differently and would need a new
+  approval (`E-271`).
+* **the multimeter is to be found by the time of the visit** — the rail's
+  voltage is the one measurement the visit cannot do without, and the panel
+  image cannot be built until it exists.
+
+⇒ the manifest says `approved` (not `written`): the write itself waits for
+the book, which is **disconnected** — the owner turned the UART and the book
+off until the next session. Nothing else is missing on our side: the image
+is built, the preflight passes every line of it, the runbook spells the
+write out, and the code it carries is unchanged since it was built (`fac1bae`
+— only documents and this manifest have changed since).
+
+⇒ **⇒ the visit's first step is now a single command, and it waits for
+hands on the book.** Everything after it is rehearsed: the hold, the
+measurement's own line, the panel image's build and its refusals, the
+capture's reader, the three photographs' reader, and the four commands that
+fill the record.
+
+⇒ **evidence:** `E-315` (the image), `E-314` (the reader that takes the
+numbers off the capture), `E-311` (the tool that turns the capture into the
+price of a phase).
+
+---
+
+## 64. The stamp under-described the image — and the tree reproduces it byte for byte (2026-11-11, offline)
+
+The owner's approval came, and the image's status went from `prepared` to
+`approved` in the manifest. **And the gate caught a lie in the manifest
+itself** — the companion's own test, which says that an image about to go
+on the device must say what it puts on the rail.
+
+⇒ **the stamp said "no voltage".** It carried `mv: null` — *this image puts
+nothing on the rail* — while the kernel programs its own **default, 1500 mV**
+(`VCOM_MV_DEFAULT`), whenever the chip holds nothing it may keep (`E-296`).
+The cause was the build script: it passed `--vcom-mv` to the stamp tool
+**only** when `TEXET_VCOM_MV` was set, and a probe never sets it — it has no
+measurement, that is its whole job. So the stamp could not express *a voltage
+that is not a measurement*, even though its own vocabulary already had that
+state (`UNCONFIRMED — the project's own default`).
+
+⇒ **the fix does not touch the image.** The build script now passes the
+kernel's default to the stamp **without** `--vcom-measured`. The stamp is a
+**separate file** beside the image, so the image's bytes — and the owner's
+approval of them — do not change: sha256 `8dedf2a7…aad7f` before and after.
+
+⇒ **the rule now has teeth, and it was seen to fire.** The manifest's own
+checker refuses an **approved** image that says no voltage, and the
+companion's test says the same; the rule failed the gate on the manifest as
+it stood, and passes now. **⇒ a check that has never been seen to fire is
+not a check** (`E-313`).
+
+⇒ **and a fact worth having: the tree reproduces the approved image byte for
+byte.** A rebuild from the current tree produced sha256 `8dedf2a7…aad7f` —
+**the same bytes** — because the kernel embeds no commit (only
+`TEXET_VCOM_MV`, `TEXET_VCOM_MEASURED` and `TEXET_PHOTO_PAUSE_MS` come from
+the environment), and the path and the code are what shape the hash
+(`E-271`). ⇒ the approval is bound to the hash, and the hash is still
+reproducible from the tree: the archived file remains the thing to write, and
+the recipe still makes it.
+
+⇒ **evidence:** `E-316`.
+
+---
+
+## 65. The capture began after the kernel's first output — and said "absent" instead of "too late" (2026-11-11, offline)
+
+The only real capture of a board image starts at **26.254 s** with
+`panel: drive start`. The kernel's own early lines — `TB176FL-HANDOVER`, the
+vectors, the `clock: source=…` line — are **not in it**. The milestone block
+(`[00] BOOT_ENTER` … `[11] UI_READY`, `TB176FL_BOOT_OK`) **is** there,
+because the milestones are flushed at the **end** of the boot.
+
+⇒ **the capture looks complete while its first 26 seconds are missing.** And
+the report said *absent* — for the clock's own rate, for the chip's held
+code — as if the board had never printed them. It had: the capture was
+late.
+
+⇒ **the handover is the witness.** `TB176FL-HANDOVER` is the kernel's
+**first** line on purpose — *the proof that the loader reached us*
+(`firmware/kernel/src/main.rs`). So its absence is a fact about the
+**capture**, and the report now says so: a capture without the handover is
+named as a capture that **began after the kernel's first output**, with the
+consequence spelled out — a number that reads as absent may simply be too
+early.
+
+⇒ **and the number is not lost any more.** The kernel now prints the clock's
+line a **second** time, at the end of the boot, next to the milestones and
+the trace — where a late capture still finds it. The early line stays where
+it is: it is the record of the moment the clock came up, and a boot that dies
+before the end has only that one.
+
+⇒ **and this number is worth more than one of the four.** Timer 3's parent is
+`pclk_periph`, so the **measured** timer rate *is* the peripheral clock — and
+the I²C divider is computed from it, while the tree our kernel inherits is
+the **loader's**, not the factory's (`research/boot/CLOCK.md` §3.4, where it
+is `UNKNOWN`). ⇒ the clock's own rate is both one of the simulator's four
+numbers **and** the check on the I²C clock, and the two come out of the same
+capture.
+
+⇒ **⇒ a number that reads as *absent* must always name its reason.** The
+chunk split lost a number inside the capture (`E-314`); a late capture lost
+a number **before** it. Same class, one level up — and the same rule: the
+reader says *why*, so that nobody has to guess.
+
+⇒ **evidence:** `E-317`.
+
+---
+
+## 66. The probe now says what speed it ran the bus at (2026-11-11, offline)
+
+The second candidate for the rail's silence is still open, and it is now
+**answerable from the next capture** rather than from another visit.
+
+⇒ **the candidate.** `pclk_periph` is **36 MHz** in the *factory's* clock
+tree — but our kernel never runs the factory's `rk29_clock_init`: the loader
+hands over directly, so the tree is the **loader's**, and that one is
+`UNKNOWN` (`research/boot/CLOCK.md` §3.4). The I²C divider is computed
+from it — `scl = source / ((5·(rem+1)) << (exp+1))` — so the divider `0x21`
+gives **360 kHz only at 36 MHz**. And the capture's `st=0x01` (busy set,
+**NACK clear**) is the signature of a transaction that **hung**, which fits a
+wrong bus speed as well as it fits the board's state (`E-309`). ⇒ the two
+candidates are **not** separated by the evidence we hold.
+
+⇒ **the probe now says what it ran at.** Two lines, from the **divider this
+kernel wrote**:
+
+```
+vcom: i2c1 scl=360000 Hz div=0x21
+vcom: i2c1 src=36 MHz assumed pclk
+```
+
+The speed, and the source **named as an assumption**. Together with the
+clock's own measured rate — which the kernel now prints at the end of the
+boot (`E-317`) — the two numbers come out of the **same** capture: the tree's
+real rate, and the speed that rate gives the bus. ⇒ the next visit answers
+the question without another one.
+
+⇒ **and the project's own rule caught the first attempt.** Every line of the
+report must stay under **40 bytes** — the adapter drops the tail of a long
+burst, and the sixth image's one-line report lost 100 bytes of itself
+(`E-279`). The first version of the line was **66 bytes**, and the kernel's
+test refused it **by name**. ⇒ the rule is older than this change, and it
+was still doing its job.
+
+⇒ **⇒ the same class, once more.** A chunk boundary cut a price (`E-314`), a
+late capture cut a rate (`E-317`), and a long line would have cut a
+diagnosis (`E-279`). Three of them, one shape: **the console's line is the
+unit, and everything that matters hangs off it.**
+
+⇒ **evidence:** `E-318`.
