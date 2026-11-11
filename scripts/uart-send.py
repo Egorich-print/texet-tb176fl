@@ -36,7 +36,9 @@ Usage
     scripts/uart-send.py --raw $'reboot loader'   # send the bytes as they are
     scripts/uart-send.py --listen 5 "reboot loader"  # send, then print 5 s
 
-The board is on `/dev/cu.wchusbserial10` (a CH341A) at 115200 8N1.
+The board is on a CH341A at 115200 8N1. The port's **number is not
+remembered** — macOS numbers the device node by the order the adapters
+appeared, so the port is **found** on every run (`--port` overrides it).
 
 Exit codes
 ----------
@@ -48,6 +50,7 @@ Exit codes
 from __future__ import annotations
 
 import console_lines
+from console_lines import find_console_port
 
 import argparse
 import errno
@@ -61,7 +64,6 @@ import time
 
 IOSSIOSerialSpeed = 0x80045402
 
-DEFAULT_PORT = "/dev/cu.wchusbserial10"
 DEFAULT_BAUD = 115200
 POLL_INTERVAL = 0.1
 
@@ -136,8 +138,9 @@ def main(argv: list[str]) -> int:
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     parser.add_argument("text", help="the text to send")
-    parser.add_argument("--port", default=DEFAULT_PORT,
-                        help=f"console serial port (default: {DEFAULT_PORT})")
+    parser.add_argument("--port", default=None,
+                        help="console serial port "
+                             "(default: the adapter that is plugged in)")
     parser.add_argument("--baud", type=int, default=DEFAULT_BAUD,
                         help=f"console speed in baud (default: {DEFAULT_BAUD})")
     parser.add_argument("--raw", action="store_true",
@@ -155,10 +158,21 @@ def main(argv: list[str]) -> int:
     if not args.raw:
         payload += b"\r\n"
 
+    # The console port is **found**, not remembered: macOS numbers the
+    # CH341A's device node by the order the adapters appeared, so a stale
+    # default would send the command into a port that is no longer there —
+    # or, worse, into another adapter's.
+    port = args.port or find_console_port()
+    if port is None:
+        print("uart-send: device error — no /dev/cu.wchusbserial* found. "
+              "Is the console adapter plugged in?",
+              file=sys.stderr)
+        return EXIT_DEVICE
+
     try:
-        fd = open_port(args.port, args.baud)
+        fd = open_port(port, args.baud)
     except OSError as exc:
-        print(f"uart-send: device error — cannot open {args.port}: "
+        print(f"uart-send: device error — cannot open {port}: "
               f"[{errno.errorcode.get(exc.errno, exc.errno)}] {exc.strerror}",
               file=sys.stderr)
         return EXIT_DEVICE
@@ -170,7 +184,7 @@ def main(argv: list[str]) -> int:
                 written += os.write(fd, payload[written:])
             except BlockingIOError:
                 time.sleep(0.05)
-        print(f"uart-send: {written} bytes to {args.port}: {payload!r}", flush=True)
+        print(f"uart-send: {written} bytes to {port}: {payload!r}", flush=True)
         if args.listen > 0:
             answer = listen(fd, args.listen)
             print(f"uart-send: {len(answer)} bytes back: "

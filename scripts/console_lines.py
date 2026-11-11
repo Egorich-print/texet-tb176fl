@@ -22,15 +22,43 @@ about what the board sees.
 The polarity is the owner's wiring: with the usual NPN transistor in front
 of the coil, DTR asserted closes the contact, so DTR released = the button
 is not pressed.
+
+**The other thing this module owns** is **which port the console is on**. macOS
+numbers the CH341A's device node by the order in which the adapters appeared,
+so a remembered port number goes stale — and a stale port silently loses the
+whole capture. Both console tools therefore *find* the port on every run
+(`find_console_port`), and only the operator's explicit `--port` overrides it.
 """
 from __future__ import annotations
 
 import fcntl
+import glob
 import struct
 import termios
 
 # The lines this module manages. The console's data path does not use them.
 MODEM_LINES = termios.TIOCM_DTR | termios.TIOCM_RTS
+
+
+def find_console_port() -> str | None:
+    """The console adapter's port, whatever number macOS gave it.
+
+    The CH341A's device node is numbered by the order in which the adapters
+    appeared — `/dev/cu.wchusbserial10` becomes `...110` after the next one
+    is plugged in — so the port has to be **found** on every run, not
+    remembered. The highest number is the most recently attached adapter.
+
+    `None` when no adapter is there at all.
+    """
+    candidates = glob.glob("/dev/cu.wchusbserial*")
+    if not candidates:
+        return None
+
+    def number(path: str) -> int:
+        tail = path.rsplit("wchusbserial", 1)[-1]
+        return int(tail) if tail.isdigit() else -1
+
+    return max(candidates, key=number)
 
 
 def release(fd: int) -> None:

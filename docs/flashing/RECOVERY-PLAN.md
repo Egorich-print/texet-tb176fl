@@ -478,9 +478,17 @@ unplug/plug dance nor the owner's hands:
 
 ```sh
 # the book drops into the loader by itself:
-printf 'reboot loader\n' > /dev/cu.wchusbserial10     # the console line
+scripts/uart-send.py 'reboot loader'                     # the console line
 # or the owner holds the power key for a second
 ```
+
+> **Correction, 2026-11-11.** The command above used to name the port
+> literally — `printf 'reboot loader\n' > /dev/cu.wchusbserial10`. That number
+> is **not stable**: macOS numbers the CH341A's device node by the order the
+> adapters appeared, and the node was **`...110`** by 2026-11-11. A remembered
+> port silently writes into nothing. Both console tools therefore **find** the
+> port on every run (`scripts/console_lines.py`, `find_console_port`), and
+> `--port` is only there for the rare case where the operator wants to pin it.
 
 ## The fourth write: the VCOM probe and a hand-over that works (2026-11-10)
 

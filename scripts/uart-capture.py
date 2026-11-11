@@ -40,7 +40,7 @@ Usage
 -----
     scripts/uart-capture.py [options]
 
-    --port PATH        console port (default: /dev/cu.wchusbserial10)
+    --port PATH        console port (default: the adapter that is plugged in)
     --baud N           console speed (default: 115200)
     --out FILE         text log (default: /tmp/tb176/uart-capture.log)
     --duration SEC     hard stop after SEC seconds (default: 120)
@@ -74,7 +74,6 @@ import console_lines
 import argparse
 import errno
 import fcntl
-import glob
 import os
 import select
 import signal
@@ -88,7 +87,6 @@ from pathlib import Path
 # serial driver takes one through IOSSIOSerialSpeed.
 IOSSIOSerialSpeed = 0x80045402
 
-DEFAULT_PORT = "/dev/cu.wchusbserial10"
 DEFAULT_OUT = "/tmp/tb176/uart-capture.log"
 DEFAULT_BAUD = 115200
 DEFAULT_DURATION = 120.0
@@ -123,15 +121,7 @@ def find_console_port() -> str | None:
 
     `None` when no adapter is there at all.
     """
-    candidates = glob.glob("/dev/cu.wchusbserial*")
-    if not candidates:
-        return None
-
-    def number(path: str) -> int:
-        tail = path.rsplit("wchusbserial", 1)[-1]
-        return int(tail) if tail.isdigit() else -1
-
-    return max(candidates, key=number)
+    return console_lines.find_console_port()
 
 
 def open_port(port: str, baud: int) -> int:
