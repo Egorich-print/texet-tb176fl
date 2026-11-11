@@ -1,0 +1,173 @@
+{
+  "schema": "texet.vcom-provenance/1",
+  "schema_description": "Provenance record for the teXet TB-176FL factory's E-Ink VCOM rail voltage. It lists every candidate artefact that could plausibly carry the voltage, the verdict on each, and the evidence pointer for that verdict. 'status' uses the project's own confidence vocabulary (research/EVIDENCE-INDEX.md): VERIFIED (confirmed directly by the factory firmware or by a reproducible experiment in this repository), CORROBORATED (confirmed by independent public sources, not by the device), INFERRED (a reasoned conclusion from indirect evidence), HYPOTHESIS (a guess that still needs a test), UNKNOWN (no trustworthy data), BLOCKED_HARDWARE (cannot be settled without the physical device), REJECTED (proposed and disproved). A candidate is 'REJECTED' when it was located and examined and proven NOT to carry the value; 'BLOCKED_HARDWARE' when it is a genuine holder that cannot be read without the device. 'holds_voltage' states the candidate's verdict on its own: true only for a candidate that actually carries the voltage.",
+  "subject": {
+    "what": "the factory's E-Ink VCOM rail voltage, in millivolts",
+    "board": "teXet TB-176FL (RK2918-class, factory firmware v1.0)",
+    "panel": "ED060SCET1 (V220_C200_60_WN8231_ED060SCET1_B)",
+    "power_ic": "TPS65185 (papyrus) at I2C 0x68, bus i2c-1",
+    "note": "This record answers WHERE the number lives, not WHAT the number is. The value itself is not in this repository."
+  },
+  "generated": "2026-11-11",
+  "kernel_reference": {
+    "image": "research/device/rkflashtool/kernel-from-device.bin",
+    "size_bytes": 5339176,
+    "va_base": "0xC0408000",
+    "rule": "kernel VA = file offset + 0xC0408000"
+  },
+  "sources": [
+    {
+      "id": "usb-vendor-cdb",
+      "candidate": "the USB mass-storage gadget's vendor SCSI CDB (the carrier of the value at run time)",
+      "location": "factory kernel, fsg_main_thread, VA 0xC06818A8-0xC06818FC (file 0x2798A8-0x2798FC); CBW parser VA 0xC0680F2C-0xC0680F74 (file 0x278F2C-0x278F74)",
+      "status": "VERIFIED",
+      "holds_voltage": true,
+      "evidence": "CDB[5]==0xF3 is the only trigger (VA 0xC06818A8: ldrb r3,[r4,#0xd9]; cmp r3,#0xf3); A = u16 LE at CDB[6..7] (ldrh sl,[r0] at 0xC06818D8), B = u16 LE at CDB[8..9] (ldrh r0,[sb] at 0xC06818DC); level = -(A*10 + B*1000) (smulbb at 0xC06818E0/0xC06818E8, add at 0xC06818F0, rsb r0,sl,#0 at 0xC06818F8); bl 0xC05AC424 at 0xC06818FC. fsg+0xD4 is the CDB: the CBW parser checks the signature word 0x43425355 ('USBC') at CBW+0 and copies CBW+0x0F into it. => the voltage is pushed by the OEM's PC-side program over USB at run time.",
+      "confidence_note": "VERIFIED for the carrier and its arithmetic; INFERRED for 'the OEM's host-side tool is the source' (that tool is not in this repository)."
+    },
+    {
+      "id": "tps65185-driver",
+      "candidate": "the factory kernel's TPS65185 (papyrus) driver - the only writer of the VCOM code",
+      "location": "tps65185_vcom_set VA 0xC05AC424 (file 0x1A4424); papyrus_set_vcom_voltage VA 0xC05ABC90 (file 0x1A3C90); papyrus_hw_setreg VA 0xC05ABEB4 (file 0x1A3EB4), called at VA 0xC05AC494 / 0xC05AC4A8 (file 0x1A4494 / 0x1A44A8)",
+      "status": "REJECTED",
+      "holds_voltage": false,
+      "evidence": "An exhaustive direct-BL scan over every halfword-aligned word of the 5 339 176-byte kernel finds exactly ONE caller of tps65185_vcom_set (0xC06818FC, the USB path) and exactly ONE caller of papyrus_set_vcom_voltage (0xC05AC484, inside tps65185_vcom_set). The driver computes the code, it does not store one: rsb r0,r1,#0 / mov r1,#0xa / bl __divsi3 gives code = level/10 in units of 10 mV, split into VCOM1 = [r4+0xb] and VCOM2 = bit 8 at [r4+0xc] (VA 0xC05ABC90-0xC05ABCAC). 4700 mV => code 470 => VCOM1 0xD6, VCOM2 0x41, matching crates/platform-rk29/src/vcom.rs and firmware/kernel/src/vcom_hw.rs (E-260, E-261).",
+      "cross_reference": "E-252, E-264"
+    },
+    {
+      "id": "oem-jni-libxrz",
+      "candidate": "the OEM's own user-space 'VCOM test' program (JNI library)",
+      "location": "research/factory-firmware/original/teXet_TB-176FL_firmware_v1.0.img offset 0x2F73A40, 6144 bytes (0x1800); sha256 71113edd776cd1da41ca34c0a78e18f4bcc6deb6ad8db67dbd721ea0ab5e4bbd; the same bytes are the first 0x1800 bytes of research/factory-firmware/extracted/carved/elf_54.so; recorded in research/factory-firmware/extracted/MANIFEST.json as arm_elf_binaries offset 49756736 (0x2F73A40, type DYN)",
+      "status": "REJECTED",
+      "holds_voltage": false,
+      "evidence": "The library is COMPLETE, not a truncated carve: its ELF header puts the section-header table at file offset 4572 with 18 sections (ending 0x14AC), the bytes from 0x14AC to the end are zero padding, and the next ELF in the image starts exactly at 0x2F75240. .dynsym exports Java_xrz_com_vcom_VcomtestActivity_startvcom (value 0x651, 68 bytes) and ..._stopvcom (0x695, 68 bytes); .rodata at 0x720 holds '/dev/io_enc'. startvcom: open('/dev/io_enc', 0x800) then ioctl(fd, 234, 2); stopvcom: open('/dev/io_enc', 0x800) then ioctl(fd, 234, 1). NO millivolt constant exists anywhere in the library: its whole .text is 0x158 bytes and the only numeric arguments are 2 and 1.",
+      "supersedes": "research/unknown-aspects-wave2/VCOM-VOLTAGE-AND-I2C-CLOCK.md claim 13, which asserted the library's code is not in the repository - REJECTED"
+    },
+    {
+      "id": "oem-java-activity",
+      "candidate": "the Java side of the OEM VCOM test (class xrz.com.vcom.VcomtestActivity and any preset list it carries as a resource)",
+      "location": "research/factory-firmware/original/teXet_TB-176FL_firmware_v1.0.img (whole image, 162 494 052 bytes)",
+      "status": "REJECTED",
+      "holds_voltage": false,
+      "evidence": "The class name 'VcomtestActivity' occurs exactly twice in the whole image, at 0x2F73E28 and 0x2F73E55 - both inside libxrz.so's own .dynstr. No DEX in the image refers to it, so there is no Java-side resource list to read.",
+      "cross_reference": "research/unknown-aspects-wave2/VCOM-VOLTAGE-AND-I2C-CLOCK.md claim 12 (the JNI entry points are named ..._startvcom / ..._stopvcom, not ..._start / ..._stop)"
+    },
+    {
+      "id": "enc-app-ioctl",
+      "candidate": "the /dev/io_enc ioctl IOCTL_VCOM_VOLTAGE_STATE (the OEM's five 'vcom_voltalgeN' presets)",
+      "location": "enc_app_ioctl VA 0xC0694120 (file 0x28C120), reached through the fops pointer at 0xC07FE268; literal pool 0xC0694390-0xC06943A8",
+      "status": "REJECTED",
+      "holds_voltage": false,
+      "evidence": "The command is 0xEA (234), not 0xEB: 0xC0694164 cmp r5,#0xea / bne 0xC069434C, 0xC069416C b 0xC06941B0; 0xEB is the mkdir path (0xC0694150 cmp r5,#0xeb / beq 0xC0694324, string 'shy 1225 encrypt is mkdir =%d' at VA 0xC088BC32). The state is the ioctl argument r4: cmp r4,#2 (0xC06941D4) -> 'high', cmp r4,#1 (0xC06942A0) -> 'low', anything else -> -EINVAL (0xC0694364 mvn r0,#0). The two branches differ only in which GPIOs are driven: 'high' drives 217 (0xD9) and 209 (0xD1) high and GPIO 1 high; 'low' requests 217, drives 216 (0xD8) low, drives 209 low and GPIO 1 low. The five names are GPIO REQUEST LABELS on three pins (217, 209, 1), with vcom_voltalge3/4/5 all naming GPIO 1 in both branches; the literal pool interleaves them with two timestamp formats ('shy 1228 now_time %d' at 0xC069439C, 'shy 1228 stop now_time %d' at 0xC06943A0), so they are NOT a five-entry table. The ioctl never reaches the driver (its only calls are printk, the GPIO helpers, do_gettimeofday and rk29_mux_api_set) and it carries no numeric voltage.",
+      "cross_reference": "corrects the wording of E-171 ('five VCOM levels'); E-264 already softened it to 'GPIO request names'"
+    },
+    {
+      "id": "waveform-container",
+      "candidate": "the board's waveform container (and the RK2906 OEM packet beside it)",
+      "location": "research/eink/artifacts/waveform-tb176fl-board.rkf and research/eink/artifacts/waveform-rk2906-oem.rkf, header bytes 0x00-0x57",
+      "status": "REJECTED",
+      "holds_voltage": false,
+      "evidence": "The two containers name DIFFERENT panels (V220_C200_60_WN8231_ED060SCET1_B vs V220_C105_60_WN5E21_ED060XC5_CTC) and their headers differ at 0x00-0x02 (size), 0x15/0x16/0x19 (version string v1.0.108/16/13 vs v1.0.108/21/12) and 0x32/0x34/0x3B-0x3D (panel code) - but the bytes at 0x50 (0x1F) and 0x54 (0x02), immediately after the 32-byte panel-code field, are BYTE-IDENTICAL in both. A per-panel voltage would have to differ; a constant does not.",
+      "cross_reference": "E-296"
+    },
+    {
+      "id": "panel-module-flash",
+      "candidate": "the VCOM stored in the panel module's own flash (SPI EEPROM on the FPC), reached through the waveform's VCOM_OFFSET",
+      "location": "E Ink 800-1101 Rev01 (waveform flash file product specification) and the ED060 family datasheets, as quoted in research/eink/EINK-PUBLIC-SPEC.md sections S1/S2/S3",
+      "status": "BLOCKED_HARDWARE",
+      "holds_voltage": true,
+      "evidence": "E Ink's own instruction: 'User should set the Vcom to VCOM stored in the module flash plus the VCOM_OFFSET', the value being 'a property of the individual panel lot'; the ED060 datasheet says 'Vcom is recommended to be set in the range of the assigned value +/- 0.1 V' - assigned per lot and published nowhere. It is the authoritative value, and it is on the panel module. Unreachable to us: the factory's own SPI path is dead code (see panel-lut-spi), so no software in this tree ever reads that flash either.",
+      "confidence_note": "CORROBORATED (E Ink's documents, via a public copy); BLOCKED_HARDWARE as a source"
+    },
+    {
+      "id": "panel-lut-spi",
+      "candidate": "epd_lut_from_spi_init - the kernel's SPI reader of the panel module",
+      "location": "factory kernel VA 0xC05A1050 (file 0x199050); get_lut_position VA 0xC05A5500 (file 0x19D500); rk29_ebc_probe VA 0xC05A40DC (file 0x19C0DC)",
+      "status": "REJECTED",
+      "holds_voltage": false,
+      "evidence": "Two independent reasons. (1) It reads the WAVEFORM CONTAINER, not a voltage: 18 bytes over SPI (mov r2,#0x12 at VA 0xC05A107C), the magic bytes 'rkf:'+'v' checked individually at sp+8..sp+12 (0xC05A10C8 cmp r3,#0x72; 0xC05A10D4 cmp r3,#0x6b; 0xC05A10E0 cmp r3,#0x66; 0xC05A10EC cmp r3,#0x3a; 0xC05A10F8 cmp r3,#0x76), a header checksum over bytes 13/15/17 (sub r3,r3,#0x14c0 at 0xC05A110C; sub r3,r3,#0x10 at 0xC05A1114; cmp r3,#0x65 at 0xC05A1124 - i.e. 100*b[13] + 10*b[15] + b[17] == 5429, E-191), then a 4-byte read (mov r2,#4 at 0xC05A1138) and a __kmalloc for the payload. (2) It NEVER RUNS on this board: get_lut_position is 'mov r0,#1; bx lr', so rk29_ebc_probe branches to the NAND path and the SPI path is dead code.",
+      "cross_reference": "E-190"
+    },
+    {
+      "id": "board-config",
+      "candidate": "the board's own configuration blob (mux pins, I2C table, board-init GPIOs)",
+      "location": "recovered in full by tools/kernel-recover/recover_board_config.py from research/factory-firmware/original/teXet_TB-176FL_firmware_v1.0.img (kernel partition)",
+      "status": "REJECTED",
+      "holds_voltage": false,
+      "evidence": "173 mux pins, 28 EBC pins, the I2C client table (rtc_hym8563 0x51, tps65185 0x68, cytts_touch 0x71, act8931 0x5B; 'encrypt' at 0x3D is not registered there) and the board-init GPIO requests (0xCA GPIO_WIFI_POWER, 0x81 charge led). No VCOM field, no calibration blob, no voltage table.",
+      "cross_reference": "research/kernel/BOARD-CONFIG.md"
+    },
+    {
+      "id": "parameter-block",
+      "candidate": "the Rockchip parameter block",
+      "location": "research/factory-firmware/extracted/parameter.txt (image offset 0x57640)",
+      "status": "REJECTED",
+      "holds_voltage": false,
+      "evidence": "Fourteen keys (FIRMWARE_VER, MACHINE_MODEL, MACHINE_ID, MANUFACTURER, MAGIC, ATAG, MACHINE, CHECK_MASK, KERNEL_IMG, WAV_ADDR, CMDLINE, ...) and no VCOM field of any kind."
+    },
+    {
+      "id": "oem-pc-tool",
+      "candidate": "the OEM's PC-side program that issues the vendor CDB",
+      "location": "research/factory-firmware/original/teXet FW updater.exe (966 656 bytes) and the rest of the factory image",
+      "status": "REJECTED",
+      "holds_voltage": false,
+      "evidence": "The updater contains no 'SCSI', 'CDB', 'vcom' or 'rk29' string in ASCII or UTF-16; its only USB-related strings are 'Rockusb' (x3), 'Driver' (x5) and 'usb' (x4) - the rockusb driver tree and nothing that speaks SCSI. A scan of the whole image finds 34 case-sensitive 'vcom' occurrences (48 case-insensitively, of which 8 are substrings of unrelated C++ symbol names), every one accounted for by the kernel's own strings, the kernel's XOR-obfuscated string pool and libxrz.so. The only other opener of '/dev/io_enc' in the image (offset 0x109DD78, inside the initramfs window carved/ramdisk_1.cpio.gz at 0xB3FE40; the neighbouring strings are 'Fatal error in png output', '*******open enc device error******', 'encypt_flag=%d', '*******mx508_enc error******') is a reader/OCR library that opens the device to read a flag, and it carries no 'vcom' string at all - there is no second VCOM client.",
+      "confidence_note": "REJECTED as a source in this repository; the OEM's host-side tool plainly exists elsewhere (INFERRED)"
+    },
+    {
+      "id": "chip-held-registers",
+      "candidate": "the TPS65185's own VCOM registers (0x03 / 0x04), which survive a power cycle of the SoC",
+      "location": "I2C bus i2c-1 at 0x68; registers read over I2C by firmware/kernel/src/vcom_hw.rs before anything is written",
+      "status": "BLOCKED_HARDWARE",
+      "holds_voltage": true,
+      "evidence": "The kernel already reads them: it prints 'chip held code=<code> (<mV> mV) before this kernel wrote anything'. What the chip holds is the last voltage THIS UNIT WAS TOLD to use - what the chip was programmed with, not what it puts out - and a code already present may be the factory's value or a leftover of an earlier run. The meter still decides.",
+      "confidence_note": "BLOCKED_HARDWARE to read; INFERRED as the factory's value even once read",
+      "cross_reference": "E-252, E-296"
+    },
+    {
+      "id": "rail-meter",
+      "candidate": "the VCOM rail itself, measured",
+      "location": "the board's VCOM test point, with the owner's multimeter",
+      "status": "BLOCKED_HARDWARE",
+      "holds_voltage": true,
+      "evidence": "The probe variant of the board image brings the rail up, programs the VCOM code, reads the chip back and holds the rail for a measurement window - that is what it is for. Only the rail settles what the panel is actually driven with.",
+      "cross_reference": "H-014; research/eink/VCOM-MEASURED-VOLTAGE.md"
+    }
+  ],
+  "answer": {
+    "question": "Can the factory's VCOM voltage be recovered offline, from the software, the containers or the factory firmware image - or does it exist only on the hardware?",
+    "summary": "It exists only on the hardware. The number is not in the factory kernel, not in the waveform container, not in the board configuration, not in the parameter block, and not in the OEM's own user-space VCOM program - which IS in the factory image (libxrz.so at image offset 0x2F73A40, complete, with its code) and carries no millivolts: it opens /dev/io_enc and issues ioctl(fd, 0xEA, 2) or ioctl(fd, 0xEA, 1), a binary GPIO preset, and the five 'vcom_voltalgeN' names are GPIO request labels on three pins (217, 209, 1), not five voltages. The only carrier of a voltage is the USB mass-storage gadget's vendor SCSI CDB (CDB[5]==0xF3, mV = A*10 + B*1000), pushed by the OEM's PC-side program, which is not in this tree. The value therefore exists in exactly three hardware places: the TPS65185's own held VCOM registers, the panel module's own flash (E Ink's published model), and the rail itself under a meter.",
+    "value_mv": null,
+    "value_status": "BLOCKED_HARDWARE",
+    "recoverable_offline": false,
+    "only_holders": [
+      {
+        "where": "TPS65185 held VCOM registers (0x03/0x04) over I2C-1 at 0x68",
+        "status": "BLOCKED_HARDWARE",
+        "gives": "the last voltage this unit was told to use"
+      },
+      {
+        "where": "the panel module's own flash (VCOM + VCOM_OFFSET)",
+        "status": "BLOCKED_HARDWARE",
+        "gives": "the lot's VCOM - the value the panel actually wants"
+      },
+      {
+        "where": "the VCOM rail, with a meter (H-014)",
+        "status": "BLOCKED_HARDWARE",
+        "gives": "the truth"
+      }
+    ],
+    "carrier_of_the_value_at_runtime": {
+      "where": "USB mass-storage vendor SCSI CDB, CDB[5]==0xF3",
+      "who": "the OEM's PC-side tool",
+      "in_this_repository": false
+    },
+    "project_default": {
+      "mv": 4700,
+      "status": "UNCONFIRMED default, not a measurement",
+      "note": "A panel-driving image may only be built with a measured voltage; the measurement is a build-time input (TEXET_VCOM_MV / TEXET_VCOM_MEASURED). See research/eink/VCOM-MEASURED-VOLTAGE.md."
+    },
+    "confidence": "VERIFIED",
+    "note": "Full reasoning, disassembly excerpts and every citation: research/eink/VCOM-WHERE-IT-LIVES.md"
+  }
+}
