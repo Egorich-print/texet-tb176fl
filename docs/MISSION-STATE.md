@@ -4084,3 +4084,153 @@ state the photograph needs. Nothing in the chain needs a second build for
 the simulator's numbers — and every number that is still missing is
 `BLOCKED_HARDWARE`, which is a fact about the hardware and not about the
 project.
+
+## 49. Three photographs instead of one, and 1.9 MB back (2026-11-11, 13:40–15:40)
+
+The residual experiment of §48 measured **one** number — the partial
+refresh's residue — because only the **last** frame's state could be
+photographed, and only one frame was a differential one. Two things were
+wrong with that: the **full** refresh's residue and the **fast monochrome**
+pass's residue stayed calibrations, and the glass had to be right *at one
+moment*.
+
+**⇒ the pattern became a sequence.** The calibration is now **four stages**
+(`crates/eink-core/src/pattern.rs`): `base` (the reference picture), `fast`
+(fast monochrome — the clean ladder's black and white patches asked for the
+opposite tone), `full` (the residual ladder asked for the opposite end of the
+scale) and `differential` (the residual ladder asked for the tones the full
+stage left behind). The stages are a **chain**, so the tone a measurement
+starts from is a **fact** — the previous stage's target — and not a guess.
+
+**⇒ the fast monochrome stage moves exactly two patches.** Its waveform is a
+two-level one: black out of white and white out of black and nothing else
+(`E-280`, `E-282`). A grey patch asked for a grey is not driven at all. The
+board says so itself: `moved=26600/480000` — the clean ladder's two black
+and white patches, and nothing else.
+
+**⇒ the order is the safety net.** The stage worth the most — the **partial**
+one, the simulator's `MEASURED_RESIDUE_PARTIAL` — is driven **last**. The
+glass keeps its state, so a photograph taken late still measures it; the
+stages before it are the ones that are lost.
+
+**⇒ the photograph has a window.** The glass can show one state at a time, so
+the experiment **pauses** after each photographed stage (120 s by default,
+`TEXET_PHOTO_PAUSE_MS`), on the kernel's own clock or — when the console
+calibration failed — on the board's timer at its **nominal** rate. The
+console says which: a pause that did not happen is a pause the owner has to
+know about.
+
+**⇒ and the extra stages cost nothing, because the memory went back.** The
+frames used to cost **960 KB each**: a temporary word array in the driver's
+`publish`, a lane array per refresh, a clone of the frame and a clone of the
+history — on a heap whose allocator **never frees**. The lane array and the
+history are now the run's **own** buffers, filled again for every stage, and
+the packing goes **straight into the source window**.
+
+⇒ **the peak heap after the whole five-frame experiment fell from
+15 591 176 to 13 678 970 bytes**: 1.9 MB returned, and the free heap rose
+from 1.19 MB to **3.10 MB**. §48.3 said a fourth frame "would be refused
+rather than crash"; now a fourth and a fifth frame are simply free, and the
+experiment drives five.
+
+**⇒ the plan is machine-readable, and the photograph is read by a tool.**
+`cargo run -p calibration-plan` prints the pattern's geometry, tones,
+reference patches and measurements as JSON (`apps/calibration-plan`), so the
+photograph is read against **the same numbers the device drew** — the layout
+is not written down twice — and `scripts/residue-from-photo.py` turns a
+photograph into the residue numbers, with a **synthetic** photograph as its
+own test: the tool is checked against a known residue before it is trusted
+with a real one.
+
+**⇒ the simulator's three constants now have three hooks.**
+`MEASURED_RESIDUE_PARTIAL`, `MEASURED_RESIDUE_FULL` and
+`MEASURED_RESIDUE_FAST_MONO`, each with its own provenance, each `None`
+until its photograph exists. The model's `residue_is_measured(mode)` says
+which one is a measurement and which is still the project's own calibration.
+
+### 49.1 What the visit now produces
+
+| the number | where it is now |
+|---|---|
+| the **rail's voltage** | the **meter** — the only way; and the offline search is **closed**: the OEM's own VCOM library is in the factory image and carries no millivolts (`E-297`) |
+| the **refresh's duration** | **one visit**: the panel image measures it (`E-295`) |
+| the **partial** residue | **photograph C** — the last stage, the one that survives a late camera (`E-299`) |
+| the **full** residue | **photograph B** |
+| the **fast monochrome** residue | **photograph A** — two patches, the only ones a two-level waveform can move |
+
+**⇒ the visit is still one visit**, and it now yields three photographs
+instead of one. The full design, the geometry and the reading protocol:
+`research/simulator/RESIDUAL-EXPERIMENT.md`. The session runbook's §6 carries
+the three-photograph protocol.
+
+---
+
+## 50. The photograph is read by a tool, the numbers live in one file, and the device and its model plan the same refresh (2026-11-11, 15:40–17:30)
+
+§49 left the session ready but with three loose ends: the reader of the
+photograph was written but not checked, the measured numbers had nowhere
+recorded to live except in the Rust constants, and — found by reading the
+QEMU boot's own log — the kernel and the simulator were naming **different
+panel temperatures**.
+
+**⇒ the tool that reads the glass is checked against a known answer.**
+`scripts/residue-from-photo.py` (1330 lines, stdlib only — no numpy, no PIL)
+takes the plan, the photograph and the stage, finds the screen in the
+picture, works out which way round the device was held, builds the
+calibration from the reference patches and prints the residue of every
+measured patch — `residue = (observed − target) / (old − target)`, the very
+number the simulator's `mix_tone` uses. It **refuses to look clean when it
+is not**: the calibration's own RMS, the monotonicity of the reference
+ladder and the plausibility of every residue are checked, and a photograph
+with uneven light or a wrong crop is reported as a failure with the reason
+next to it. Its own test is a **synthetic photograph with a known residue**
+(0.12): the tool writes the picture, reads it back through the whole
+pipeline, and **fails** if the number comes out wrong — it recovers 0.1174
+against the 0.12 it put in. The gate runs that test, because a reader that
+gets the glass wrong would put a wrong number into the model and nothing
+else would notice.
+
+**⇒ the measurements live in ONE file, and the gate keeps it honest.**
+`research/simulator/panel-measurements.json` (`texet.panel-measurements/1`)
+is the record: the value, the date, the artefact it was read from and that
+artefact's SHA-256, per measurement — the phase price and the three
+residues. It is a **record**, not a build fact: it is written after the
+measurement, and a field it cannot know stays `null` rather than being
+filled with a plausible number.
+`scripts/check-panel-measurements.py` checks the Rust constants against it:
+a value means a `Some`, the constant carries the record's number, and its
+**provenance names the evidence and the artefact's hash**. That closes the
+one hole in the discipline — a constant updated on Monday and a provenance
+string still reading "not measured" on Friday would be a number without a
+source, printed as a measurement.
+
+**⇒ and the device and its model were planning different refreshes.** The
+QEMU boot's own log said `display: mode=Full phases=57` beside a drive that
+staged `54ph` — and the reason was two literals in one file: the **plan**
+was built for **20 °C** and the **drive** in the very same boot read the
+band for **22 °C**. The band decides how many phases a refresh runs (at
+22 °C the `0xD1` GC16 row runs 54, at 20 °C it runs 57), so the plan sized
+the drive-code buffer for one band while the driver staged the table of
+another. The order was **lucky, not safe**: the plan happened to ask for
+*more* phases than the drive needed; the other way round the buffer would
+have been too small. And the simulator modelled 22 °C, so the model could
+predict a refresh the device does not perform — in the predicted duration
+(phases × the measured price of a phase) and in the predicted residue (the
+temperature refinement divides by the phase count).
+
+There is now **one** number for the whole project —
+`texet_platform_rk29::waveform::NOMINAL_PANEL_TEMPERATURE_C` = 22 °C — and
+the kernel plans *and* drives with it while the simulator's
+`NOMINAL_TEMPERATURE_C` **is** it, not a copy of it. The kernel's own test
+compares the plan it builds with the simulator's `reference_phases` for all
+three modes, so the two cannot drift apart again. The QEMU boot now says
+`phases=54` beside the `54ph` it stages: **the plan and the drive agree down
+to the phase** (`E-300`).
+
+**⇒ what this does not change.** The panel's **real** temperature is still
+`UNKNOWN` — there is no sensor, so 22 °C is a **choice**, and the project's
+nominal, not a measurement. The three residues and the phase price are still
+`BLOCKED_HARDWARE`: the book is in `EXCEPTION_HALT` since 2026-11-11 03:00
+and `rkflashtool v` still answers *cannot open device*. What changed is that
+**when the book comes back, one visit yields all four numbers, and they land
+in one file that the gate checks against the code.**

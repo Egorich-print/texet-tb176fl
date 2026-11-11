@@ -1,0 +1,76 @@
+{
+  "schema": "texet.panel-measurements/1",
+  "schema_description": "The panel measurements the simulator's model is waiting for: what one phase of this board's GC16 waveform costs, and what residual each refresh mode leaves on this board's own glass. Every entry carries a 'confidence' field and a 'source' field naming the artefact the number was read from, with that artefact's SHA-256. This is the single place where the measurements live; the Rust constants that consume them are checked against this file by scripts/check-panel-measurements.py, so the two cannot drift apart.",
+  "kind": "record",
+  "kind_description": "A RECORD, not a build fact: this file is written after the measurement, from the artefacts it names. It never carries a value it did not read, and a field the record cannot know is left null rather than filled with a plausible number.",
+  "confidence_vocabulary": {
+    "VERIFIED": "read directly from the named artefact, and reproducible from it",
+    "BLOCKED_HARDWARE": "the measurement exists only on the hardware; nothing in this tree can supply it yet",
+    "UNKNOWN": "not established; no claim is made"
+  },
+  "how_to_fill_this_in": {
+    "phase_ms": "run the board image that drives the panel, capture the console (>= 600 s), and read the line `panel: ... per-phase=<N> ms over <P> phases`. N is the value; the capture is the artefact.",
+    "residue_partial": "photograph C (the differential stage), then `scripts/residue-from-photo.py --plan <plan.json> --stage differential --photo <photo>`. The tool's `summary.mean_residue` is the value; the photograph is the artefact and the tool's JSON output is the reading.",
+    "residue_full": "photograph B (the full stage), then the same tool with `--stage full`.",
+    "residue_fast_mono": "photograph A (the fast stage), then the same tool with `--stage fast`.",
+    "note": "the photographs must be flatly and evenly lit, and the crop must be right — the tool refuses to give a clean number otherwise (scripts/residue-from-photo.py)."
+  },
+  "measurements": {
+    "phase_ms": {
+      "value": null,
+      "confidence": "BLOCKED_HARDWARE",
+      "measured_on": null,
+      "consumer": "texet_platform_rk29::waveform::MEASURED_PHASE_MS",
+      "source": {
+        "artefact": "the console capture of the board's own refresh line",
+        "path": null,
+        "sha256": null,
+        "reads": "the line `panel: ... per-phase=<N> ms over <P> phases`"
+      },
+      "evidence": "E-295",
+      "note": "the price of one phase, measured on the board between the `GO` word and the frame-done bit. Until it is read, every duration the simulator prints is the policy's placeholder, and says so."
+    },
+    "residue_partial": {
+      "value": null,
+      "confidence": "BLOCKED_HARDWARE",
+      "measured_on": null,
+      "consumer": "texet_eink_simulator::MEASURED_RESIDUE_PARTIAL",
+      "source": {
+        "artefact": "the photograph of the glass after the differential stage",
+        "path": null,
+        "sha256": null,
+        "reads": "`scripts/residue-from-photo.py --stage differential` -> `summary.mean_residue`"
+      },
+      "evidence": "E-298",
+      "note": "the residual a differential (partial) refresh leaves: the fraction of the old tone that survived the drive. It is the number the simulator's `mix_tone` uses, and the one the mission is waiting for."
+    },
+    "residue_full": {
+      "value": null,
+      "confidence": "BLOCKED_HARDWARE",
+      "measured_on": null,
+      "consumer": "texet_eink_simulator::MEASURED_RESIDUE_FULL",
+      "source": {
+        "artefact": "the photograph of the glass after the full stage",
+        "path": null,
+        "sha256": null,
+        "reads": "`scripts/residue-from-photo.py --stage full` -> `summary.mean_residue`"
+      },
+      "evidence": "E-299",
+      "note": "what a full refresh leaves behind. It is the dirtiest-looking number and the smallest one: the full refresh is the only drive that cleans the glass."
+    },
+    "residue_fast_mono": {
+      "value": null,
+      "confidence": "BLOCKED_HARDWARE",
+      "measured_on": null,
+      "consumer": "texet_eink_simulator::MEASURED_RESIDUE_FAST_MONO",
+      "source": {
+        "artefact": "the photograph of the glass after the fast monochrome stage",
+        "path": null,
+        "sha256": null,
+        "reads": "`scripts/residue-from-photo.py --stage fast` -> `summary.mean_residue`"
+      },
+      "evidence": "E-299",
+      "note": "the fast monochrome pass is a two-level drive (E-280, E-282): it moves black out of white and white out of black and nothing else, so it cannot clean the panel and cannot show grey. Two patches carry the measurement."
+    }
+  }
+}

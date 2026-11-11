@@ -97,14 +97,16 @@ dispatch, the waveform container (per-mode temperature tables, records,
 
 * the panel's **timings** — the *names* of the 13 refresh modes are known
   (`EPD_AUTO` … `EPD_A2`, `CORROBORATED` by Rockchip's public `ebc-dev` ABI,
-  `E-097`), but the names were not read off this device, and the **duration
-  of a phase** is still a placeholder;
+  `E-097`), but the names were not read off this device. The **duration of a
+  phase** is now measured on the board (`E-295`) — but only the panel image
+  can measure it, so it is `BLOCKED_HARDWARE` until that image runs;
 * the panel's **residual** — the absolute value the simulator's residue model
   approximates is a property of **this film**, and the only way to it is a
   **photograph of this board's own glass**. The path to that photograph now
-  exists (`E-298`): the differential drive is implemented, the calibration
-  pattern is built, and the panel image leaves the glass in the state the
-  photograph needs. The number itself is still `BLOCKED_HARDWARE`;
+  exists (`E-298`), and it measures **all three** modes in one visit
+  (`E-299`): the calibration pattern is four stages, the panel image drives
+  them all, and each one leaves the glass in the state its photograph needs.
+  The numbers themselves are still `BLOCKED_HARDWARE`;
 * whether the *device's own* waveform is the OEM `waveform.rkf`. That file
   was re-fetched, **passes the factory kernel's own validation** (magic
   `rkf:v` at `+8`, the `Einks` tag at `+0x1C`, and the trailing CRC-32
@@ -125,6 +127,17 @@ The refresh *scheduler* in `crates/eink-core` uses the generic vocabulary of
 this panel class (`Full`, `Partial`, `FastMono`, and the
 `Full`/`Partial`/`Fast` waveform profiles). Those names describe intent, not
 a confirmed teXet capability.
+
+The panel's **temperature is an assumption, not a measurement** (updated
+2026-11-11, `E-300`): this firmware has no temperature sensor, so the
+refresh is planned for the project's nominal **22 °C**
+(`NOMINAL_PANEL_TEMPERATURE_C`). The number is not cosmetic — the band it
+falls into decides how many phases the refresh runs: at 22 °C the `0xD1`
+GC16 row runs **54** phases, at 20 °C it runs **57**. The kernel and the
+simulator used to name *different* temperatures (the plan 20 °C, the drive
+22 °C — in the same boot), so the model could predict a refresh the device
+does not perform. There is now **one** constant for the whole project, and
+the kernel's own test checks that the plan it builds and the model agree.
 
 *Updated 2026-11-11 (`E-296`):* what E Ink **publishes** about this family
 was collected in `research/eink/EINK-PUBLIC-SPEC.md`, and it settles two
@@ -204,10 +217,31 @@ patches whose residual is what the drive left of the old tone. The measured
 value goes into `texet_eink_simulator::MEASURED_RESIDUE_PARTIAL` with its
 provenance, exactly as the measured per-phase price goes into
 `MEASURED_PHASE_MS`; both are `None` until the hardware answers, and every
-tool says so in words. **What the photograph does not settle:** the *full*
-refresh's residue and the fast monochrome pass's — only the final state is
-photographable, and the fast pass is a two-level drive that needs its own
-pattern.
+tool says so in words.
+
+*Updated 2026-11-11 (`E-299`):* **the two residues that the photograph could
+not reach are now reached too** — in the same visit. The calibration pattern
+is **four stages** instead of one picture, and the panel image drives them
+all: the fast monochrome stage (its waveform is a two-level one, so it moves
+exactly the clean ladder's black and white patches — `moved=26600/480000`),
+the full stage, and the differential stage. Each of the three leaves the
+glass in the state its **own** photograph needs, and the experiment waits
+120 s between them so the camera has a window. The measured values go into
+`MEASURED_RESIDUE_PARTIAL`, `MEASURED_RESIDUE_FULL` and
+`MEASURED_RESIDUE_FAST_MONO`, each with its provenance, and
+`GhostingModel::residue_is_measured(mode)` says which one is a measurement
+and which is still the project's own calibration.
+
+⇒ **the residue model is one visit and three photographs away from being a
+measurement** — and the order protects the number worth the most: the
+partial stage is driven **last**, and the glass keeps its state, so a
+photograph taken late still measures it.
+
+**What the photographs still do not settle:** what the **two codes** mean
+(which polarity darkens) and the **per-phase amplitudes** — the table's
+balance counts codes, and a waveform whose effect lives in the amplitudes is
+invisible to it (`E-282`). The photograph measures the *outcome*, which is
+why it is the measurement and the balance is not.
 
 *Updated 2026-11-04:* the **per-mode phase counts are no longer
 `BLOCKED_HARDWARE`** — they were read out of the recovered OEM waveform

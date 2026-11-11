@@ -128,7 +128,7 @@ Full write-up: `research/rk29-reference/P0-FACTORY-EVIDENCE.md`.
 
 ## 4. What exists today
 
-### Code (19 crates + kernel + 4 host apps)
+### Code (19 crates + kernel + 5 host apps)
 
 ```
 crates/common/          geometry, 4-bit grey
@@ -156,6 +156,7 @@ apps/simulator-cli/     tb176fl-sim: host reader + simulator
 apps/eink-bench/        the E-Ink benchmark suite
 apps/ui-layout-dump/    the interface's layout, as the companion's mock
 apps/desktop-companion/ Tauri v2 + Svelte 5 engineering console
+apps/calibration-plan/  the E-Ink calibration pattern's plan, as JSON
 tools/firmware-extract/ RKFW/RKAF extractor (never executes what it extracts)
 tools/{stream-bench,media-bench}/ reproducible benchmarks
 ```
@@ -477,25 +478,69 @@ partial refresh differs from a full one in exactly one thing: the full mode
 and the partial mode share their DSP word and their waveform table, so the
 **only** difference is what the driver carries.
 
-The **panel image now drives three frames** — the reader's page, the
-calibration pattern's base stage and its differential stage — and the last
-one leaves the glass in the state the photograph needs. The board says it in
-numbers: `moved=480000/480000` for the full refresh and
-**`moved=112000/480000`** for the differential one (only the residual
-ladder; the clean ladder was not moved). One photograph carries the whole
-measurement — the clean ladder is the calibration, the residual ladder is
-the residual (`research/simulator/RESIDUAL-EXPERIMENT.md`).
+The **panel image now drives five frames** — the reader's page and the
+calibration pattern's **four stages** — and three of them leave the glass in
+the state their **own** photograph needs. The board says it in numbers:
+`moved=480000/480000` for a full refresh, **`moved=26600/480000`** for the
+fast monochrome one (only the black and white patches — a two-level
+waveform moves nothing else) and **`moved=112000/480000`** for the
+differential one (only the residual ladder; the clean ladder was not moved).
 
-**⇒ where the factory's VCOM lives, and where it does not.** It is **not**
-in the kernel (the value comes from the USB host), **not** in the OEM's
-ioctl (which selects one of five **GPIO presets**), **not** in the reader
-apps, **not** in the PC updater and **not** in the container (`E-296`). It
-is in the panel's own SPI EEPROM or on the board's resistor network — so the
-meter is the only way, and the chip's own registers are the best hint before
-it.
+⇒ **one visit, three photographs** (`E-299`): the fast monochrome pass's
+residue, the full refresh's and the partial one's. The partial stage is
+driven **last** — the glass keeps its state, so a photograph taken late
+still measures the number worth the most. The experiment waits 120 s between
+the stages so the camera has a window, and the console says so.
+
+⇒ **the plan is machine-readable** (`cargo run -p calibration-plan`): the
+geometry, the tones, the reference patches and the measurements as JSON, so
+the photograph is read against the same numbers the device drew. The reading
+itself is `scripts/residue-from-photo.py`, checked against a **synthetic**
+photograph with a known residue before it is trusted with a real one.
+
+⇒ **and the extra stages cost no memory.** The per-refresh allocations are
+gone — the lane array and the history are the run's own buffers — so the
+peak heap after the whole experiment fell by **1.9 MB** and the free heap
+rose to 3.1 MB. That is what made the extra stages free
+(`research/simulator/RESIDUAL-EXPERIMENT.md`).
+
+**⇒ where the factory's VCOM lives, and where it does not — the offline
+search is closed (`E-297`).** The OEM's own user-space VCOM library,
+`libxrz.so`, **is** in the factory image (6144 B at offset `0x2F73A40`) — and
+it carries **no millivolts**: it opens `/dev/io_enc` and does
+`ioctl(fd, 234, 2)` / `ioctl(fd, 234, 1)`, a **binary** GPIO preset. So the
+ioctl is **`0xEA`** (not `0xEB`), its state is 1 or 2, and the five
+`vcom_voltalgeN` names are GPIO labels on three pins — **not** five voltage
+levels. The value is **not** in the kernel (it comes from the USB host),
+**not** in the ioctl, **not** in the reader apps, **not** in the PC updater
+and **not** in the container (`E-296`). It survives in exactly three
+hardware places: the **TPS65185's held registers** (the chip remembers what
+it was told), the **panel module's own flash** (per-lot), and the **rail
+under the meter**. So the meter is the only way, and the chip's own
+registers are the best hint before it.
 
 ⇒ **the whole chain is one visit away**, and every number still missing is
 `BLOCKED_HARDWARE` — a fact about the hardware, not about the project.
+
+⇒ **and the device and its model now plan the same refresh (`E-300`).** The
+QEMU boot said `phases=57` beside a drive that staged `54ph`: the **plan**
+was built for 20 °C and the **drive** in the same boot read the band for
+22 °C — two literals in one file. The band decides how many phases a refresh
+runs, so the plan sized the drive-code buffer for one band while the driver
+staged the table of another (the order was lucky, not safe). Now there is
+**one** number — `NOMINAL_PANEL_TEMPERATURE_C` = 22 °C — and the kernel plans
+*and* drives with it while the simulator's `NOMINAL_TEMPERATURE_C` **is**
+it. The kernel's own test compares the plan it builds with the model's
+`reference_phases`, so they cannot drift apart again. The panel's **real**
+temperature is still `UNKNOWN`: 22 °C is the project's nominal, not a
+measurement.
+
+⇒ **and the measured numbers have one home.** The record is
+`research/simulator/panel-measurements.json` — the value, the date, the
+artefact and its SHA-256 — and `scripts/check-panel-measurements.py` (in the
+gate) checks the Rust constants against it, so a number and its provenance
+cannot drift apart. The gate also runs the photograph reader's own test
+against a **synthetic** photograph with a known residue.
 
 ## 8. What to do next — MISSION-002
 
@@ -673,6 +718,8 @@ blocking the kernel · **no commits without permission**.
 3. **Since 2026-11-10 our kernel runs on the device** — images 5–8 booted and
    printed their traces; the *panel* has still never been driven (the VCOM
    rail did not come up, `E-291`). Never imply more than that.
+   (The *code* for driving it is ready and tested under QEMU — five frames,
+   three photographs — but **nothing has driven this panel yet**.)
 4. **No fabricated registers.** `UNKNOWN` is a valid, valuable answer.
 5. **No commits without the owner's permission.**
 6. The next real milestone is **P1: a proven path from the source framebuffer

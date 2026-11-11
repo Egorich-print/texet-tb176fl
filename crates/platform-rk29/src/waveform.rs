@@ -55,6 +55,27 @@ pub const MAX_SIZE: usize = 0x4_0000;
 /// the instruction level. This reader follows the code, which is `VERIFIED`.
 pub const TEMPERATURE_BANDS: [i32; 13] = [3, 6, 9, 12, 15, 18, 21, 24, 27, 30, 33, 38, 43];
 
+/// The panel temperature the project **assumes** when nothing says otherwise.
+///
+/// **It is an assumption, not a measurement.** The board has no temperature
+/// sensor in this firmware — the panel's own temperature is `UNKNOWN` — so
+/// the refresh is planned for this number and the waveform record is read
+/// out of the band it falls into (see [`band_index`]).
+///
+/// **It has to be ONE number for the whole project**, because the band it
+/// selects decides how many phases the refresh runs: at 22 °C the `0xD1` GC16
+/// row runs **54** phases, at 20 °C it runs **57**. The kernel plans with it,
+/// the simulator models with it, and the two must not drift apart — a model
+/// that predicted 54 phases for a refresh the device runs in 57 would
+/// mispredict both the refresh's duration and its residue.
+///
+/// 22 °C is the project's nominal: it is the band the board's own tables are
+/// read at across the research (`research/eink/WAVEFORM-TABLE-CONTENT.md`),
+/// the band the calibration anchors use, and the band the QEMU model's
+/// synthetic tables were cut for — so at this temperature the plan and the
+/// drive agree down to the phase.
+pub const NOMINAL_PANEL_TEMPERATURE_C: i32 = 22;
+
 /// The **real phase counts** of the vendor waveform, one row per waveform
 /// path and one column per temperature band (14 bands, see
 /// [`TEMPERATURE_BANDS`]).
@@ -1187,7 +1208,7 @@ pub fn apply_phase_table(
     phases: usize,
     out: &mut [u8],
 ) -> bool {
-    if source.len() != lanes.len() || out.len() != source.len() * phases {
+    if source.len() != lanes.len() || out.len() < source.len() * phases {
         return false;
     }
     if table.len() < phases * 64 {

@@ -122,6 +122,7 @@ says what may cross a boundary.
 | `apps/simulator-cli` | host reader + simulator | runs |
 | `apps/eink-bench` | the E-Ink benchmark suite (mission §10.5) | runs in the gate |
 | `apps/ui-layout-dump` | the interface's layout, as the companion's mock | runs |
+| `apps/calibration-plan` | the E-Ink calibration pattern's plan, as JSON — what a photograph of the glass is read against | runs |
 | `apps/desktop-companion` | Tauri + Svelte engineering console | supported-with-Tauri-deps |
 
 The deferred work is recorded in `docs/KNOWN-LIMITATIONS.md` §10 (a VFS, IPC,

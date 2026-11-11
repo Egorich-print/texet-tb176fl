@@ -159,7 +159,7 @@ fi
 # it differential, and what lets the glass keep its residual. If this
 # number ever equals the full one, the lane array went back to carrying the
 # opposite extreme and the residual measurement would measure nothing.
-DIFF_MOVED="$(grep -o 'panel: residue: diff moved=[0-9]*/[0-9]*' "$LOG" | head -1 || true)"
+DIFF_MOVED="$(grep -o 'panel: residue: stage=differential mode=partial moved=[0-9]*/[0-9]*' "$LOG" | head -1 || true)"
 if [ -z "$DIFF_MOVED" ]; then
     echo "FAIL: the differential refresh did not report how many pixels it moved" >&2
     grep -o "panel: .*" "$LOG" >&2 || true
@@ -167,6 +167,56 @@ if [ -z "$DIFF_MOVED" ]; then
 fi
 if ! printf '%s' "$DIFF_MOVED" | grep -q "moved=112000/480000"; then
     echo "FAIL: the differential refresh did not move exactly the residual ladder: $DIFF_MOVED" >&2
+    grep -o "panel: .*" "$LOG" >&2 || true
+    exit 1
+fi
+
+# The **fast monochrome** stage must move **only** the two patches the
+# board's two-level waveform can move: black out of white and white out of
+# black (E-280, E-282). A grey patch asked for a grey is not driven at all,
+# so the stage moves the clean ladder's black and white patches and nothing
+# else - 2 x 140 x 95 = 26600 pixels.
+FAST_MOVED="$(grep -o 'panel: residue: stage=fast mode=fast_mono moved=[0-9]*/[0-9]*' "$LOG" | head -1 || true)"
+if [ -z "$FAST_MOVED" ]; then
+    echo "FAIL: the fast monochrome stage did not report how many pixels it moved" >&2
+    grep -o "panel: .*" "$LOG" >&2 || true
+    exit 1
+fi
+if ! printf '%s' "$FAST_MOVED" | grep -q "moved=26600/480000"; then
+    echo "FAIL: the fast monochrome stage moved more than the two-level waveform can move: $FAST_MOVED" >&2
+    grep -o "panel: .*" "$LOG" >&2 || true
+    exit 1
+fi
+
+# The **full** stage must move every pixel: it carries the opposite extreme
+# of every target, and that is the only drive that cleans the glass.
+FULL_MOVED="$(grep -o 'panel: residue: stage=full mode=full moved=[0-9]*/[0-9]*' "$LOG" | head -1 || true)"
+if [ -z "$FULL_MOVED" ]; then
+    echo "FAIL: the full stage did not report how many pixels it moved" >&2
+    grep -o "panel: .*" "$LOG" >&2 || true
+    exit 1
+fi
+if ! printf '%s' "$FULL_MOVED" | grep -q "moved=480000/480000"; then
+    echo "FAIL: the full stage did not move the whole picture: $FULL_MOVED" >&2
+    grep -o "panel: .*" "$LOG" >&2 || true
+    exit 1
+fi
+
+# The **cue to photograph** must be on the console - three of them, one per
+# photograph, and the last one must name the stage the glass is showing. The
+# photograph is the measurement (E-298), so a boot that never says
+# "photograph it now" has told the owner nothing to do.
+PHOTO_LINES=""
+for PHOTO in A B C; do
+    if ! grep -q "PHOTO $PHOTO —" "$LOG"; then
+        echo "FAIL: the console did not ask for photograph $PHOTO" >&2
+        grep -o "panel: .*" "$LOG" >&2 || true
+        exit 1
+    fi
+    PHOTO_LINES="${PHOTO_LINES}$(grep -o "panel: residue: PHOTO $PHOTO —.*" "$LOG" | head -1) | "
+done
+if ! grep -q "the glass keeps the differential stage" "$LOG"; then
+    echo "FAIL: the console does not say what the glass keeps" >&2
     grep -o "panel: .*" "$LOG" >&2 || true
     exit 1
 fi
@@ -220,7 +270,13 @@ echo "==> PASS: kernel booted, all 12 milestones emitted in order, sentinel pres
 echo "==> PASS: the real panel driver wrote the factory's register sequence."
 echo "    ($SEQ)"
 echo "==> PASS: the differential refresh moved only the residual ladder."
-echo "    ($DIFF_MOVED)"
+echo "    $DIFF_MOVED"
+echo "==> PASS: the fast monochrome stage moved only the black and white patches."
+echo "    $FAST_MOVED"
+echo "==> PASS: the full stage moved the whole picture."
+echo "    $FULL_MOVED"
+echo "==> PASS: the console asked for the three photographs."
+echo "    $PHOTO_LINES"
 echo "==> PASS: the reader parsed a book, paginated it and drew it on the panel."
 echo "    ($READER_LINE)"
 echo "    (qemu-verified only. Hardware behaviour is still NOT RUN — HARDWARE REQUIRED.)"

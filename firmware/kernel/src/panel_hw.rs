@@ -311,7 +311,9 @@ fn mark(line: &str) {
 /// The probe for frames that were never driven.
 fn failed(message: &str, real_waveform: bool) -> ExperimentProbe {
     let dims = display::panel_geometry();
-    let base = PanelProbe {
+    // The **reason** rides on the reader's probe: it is the first frame the
+    // experiment would have driven, and it is the one the console reports.
+    let reader = PanelProbe {
         mode: None,
         writes: Vec::new(),
         status: 0,
@@ -337,27 +339,8 @@ fn failed(message: &str, real_waveform: bool) -> ExperimentProbe {
         }),
     };
     ExperimentProbe {
-        reader: PanelProbe {
-            mode: None,
-            writes: Vec::new(),
-            status: 0,
-            sequence_ok: false,
-            words: 0,
-            width: dims.width,
-            height: dims.height,
-            image_address_ok: false,
-            code_bytes: 0,
-            phases: 0,
-            moved_pixels: 0,
-            window_word: 0,
-            real_waveform,
-            drive: PanelDrive::Mmio,
-            hw: None,
-        },
-        base,
-        differential: None,
+        reader,
+        stages: Vec::new(),
         patches: 0,
-        changed_pixels: 0,
-        differential_mode: None,
     }
 }

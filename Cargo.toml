@@ -24,6 +24,7 @@ members = [
     "apps/simulator-cli",
     "apps/eink-bench",
     "apps/ui-layout-dump",
+    "apps/calibration-plan",
     "apps/desktop-companion/src-tauri",
 ]
 # The bare-metal kernel is NOT part of the default host build: `cargo build`

@@ -225,6 +225,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "calibration-plan"
+version = "0.1.0"
+dependencies = [
+ "texet-common",
+ "texet-eink-core",
+]
+
+[[package]]
 name = "camino"
 version = "1.2.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"

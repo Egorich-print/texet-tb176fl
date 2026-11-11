@@ -72,6 +72,44 @@ impl<U: Uart> UartWriter<'_, U> {
 
 // --- PL011 (QEMU Versatile/AB) ---------------------------------------------
 
+/// The console this build writes to.
+///
+/// The board's console is **UART1**; the QEMU model's is its PL011. The
+/// choice is made at compile time, and it has to be made **in one place**:
+/// a write to the wrong UART is a fault on the model and silence on the
+/// board.
+#[cfg(feature = "rk2918")]
+pub type Console = Rk2918Uart;
+#[cfg(not(feature = "rk2918"))]
+pub type Console = Pl011Uart;
+
+/// The console, **without** re-initialising it.
+///
+/// The boot brings the port up once, early; every later path — the boot log,
+/// the panel milestone, the exception handler — writes to the same port.
+/// Re-initialising it from a later path is at best pointless and at worst
+/// hides the fault that is being reported.
+pub fn console_raw() -> Console {
+    #[cfg(feature = "rk2918")]
+    {
+        // **UART1** — the board's console.
+        //
+        // Not UART0: the board's factory kernel brings its console up as
+        // `ttyS1` (`console=ttyS1,115200n8n`), and the loader's own banner
+        // arrives on the same port, which is the one wired to the TX/RX test
+        // pads (`E-027`, `E-049`, `E-101`).
+        //
+        // The port is **not re-initialised**: the loader configured it before
+        // it jumped, and that configuration is hardware state that survives
+        // the jump.
+        Rk2918Uart::console()
+    }
+    #[cfg(not(feature = "rk2918"))]
+    {
+        Pl011Uart::new()
+    }
+}
+
 /// ARM PrimeCell PL011 UART, as present on QEMU's `realview-pb-a8` machine.
 ///
 /// Base address `0x1000_9000` — verified by running this kernel under QEMU

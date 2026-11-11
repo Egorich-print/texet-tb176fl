@@ -54,6 +54,29 @@ use texet_eink_core::{Frame, PixelFormat, RefreshMode};
 use texet_platform_rk29::ebc::{PixelWord, pack_gray4_lanes};
 use texet_platform_rk29::waveform::strongest_lane;
 
+/// Packs a frame's tones into a lane array, one nibble per pixel.
+///
+/// `lane_of` says which lane a tone is carried in: the **full** refresh
+/// carries the opposite extreme of every target (`strongest_lane`), a
+/// **differential** one carries the tone itself.
+fn pack_lanes(src: &Frame, lane_of: impl Fn(u8) -> u8, out: &mut [u16]) -> bool {
+    if src.format() != PixelFormat::Gray4 {
+        return false;
+    }
+    let dims = src.dims();
+    let words = (dims.width as usize * dims.height as usize) / PixelWord::PIXELS;
+    if out.len() < words {
+        return false;
+    }
+    pack_gray4_lanes(
+        src.data(),
+        dims.width as usize,
+        dims.height as usize,
+        lane_of,
+        &mut out[..words],
+    )
+}
+
 /// The lane array a **full** refresh drives with.
 ///
 /// One 16-bit word per source word, one nibble per pixel, in the same order
@@ -62,22 +85,14 @@ use texet_platform_rk29::waveform::strongest_lane;
 /// Returns `None` for a differential refresh: that one has to carry the
 /// page's *previous* tone, which this module does not have.
 pub fn full_refresh_lanes(frame: &Frame) -> Option<Vec<u16>> {
-    if frame.format() != PixelFormat::Gray4 {
-        return None;
-    }
     let dims = frame.dims();
     let words = (dims.width as usize * dims.height as usize) / PixelWord::PIXELS;
     let mut lanes = vec![0u16; words];
-    if !pack_gray4_lanes(
-        frame.data(),
-        dims.width as usize,
-        dims.height as usize,
-        strongest_lane,
-        &mut lanes,
-    ) {
-        return None;
+    if pack_lanes(frame, strongest_lane, &mut lanes) {
+        Some(lanes)
+    } else {
+        None
     }
-    Some(lanes)
 }
 
 /// The lane array a **differential** refresh drives with.
@@ -94,24 +109,16 @@ pub fn full_refresh_lanes(frame: &Frame) -> Option<Vec<u16>> {
 /// `None` when the frame is not a `Gray4` one or its geometry does not fit
 /// the packer.
 pub fn differential_lanes(previous: &Frame) -> Option<Vec<u16>> {
-    if previous.format() != PixelFormat::Gray4 {
-        return None;
-    }
     let dims = previous.dims();
     let words = (dims.width as usize * dims.height as usize) / PixelWord::PIXELS;
     let mut lanes = vec![0u16; words];
     // The identity mapping: the lane **is** the tone. (The full refresh maps
     // the target grey to the opposite extreme instead — `strongest_lane`.)
-    if !pack_gray4_lanes(
-        previous.data(),
-        dims.width as usize,
-        dims.height as usize,
-        |tone| tone,
-        &mut lanes,
-    ) {
-        return None;
+    if pack_lanes(previous, |tone| tone, &mut lanes) {
+        Some(lanes)
+    } else {
+        None
     }
-    Some(lanes)
 }
 
 /// The lane array for a refresh of this mode, with the page's history.
@@ -125,9 +132,44 @@ pub fn lane_array_with_history(
     mode: RefreshMode,
     previous: Option<&Frame>,
 ) -> Option<Vec<u16>> {
+    let dims = frame.dims();
+    let words = (dims.width as usize * dims.height as usize) / PixelWord::PIXELS;
+    let mut lanes = vec![0u16; words];
+    if lane_array_into(frame, mode, previous, &mut lanes) {
+        Some(lanes)
+    } else {
+        None
+    }
+}
+
+/// The lane array for a refresh of this mode, with the page's history, **into
+/// a buffer the caller owns**.
+///
+/// The kernel's heap **never frees** (`firmware/kernel/src/heap.rs`), so a
+/// lane array that is allocated per refresh is 240 KB that stays gone for
+/// good: the experiment's frames would pay for it again and again. The
+/// caller keeps one buffer and this fills it.
+///
+/// Returns `false` when the array could not be built — the frame is not a
+/// `Gray4` one, its geometry does not fit the packer, or a differential
+/// refresh has no history to carry.
+pub fn lane_array_into(
+    frame: &Frame,
+    mode: RefreshMode,
+    previous: Option<&Frame>,
+    out: &mut [u16],
+) -> bool {
     match mode {
-        RefreshMode::Full => full_refresh_lanes(frame),
-        RefreshMode::Partial | RefreshMode::FastMono => differential_lanes(previous?),
+        RefreshMode::Full => pack_lanes(frame, strongest_lane, out),
+        RefreshMode::Partial | RefreshMode::FastMono => {
+            let Some(previous) = previous else {
+                return false;
+            };
+            if previous.dims() != frame.dims() {
+                return false;
+            }
+            pack_lanes(previous, |tone| tone, out)
+        }
     }
 }
 

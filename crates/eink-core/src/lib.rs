@@ -110,6 +110,23 @@ impl Frame {
         &mut self.data
     }
 
+    /// Copies another frame's content into this one, **in place**.
+    ///
+    /// The frame keeps its own buffer: a buffer that is allocated once can
+    /// be filled again and again, and the kernel's heap **never frees**
+    /// (`firmware/kernel/src/heap.rs`) — so a frame that is replaced by a
+    /// clone costs its memory for good, every time.
+    ///
+    /// Returns `false` when the two frames are not the same picture: the
+    /// geometry and the format have to match, or the copy would be a lie.
+    pub fn copy_from(&mut self, src: &Frame) -> bool {
+        if src.dims != self.dims || src.format != self.format {
+            return false;
+        }
+        self.data.copy_from_slice(&src.data);
+        true
+    }
+
     /// Fills the whole frame with a single tone.
     pub fn fill(&mut self, value: Gray) {
         match self.format {

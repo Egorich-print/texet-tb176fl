@@ -162,29 +162,72 @@ use texet_platform_rk29::waveform::{strongest_lane, waveform_moves};
 /// The vendor's waveform tables are indexed by temperature band; 22 °C is
 /// the band the board's own tables are usually read at, and the one the
 /// calibration anchors use.
-pub const NOMINAL_TEMPERATURE_C: i32 = 22;
+///
+/// **It is the same number the kernel plans with**
+/// ([`texet_platform_rk29::waveform::NOMINAL_PANEL_TEMPERATURE_C`]) — the
+/// model has to be the device, and the band it names decides how many phases
+/// a refresh runs. One constant, both sides.
+pub const NOMINAL_TEMPERATURE_C: i32 = texet_platform_rk29::waveform::NOMINAL_PANEL_TEMPERATURE_C;
 
-/// The **measured** residue a **differential** refresh leaves on this glass.
+/// The **measured** residue a **differential** (partial) refresh leaves on
+/// this glass.
 ///
 /// The simulator's residue is a **calibration** until a photograph of this
 /// board's own glass says what it is: the pattern the panel is driven with
 /// (`research/simulator/RESIDUAL-EXPERIMENT.md`) is read against the panel's
-/// own rendering, and what each patch shows after the differential refresh is
-/// the fraction of the old tone that survived the drive — the very number
+/// own rendering, and what each patch shows after the refresh is the fraction
+/// of the old tone that survived the drive — the very number
 /// [`GhostingModel::residue`] uses.
 ///
 /// `None` until that photograph exists. When it does, this constant and
-/// [`MEASURED_RESIDUE_PROVENANCE`] change together, and the provenance names
-/// the image, the capture and the patch it was read from. A number without
-/// its provenance is a guess.
+/// [`MEASURED_RESIDUE_PARTIAL_PROVENANCE`] change together, and the
+/// provenance names the image, the capture and the patch it was read from. A
+/// number without its provenance is a guess.
 pub const MEASURED_RESIDUE_PARTIAL: Option<f32> = None;
 
-/// Where [`MEASURED_RESIDUE_PARTIAL`] came from — or why there is none.
-pub const MEASURED_RESIDUE_PROVENANCE: &str = "not measured: the panel has never been driven with the calibration pattern, and no photograph of this glass exists (E-298)";
+/// The **measured** residue a **full** refresh leaves on this glass.
+///
+/// Same discipline as [`MEASURED_RESIDUE_PARTIAL`], and the same
+/// photograph: the calibration pattern's **full** stage is one of the stages
+/// the experiment drives (`crates/eink-core/src/pattern`), and its stage of
+/// the glass is read the same way.
+pub const MEASURED_RESIDUE_FULL: Option<f32> = None;
 
-/// The measured residue of a differential refresh, and where it came from.
-pub fn measured_residue() -> (Option<f32>, &'static str) {
-    (MEASURED_RESIDUE_PARTIAL, MEASURED_RESIDUE_PROVENANCE)
+/// The **measured** residue the **fast monochrome** pass leaves on this glass.
+///
+/// Same discipline again. The fast pass is a **two-level** drive: it moves
+/// black out of white and white out of black and nothing else (`E-280`,
+/// `E-282`), so the pattern's fast stage asks the clean ladder's **black**
+/// and **white** patches for the opposite tone — the only two the waveform
+/// can reach.
+pub const MEASURED_RESIDUE_FAST_MONO: Option<f32> = None;
+
+/// Where [`MEASURED_RESIDUE_PARTIAL`] came from — or why there is none.
+pub const MEASURED_RESIDUE_PARTIAL_PROVENANCE: &str = "not measured: the panel has never been driven with the calibration pattern, and no photograph of this glass exists (E-298)";
+
+/// Where [`MEASURED_RESIDUE_FULL`] came from — or why there is none.
+pub const MEASURED_RESIDUE_FULL_PROVENANCE: &str = "not measured: the panel has never been driven with the calibration pattern, and no photograph of this glass exists (E-298)";
+
+/// Where [`MEASURED_RESIDUE_FAST_MONO`] came from — or why there is none.
+pub const MEASURED_RESIDUE_FAST_MONO_PROVENANCE: &str = "not measured: the panel has never been driven with the calibration pattern, and no photograph of this glass exists (E-298)";
+
+/// The measured residue of a refresh mode, and where it came from.
+///
+/// The **mode** is the question, because the residue belongs to the mode:
+/// a full refresh cleans, a partial one does not, and the fast monochrome
+/// pass is a two-level drive (`E-280`, `E-282`).
+pub fn measured_residue(mode: RefreshMode) -> (Option<f32>, &'static str) {
+    match mode {
+        RefreshMode::Full => (MEASURED_RESIDUE_FULL, MEASURED_RESIDUE_FULL_PROVENANCE),
+        RefreshMode::Partial => (
+            MEASURED_RESIDUE_PARTIAL,
+            MEASURED_RESIDUE_PARTIAL_PROVENANCE,
+        ),
+        RefreshMode::FastMono => (
+            MEASURED_RESIDUE_FAST_MONO,
+            MEASURED_RESIDUE_FAST_MONO_PROVENANCE,
+        ),
+    }
 }
 
 /// How the simulator models the residual image left on the panel.
@@ -262,13 +305,13 @@ impl GhostingModel {
         self.residue(mode, reference_phases(mode), true)
     }
 
-    /// Whether the **differential** residue this model uses is a
-    /// **measurement** or the project's own calibration.
+    /// Whether the residue this model uses for a mode is a **measurement** or
+    /// the project's own calibration.
     ///
     /// The two are not the same kind of claim, and every tool that prints a
     /// residue has to say which one it is showing.
-    pub fn partial_residue_is_measured(&self) -> bool {
-        MEASURED_RESIDUE_PARTIAL.is_some()
+    pub fn residue_is_measured(&self, mode: RefreshMode) -> bool {
+        measured_residue(mode).0.is_some()
     }
 
     /// The residue a mode leaves before the temperature refines it.
@@ -284,14 +327,14 @@ impl GhostingModel {
 impl Default for GhostingModel {
     fn default() -> Self {
         GhostingModel {
-            full: 0.02,
-            // The measurement, when there is one, replaces the calibration.
+            // The measurements, when there are any, replace the calibration.
+            full: MEASURED_RESIDUE_FULL.unwrap_or(0.02),
             partial: MEASURED_RESIDUE_PARTIAL.unwrap_or(0.10),
             // The fast monochrome pass drives a **complete** binary flip
             // (nine phases of one polarity out of ten, `E-282`), so its
             // residue is the floor — the legacy `0.55` rested on a
             // single-phase drive this board does not have.
-            fast_mono: 0.02,
+            fast_mono: MEASURED_RESIDUE_FAST_MONO.unwrap_or(0.02),
         }
     }
 }
@@ -751,6 +794,54 @@ pub fn blank_frame(dims: Dimensions, format: PixelFormat) -> Frame {
 mod tests {
     use super::*;
     use texet_eink_core::MechanismProfile;
+
+    /// **Every mode's residue is a calibration until a photograph says
+    /// otherwise** — and the model says which one it is showing.
+    ///
+    /// The three hooks exist for the three refresh modes the panel has, and
+    /// all three are `None` while the glass has never been photographed: a
+    /// number without a photograph behind it is a guess, and the guess is
+    /// labelled as one.
+    #[test]
+    fn every_residue_says_whether_it_was_measured() {
+        let model = GhostingModel::default();
+        for mode in [
+            RefreshMode::Full,
+            RefreshMode::Partial,
+            RefreshMode::FastMono,
+        ] {
+            let (value, provenance) = measured_residue(mode);
+            assert_eq!(
+                value.is_some(),
+                model.residue_is_measured(mode),
+                "the model and the hook must agree about the mode"
+            );
+            assert!(
+                !provenance.is_empty(),
+                "a residue must always say where it came from"
+            );
+            if value.is_none() {
+                assert!(
+                    provenance.contains("not measured"),
+                    "a residue that is not a measurement must say so: {provenance}"
+                );
+            }
+        }
+    }
+
+    /// The **calibration** the model falls back to is the project's own, and
+    /// the fast monochrome pass's legacy `0.55` is gone: the board's fast
+    /// row is a complete binary flip, not a single-phase drive (`E-282`).
+    #[test]
+    fn the_calibration_is_the_projects_own() {
+        let model = GhostingModel::default();
+        assert_eq!(model.full, 0.02);
+        assert_eq!(model.partial, 0.10);
+        assert_eq!(model.fast_mono, 0.02);
+        // And the order is the one the board's own waveforms imply
+        // (`E-280`, `E-282`): the full refresh cleans, the fast pass cannot.
+        assert!(model.full < model.partial);
+    }
 
     #[test]
     fn partial_refresh_leaves_residue() {

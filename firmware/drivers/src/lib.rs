@@ -27,7 +27,6 @@
 extern crate alloc;
 
 use alloc::format;
-use alloc::vec;
 use core::fmt::Debug;
 
 use texet_common::Dimensions;
@@ -43,7 +42,9 @@ mod lanes;
 mod mode_map;
 
 pub use hal::{CodeBuffer, RecordingHal, SyntheticWaveform, Window};
-pub use lanes::{differential_lanes, full_refresh_lanes, lane_array, lane_array_with_history};
+pub use lanes::{
+    differential_lanes, full_refresh_lanes, lane_array, lane_array_into, lane_array_with_history,
+};
 pub use mode_map::vendor_mode_for;
 
 /// The phase table of one refresh mode at one panel temperature.
@@ -416,7 +417,14 @@ impl<H: EbcHal<Error: core::fmt::Debug>, W: WaveformSource> Rk29Panel<H, W> {
         let source = &source_window.window()[..words];
         let phases = usize::from(plan.mechanism.phases);
         let buffer = codes.codes();
-        if buffer.len() != words * phases {
+        // The buffer may be **larger** than this refresh needs.
+        //
+        // It is sized for the panel's longest table — the GC16 row's 54
+        // phases at 22 °C — while a shorter mode writes only its own phases
+        // into it: the fast monochrome pass runs **ten** (`E-280`). The codes
+        // are laid out phase by phase, so the first `words × phases` bytes
+        // are this refresh's, and that is what the EBC reads.
+        if buffer.len() < words * phases {
             return false;
         }
         waveform::apply_phase_table(source, lanes, table, phases, buffer)
@@ -432,17 +440,17 @@ impl<H: EbcHal<Error: core::fmt::Debug>, W: WaveformSource> Rk29Panel<H, W> {
         if window.len() < words {
             return false;
         }
-        let mut packed = vec![0u16; words];
-        if !texet_platform_rk29::ebc::pack_gray4_frame(
+        // **Straight into the window.**
+        //
+        // The packing used to build a temporary word array and copy it over —
+        // 240 KB per refresh, on a heap whose allocator never frees. The
+        // window *is* the destination, so the copy was a copy of nothing.
+        texet_platform_rk29::ebc::pack_gray4_frame(
             frame.data(),
             dims.width as usize,
             dims.height as usize,
-            &mut packed,
-        ) {
-            return false;
-        }
-        window[..words].copy_from_slice(&packed);
-        true
+            &mut window[..words],
+        )
     }
 }
 

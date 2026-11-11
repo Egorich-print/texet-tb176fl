@@ -33,6 +33,7 @@
 
 extern crate alloc;
 
+use alloc::format;
 use alloc::vec::Vec;
 use core::fmt::Write;
 use core::panic::PanicInfo;
@@ -595,11 +596,19 @@ pub extern "C" fn rust_boot_main(r0: u32, r1: u32, r2: u32) -> ! {
         }
     };
     boot.mark(Milestone::StorageProbe, Some("ram-fs=ok,nand=absent"));
+    // The panel's temperature is not measured — the board has no temperature
+    // sensor in this firmware — so the refresh is planned for the project's
+    // nominal (`NOMINAL_PANEL_TEMPERATURE_C`). **The plan and the drive must
+    // use the same one**: the plan sizes the drive-code buffer for the phases
+    // the band names, and the drive reads the band out of the container, so
+    // two different temperatures would mean a buffer sized for one band and a
+    // table from another.
+    let temperature_c = texet_platform_rk29::waveform::NOMINAL_PANEL_TEMPERATURE_C;
     // The display path is real even where the panel is not: the compositor
     // plans the refresh with the panel's *measured* phase counts, and a real
     // page is rendered with the real rasteriser. On the device the same
     // call drives the EBC.
-    let probe = display::render_and_plan(&app, display::panel_geometry(), 20);
+    let probe = display::render_and_plan(&app, display::panel_geometry(), temperature_c);
     boot.mark(
         Milestone::DisplayProbe,
         Some(if probe.measured {
@@ -626,7 +635,7 @@ pub extern "C" fn rust_boot_main(r0: u32, r1: u32, r2: u32) -> ! {
     let waveform = window_bytes
         .as_deref()
         .and_then(display::waveform_from_window);
-    let panel = display::drive_panel_with(&app, 22, waveform);
+    let panel = display::drive_panel_with(&app, temperature_c, waveform);
     {
         // The **reader's page** — the product path, on the glass. It keeps the
         // plain `panel:` prefix: the QEMU smoke test reads this line.
@@ -635,33 +644,37 @@ pub extern "C" fn rust_boot_main(r0: u32, r1: u32, r2: u32) -> ! {
         report_refresh(&mut w, "", &panel.reader);
     }
     {
-        // The calibration pattern's **base** stage: the clean reference the
-        // residual is read against.
+        // The stages of the calibration.
+        //
+        // The **live** lines — the stage, its mode, how much of the picture
+        // the panel moved and the cue to photograph — were printed as each
+        // stage ran: the glass holds one state at a time, so the cue has to
+        // be said while it is true. What is printed here is the **detail**:
+        // the register sequence, the geometry, and what the hardware said.
         let mut console = make_console_raw();
         let mut w = UartWriter::new(&mut console);
-        report_refresh(&mut w, "residue: base ", &panel.base);
-    }
-    if let Some(differential) = &panel.differential {
-        // The **differential** stage: the residual ladder inverted, every
-        // pixel carried in the tone it is in now. The pixels that did not
-        // change are **not moved** — that is what makes it differential, and
-        // what leaves the clean ladder clean.
-        let mut console = make_console_raw();
-        let mut w = UartWriter::new(&mut console);
-        report_refresh(&mut w, "residue: diff ", differential);
-        let _ = w.write_str("panel: residue: changed=");
-        let _ = write_dec(&mut w, panel.changed_pixels as u32);
-        let _ = w.write_str(" patches=");
-        let _ = write_dec(&mut w, panel.patches);
-        let _ = w.write_str("\n");
+        for stage in &panel.stages {
+            let label = format!("residue: {} ", stage.name);
+            report_refresh(&mut w, &label, &stage.probe);
+        }
     }
     {
         // **What is on the glass now**, and what the photograph is for.
         let mut console = make_console_raw();
         let mut w = UartWriter::new(&mut console);
-        let _ = w.write_str(
-            "panel: residue: the glass shows the differential stage — photograph it now\n",
-        );
+        let _ = w.write_str("panel: residue: the experiment is over — the glass keeps the ");
+        match panel.stages.last() {
+            Some(stage) => {
+                let _ = w.write_str(stage.name);
+            }
+            None => {
+                let _ = w.write_str("nothing");
+            }
+        }
+        let _ = w.write_str(" stage\n");
+        let _ = w.write_str("panel: residue: patches=");
+        let _ = write_dec(&mut w, panel.patches);
+        let _ = w.write_str("\n");
     }
     // The EBC sequence check belongs to the **display** milestone — it is
     // the panel answering. It used to be reported under `InputProbe`, whose
@@ -979,10 +992,11 @@ const BOOT_PLATFORM_LABEL: &str = "board:tb176fl-rk2906";
 const BOOT_PLATFORM_LABEL: &str = "qemu:realview-pb-a8";
 
 /// The console used by the kernel, selected at compile time.
-#[cfg(feature = "rk2918")]
-type Console = Rk2918Uart;
-#[cfg(not(feature = "rk2918"))]
-type Console = Pl011Uart;
+///
+/// The choice lives in the UART module, so that every path that writes to
+/// the console — the boot log, the panel milestone, the exception handler —
+/// writes to the **same** port.
+use texet_kernel::uart::Console;
 
 fn make_console() -> Console {
     #[cfg(feature = "rk2918")]
@@ -1138,14 +1152,7 @@ fn report_refresh<W: Uart>(w: &mut UartWriter<'_, W>, label: &str, panel: &displ
 }
 
 fn make_console_raw() -> Console {
-    #[cfg(feature = "rk2918")]
-    {
-        Rk2918Uart::console()
-    }
-    #[cfg(not(feature = "rk2918"))]
-    {
-        Pl011Uart::new()
-    }
+    texet_kernel::uart::console_raw()
 }
 
 pub(crate) fn write_line(s: &str) {

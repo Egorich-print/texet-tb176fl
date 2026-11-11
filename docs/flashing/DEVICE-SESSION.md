@@ -207,77 +207,116 @@ python3 scripts/refresh-timing.py /tmp/tb176/boot.log --json /tmp/tb176/timings.
 placeholders, and every tool prints them as such:
 `estimated time : 180 ms (a placeholder, not a measurement — …)`.
 
-## 6. The glass — and the photograph (the owner's camera, once)
+## 6. The glass — and the photographs (the owner's camera, three times)
 
 The residual image is the glass's own memory: a photograph of the screen
 after a known sequence of refreshes **is** the measurement, and the
 simulator's residue model is checked against it.
 
 **⇒ the path that makes it possible exists now.** A partial refresh has to
-carry the page's **previous** tone — the table's balance is what makes a
+carry the page's **previous tone** — the table's balance is what makes a
 differential update differential (`E-281`, `E-282`) — and the driver used to
 **refuse** rather than guess. It no longer refuses: the semantics are
 established (`E-298`), and the driver carries the tone the panel is in now.
 
-**⇒ and a full refresh cannot answer it.** A full refresh carries the
-opposite extreme of every target and moves every pixel: it **cleans** the
-glass, so a photograph after it shows no residual at all.
+**⇒ and one visit now measures all three residues.** The experiment is not
+one picture but **four stages**, one per refresh mode, and the glass is
+photographed after each of the three that measure something (`E-299`).
 
 ### What the panel image does
 
-The **panel** image drives **three** frames, in this order:
+The **panel** image drives **five** frames, in this order:
 
 | # | what | mode | why |
 |---|---|---|---|
 | 1 | the **reader's page** | full | the product path on the glass — a parsed, paginated, rasterised book through the real registers. It is also a full refresh, so the glass is **clean** when the measurement starts. |
 | 2 | the calibration pattern's **base** stage | full | sixteen **clean** patches (one per grey level) and sixteen **residual** patches at the tones they start from. |
-| 3 | the pattern's **differential** stage | partial | the residual ladder **inverted**, every pixel carried in the tone it is in now. |
+| 3 | the pattern's **fast** stage | fast mono | the clean ladder's **black** and **white** patches asked for the opposite tone — the only two a two-level waveform can move. |
+| 4 | the pattern's **full** stage | full | the residual ladder asked for the opposite end of the scale. |
+| 5 | the pattern's **differential** stage | partial | the residual ladder asked for the tones the full stage left behind, every pixel carried in the tone it is in now. |
 
 The console says what happened, and the last line says what to do:
 
 ```text
-panel: moved=480000/480000
-panel: residue: base moved=480000/480000
-panel: residue: diff moved=112000/480000
-panel: residue: changed=112000 patches=32
-panel: residue: the glass shows the differential stage — photograph it now
+panel: reader moved=480000/480000
+panel: residue: stage=base mode=full moved=480000/480000 changed=324800
+panel: residue: stage=fast mode=fast_mono moved=26600/480000 changed=26600
+panel: residue: PHOTO A — the glass shows the fast stage; photograph it now
+panel: residue: waiting 120000 ms for the photograph
+panel: residue: stage=full mode=full moved=480000/480000 changed=138600
+panel: residue: PHOTO B — the glass shows the full stage; photograph it now
+panel: residue: waiting 120000 ms for the photograph
+panel: residue: stage=differential mode=partial moved=112000/480000 changed=112000
+panel: residue: PHOTO C — the glass shows the differential stage; photograph it now
+panel: residue: waiting 120000 ms for the photograph
+panel: residue: the experiment is over — the glass keeps the differential stage
 ```
 
 ⇒ `moved=480000/480000` — the full refresh moves **every** pixel.
+⇒ `moved=26600/480000` — the fast monochrome pass moves **only** the black
+and white patches: its waveform is a two-level one (`E-280`, `E-282`).
 ⇒ `moved=112000/480000` — the differential one moves **only the residual
 ladder**: the clean ladder was **not** moved, which is what makes it
 differential, and what lets the clean ladder stay the reference.
 ⇒ the **durations** are on the same lines (`refresh=<ms> ms`, `per-phase=<ms>
-ms over <n> phases`, `E-295`) — so **one visit** produces the residual **and**
+ms over <n> phases`, `E-295`) — so **one visit** produces the residues **and**
 the durations.
 
-### The photograph
+### The photographs — the owner's camera, three times
 
-**The owner's hands, once more: the camera.** Flat light, straight on, after
-the console says *photograph it now*. The glass shows the **differential
-stage**.
+**Flat light, straight on, after the console says *photograph it now*.** The
+glass shows that stage, and the experiment **waits 120 seconds** before the
+next stage overwrites it (the countdown is on the console).
+
+| photograph | the stage | what it reads |
+|---|---|---|
+| **A** | the fast monochrome stage | the **fast** pass's residue — the two black/white patches |
+| **B** | the full stage | the **full** refresh's residue — the residual ladder |
+| **C** | the differential stage | the **partial** refresh's residue — the residual ladder |
+
+**⇒ the order is the safety net.** The partial stage is driven **last**, and
+the glass keeps its state: if photograph **C** is late, it is still a
+photograph of the differential stage. Photographs **A** and **B** are the ones
+that are lost if the owner misses the window.
+
+**⇒ the capture has to be long enough.** The experiment waits 120 s per
+photograph, so the capture needs `--duration 600` (ten minutes) or a stop
+file the owner touches at the end.
+
+**⇒ the VCOM rail stays up during the wait.** The experiment is one rail
+cycle (rail up → panel up → frames → rail down → panel down, the factory's
+order), and the pause is inside it: the bias sits on the film with no drive
+codes running, which is what the panel does between refreshes anyway.
+
+### Reading the photographs
 
 The photograph is read against the pattern's own description
-(`texet_eink_core::pattern` — the same numbers the device drew):
+(`texet_eink_core::pattern` — the same numbers the device drew, printed as
+JSON by `cargo run -p calibration-plan`):
 
-* the **sixteen clean patches** say how this panel renders each grey level —
+* the **reference** patches say how this panel renders each grey level —
   the calibration that turns a photograph into a number;
-* the **sixteen residual patches** say how much of the old tone survived the
-  drive: `residue = (observed − target) / (old − target)`.
+* the **measured** patches say how much of the old tone survived the drive:
+  `residue = (observed − target) / (old − target)`.
 
-The measured value goes into the simulator's
-`MEASURED_RESIDUE_PARTIAL` **together with its provenance** — the same
-discipline as the measured per-phase price (`E-295`). Until the photograph
-exists, the constant is `None` and every tool calls the residue a
-**calibration**, not a measurement.
+`scripts/residue-from-photo.py` does the reading and prints the numbers with
+its own verdict — a photograph with uneven light or a wrong crop says so
+instead of printing a clean-looking number.
+
+The measured values go into the simulator's `MEASURED_RESIDUE_PARTIAL`,
+`MEASURED_RESIDUE_FULL` and `MEASURED_RESIDUE_FAST_MONO` **together with
+their provenance** — the same discipline as the measured per-phase price
+(`E-295`). Until the photographs exist, the constants are `None` and every
+tool calls the residue a **calibration**, not a measurement.
 
 The full design, the geometry and the reading protocol:
 `research/simulator/RESIDUAL-EXPERIMENT.md`.
 
-**⇒ what the photograph does not settle:** the **full** refresh's residue
-(only the final state is photographable) and the fast monochrome pass's (a
-two-level drive needs its own pattern). The experiment measures the one that
-was the last open question of the simulator's three.
+**⇒ what the photographs do not settle:** **what the two codes mean** (which
+polarity darkens) and the **per-phase amplitudes** — the table's balance
+counts codes, and a waveform whose effect lives in the amplitudes is
+invisible to it (`E-282`); and whether the panel's **region**-limited drive
+changes anything on this board.
 
 ## What each step produces
 
@@ -288,7 +327,7 @@ was the last open question of the simulator's three.
 | 3 | the console log | `research/boot/live/our-kernel-boot<n>-<date>.txt` |
 | 4 | the voltage | the next image's stamp (`measured: true`), `E-292`… |
 | 5 | the durations | `waveform::measured_phase()` (with its provenance) → the simulator's policy (`SchedulerPolicy`), the companion — `E-295` |
-| 6 | the photo | `texet_eink_simulator::MEASURED_RESIDUE_PARTIAL` (with its provenance) — the simulator's residue model, checked against the glass (`E-298`) |
+| 6 | the three photos | `texet_eink_simulator::MEASURED_RESIDUE_PARTIAL`, `MEASURED_RESIDUE_FULL` and `MEASURED_RESIDUE_FAST_MONO` (each with its provenance) — the simulator's residue model, checked against the glass (`E-298`, `E-299`) |
 
 ## When something goes wrong
 
@@ -307,8 +346,14 @@ was the last open question of the simulator's three.
   not, and neither does the whole of the offline work (the simulator, the
   compiler, the analysis). Nothing in this document requires the book to be
   *present* — only steps 1, 4 and 6 require hands on it.
-* **The photograph is unreadable** — a patch whose mean grey does not match
-  the clean ladder's calibration is a **measurement problem**, not a residue:
-  the light was uneven, or the camera was not straight on. The experiment is
-  repeatable: the same image drives the same three frames, and the second
-  run is a second photograph.
+* **A photograph is unreadable** — a patch whose mean grey does not match the
+  clean ladder's calibration is a **measurement problem**, not a residue: the
+  light was uneven, or the camera was not straight on. The tool says so
+  rather than printing a number. The experiment is repeatable: the same
+  image drives the same five frames, and the second run is a second set of
+  photographs.
+* **The photograph window did not open** — the console says
+  `no time base on this board`, or the waiting lines are missing. Then the
+  stages ran back to back and only the **last** one is photographable: the
+  differential stage, which is the one worth the most. The fix is a kernel
+  whose clock is up (the `clock:` line in the boot log says whether it is).

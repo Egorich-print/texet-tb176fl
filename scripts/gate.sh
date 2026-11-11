@@ -267,6 +267,20 @@ step "RAM-boot loader payloads (hash-pinned)" python3 scripts/check-loader-paylo
 # machine-checked instead of editorial.
 step "documentation agrees with the code" python3 scripts/check-docs.py
 
+# The panel measurements and the constants that consume them. A measured
+# number and a provenance string that has drifted apart is a number without
+# a source — and it would be printed as a measurement. The record
+# (research/simulator/panel-measurements.json) is the single place the
+# numbers live; this check keeps the Rust constants and the record in step.
+step "panel measurements agree with the constants" python3 scripts/check-panel-measurements.py
+
+# The photograph reader's own test: a synthetic photograph with a **known**
+# residue must come back with that residue. The tool is what turns a
+# photograph of the glass into the simulator's numbers, so a tool that reads
+# the glass wrong would put a wrong number into the model — and nothing
+# else would notice.
+step "residue reader (a synthetic photograph)" python3 scripts/residue-from-photo.py --self-test
+
 # The hardware-test suite (section 20.5): a test that has not run on the
 # device must say so, and must not claim a result without evidence.
 step "hardware test suite (12 categories)" python3 scripts/check-hardware-tests.py

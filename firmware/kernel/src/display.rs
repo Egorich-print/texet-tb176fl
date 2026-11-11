@@ -38,6 +38,7 @@
 //! window's address is outside the memory the QEMU model has.
 use alloc::format;
 use alloc::string::{String, ToString};
+use alloc::vec;
 use alloc::vec::Vec;
 
 use texet_common::{Dimensions, Rect};
@@ -591,10 +592,21 @@ struct PanelRun<'a, H: EbcHal<Error: core::fmt::Debug>, P> {
     source_window: Window,
     /// The EBC's image buffer: the drive codes.
     code_buffer: CodeBuffer,
+    /// The **history**: the picture the glass is showing now.
+    ///
+    /// A differential refresh carries the tone every pixel is in now, and
+    /// the device cannot read the glass back — so the frame the panel was
+    /// last driven with is the only account of its state there is. The
+    /// buffer is allocated **once**: the heap never frees, and a clone per
+    /// refresh would cost 240 KB every time.
+    previous_frame: Frame,
+    /// The lane array — one word per source word, one nibble per pixel.
+    ///
+    /// Allocated **once**, for the same reason: a lane array per refresh is
+    /// 240 KB that stays gone for good.
+    lane_buffer: Vec<u16>,
     /// The number of source words — a quarter of the pixels.
     words: usize,
-    /// The phases the buffers are sized for.
-    phases: usize,
     /// Whether the panel was really driven, or only recorded.
     drive_kind: PanelDrive,
     /// Whether the waveform was the panel's **own** container.
@@ -651,7 +663,13 @@ where
         // that describes the EBC's memory (`texet_platform_rk29::ebc`), so
         // the simulator and the companion quote the same numbers the refusal
         // is built on.
-        let needed = refresh_footprint_bytes(PANEL_WIDTH, PANEL_HEIGHT, phases as u32) as usize;
+        //
+        // The **history** is counted too: it is a whole frame, and it is
+        // taken **before** the refresh — a refusal has to happen before any
+        // of the memory is gone.
+        let history_bytes = (PANEL_WIDTH as usize * PANEL_HEIGHT as usize) / 2;
+        let needed = refresh_footprint_bytes(PANEL_WIDTH, PANEL_HEIGHT, phases as u32) as usize
+            + history_bytes;
         let free = crate::heap::HEAP_SIZE.saturating_sub(crate::heap::heap_used());
         if needed > free {
             return None;
@@ -660,6 +678,8 @@ where
         let source_window = Window::new(words);
         let code_buffer = CodeBuffer::new(words * phases);
         let image_address = code_buffer.address();
+        let previous_frame = Frame::new(dims, PixelFormat::Gray4);
+        let lane_buffer = vec![0u16; words];
 
         // --- the compositor's side, with the **real panel** as its backend ------
         //
@@ -674,28 +694,46 @@ where
             compositor,
             source_window,
             code_buffer,
+            previous_frame,
+            lane_buffer,
             words,
-            phases,
             drive_kind,
             real_waveform,
             prepare,
         })
     }
 
+    /// Remembers the picture the glass is showing now.
+    ///
+    /// The differential refreshes carry it: the tone every pixel is in **now**
+    /// is what the board's own table is indexed by (`E-281`), and the device
+    /// cannot read the glass back — so the frame the panel was last driven
+    /// with is the only account of its state there is.
+    ///
+    /// The copy is **in place**: the buffer is allocated once and filled
+    /// again, because the heap never frees.
+    fn remember(&mut self) {
+        self.previous_frame.copy_from(self.compositor.frame());
+    }
+
     /// Plans and drives **one** refresh.
     ///
-    /// `previous` is the page the panel was last driven with — the
-    /// **history** a differential refresh needs. It carries the tone every
-    /// pixel is in now, so the board's own table leaves the pixels that did
-    /// not change **alone** (`E-281`, `E-282`): that is what makes a partial
-    /// update differential, and what lets a residual survive it. A **full**
-    /// refresh ignores it: it carries the opposite extreme of every target and
-    /// moves every pixel.
-    fn refresh(&mut self, intent: RefreshIntent, previous: Option<&Frame>) -> PanelProbe {
+    /// The refresh is **differential** when the plan says so: it then
+    /// carries the tone every pixel is in **now** — the run's own history,
+    /// the picture the glass is showing (`E-281`) — so the board's own table
+    /// leaves the pixels that did not change **alone** (`E-281`, `E-282`).
+    /// That is what makes a partial update differential, and what lets a
+    /// residual survive it. A **full** refresh ignores the history: it
+    /// carries the opposite extreme of every target and moves every pixel.
+    fn refresh(&mut self, intent: RefreshIntent) -> PanelProbe {
         // The frame is packed into the source window and transformed into the
         // EBC's image buffer — the factory's chain, in the factory's order — and
         // only then is the panel driven.
-        let frame = self.compositor.frame().clone();
+        //
+        // The frame is **not** copied: the compositor's own frame is what is
+        // transformed, and the backend is borrowed immutably while it is. The
+        // copy this used to make was 240 KB per refresh, on a heap whose
+        // allocator never frees.
         let plan = self.compositor.plan(intent);
         // The lane array is one word per source word, one nibble per pixel.
         //
@@ -716,14 +754,20 @@ where
         // moves every pixel. A differential refresh carries the page's
         // *previous* tone, and that needs the page's history: without it the
         // driver **refuses** rather than guess.
-        let Some(lanes) =
-            texet_firmware_drivers::lane_array_with_history(&frame, plan.mode, previous)
-        else {
+        //
+        // The array goes into the run's own buffer: the heap never frees, and
+        // a lane array per refresh would be 240 KB that stays gone for good.
+        if !texet_firmware_drivers::lane_array_into(
+            self.compositor.frame(),
+            plan.mode,
+            Some(&self.previous_frame),
+            &mut self.lane_buffer,
+        ) {
             return no_drive(self.drive_kind, self.real_waveform, None);
-        };
-        let transformed = self.compositor.backend_mut().transform(
-            &frame,
-            &lanes,
+        }
+        let transformed = self.compositor.backend().transform(
+            self.compositor.frame(),
+            &self.lane_buffer,
             &mut self.source_window,
             &mut self.code_buffer,
             &plan,
@@ -774,7 +818,8 @@ where
         // image came out half-drawn and the board said nothing about it. Now it
         // says so — in the log, on the device.
         let source = self.source_window.window();
-        let moved_pixels = waveform::moved_pixels(&source[..self.words], &lanes, mode_id);
+        let moved_pixels =
+            waveform::moved_pixels(&source[..self.words], &self.lane_buffer, mode_id);
 
         let staged = match self.prepare.prepare(mode_id) {
             Ok(count) => count,
@@ -847,8 +892,16 @@ where
                 crate::heap::heap_base() as u32,
                 (crate::heap::heap_end() - crate::heap::heap_base()) as u32,
             ),
-            code_bytes: self.code_buffer.len() as u32,
-            phases: self.phases as u32,
+            // The bytes **this** refresh used: one per source word, per
+            // phase. The buffer is bigger — it is sized for the panel's
+            // longest table — and the fast monochrome pass writes only its
+            // own ten phases into it (`E-280`).
+            code_bytes: (self.words * usize::from(plan.mechanism.phases)) as u32,
+            // The phases the **plan** ran, not the ones the buffer is sized
+            // for: the fast monochrome pass runs ten of the buffer's fifty-four
+            // (`E-280`), and the per-phase price is the ratio of the frame's
+            // own duration to the phases it really ran.
+            phases: plan.mechanism.phases as u32,
             moved_pixels,
             window_word: WinDsp::tb176fl().registers()[2].1,
             real_waveform: self.real_waveform,
@@ -858,42 +911,73 @@ where
     }
 }
 
+/// What one stage of the calibration produced.
+#[derive(Debug)]
+pub struct StageProbe {
+    /// The stage's name — the console prints it.
+    pub name: &'static str,
+    /// The photograph this stage is read from — `None` when the stage is not
+    /// photographed.
+    pub photo: Option<&'static str>,
+    /// The drive itself.
+    pub probe: PanelProbe,
+    /// How many pixels the stage changed against the one before it.
+    pub changed_pixels: u64,
+}
+
 /// What the residual experiment did.
 #[derive(Debug)]
 pub struct ExperimentProbe {
     /// The **reader's page** — the product path, on the glass.
     pub reader: PanelProbe,
-    /// The pattern's **base** stage — a full refresh, the clean reference.
-    pub base: PanelProbe,
-    /// The pattern's **differential** stage — the residual measurement. `None`
-    /// when it did not run, and the console says why.
-    pub differential: Option<PanelProbe>,
+    /// The stages of the calibration, in the order they were driven.
+    pub stages: Vec<StageProbe>,
     /// How many patches the pattern has.
     pub patches: u32,
-    /// How many pixels the differential refresh changes.
-    pub changed_pixels: u64,
-    /// The mode the differential refresh was driven in.
-    pub differential_mode: Option<RefreshMode>,
 }
 
-/// Drives the **residual experiment**: two refreshes, the second one
-/// differential.
+impl ExperimentProbe {
+    /// One stage, by name.
+    pub fn stage(&self, name: &str) -> Option<&StageProbe> {
+        self.stages.iter().find(|stage| stage.name == name)
+    }
+
+    /// The **base** stage — the reference picture the measurement is read
+    /// against.
+    pub fn base(&self) -> Option<&StageProbe> {
+        self.stage("base")
+    }
+
+    /// The **differential** stage — the partial refresh's own measurement.
+    ///
+    /// It is the **last** stage, and that is deliberate: the glass keeps its
+    /// state, so a photograph taken late is still a photograph of this one.
+    pub fn differential(&self) -> Option<&StageProbe> {
+        self.stage("differential")
+    }
+}
+
+/// Drives the **residual experiment**: the reader's page and then the
+/// calibration pattern's stages.
 ///
-/// The first refresh is a **full** one of the calibration pattern's base
-/// stage: it cleans the glass and puts a known picture on it. The second
-/// refresh is the pattern's **differential** stage — the residual ladder
-/// inverted — and it carries the **page's previous tone**, so the pixels that
-/// did not change are not moved and the ones that did are driven out of the
-/// tone they are in. What the glass shows afterwards is the **residual**:
-/// what the drive left of the old tone.
+/// The stages are a **chain**: each one starts from the state the previous
+/// one left, and each one measures the residue of a **different** drive — the
+/// fast monochrome pass, the full refresh and the partial one
+/// (`crates/eink-core/src/pattern`).
 ///
-/// The two refreshes share one set of buffers: the drive codes are 6.5 MB
-/// each and the heap never frees, so a second set would not fit.
+/// The last stage is the **partial** one, and that is deliberate: the glass
+/// keeps its state, so if the photograph cannot be taken in time, the state
+/// that survives is the one that is worth the most.
 ///
-/// **The second refresh needs the modes to agree on the phase count** — the
-/// buffer is sized for one of them. On this board the full and the partial
-/// mode read the **same** table (`E-280`), so they do; when they do not, the
-/// experiment says so instead of driving something it cannot stage.
+/// All the stages share **one** set of buffers: the drive codes are 6.5 MB
+/// each and the heap never frees, so a second set would not fit. The
+/// per-refresh allocations are gone as well — the lane array and the history
+/// are the run's own buffers, filled again for every stage.
+///
+/// **The modes must agree on the phase count** — the buffer is sized for one
+/// of them. On this board the full and the partial mode read the **same**
+/// table (`E-280`), so they do; the fast monochrome pass reads a **shorter**
+/// one (ten phases), and it writes only its own phases into the buffer.
 pub(crate) fn drive_panel_experiment<H, P>(
     hal: H,
     source: Source<'_>,
@@ -917,11 +1001,8 @@ where
 
     let empty = ExperimentProbe {
         reader: no_drive(drive_kind, real_waveform, None),
-        base: no_drive(drive_kind, real_waveform, None),
-        differential: None,
+        stages: Vec::new(),
         patches: calibration.patches().len() as u32,
-        changed_pixels: calibration.changed_pixels(),
-        differential_mode: None,
     };
     let Some(mut run) = PanelRun::new(hal, source, temperature_c, phases, prepare) else {
         return empty;
@@ -936,38 +1017,149 @@ where
     draw_reader(run.compositor.frame_mut(), reader);
     run.compositor
         .invalidate(Rect::new(0, 0, dims.width, dims.height));
-    let reader_probe = run.refresh(RefreshIntent::Quality, None);
+    let reader_probe = run.refresh(RefreshIntent::Quality);
+    say(&format!(
+        "panel: reader moved={}/{}",
+        reader_probe.moved_pixels,
+        reader_probe.width * reader_probe.height
+    ));
 
-    // --- the second refresh: the pattern's **base** stage ---------------------
-    //
-    // A full refresh of the calibration pattern: sixteen clean patches, one
-    // per grey level, and the residual ladder at the tones it starts from.
-    calibration.draw_base(run.compositor.frame_mut());
-    run.compositor
-        .invalidate(Rect::new(0, 0, dims.width, dims.height));
-    let base = run.refresh(RefreshIntent::Quality, None);
+    // --- the stages of the calibration ----------------------------------------
+    let mut stages = Vec::new();
+    for stage in calibration.stages() {
+        // What the glass is showing **now** is the history a differential
+        // stage carries: the tone every pixel is in now is what the board's
+        // own table is indexed by (`E-281`). It is remembered **before** the
+        // stage is drawn — and a full refresh settles every pixel (`E-284`),
+        // so the previous stage's greys **are** the tones the panel is in.
+        run.remember();
+        calibration.draw(stage, run.compositor.frame_mut());
+        run.compositor
+            .invalidate(Rect::new(0, 0, dims.width, dims.height));
+        let probe = run.refresh(stage.intent);
+        let changed_pixels = calibration.changed_pixels_of(Some(stage));
+        // The mode is the **plan's**, not a guess: the scheduler chose it, and
+        // the driver carried the page's previous tone because of it.
+        say(&format!(
+            "panel: residue: stage={} mode={} moved={}/{} changed={}",
+            stage.name,
+            mode_name(probe.mode.unwrap_or(stage.expect)),
+            probe.moved_pixels,
+            probe.width * probe.height,
+            changed_pixels,
+        ));
+        stages.push(StageProbe {
+            name: stage.name,
+            photo: stage.photo,
+            probe,
+            changed_pixels,
+        });
 
-    // --- the third refresh: the pattern's **differential** stage ---------------
-    //
-    // The history is the picture the glass is showing now: the base frame.
-    // A full refresh settles every pixel (`E-284`), so its greys **are** the
-    // tones the panel is in.
-    let previous = run.compositor.frame().clone();
-    calibration.draw_differential(run.compositor.frame_mut());
-    let differential = run.refresh(RefreshIntent::Fast, Some(&previous));
-
-    // The mode is the **plan's**, not a guess: the scheduler chose a partial
-    // refresh because the change was small enough, and the driver carried
-    // the page's previous tone because of it.
-    let differential_mode = differential.mode;
+        // The photograph: the glass can show **one** state at a time, so the
+        // experiment waits for the camera before the next stage overwrites it.
+        if let Some(photo) = stage.photo {
+            photo_pause(photo, stage.name, drive_kind);
+        }
+    }
 
     ExperimentProbe {
         reader: reader_probe,
-        base,
-        differential: Some(differential),
+        stages,
         patches: calibration.patches().len() as u32,
-        changed_pixels: calibration.changed_pixels(),
-        differential_mode,
+    }
+}
+
+/// The name a refresh mode is printed under.
+fn mode_name(mode: RefreshMode) -> &'static str {
+    match mode {
+        RefreshMode::Full => "full",
+        RefreshMode::Partial => "partial",
+        RefreshMode::FastMono => "fast_mono",
+    }
+}
+
+/// How long the experiment waits for the owner's photograph, in
+/// milliseconds.
+///
+/// The glass can show **one** state at a time: the next stage overwrites the
+/// picture the camera has to see. The window is generous — the owner is
+/// holding a book and a camera, not a stopwatch — and it can be set at build
+/// time with `TEXET_PHOTO_PAUSE_MS`.
+pub const PHOTO_PAUSE_MS: u64 = 120_000;
+
+/// The pause the image was built with — `TEXET_PHOTO_PAUSE_MS`.
+pub const PHOTO_PAUSE_INPUT: Option<&str> = option_env!("TEXET_PHOTO_PAUSE_MS");
+
+/// How long the experiment waits for a photograph, in milliseconds.
+///
+/// A build that sets the value wrongly falls back to the default rather than
+/// to a pause of no time at all.
+pub fn photo_pause_ms() -> u64 {
+    match PHOTO_PAUSE_INPUT {
+        Some(value) => match value.trim().parse::<u64>() {
+            Ok(value) if value > 0 => value,
+            _ => PHOTO_PAUSE_MS,
+        },
+        None => PHOTO_PAUSE_MS,
+    }
+}
+
+/// Waits for the owner's photograph.
+///
+/// The **lines** are printed on the board and in the QEMU model — the smoke
+/// test reads them — but the **wait** is the board's: only there is the
+/// panel really driven, and a camera waiting for the picture.
+///
+/// The wait is timed on the kernel's own clock, or on the board's timer at
+/// its **nominal** rate when the clock could not be measured against the
+/// console. The console says which: a pause that did not happen is a pause
+/// the owner has to know about.
+fn photo_pause(photo: &str, stage: &str, drive: PanelDrive) {
+    say(&format!(
+        "panel: residue: PHOTO {photo} — the glass shows the {stage} stage; photograph it now"
+    ));
+    if drive != PanelDrive::Mmio {
+        // The host and the QEMU model drive nothing real: the lines are there
+        // so the smoke test can read them, and the wait is for the board.
+        say("panel: residue: the photograph window did not open: this build drives no real panel");
+        return;
+    }
+    let mut left = photo_pause_ms();
+    while left > 0 {
+        let step = left.min(10_000);
+        if !crate::clock::wait_about_ms(step) {
+            say("panel: residue: no time base on this board: the photograph window did not open");
+            return;
+        }
+        left -= step;
+        if left > 0 {
+            say(&format!(
+                "panel: residue: waiting {left} ms for the photograph"
+            ));
+        }
+    }
+}
+
+/// Writes a line on the board's console.
+///
+/// The **host** has no console: the UART lives at a physical address that
+/// only the target's memory map has, and the host's tests must not touch
+/// it. So the host build says nothing — the tests read the probe, not the
+/// console — while the board and the QEMU model print.
+fn say(line: &str) {
+    #[cfg(target_arch = "arm")]
+    {
+        use core::fmt::Write;
+        // The **same** console the boot log uses: the board's UART1, or the
+        // model's PL011. The choice lives in the UART module, so a line can
+        // never go to a port this build does not have.
+        let mut console = crate::uart::console_raw();
+        let mut writer = crate::uart::UartWriter::new(&mut console);
+        let _ = writeln!(writer, "{line}");
+    }
+    #[cfg(not(target_arch = "arm"))]
+    {
+        let _ = line;
     }
 }
 
@@ -1076,6 +1268,7 @@ fn is_factory_sequence(writes: &[(u16, u32)], expected_image_address: u32) -> bo
 mod tests {
     use super::*;
     use crate::reader;
+    use texet_platform_rk29::waveform::NOMINAL_PANEL_TEMPERATURE_C;
 
     /// The panel driver writes the expected register sequence.
     ///
@@ -1089,7 +1282,8 @@ mod tests {
     #[test]
     fn the_panel_driver_writes_the_factorys_sequence() {
         let (app, _) = reader::build(panel_geometry()).expect("the reader must build");
-        let probe = drive_panel(&app, 22).base;
+        let experiment = drive_panel(&app, NOMINAL_PANEL_TEMPERATURE_C);
+        let probe = &experiment.base().expect("the base stage ran").probe;
         assert!(
             probe.sequence_ok,
             "the register sequence is not the factory's: {:?}",
@@ -1130,7 +1324,8 @@ mod tests {
         };
         let waveform = waveform_from_window(&bytes).expect("the window's bytes are the container");
         let (app, _) = reader::build(panel_geometry()).expect("the reader must build");
-        let probe = drive_panel_with(&app, 22, Some(waveform)).base;
+        let experiment = drive_panel_with(&app, 22, Some(waveform));
+        let probe = &experiment.base().expect("the base stage ran").probe;
         assert!(
             probe.real_waveform,
             "the panel was not driven with its own waveform"
@@ -1166,7 +1361,8 @@ mod tests {
         };
         let waveform = waveform_from_window(&bytes).expect("the window's bytes are the container");
         let (app, _) = reader::build(panel_geometry()).expect("the reader must build");
-        let probe = drive_panel_with(&app, 22, Some(waveform)).base;
+        let experiment = drive_panel_with(&app, 22, Some(waveform));
+        let probe = &experiment.base().expect("the base stage ran").probe;
         assert_eq!(
             probe.moved_pixels,
             PANEL_WIDTH * PANEL_HEIGHT,
@@ -1178,7 +1374,8 @@ mod tests {
     #[test]
     fn the_panel_is_programmed_at_its_real_geometry() {
         let (app, _) = reader::build(panel_geometry()).expect("the reader must build");
-        let probe = drive_panel(&app, 22).base;
+        let experiment = drive_panel(&app, NOMINAL_PANEL_TEMPERATURE_C);
+        let probe = &experiment.base().expect("the base stage ran").probe;
         assert_eq!(probe.width, 600);
         assert_eq!(probe.height, 800);
         // The frame is 4 bpp, so 600×800 pixels are 600×800/4 16-bit
@@ -1205,12 +1402,54 @@ mod tests {
     #[test]
     fn the_refresh_plan_uses_the_vendors_phase_counts() {
         let (app, reader) = reader::build(panel_geometry()).expect("the reader must build");
-        let probe = render_and_plan(&app, panel_geometry(), 20);
+        let probe = render_and_plan(&app, panel_geometry(), NOMINAL_PANEL_TEMPERATURE_C);
         assert!(probe.measured, "the plan must use the measured counts");
         assert!(probe.phases > 0);
         // The panel is blank, so everything the book draws is a change —
         // and that is the book's own ink.
         assert_eq!(probe.changed_pixels, u64::from(reader.ink_pixels));
+    }
+
+    /// The device and its model must plan **the same** refresh.
+    ///
+    /// The kernel plans with the project's nominal panel temperature and the
+    /// simulator models with its own — and the two numbers used to differ
+    /// (the plan said 20 °C, the drive said 22 °C, in the same boot). The
+    /// band a temperature falls into decides how many phases the refresh
+    /// runs: at 22 °C the `0xD1` GC16 row runs **54**, at 20 °C it runs
+    /// **57**. A model that predicted 54 phases for a refresh the device
+    /// drives in 57 would mispredict both the refresh's duration and the
+    /// residue it leaves — so the two must agree, and this test is what keeps
+    /// them agreeing.
+    #[test]
+    fn the_device_and_its_model_plan_the_same_refresh() {
+        use texet_eink_core::RefreshMode;
+        let (app, _) = reader::build(panel_geometry()).expect("the reader must build");
+        for mode in [
+            RefreshMode::Full,
+            RefreshMode::Partial,
+            RefreshMode::FastMono,
+        ] {
+            let model = texet_eink_simulator::reference_phases(mode);
+            let device = texet_platform_rk29::waveform::vendor_phase_count(
+                texet_eink_simulator::vendor_mode_id(mode).expect("the mode has a vendor id"),
+                NOMINAL_PANEL_TEMPERATURE_C,
+            )
+            .expect("the mode has a phase count");
+            assert_eq!(
+                device, model,
+                "the device and the simulator disagree about the phases of a {mode:?} refresh"
+            );
+            assert!(model > 0, "a mode without phases would plan nothing");
+        }
+        // And the plan the kernel actually builds must carry the model's count
+        // for the mode it chose — the plan is what sizes the drive buffer.
+        let probe = render_and_plan(&app, panel_geometry(), NOMINAL_PANEL_TEMPERATURE_C);
+        assert_eq!(
+            probe.phases,
+            texet_eink_simulator::reference_phases(probe.mode),
+            "the plan the kernel builds must run the phases the model predicts"
+        );
     }
 
     /// The frame's ending follows the factory's **runtime** rule.
@@ -1224,7 +1463,8 @@ mod tests {
     #[test]
     fn the_frame_ends_with_the_count_the_factory_would_use() {
         let (app, _) = reader::build(panel_geometry()).expect("the reader must build");
-        let probe = drive_panel(&app, 22).base;
+        let experiment = drive_panel(&app, NOMINAL_PANEL_TEMPERATURE_C);
+        let probe = &experiment.base().expect("the base stage ran").probe;
         assert_eq!(probe.drive, PanelDrive::Recorded);
 
         // The count is the **mode the driver asks for**'s own phase count —
@@ -1232,7 +1472,7 @@ mod tests {
         // the waveform the kernel actually drives.
         let mode = mode_id_for(RefreshMode::Full).expect("the full refresh has a mode");
         let phases = u32::from(
-            texet_platform_rk29::waveform::vendor_phase_count(mode, 22)
+            texet_platform_rk29::waveform::vendor_phase_count(mode, NOMINAL_PANEL_TEMPERATURE_C)
                 .expect("the vendor's table"),
         );
         assert!(phases > 0);
@@ -1414,31 +1654,57 @@ mod tests {
         assert!(report.describe().contains("refresh=1 ms"));
     }
 
-    /// **The experiment drives three frames** — the reader's page, the
-    /// pattern's base stage and its differential stage — and each of them is
-    /// the factory's own register sequence.
+    /// **The experiment drives the reader's page and every stage of the
+    /// calibration** — and each of them is the factory's own register
+    /// sequence.
+    ///
+    /// The stages are a chain: the base stage, the fast monochrome one, the
+    /// full one and the differential one. All four are driven, and the last
+    /// one is the partial refresh the simulator's residue model is waiting
+    /// for.
     #[test]
-    fn the_experiment_drives_three_frames() {
+    fn the_experiment_drives_the_reader_and_every_stage() {
         let (app, _) = reader::build(panel_geometry()).expect("the reader must build");
-        let experiment = drive_panel(&app, 22);
+        let experiment = drive_panel(&app, NOMINAL_PANEL_TEMPERATURE_C);
         assert!(
             experiment.reader.sequence_ok,
             "the reader's page was not driven with the factory's sequence"
         );
-        assert!(
-            experiment.base.sequence_ok,
-            "the pattern's base stage was not driven with the factory's sequence"
+        let names: Vec<&str> = experiment.stages.iter().map(|stage| stage.name).collect();
+        assert_eq!(
+            names,
+            vec!["base", "fast", "full", "differential"],
+            "the stages are driven in the order the pattern describes"
         );
-        let differential = experiment
-            .differential
-            .as_ref()
-            .expect("the differential stage ran");
-        assert!(
-            differential.sequence_ok,
-            "the differential stage was not driven with the factory's sequence"
-        );
+        for stage in &experiment.stages {
+            assert!(
+                stage.probe.sequence_ok,
+                "the {:?} stage was not driven with the factory's sequence",
+                stage.name
+            );
+        }
         // The pattern: sixteen clean patches and sixteen residual ones.
         assert_eq!(experiment.patches, 32);
+    }
+
+    /// **The stage that is worth the most is the last one.**
+    ///
+    /// The glass keeps its state, so a photograph taken after the experiment
+    /// is a photograph of the *last* stage. The partial refresh — the one the
+    /// simulator's `MEASURED_RESIDUE_PARTIAL` is waiting for — is therefore
+    /// driven last, and a late photograph still measures it.
+    #[test]
+    fn the_partial_measurement_is_driven_last() {
+        let (app, _) = reader::build(panel_geometry()).expect("the reader must build");
+        let experiment = drive_panel(&app, NOMINAL_PANEL_TEMPERATURE_C);
+        let last = experiment.stages.last().expect("the stages ran");
+        assert_eq!(last.name, "differential");
+        assert_eq!(last.probe.mode, Some(RefreshMode::Partial));
+        // And the two stages before it measure the other two residues.
+        let fast = experiment.stage("fast").expect("the fast stage ran");
+        assert_eq!(fast.probe.mode, Some(RefreshMode::FastMono));
+        let full = experiment.stage("full").expect("the full stage ran");
+        assert_eq!(full.probe.mode, Some(RefreshMode::Full));
     }
 
     /// **The differential stage is a *partial* refresh, and it is the one
@@ -1465,26 +1731,26 @@ mod tests {
         let experiment = drive_panel_with(&app, 22, Some(waveform));
 
         // The full refresh moves the whole picture.
+        let base = experiment.base().expect("the base stage ran");
         assert_eq!(
-            experiment.base.moved_pixels,
+            base.probe.moved_pixels,
             PANEL_WIDTH * PANEL_HEIGHT,
             "a full refresh must move every pixel"
         );
         // The differential one moves less: the clean ladder is not touched.
         let differential = experiment
-            .differential
-            .as_ref()
+            .differential()
             .expect("the differential stage ran");
         assert!(
-            differential.moved_pixels < experiment.base.moved_pixels,
+            differential.probe.moved_pixels < base.probe.moved_pixels,
             "a differential refresh must move fewer pixels than a full one: {} against {}",
-            differential.moved_pixels,
-            experiment.base.moved_pixels
+            differential.probe.moved_pixels,
+            base.probe.moved_pixels
         );
         // And it moves exactly the patches that changed.
         assert_eq!(
-            u64::from(differential.moved_pixels),
-            experiment.changed_pixels,
+            u64::from(differential.probe.moved_pixels),
+            differential.changed_pixels,
             "the differential refresh must move exactly the residual ladder"
         );
     }
@@ -1504,7 +1770,10 @@ mod tests {
         let waveform = waveform_from_window(&bytes).expect("the window's bytes are the container");
         let (app, _) = reader::build(panel_geometry()).expect("the reader must build");
         let experiment = drive_panel_with(&app, 22, Some(waveform));
-        assert_eq!(experiment.differential_mode, Some(RefreshMode::Partial));
+        let differential = experiment
+            .differential()
+            .expect("the differential stage ran");
+        assert_eq!(differential.probe.mode, Some(RefreshMode::Partial));
     }
 
     /// The report says **unmeasured** when nothing was measured — it never

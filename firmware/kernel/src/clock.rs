@@ -625,6 +625,67 @@ pub fn sleep_ms(ms: u64) {
     }
 }
 
+/// Whether a clock is installed.
+///
+/// The answer is what a caller needs before it starts a wait that is
+/// measured: with a clock, the wait is a **measurement**; without one, it is
+/// the nominal spin — and the nominal spin on this board was measured at
+/// **~208× too long**, so a wait of minutes under it would be hours.
+pub fn is_up() -> bool {
+    with_installed(|_| ()).is_some()
+}
+
+/// Waits for about `ms` milliseconds.
+///
+/// The **measured** clock is used when there is one. When there is not, the
+/// board's **timer** is used at its **nominal** rate — the timer is a
+/// hardware counter that runs whether or not the console calibration
+/// succeeded, and a photograph's window does not need to be exact.
+///
+/// Returns `false` when there is no time base at all — the host and the
+/// QEMU model without a clock — and the caller must say so rather than
+/// pretend it waited.
+pub fn wait_about_ms(ms: u64) -> bool {
+    if with_installed(|clock| clock.sleep_ms(ms)).is_some() {
+        return true;
+    }
+    #[cfg(feature = "rk2918")]
+    {
+        wait_on_timer_ms(ms);
+        true
+    }
+    #[cfg(not(feature = "rk2918"))]
+    {
+        let _ = ms;
+        false
+    }
+}
+
+/// Waits on the board's **timer** at its **nominal** rate.
+///
+/// The count register is **not** reloaded: the installed clock reads the same
+/// counter, and a reload would look to it like the counter had gone
+/// backwards — and its own measurements would be nonsense afterwards.
+#[cfg(feature = "rk2918")]
+fn wait_on_timer_ms(ms: u64) {
+    let timer = timer3_block();
+    let hz = Source::Timer3.nominal_hz();
+    if hz == 0 {
+        return;
+    }
+    let ticks = (ms as u128 * hz as u128 / 1000) as u64;
+    let start = timer.ticks();
+    loop {
+        // The counter wraps; the subtraction is done in 32 bits, so it stays
+        // right across the wrap.
+        let elapsed = timer.ticks().wrapping_sub(start) as u64;
+        if elapsed >= ticks {
+            return;
+        }
+        core::hint::spin_loop();
+    }
+}
+
 /// Sleeps for `us` microseconds.
 ///
 /// With no clock installed this is the **nominal spin**. The nominal spin's
@@ -846,6 +907,18 @@ fn install_cycle_counter(uart: &mut impl Uart, skipped: Option<(Source, MeasureE
 /// wired up — so there is nothing to mask.
 #[cfg(feature = "rk2918")]
 fn timer3() -> rk29_clock::Timer {
+    let timer = timer3_block();
+    timer.start_free_running();
+    timer
+}
+
+/// The board's **timer 3**'s block, with its clock gate opened.
+///
+/// The count register is **not** reloaded here: the installed clock reads
+/// this very counter, and a reload would look to it like the counter had
+/// gone backwards.
+#[cfg(feature = "rk2918")]
+fn timer3_block() -> rk29_clock::Timer {
     use texet_platform_rk29::backend::MmioBus;
     use texet_platform_rk29::bringup::{Block, Op};
     use texet_platform_rk29::mmio::MmioWindow;
