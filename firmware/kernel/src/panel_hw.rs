@@ -155,7 +155,12 @@ pub fn drive(
     // so the whole hardware cycle — the rail, the bring-up, the frame and the
     // teardown — is measured rather than guessed.
     mark("panel: drive start");
-    let outcome = vcom_hw::drive_with_rail(&mut rail, &mut preparation, vcom_hw::VCOM_MV);
+    // The board's power state is a **step** of the drive: it comes before the
+    // rail, and so before the chip — the factory's chip was in that state
+    // when it answered (`E-309`).
+    let mut state = vcom_hw::BoardPower;
+    let outcome =
+        vcom_hw::drive_with_rail(&mut rail, &mut state, &mut preparation, vcom_hw::VCOM_MV);
 
     match outcome {
         Ok(()) => preparation

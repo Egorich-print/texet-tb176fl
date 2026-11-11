@@ -70,7 +70,12 @@ impl PixelFormat {
 /// An immutable-by-convention framebuffer.
 ///
 /// The compositor treats frames as values: it produces a new frame and hands it
-/// to the scheduler, which compares it against the panel's residual image.
+/// to the scheduler, which compares it against the **panel state** — the
+/// picture the driver believes the panel holds. ⚠ That is deliberately **not**
+/// the glass: the device cannot read the glass back, so its plan is a
+/// difference between two *desired* images
+/// (`research/simulator/SIMULATOR-REVIEW.md`, item 2 — and the addendum that
+/// says why planning against the glass was refused).
 #[derive(Clone, PartialEq, Eq)]
 pub struct Frame {
     dims: Dimensions,
@@ -839,7 +844,8 @@ pub struct RefreshPlan {
     pub mechanism: MechanismProfile,
     /// Region the panel should be driven over.
     pub region: Rect,
-    /// Number of pixels that actually differ from the residual image.
+    /// Number of pixels that actually differ from the panel's last committed
+    /// picture — the **device's** diff, not a diff against the glass.
     pub changed_pixels: u64,
     /// Number of pixels the panel will be driven over.
     pub driven_pixels: u64,

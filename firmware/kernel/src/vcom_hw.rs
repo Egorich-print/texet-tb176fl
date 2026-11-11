@@ -810,6 +810,55 @@ pub trait ProbeRail: VcomRail {
     fn pace(&mut self) {}
 }
 
+/// The board's **power state** — what has to be true before the chip is
+/// addressed.
+///
+/// The factory's own boot log is the proof of the order: the panel's power
+/// line goes low at **0.563 s**, the EBC's bus mux is set at **0.895 s**, and
+/// the chip answers at **1.105 s**. A probe that asks the chip for its id
+/// without that state is asking a chip that is not in the state the factory's
+/// chip was in — and a chip whose supply is not up does **not** answer: the
+/// controller starts the address phase, the clock never rises, the phase
+/// never ends (`status` = busy, **no** events, **no** NACK) and the driver
+/// times out. That is exactly what the probe reported (`st=0x01`, `ev=0x00`,
+/// `Bus(Timeout)`) — the failure this trait's step fixes (`E-309`).
+///
+/// # Why it is a **step** and not a side effect
+///
+/// The state used to be applied while the rail was being *built*, which made
+/// it invisible to every test: nothing could say "the chip was asked before
+/// the board was in the state the factory's chip was in", because the two
+/// lived in different places and only one of them was reachable from the
+/// host. As a **step of the sequence** the order is a fact the host checks —
+/// the same rule the rail's own order follows (`drive_with_rail`).
+///
+/// The state is the **power** state and nothing more: no EBC register is
+/// written, no waveform is staged, the glass is not touched.
+pub trait BoardState {
+    /// Puts the board into the state the factory's chip was in.
+    fn establish(&mut self);
+}
+
+/// The board's **power state**, as the kernel applies it.
+///
+/// The factory's own boot state ([`bringup::boot_state_ops`]): the panel's
+/// power line, the CABC enable and the EBC's bus mux — the three writes the
+/// factory's board init made before the chip answered.
+#[derive(Debug, Default, Clone, Copy)]
+pub struct BoardPower;
+
+impl BoardState for BoardPower {
+    fn establish(&mut self) {
+        // SAFETY: the board build — the GRF and the two GPIO banks are mapped
+        // in this firmware's address space (this kernel runs without an MMU),
+        // and the three writes touch nothing but those registers.
+        let mut bus = unsafe { backend::MmioBus::new() };
+        for op in bringup::boot_state_ops() {
+            op.apply(&mut bus);
+        }
+    }
+}
+
 /// How long the failure report pauses between its lines.
 ///
 /// The console's adapter drops the tail of a long burst — the sixth
@@ -941,21 +990,25 @@ pub const VCOM_HOLD_HEARTBEAT_TICKS: u32 = 300;
 /// the measurement is still worth taking, and the printed line says which
 /// code the chip really holds. Such a chip is **not** at the voltage this
 /// image was built with, so no measurement is claimed for it.
-pub fn vcom_probe<R, D, W>(
+pub fn vcom_probe<R, S, D, W>(
     rail: &mut R,
+    state: &mut S,
     delay: &mut D,
     out: &mut W,
     vcom_mv: u16,
 ) -> Result<(), R::Error>
 where
     R: ProbeRail,
+    S: BoardState,
     R::Error: core::fmt::Debug,
     D: Delay<Error = R::Error>,
     W: core::fmt::Write,
 {
     // 1-4. The rail up, the code, the read-back and the measurement line —
-    // the head that the probe and the hold share.
-    let _ = rail_up(rail, out, vcom_mv, "vcom-probe: ")?;
+    // the head that the probe and the hold share. The board's power state
+    // goes first: it is a step of the sequence, not a side effect of
+    // building the rail (`E-309`).
+    let _ = rail_up(rail, state, out, vcom_mv, "vcom-probe: ")?;
 
     // 5. The measurement window. The code is in units of 10 mV (the
     //    factory's own arithmetic), and the line above says whether the
@@ -1004,12 +1057,27 @@ where
 /// is the line that says which voltage the rail carries and whether that
 /// voltage is a **measurement** or the project's own default — and it must
 /// not exist twice, because two copies are two chances to disagree.
-fn rail_up<R, W>(rail: &mut R, out: &mut W, vcom_mv: u16, prefix: &str) -> Result<u16, R::Error>
+fn rail_up<R, S, W>(
+    rail: &mut R,
+    state: &mut S,
+    out: &mut W,
+    vcom_mv: u16,
+    prefix: &str,
+) -> Result<u16, R::Error>
 where
     R: ProbeRail,
+    S: BoardState,
     R::Error: core::fmt::Debug,
     W: core::fmt::Write,
 {
+    // 0. The board's **power state** — before the rail, before the chip.
+    //
+    // The chip is addressed in `power_on()` below, and a chip that is not in
+    // the state the factory's chip was in does not answer (`E-309`). The
+    // state is a **step** of this sequence so that the order is checked on
+    // the host and cannot drift from the code that runs on the board.
+    state.establish();
+
     // 1. The rail up — the factory's own order. This also probes the chip,
     //    so the chip id is known only after it.
     if let Err(error) = rail.power_on() {
@@ -1181,21 +1249,30 @@ where
 /// The console is passed in as the **UART itself**, not as a writer: the
 /// hold has to *read* it (to see the release) while it writes to it, and one
 /// object can only be borrowed one way at a time.
-pub fn vcom_hold<R, D, U>(
+pub fn vcom_hold<R, S, D, U>(
     rail: &mut R,
+    state: &mut S,
     delay: &mut D,
     uart: &mut U,
     vcom_mv: u16,
 ) -> Result<(), R::Error>
 where
     R: ProbeRail,
+    S: BoardState,
     R::Error: core::fmt::Debug,
     D: Delay<Error = R::Error>,
     U: Uart,
 {
     // The same head as the probe: the rail up, the code, the read-back and
-    // the line that names the voltage.
-    rail_up(rail, &mut UartWriter::new(&mut *uart), vcom_mv, "vcom: ")?;
+    // the line that names the voltage — and the board's power state before
+    // all of it (`E-309`).
+    rail_up(
+        rail,
+        state,
+        &mut UartWriter::new(&mut *uart),
+        vcom_mv,
+        "vcom: ",
+    )?;
 
     {
         let mut out = UartWriter::new(&mut *uart);
@@ -1412,29 +1489,24 @@ impl VcomHw {
         // touched, so the board's registers below are never addressed there.
         Self::require_i2c_clock()?;
 
-        // The board's **power state** comes next — before the controller is
-        // talked to, and long before the chip.
+        // The board's **power state** is **not** set here. It used to be, and
+        // that made it invisible: the state and the chip's first question
+        // lived in different places, so nothing could check that the chip
+        // was asked *after* the board was in the state the factory's chip was
+        // in — and the probe asked a chip that was not in that state, and
+        // got silence (`st=0x01`, `ev=0x00`, `Bus(Timeout)`, `E-309`).
         //
-        // The factory's own boot log is the proof of the order: the panel's
-        // power line goes low at 0.563 s, the EBC's bus mux is set at 0.895 s,
-        // and the chip answers at **1.105 s**. A probe that asks a TPS65185 for
-        // its id without that state is asking a chip that is not in the state
-        // the factory's chip was in — and a chip whose supply is not up does
-        // not answer: the controller starts the address phase, the clock never
-        // rises, the phase never ends (`status` = busy, **no** events, **no**
-        // NACK) and the driver times out. That is exactly what the probe
-        // reported (`st=0x01`, `ev=0x00`, `Bus(Timeout)`).
-        //
-        // This is the **power** state and nothing more: no EBC register is
-        // written, no waveform is staged, the glass is not touched.
-        //
-        // SAFETY: the board build — the CRU, the GRF and the two GPIO banks
-        // are mapped in this firmware's address space (this kernel runs
-        // without an MMU).
-        let mut power_bus = unsafe { backend::MmioBus::new() };
-        for op in bringup::boot_state_ops() {
-            op.apply(&mut power_bus);
-        }
+        // The state is now a **step of the sequence** ([`BoardState`]): the
+        // probe, the hold and the panel drive all establish it immediately
+        // before the rail comes up, and the host checks the order. That also
+        // puts this kernel's own order where the factory's is: the factory's
+        // panel power line goes low at **0.563 s** and the EBC's bus mux is
+        // set at **0.895 s**, and the chip answers at **1.105 s** — so the
+        // board's state comes *before* the chip, and the chip is the only
+        // thing that needs it. (The factory's **I²C pads** are muxed in its
+        // board init, `rk29_i2c1_io_init`; the log does not say when, so
+        // their place relative to the panel's power line is not observed —
+        // and nothing here depends on it.)
 
         // The **pads**: the factory muxes `gpio1a7_i2c1scl` and
         // `gpio1a6_i2c1sda` to function 1 in its own `rk29_i2c1_io_init`
@@ -1727,15 +1799,22 @@ pub enum DriveError<R, P> {
 /// must not leave the high-voltage rail up. The same holds for a failed
 /// bring-up — the rail goes back down there too.
 #[cfg(not(feature = "vcom-probe"))]
-pub fn drive_with_rail<R, P>(
+pub fn drive_with_rail<R, S, P>(
     rail: &mut R,
+    state: &mut S,
     panel: &mut P,
     vcom_mv: u16,
 ) -> Result<(), DriveError<R::Error, P::Error>>
 where
     R: VcomRail,
+    S: BoardState,
     P: PowerPath,
 {
+    // The board's **power state** comes first — before the rail, and so
+    // before the chip: the factory's chip was in that state when it
+    // answered, and a chip whose supply is not up does not answer (`E-309`).
+    state.establish();
+
     rail.power_on().map_err(DriveError::Rail)?;
     rail.program_vcom(vcom_level(vcom_mv))
         .map_err(DriveError::Rail)?;
@@ -1776,12 +1855,14 @@ where
 /// chip does not answer, the probe says so, brings the rail back down and
 /// reports the error.
 #[cfg(feature = "vcom-probe")]
-pub fn drive_with_rail<P>(
+pub fn drive_with_rail<S, P>(
     rail: &mut VcomHw,
+    state: &mut S,
     panel: &mut P,
     vcom_mv: u16,
 ) -> Result<(), DriveError<VcomHwError, P::Error>>
 where
+    S: BoardState,
     P: PowerPath,
 {
     // The panel is not part of this mode: it is never powered up, never
@@ -1791,7 +1872,7 @@ where
     let mut console = probe_console();
     let mut out = crate::uart::UartWriter::new(&mut console);
     let mut delay = BoardDelay;
-    vcom_probe(rail, &mut delay, &mut out, vcom_mv).map_err(DriveError::Rail)
+    vcom_probe(rail, state, &mut delay, &mut out, vcom_mv).map_err(DriveError::Rail)
 }
 
 /// The **host** tests of this module.

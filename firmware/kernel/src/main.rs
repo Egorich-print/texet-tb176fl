@@ -814,7 +814,11 @@ fn hold_the_rail(console: &mut Console) {
         }
     };
     let mut delay = vcom_hw::BoardDelay;
-    let _ = vcom_hw::vcom_hold(&mut rail, &mut delay, console, vcom_hw::VCOM_MV);
+    // The board's power state is a **step** of the sequence, not a side
+    // effect of building the rail: the chip is only asked once the board is
+    // in the state the factory's chip was in (`E-309`).
+    let mut state = vcom_hw::BoardPower;
+    let _ = vcom_hw::vcom_hold(&mut rail, &mut state, &mut delay, console, vcom_hw::VCOM_MV);
 }
 
 /// The rail's command, in a build that has no rail.

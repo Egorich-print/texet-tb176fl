@@ -46,6 +46,9 @@ use std::vec::Vec;
 /// One recorded step of the panel's power path.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Step {
+    /// The board's **power state** was established — the factory's own boot
+    /// state, before the chip is asked anything.
+    BoardState,
     /// The rail was brought up.
     RailUp,
     /// The VCOM voltage was programmed, in the factory's signed millivolts.
@@ -64,6 +67,28 @@ enum Step {
 
 /// The log both fakes write into.
 type Log = Rc<RefCell<Vec<Step>>>;
+
+/// The board's **power state**, as a fake: it records that the state was
+/// established, so the **order** — the state before the chip is asked — is
+/// something the host can check (`E-309`).
+#[derive(Debug)]
+struct RecordingState {
+    log: Log,
+}
+
+impl crate::vcom_hw::BoardState for RecordingState {
+    fn establish(&mut self) {
+        self.log.borrow_mut().push(Step::BoardState);
+    }
+}
+
+/// A board state that records into `log` — the short way to hand the
+/// sequence its first step.
+fn state_for(log: &Log) -> RecordingState {
+    RecordingState {
+        log: Rc::clone(log),
+    }
+}
 
 /// A rail that records what it was asked to do.
 #[derive(Debug)]
@@ -243,13 +268,18 @@ fn run(frame_fails: bool, power_up_fails: bool) -> (Vec<Step>, Result<(), &'stat
     let log: Log = Rc::new(RefCell::new(Vec::new()));
     let mut rail = RecordingRail::new(Rc::clone(&log));
     let mut panel = RecordingPanel::new(Rc::clone(&log));
+    let mut state = RecordingState {
+        log: Rc::clone(&log),
+    };
     panel.frame_fails = frame_fails;
     panel.power_up_fails = power_up_fails;
 
     let outcome =
-        drive_with_rail(&mut rail, &mut panel, VCOM_MV_DEFAULT).map_err(|error| match error {
-            crate::vcom_hw::DriveError::Rail(message) => message,
-            crate::vcom_hw::DriveError::Panel(message) => message,
+        drive_with_rail(&mut rail, &mut state, &mut panel, VCOM_MV_DEFAULT).map_err(|error| {
+            match error {
+                crate::vcom_hw::DriveError::Rail(message) => message,
+                crate::vcom_hw::DriveError::Panel(message) => message,
+            }
         });
 
     let steps = log.borrow().clone();
@@ -266,6 +296,7 @@ fn the_rail_comes_up_before_the_panel_and_goes_down_before_it() {
     assert_eq!(
         steps,
         vec![
+            Step::BoardState,
             Step::RailUp,
             Step::VcomProgrammed(vcom_level(VCOM_MV_DEFAULT)),
             Step::PanelPowerUp,
@@ -279,6 +310,56 @@ fn the_rail_comes_up_before_the_panel_and_goes_down_before_it() {
     let index = |step: Step| steps.iter().position(|s| *s == step).expect("the step ran");
     assert!(index(Step::RailUp) < index(Step::PanelPowerUp));
     assert!(index(Step::RailDown) < index(Step::PanelPowerDown));
+}
+
+/// The board's **power state** comes before the chip is asked anything.
+///
+/// This is the order that was missing when the probe asked a TPS65185 for its
+/// id on a board whose panel rail was not powered and whose bus mux was not
+/// set: the chip did not answer, and the driver reported a timeout with the
+/// controller **busy** and **no** NACK (`st=0x01`, `ev=0x00`, `E-309`).
+///
+/// The state is a **step of the sequence**, so the order is a fact the host
+/// checks — and not a fact the next visit to the book finds out.
+#[test]
+fn the_board_state_comes_before_the_chip_is_asked() {
+    let log: Log = Rc::new(RefCell::new(Vec::new()));
+    let mut rail = RecordingRail::new(Rc::clone(&log));
+    let mut state = RecordingState {
+        log: Rc::clone(&log),
+    };
+    let mut delay = FakeDelay::default();
+    let mut out = String::new();
+
+    vcom_probe(&mut rail, &mut state, &mut delay, &mut out, VCOM_MV_DEFAULT)
+        .expect("the probe runs");
+
+    let steps = log.borrow().clone();
+    let index = |step: Step| steps.iter().position(|s| *s == step).expect("the step ran");
+    assert!(
+        index(Step::BoardState) < index(Step::RailUp),
+        "the board's power state is established before the rail — and so before the chip"
+    );
+}
+
+/// The same order in the **panel drive**: the chip is addressed with the
+/// board in the state the factory's chip was in, and the panel's own power
+/// lines come up after the rail — the factory's order (`E-252`).
+#[cfg(not(feature = "vcom-probe"))]
+#[test]
+fn the_board_state_comes_before_the_rail_in_the_panel_drive() {
+    let (steps, outcome) = run(false, false);
+    outcome.expect("the power path runs");
+
+    let index = |step: Step| steps.iter().position(|s| *s == step).expect("the step ran");
+    assert!(
+        index(Step::BoardState) < index(Step::RailUp),
+        "the board's power state is established before the rail"
+    );
+    assert!(
+        index(Step::BoardState) < index(Step::PanelPowerUp),
+        "the board's power state is established before the panel's power lines"
+    );
 }
 
 #[cfg(not(feature = "vcom-probe"))]
@@ -297,6 +378,7 @@ fn a_failed_frame_still_brings_the_panel_and_the_rail_down() {
     assert_eq!(
         steps,
         vec![
+            Step::BoardState,
             Step::RailUp,
             Step::VcomProgrammed(vcom_level(VCOM_MV_DEFAULT)),
             Step::PanelPowerUp,
@@ -317,6 +399,7 @@ fn a_failed_bring_up_still_brings_the_rail_down() {
     assert_eq!(
         steps,
         vec![
+            Step::BoardState,
             Step::RailUp,
             Step::VcomProgrammed(vcom_level(VCOM_MV_DEFAULT)),
             Step::PanelPowerUp,
@@ -406,15 +489,23 @@ fn the_probe_reads_the_chip_back_and_holds_the_rail_up() {
     // rail held up, the rail down — and **the panel is not part of it**.
     let log: Log = Rc::new(RefCell::new(Vec::new()));
     let mut rail = RecordingRail::new(Rc::clone(&log));
+    let mut state = RecordingState {
+        log: Rc::clone(&log),
+    };
     let mut delay = FakeDelay::default();
     let mut out = String::new();
 
-    vcom_probe(&mut rail, &mut delay, &mut out, VCOM_MV_DEFAULT).expect("the probe runs");
+    vcom_probe(&mut rail, &mut state, &mut delay, &mut out, VCOM_MV_DEFAULT)
+        .expect("the probe runs");
 
     // The sequence — and no panel step anywhere in it.
     assert_eq!(
         log.borrow().clone(),
         vec![
+            // The board's **power state** comes first: the chip is asked
+            // only after the board is in the state the factory's chip was in
+            // (`E-309`).
+            Step::BoardState,
             Step::RailUp,
             // The chip is read **before** this kernel writes anything: what
             // it holds is the factory's last programmed voltage, or its own
@@ -460,16 +551,21 @@ fn the_probe_fails_closed_when_the_rail_does_not_come_up() {
     // down and reports the error.
     let log: Log = Rc::new(RefCell::new(Vec::new()));
     let mut rail = RecordingRail::new(Rc::clone(&log));
+    let mut state = RecordingState {
+        log: Rc::clone(&log),
+    };
     rail.power_on_fails = true;
     let mut delay = FakeDelay::default();
     let mut out = String::new();
 
-    let error = vcom_probe(&mut rail, &mut delay, &mut out, VCOM_MV_DEFAULT)
+    let error = vcom_probe(&mut rail, &mut state, &mut delay, &mut out, VCOM_MV_DEFAULT)
         .expect_err("the rail did not come up");
     assert_eq!(error, "the chip did not acknowledge");
 
-    // The rail is down again, and nothing was programmed.
-    assert_eq!(log.borrow().clone(), vec![Step::RailDown]);
+    // The rail is down again, and nothing was programmed. The board's power
+    // state was established first — the chip was asked in the state the
+    // factory's chip was in, and it still did not answer.
+    assert_eq!(log.borrow().clone(), vec![Step::BoardState, Step::RailDown]);
     assert_eq!(delay.slept_ms, Vec::<u32>::new());
     assert_eq!(
         out,
@@ -491,11 +587,15 @@ vcom-probe: rail down\n"
 fn the_failure_report_carries_the_pads_and_the_controllers_registers() {
     let log: Log = Rc::new(RefCell::new(Vec::new()));
     let mut rail = RecordingRail::new(Rc::clone(&log));
+    let mut state = RecordingState {
+        log: Rc::clone(&log),
+    };
     rail.power_on_fails = true;
     let mut delay = FakeDelay::default();
     let mut out = String::new();
 
-    vcom_probe(&mut rail, &mut delay, &mut out, VCOM_MV_DEFAULT).expect_err("the rail failed");
+    vcom_probe(&mut rail, &mut state, &mut delay, &mut out, VCOM_MV_DEFAULT)
+        .expect_err("the rail failed");
 
     // The pads: before and after the mux — so the reader can tell whether
     // they were ever muxed to I²C1.
@@ -609,7 +709,14 @@ fn the_probe_says_when_the_chip_does_not_hold_the_code_that_was_written() {
     let mut delay = FakeDelay::default();
     let mut out = String::new();
 
-    vcom_probe(&mut rail, &mut delay, &mut out, VCOM_MV_DEFAULT).expect("the probe runs");
+    vcom_probe(
+        &mut rail,
+        &mut state_for(&log),
+        &mut delay,
+        &mut out,
+        VCOM_MV_DEFAULT,
+    )
+    .expect("the probe runs");
 
     // The mismatch is loud, and the printed code is the one the chip holds.
     assert!(
@@ -696,7 +803,14 @@ fn the_voltage_line_says_whether_the_voltage_was_measured() {
     let mut delay = FakeDelay::default();
     let mut out = String::new();
 
-    vcom_probe(&mut rail, &mut delay, &mut out, VCOM_MV_DEFAULT).expect("the probe runs");
+    vcom_probe(
+        &mut rail,
+        &mut state_for(&log),
+        &mut delay,
+        &mut out,
+        VCOM_MV_DEFAULT,
+    )
+    .expect("the probe runs");
 
     // The line is the one this build's own measurement renders.
     assert!(
@@ -730,7 +844,14 @@ fn a_chip_that_holds_another_code_is_not_at_the_measured_voltage() {
     let mut delay = FakeDelay::default();
     let mut out = String::new();
 
-    vcom_probe(&mut rail, &mut delay, &mut out, VCOM_MV_DEFAULT).expect("the probe runs");
+    vcom_probe(
+        &mut rail,
+        &mut state_for(&log),
+        &mut delay,
+        &mut out,
+        VCOM_MV_DEFAULT,
+    )
+    .expect("the probe runs");
 
     // The write did not take: the rail is at whatever the chip holds, not
     // at the voltage this image was built with — so the line must not
@@ -854,7 +975,14 @@ fn the_chip_says_what_it_held_before_the_kernel_wrote_anything() {
     let mut delay = FakeDelay::default();
     let mut out = String::new();
 
-    vcom_probe(&mut rail, &mut delay, &mut out, VCOM_MV_DEFAULT).expect("the probe runs");
+    vcom_probe(
+        &mut rail,
+        &mut state_for(&log),
+        &mut delay,
+        &mut out,
+        VCOM_MV_DEFAULT,
+    )
+    .expect("the probe runs");
 
     assert!(
         out.contains("chip held code=150 (1500 mV) before this kernel wrote anything"),
@@ -872,7 +1000,14 @@ fn the_chip_says_what_it_held_before_the_kernel_wrote_anything() {
     rail.before = (0x10, 0x00);
     let mut delay = FakeDelay::default();
     let mut out = String::new();
-    vcom_probe(&mut rail, &mut delay, &mut out, VCOM_MV_DEFAULT).expect("the probe runs");
+    vcom_probe(
+        &mut rail,
+        &mut state_for(&log),
+        &mut delay,
+        &mut out,
+        VCOM_MV_DEFAULT,
+    )
+    .expect("the probe runs");
     assert!(
         out.contains("chip held code=16 (160 mV) before this kernel wrote anything"),
         "the console must say what the chip held: {out}"
@@ -900,7 +1035,14 @@ fn the_probe_keeps_the_voltage_the_chip_already_holds_when_the_panel_could_take_
     let mut delay = FakeDelay::default();
     let mut out = String::new();
 
-    vcom_probe(&mut rail, &mut delay, &mut out, VCOM_MV_DEFAULT).expect("the probe runs");
+    vcom_probe(
+        &mut rail,
+        &mut state_for(&log),
+        &mut delay,
+        &mut out,
+        VCOM_MV_DEFAULT,
+    )
+    .expect("the probe runs");
 
     assert!(
         out.contains("keeping the chip's own code 150 (1500 mV)"),
@@ -920,7 +1062,14 @@ fn the_probe_keeps_the_voltage_the_chip_already_holds_when_the_panel_could_take_
     let mut delay = FakeDelay::default();
     let mut out = String::new();
 
-    vcom_probe(&mut rail, &mut delay, &mut out, VCOM_MV_DEFAULT).expect("the probe runs");
+    vcom_probe(
+        &mut rail,
+        &mut state_for(&log),
+        &mut delay,
+        &mut out,
+        VCOM_MV_DEFAULT,
+    )
+    .expect("the probe runs");
 
     assert!(
         !out.contains("keeping the chip's own code"),
@@ -941,7 +1090,14 @@ fn the_probe_keeps_the_voltage_the_chip_already_holds_when_the_panel_could_take_
     let mut delay = FakeDelay::default();
     let mut out = String::new();
 
-    vcom_probe(&mut rail, &mut delay, &mut out, VCOM_MV_DEFAULT).expect("the probe runs");
+    vcom_probe(
+        &mut rail,
+        &mut state_for(&log),
+        &mut delay,
+        &mut out,
+        VCOM_MV_DEFAULT,
+    )
+    .expect("the probe runs");
 
     assert!(
         !out.contains("keeping the chip's own code"),
@@ -963,7 +1119,14 @@ fn the_hold_keeps_the_rail_up_until_the_owner_says_stop() {
     // The owner's line, with the newline that confirms the word.
     console.to_read = b"vcom release\n".to_vec();
 
-    vcom_hold(&mut rail, &mut delay, &mut console, VCOM_MV_DEFAULT).expect("the hold runs");
+    vcom_hold(
+        &mut rail,
+        &mut state_for(&log),
+        &mut delay,
+        &mut console,
+        VCOM_MV_DEFAULT,
+    )
+    .expect("the hold runs");
 
     // The rail went up, was programmed, and came back down.
     let steps = log.borrow();
@@ -1007,7 +1170,13 @@ fn the_hold_never_drives_the_panel() {
     let mut console = ScriptedConsole::default();
     console.to_read = b"vcom release\n".to_vec();
 
-    let _ = vcom_hold(&mut rail, &mut delay, &mut console, VCOM_MV_DEFAULT);
+    let _ = vcom_hold(
+        &mut rail,
+        &mut state_for(&log),
+        &mut delay,
+        &mut console,
+        VCOM_MV_DEFAULT,
+    );
 
     let steps = log.borrow();
     assert!(!steps.contains(&Step::PanelPowerUp));

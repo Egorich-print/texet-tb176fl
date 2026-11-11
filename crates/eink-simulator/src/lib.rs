@@ -648,10 +648,19 @@ pub struct RefreshRecord {
 /// A simulated E-Ink panel.
 ///
 /// The panel **holds the glass's content**: what it shows, ghost included.
-/// The scheduler can read it back through
-/// [`PanelBackend::visible_content`], so the residual image is not a
-/// decoration — a pixel that still carries its ghost is a pixel the next
-/// plan still has to change.
+///
+/// A caller can read it back through [`PanelBackend::visible_content`] — the
+/// CLI does, and prints how many pixels still differ from the target (the
+/// ghost).
+///
+/// ⚠ **The plan does not use it, on purpose.** The device refreshes the
+/// framebuffer's changed region — the glass cannot be read back — so the
+/// device's plan is a difference between two *desired* images. A simulator
+/// that planned against the glass would predict a **different** refresh than
+/// the one the book performs, which is the one thing a simulator must not do.
+/// The residual image belongs in the *picture*, not in the plan
+/// (`research/simulator/SIMULATOR-REVIEW.md`, item 2 — and the addendum that
+/// says why it was refused).
 #[derive(Debug, Clone)]
 pub struct SimulatedPanel {
     dims: Dimensions,
@@ -879,9 +888,16 @@ impl PanelBackend for SimulatedPanel {
 
     /// The glass's content — the ghost included.
     ///
-    /// This is what makes the residual image reach the scheduler: the
-    /// compositor hands it to the panel state, and the next plan diffs
-    /// against it.
+    /// This is what lets a caller **measure** the residual image (the CLI
+    /// prints it as `ghost pixels : N`), and what makes the glass *keep* its
+    /// ghost between refreshes.
+    ///
+    /// ⚠ It is deliberately **not** what the scheduler plans against: the
+    /// plan must be the **device's** plan — a difference between two
+    /// *desired* images — because the device cannot read the glass back
+    /// (`research/simulator/SIMULATOR-REVIEW.md`, item 2, and the addendum
+    /// that says why it was refused; the decision is pinned by the test
+    /// `the_plan_ignores_the_residual_image`).
     fn visible_content(&self) -> Option<&Frame> {
         Some(&self.panel)
     }
