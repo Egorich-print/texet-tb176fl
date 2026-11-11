@@ -219,20 +219,45 @@ The voltage is a **parameter** (`vcom_hw::VCOM_MV_DEFAULT`, in millivolts),
 and the **arithmetic** around it is the factory's own:
 
 * the register code is the voltage in units of 10 mV, nine bits wide —
-  `vcom_code(4700) = 470`, VCOM1 `0xD6`, VCOM2 `0x01`;
+  `vcom_code(1500) = 150`, VCOM1 `0x96`, VCOM2 `0x00` (bit 8 clear; the
+  factory sets VCOM2's bit 6 on every program, so the byte on the wire is
+  `0x40`);
 * the part's amplifier spans codes 0 – 511, i.e. 0 – 5.11 V
-  (`CORROBORATED`, datasheet);
+  (`CORROBORATED`, datasheet) — **that is the chip's range, not the panel's**;
 * the factory's signed argument and the millivolt form agree:
-  `vcom_code(-4700) == vcom_code_from_mv(4700) == 470`.
+  `vcom_code(-1500) == vcom_code_from_mv(1500) == 150`.
 
-The **default of 4700 mV is not a factory-verified value.** It is the value
-the project's own notes and the platform crate's tests use; it is an
+The **default of 1500 mV is not a factory-verified value.** It is an
 **unconfirmed candidate**, and it is labelled as one everywhere it appears —
 in the constant's own documentation (`vcom_hw::VCOM_MV_DEFAULT`), at the call
 site (`firmware/kernel/src/panel_hw.rs`) and in the platform crate's header
 (`crates/platform-rk29/src/vcom.rs`). A wrong VCOM voltage can damage a
 panel, so the default must not be trusted before it is measured, and no code
 path presents it as verified.
+
+**⇒ and it used to be 4700 mV, which was wrong (`E-304`).** E Ink's ED060
+datasheet (§6.2 *"Panel DC characteristics"*) states the common voltage as
+**−2.5 … −0.3 V**, typ **"Adjusted"** — the glass's own band is a magnitude
+of **300 … 2500 mV**, and the rail is **negative**. 4700 mV was **outside**
+that band: the chip would have put **−4.70 V** on the glass's common
+back-plane. ⇒ **nobody had checked it against the panel**, because the
+chip's own range (0 … 5.11 V) is **wider** than the panel's — a value the
+chip can hold looks plausible until the datasheet is read. The old figure
+was this project's own notes' number, never the factory's (see the chain
+above), and it is **withdrawn** as the project's candidate.
+
+**⇒ the second fail-closed rail.** A **panel-driving** build (the `panel-hw`
+feature without `vcom-probe`) is now **refused at compile time** if its
+voltage is outside **300 … 2500 mV** — `PANEL_VCOM_MV_MIN` /
+`PANEL_VCOM_MV_MAX` in `firmware/kernel/src/vcom_hw.rs` — and the same
+refusal happens **before anything is compiled** in
+`scripts/build-board-image.sh`, where it is readable in the log. The two
+rails ask different questions: the first asks **"do we know where this number
+came from?"** (a panel-driving image needs a **measured** voltage, not the
+default), the second asks **"may this glass take it?"** — the second is what
+catches a measurement of the **wrong thing**, because the owner's meter reads
+the **rail**, which is the chip's output, and the chip can push more than the
+glass may take. ⇒ a number must pass both.
 
 ---
 
@@ -284,4 +309,5 @@ The kernel's own host tests are `firmware/kernel/tests/vcom_hw.rs`; they run
 against a recording fake and assert the order and the voltage arithmetic.
 
 Cross-refs: `E-043b`, `E-112`, `E-169`, `E-171`, `E-184`, `E-239`, `E-240`,
-`E-241`, `E-252`, `E-255`, `E-257`, `Q-003`, `Q-007`, `C-6`, `C-7`, `C-21`.
+`E-241`, `E-252`, `E-255`, `E-257`, `E-304`, `Q-003`, `Q-007`, `C-6`, `C-7`,
+`C-21`.

@@ -117,6 +117,17 @@ dispatch, the waveform container (per-mode temperature tables, records,
 * the vendor `zip` record compression — **recovered**: the codec is fully
   specified and implemented in `crates/platform-rk29/src/lutcodec.rs`, pinned
   against Python reference vectors;
+* the panel's **VCOM voltage** — the **assigned** value is `UNKNOWN`: E Ink's
+  ED060 family datasheet states the common voltage and the border supply as
+  `Min −2.5  Typ "Adjusted"  Max −0.3 V` (§6.2 "Panel DC characteristics"),
+  so the rail is **negative** and its magnitude is **300 … 2500 mV**, and
+  the typ column says *"Adjusted"* — the value is assigned **per lot** and
+  published nowhere (`E-296`, `E-304`). The project's own candidate is
+  **1500 mV**, an **unconfirmed default** inside that band; a
+  **panel-driving** image is refused at compile time outside 300 … 2500 mV,
+  and `scripts/build-board-image.sh` refuses the same build before it
+  starts. ⇒ the **meter** is still the only *measurement* of the rail, and
+  it is `BLOCKED_HARDWARE` until the owner's probe image runs;
 * the exact userspace call sites of `requestEpdMode`.
 
 ✅ **The panel's part number is known** (updated 2026-11-10): this board's
@@ -173,9 +184,13 @@ things and sharpens a third:
 ⇒ and the device can now tell us one thing the container cannot: the
 TPS65185 keeps its registers across a power cycle, so **the last voltage
 this unit was told to use** is readable — the kernel reads it *before* it
-writes its own code and prints it (`chip held code=… before this kernel
-wrote anything`). It says what the chip was **told**, not what it puts out:
-the meter still decides.
+writes its own code and prints it (`chip held code=0 (0 mV) before this
+kernel wrote anything`). It says what the chip was **told**, not what it puts
+out: the meter still decides. And when that held code is inside the panel's
+own range, the probe **keeps** it instead of overwriting it with the
+project's candidate — the console says so (`keeping the chip's own code 150
+(1500 mV) — it is inside the panel's range (−2.5 … −0.3 V), so it is the
+voltage this unit was told to use`, `E-304`).
 
 ---
 
@@ -620,10 +635,15 @@ does **not** show is the board's own flash:
   was never written still does. The **status** field is the record's word, and
   it is the owner's hands that make it true;
 * **the voltage in an image is a compile-time constant**, not a reading. The
-  4700 mV the archived probes carry is the project's own default (`E-252`,
-  `E-261`) — the probe's whole job is to measure the real one. The eighth
-  image will carry a **measured** voltage, and only then does the panel get
-  excited;
+  project's own candidate is **1500 mV** (`E-252`, `E-261`, `E-304`) — the
+  **unconfirmed** default, and the probe's whole job is to measure the real
+  one. The archived probes still carry the older **4700 mV** candidate,
+  which is **outside** the range the glass may be driven with (−2.5 … −0.3 V
+  — E Ink's ED060 family datasheet, §6.2 "Panel DC characteristics"), and a
+  **panel-driving** image is now refused at compile time outside 300 … 2500
+  mV — `scripts/build-board-image.sh` refuses the same build before it
+  starts. The eighth image will carry a **measured** voltage, and only then
+  does the panel get excited;
 * **the console does not re-hash the archives.** The gate's check
   (`scripts/check-prepared-images.py`) and the write's preflight do that, in
   Python, where the hashing already is — so the "the file on the disk is the

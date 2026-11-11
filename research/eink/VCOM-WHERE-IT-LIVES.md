@@ -23,8 +23,21 @@ could still be reached, and all three are hardware: the TPS65185's own
 **held** VCOM registers (readable over I²C before writing — what
 `firmware/kernel/src/vcom_hw.rs` already does), the **panel module's** own
 flash (E Ink's published model puts it there), and the owner's **multimeter**
-on the rail (`H-014`). Our 4700 mV stays an explicitly unconfirmed default
+on the rail (`H-014`). Our **1500 mV** stays an explicitly unconfirmed default
 (`research/eink/VCOM-MEASURED-VOLTAGE.md`).
+
+**⇒ and there is a fourth constraint on the number — a band, not a place
+(`E-304`).** E Ink's ED060 datasheet (§6.2 *"Panel DC characteristics"*)
+states the common voltage as **−2.5 … −0.3 V**, typ **"Adjusted"** ⇒ the
+panel's VCOM is **negative**, and any candidate must be a negative voltage
+whose **magnitude** is **300 … 2500 mV**. The TPS65185's own amplifier spans
+**0 … −5.11 V** (codes 0…511, units of 10 mV) — **wider** than the glass.
+⇒ **a voltage the chip can hold is not a voltage the glass may be driven
+with**, and a **measured rail** value can be outside the panel's band: the
+meter reads the *chip's output*, not the panel's tolerance. ⇒ the
+**panel-driving** build refuses any voltage outside **300 … 2500 mV**
+(`firmware/kernel/src/vcom_hw.rs`, `scripts/build-board-image.sh`); the
+measured number must be both *measured* **and** *in band*.
 
 *Confidence vocabulary as in `research/EVIDENCE-INDEX.md`:* `VERIFIED`,
 `CORROBORATED`, `INFERRED`, `HYPOTHESIS`, `UNKNOWN`, `BLOCKED_HARDWARE`,
@@ -82,10 +95,13 @@ c05abca8  strb  r0, [r4, #0xb]     ; VCOM1
 c05abcac  strb  r3, [r4, #0xc]     ; VCOM2
 ```
 
-4700 mV ⇒ code 470 ⇒ `VCOM1 = 0xD6`, `VCOM2 = 0x41` — byte for byte what
+1500 mV ⇒ code 150 ⇒ `VCOM1 = 0x96`, `VCOM2 = 0x40` (the factory's own
+update bit; this code's bit 8 is clear) — byte for byte what
 `crates/platform-rk29/src/vcom.rs` and `firmware/kernel/src/vcom_hw.rs`
-already program (`E-260`, `E-261`). ⇒ the *sink* is understood; the *source*
-of the number is a PC-side program this tree does not contain.
+program (`E-260`, `E-261`). ⇒ the *sink* is understood; the *source*
+of the number is a PC-side program this tree does not contain. (The
+project's candidate used to be 4700 mV — code 470, `VCOM1 = 0xD6` — and it
+was **wrong**: outside the panel's own band, `E-304`.)
 
 ## 2. The device-side "VCOM test" is a GPIO preset, not a voltage — `VERIFIED`
 
@@ -273,7 +289,7 @@ and it is on the panel module, not on the board.** `CORROBORATED` (E Ink's own
 documents, via a public copy) — and unreachable to us, because the factory
 software never reads that flash either (§4).
 
-## 7. What is left: three hardware places — `BLOCKED_HARDWARE`
+## 7. What is left: three hardware places, and one published band — `BLOCKED_HARDWARE`
 
 | Where | What it would give | Status |
 |---|---|---|
@@ -281,8 +297,21 @@ software never reads that flash either (§4).
 | **The panel module's own flash** (`VCOM` + `VCOM_OFFSET`, §6) | the **lot's** VCOM — the value the panel actually wants | `BLOCKED_HARDWARE` (the module must be opened; the factory's own SPI path is dead, §4) |
 | **The rail itself, with a meter** | the truth | `BLOCKED_HARDWARE` — `H-014`; this is exactly what the `vcom-probe` variant exists for (`research/eink/VCOM-MEASURED-VOLTAGE.md`) |
 
+**⇒ and a fourth constraint, which is a band and not a place (`E-304`).** The
+panel's own datasheet bounds the number: **−2.5 … −0.3 V**, i.e. a magnitude
+of **300 … 2500 mV**. None of the three places above stays inside that band
+on its own — the chip's registers hold whatever the unit was *told* (a
+leftover of an earlier run of this project's own image is as possible as the
+factory's value), and the **meter reads the chip's output**, which the chip
+can push up to **5.11 V**. ⇒ a number must be *measured* (or read from the
+lot) **and** *in band* before it may drive the glass, and a **panel-driving**
+build now refuses one that is not (`firmware/kernel/src/vcom_hw.rs`,
+`scripts/build-board-image.sh`).
+
 The **meter** remains the arbiter: a chip register says what the unit was
-*programmed*, and only the rail says what is *there*.
+*programmed*, and only the rail says what is *there*. The **datasheet** asks
+a third question — what the *glass* may take — and the rail alone cannot
+answer it.
 
 ## 8. Corrections to earlier statements in this repository
 
@@ -314,12 +343,25 @@ The **meter** remains the arbiter: a chip register says what the unit was
 5. `research/unknown-aspects-wave2/VCOM-VOLTAGE-AND-I2C-CLOCK.md` claim 12
    names the JNI entry points `..._start` / `..._stop`; the exported names are
    **`..._startvcom`** / **`..._stopvcom`** (§2).
+6. **The project's own 4700 mV candidate was wrong** — the candidate is
+   **1500 mV** now (`E-304`). 4700 mV lies **outside** the panel's published
+   band (§7: **−2.5 … −0.3 V**, i.e. a magnitude of **300 … 2500 mV**), and
+   the rail is **negative**: the chip would have put **−4.70 V** on the
+   glass's common back-plane. It was never caught because the chip's own
+   amplifier spans **0 … 5.11 V** — the chip's range is **wider** than the
+   panel's, so "the chip can hold it" looked like "the glass may take it".
 
 ## 9. What to do next
 
 Nothing offline will move this forward — the search is closed. The next step
 is the **probe image**: bring the rail up, program the code, **read the chip
 back** and hold the rail for the owner's meter (`H-014`,
-`research/eink/VCOM-MEASURED-VOLTAGE.md`). A panel-driving image may only be
-built with a **measured** voltage, and that measurement is a **build-time
-input** (`TEXET_VCOM_MV` / `TEXET_VCOM_MEASURED`).
+`research/eink/VCOM-MEASURED-VOLTAGE.md`). The probe now **keeps** the code
+the chip already holds when that code lies inside the panel's band
+(300 … 2500 mV) — it is then the voltage this unit was last told to use, the
+factory's own — and programs the project's candidate only when the chip holds
+nothing, or something the panel could not take. A panel-driving image may
+only be built with a **measured** voltage, and that measurement is a
+**build-time input** (`TEXET_VCOM_MV` / `TEXET_VCOM_MEASURED`) — and it must
+also lie inside the panel's own band, which the build now refuses otherwise
+(`E-304`).

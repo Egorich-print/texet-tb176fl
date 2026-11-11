@@ -68,15 +68,41 @@ reconstruction starts one byte late).
 
 ## The trap is selective
 
-Longer strings **are** literals. In the same image:
+Longer strings **are** literals. The probe's own lines — long enough to be
+stored as literals rather than as the short immediate byte stores above:
 
 ```
 vcom-probe: rail up (ENABLE 0x20 → 0xAF)
-vcom-probe: chip echoed vcom1=0xD6 vcom2=0x41 → code=470
-vcom-probe: code=470 (4700 mV, UNCONFIRMED) — rail up, measure now
+vcom-probe: chip id=0x1A
+vcom-probe: chip held code=0 (0 mV) before this kernel wrote anything
+vcom-probe: keeping the chip's own code 150 (1500 mV) — it is inside the panel's range (−2.5 … −0.3 V), so it is the voltage this unit was told to use
+vcom-probe: chip echoed vcom1=0x96 vcom2=0x40 → code=150
+vcom-probe: code=150 (1500 mV — the rail reads −1.500 V against GND, UNCONFIRMED) — rail up, measure now
 ```
 
-and `TB176FL_BOOT_OK` is a literal too (it is a `const &str`, not an inline
+⚠ **Two of those lines are branches, not one run's output.** `chip held …`
+carries whatever the chip held — `code=0` on a unit nobody programmed — and
+`keeping the chip's own code …` is printed only when that held code is
+inside the **panel's** own range (−2.5 … −0.3 V, `E-304`); the read-back and
+the voltage line follow it. The voltage line has a **second form** — the
+measurement instead of `UNCONFIRMED` — and two further lines are printed
+only in their own cases:
+
+```
+vcom-probe: code=150 (1500 mV — the rail reads −1.500 V against GND, MEASURED <what>) — rail up, measure now
+vcom-probe: WARNING: the chip holds code 16, not the 150 that was written — the I2C write did not take
+vcom-probe: NOTE: the chip already held code 150 before this kernel wrote it — that is the factory's last programmed voltage, or a leftover of an earlier run
+```
+
+(The `vcom hold` console command prints the same lines with the prefix
+`vcom: ` instead of `vcom-probe: `.)
+
+*(Updated 2026-11-11, `E-304`: the block above is the kernel's **current**
+text. The approved fifth image's own bytes still carry the older one —
+`chip echoed vcom1=0xD6 vcom2=0x41 → code=470` and `code=470 (4700 mV,
+UNCONFIRMED) …` — and that image does not move.)*
+
+`TB176FL_BOOT_OK` is a literal too (it is a `const &str`, not an inline
 `write_str` of a short literal). So "the line is not in the file" and "the
 line is not in the binary" are different statements, and only the second one
 is about the code.
@@ -112,7 +138,8 @@ The same build also carries the phase table's fingerprint
   are spelled out in `docs/flashing/RECOVERY-PLAN.md` — the fifth write's
   table and the sixth write's table.
 * **To check that a line is in the code:** disassemble it, as above. The
-  strings are in `firmware/kernel/src/main.rs`, `display.rs` and `panel_hw.rs`.
+  strings are in `firmware/kernel/src/main.rs`, `display.rs`, `panel_hw.rs`
+  and `vcom_hw.rs`.
 * **Never** conclude from a `grep` over a flat image that a line is missing.
 
 This trap was named in `docs/MISSION-STATE.md` §21 and was met again while

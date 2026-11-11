@@ -194,7 +194,31 @@ pub const I2C_TARGET_HZ: u32 = i2c::BOARD_SCL_HZ;
 /// kernel writes right afterwards is written into that state.
 pub const I2C_RESET_SETTLE_MS: u32 = 17;
 
-/// The VCOM voltage the kernel programs when nothing else is said: **4700 mV**.
+/// The **panel's** own VCOM range — what the glass can take.
+///
+/// E Ink's ED060 family datasheet (§6.2, "Panel DC characteristics") states
+/// the common voltage and the border supply as one row:
+///
+/// ```text
+/// Border supply   VCOM   Min −2.5   Typ "Adjusted"   Max −0.3   V
+/// Common voltage  VCOM   Min −2.5   Typ "Adjusted"   Max −0.3   V
+/// ```
+///
+/// ⇒ the rail is **negative**, and its **magnitude** is **300 – 2500 mV**.
+/// The typ column says "Adjusted": the vendor assigns the value **per lot**
+/// and does not publish it (the same datasheet's note: *"Vcom is recommended
+/// to be set in the range of assigned value ± 0.1 V"*).
+///
+/// ⚠ **This range is the panel's, not the chip's.** The TPS65185's amplifier
+/// reaches **5110 mV** ([`VCOM_MV_MAX`]) — a value the panel cannot take.
+/// A voltage the chip can hold is therefore **not** a voltage the glass may
+/// be driven with, and the two must not be confused: the chip's range says
+/// what is *programmable*, this one says what is *safe*.
+pub const PANEL_VCOM_MV_MIN: u16 = 300;
+/// See [`PANEL_VCOM_MV_MIN`].
+pub const PANEL_VCOM_MV_MAX: u16 = 2500;
+
+/// The VCOM voltage the kernel programs when nothing else is said: **1500 mV**.
 ///
 /// ⚠ **UNCONFIRMED DEFAULT — this is not a factory-verified value, and no
 /// code path may present it as one.** The factory's voltage is not a
@@ -202,15 +226,23 @@ pub const I2C_RESET_SETTLE_MS: u32 = 17;
 /// `encrypt` ioctl, file `0x2798D8`–`0x2798FC`) and its five presets are
 /// GPIO request names, not millivolt values — so the factory's full-refresh
 /// voltage is **`UNKNOWN`**
-/// (`research/unknown-aspects-wave2/VCOM-ORDER.md` §5). This default is the
-/// value the project's own notes and the platform crate's tests use; it is a
-/// **candidate**, not a measurement, and the voltage must be measured on the
-/// panel before it is trusted (a wrong VCOM voltage can damage a panel).
+/// (`research/unknown-aspects-wave2/VCOM-ORDER.md` §5).
+///
+/// ⇒ **it used to be 4700 mV, and that was wrong.** 4700 mV is the value
+/// the project's own notes used, and nobody had checked it against the
+/// panel: the chip can hold it (the amplifier spans 10 – 5110 mV), so it
+/// looked plausible — but it is **outside the range the panel can take**
+/// ([`PANEL_VCOM_MV_MIN`]…[`PANEL_VCOM_MV_MAX`], −2.5 … −0.3 V), and the
+/// rail is *negative*, so the old default would have put **−4.70 V** on the
+/// glass's common back-plane. A **panel-driving** image now refuses it
+/// outright (the guard below); the **probe** holds the rail at this
+/// candidate so that the owner's meter reads a value the panel could take.
 ///
 /// The **arithmetic** around it is the factory's own: the register code is
-/// the voltage in units of 10 mV, so 4700 mV is the code 470 — VCOM1
-/// `0xD6`, VCOM2 `0x01`.
-pub const VCOM_MV_DEFAULT: u16 = 4700;
+/// the voltage in units of 10 mV, so 1500 mV is the code 150 — VCOM1 `0x96`,
+/// and VCOM2's bit 8 clear (the factory sets VCOM2's bit 6 on every program,
+/// `texet_platform_rk29::vcom::VCOM2_UPDATE_BIT`).
+pub const VCOM_MV_DEFAULT: u16 = 1500;
 
 /// The build-time **VCOM voltage**, in millivolts — the measured one.
 ///
@@ -267,8 +299,13 @@ pub const VCOM_MEASUREMENT: Option<&str> = match (VCOM_MV_INPUT, VCOM_MEASURED_I
 ///
 /// The code is nine bits wide and the voltage in units of 10 mV, so the
 /// part covers codes 1 – 511 (`texet_platform_rk29::vcom`).
-const VCOM_MV_MIN: u16 = 10;
-const VCOM_MV_MAX: u16 = 5110;
+///
+/// ⚠ **This is the chip's range, not the panel's.** What the *glass* can take
+/// is narrower ([`PANEL_VCOM_MV_MIN`]…[`PANEL_VCOM_MV_MAX`]), and a value that
+/// is programmable is not thereby safe to put on the panel.
+pub const VCOM_MV_MIN: u16 = 10;
+/// See [`VCOM_MV_MIN`].
+pub const VCOM_MV_MAX: u16 = 5110;
 
 /// Parses the build-time voltage — and **refuses** what the chip cannot
 /// hold.
@@ -334,6 +371,33 @@ const _: () = {
             "a panel-driving image needs a measured VCOM voltage: build it with \
              TEXET_VCOM_MV and TEXET_VCOM_MEASURED set (scripts/build-board-image.sh, \
              BOARD_VARIANT=panel)"
+        );
+    }
+};
+
+/// A **panel-driving** image may only be built with a voltage the **panel**
+/// can take — the second fail-closed rail, and the one that catches a
+/// *measurement* of the wrong thing.
+///
+/// ⚠ **Why a measurement can be wrong.** The owner's meter reads the **rail**,
+/// and the rail is the chip's output — a voltage the TPS65185 can produce
+/// (up to 5110 mV), **not** a voltage the panel can take. E Ink's ED060
+/// datasheet gives the panel's own range: **−2.5 … −0.3 V**, i.e. a
+/// magnitude of **300 – 2500 mV** ([`PANEL_VCOM_MV_MIN`]…
+/// [`PANEL_VCOM_MV_MAX`]). A number read off the rail can be outside that
+/// band — and an image built with it would put a bias on the glass that the
+/// datasheet does not allow, which is exactly the failure the first rail
+/// cannot see (the number *is* measured, and it is measured honestly).
+///
+/// ⇒ the two rails are different questions: the first asks **"do we know
+/// where this number came from?"**, the second asks **"may this glass take
+/// it?"**. A number must pass both.
+#[cfg(all(feature = "panel-hw", not(feature = "vcom-probe")))]
+const _: () = {
+    if VCOM_MV < PANEL_VCOM_MV_MIN || VCOM_MV > PANEL_VCOM_MV_MAX {
+        panic!(
+            "a panel-driving image needs a voltage the panel can take: E Ink's ED060 \
+             datasheet states VCOM as −2.5 … −0.3 V (300 – 2500 mV in magnitude)"
         );
     }
 };
@@ -996,8 +1060,35 @@ where
         }
     };
 
-    // 3. The VCOM code — the project's own **unconfirmed** default.
-    if let Err(error) = rail.program_vcom(vcom_level(vcom_mv)) {
+    // 3. The VCOM code — and **what is already there wins**, when the panel
+    //    could take it.
+    //
+    //    The chip's held code is the last voltage this unit was **told** to
+    //    use: the factory programmed it once, at the plant. If that code is
+    //    inside the panel's own range ([`PANEL_VCOM_MV_MIN`]…
+    //    [`PANEL_VCOM_MV_MAX`]), then it is the **lot's** voltage — the one
+    //    value this panel was built for — and overwriting it with the
+    //    project's candidate would throw away the best answer the hardware
+    //    has. So the probe **keeps** it, and the owner's meter then reads the
+    //    rail *at the factory's own setting*.
+    //
+    //    A code outside that range is not a lot's voltage: it is the chip's
+    //    reset default (0) or a leftover of an earlier run of this project's
+    //    own image (the old 4700 mV candidate) — either way the project's own
+    //    candidate is programmed instead, and the console says so.
+    let effective_mv = match before {
+        Some(code) if (code * 10) >= PANEL_VCOM_MV_MIN && (code * 10) <= PANEL_VCOM_MV_MAX => {
+            let _ = writeln!(
+                out,
+                "{prefix}keeping the chip's own code {code} ({} mV) — it is inside the panel's \
+                 range (−2.5 … −0.3 V), so it is the voltage this unit was told to use",
+                code * 10
+            );
+            code * 10
+        }
+        _ => vcom_mv,
+    };
+    if let Err(error) = rail.program_vcom(vcom_level(effective_mv)) {
         let _ = writeln!(
             out,
             "{prefix}FAILED: the VCOM was not programmed: {error:?}"
@@ -1025,7 +1116,7 @@ where
         out,
         "{prefix}chip echoed vcom1=0x{vcom1:02X} vcom2=0x{vcom2:02X} → code={echoed}"
     );
-    let written = vcom_code(vcom_mv);
+    let written = vcom_code(effective_mv);
     if echoed != written {
         let _ = writeln!(
             out,
@@ -1047,19 +1138,31 @@ where
 
     // 5. The measurement line — the voltage the rail carries, and whether
     //    that voltage is a measurement or the project's own default.
+    //
+    //    The **sign** is on the line, because the owner's meter will read a
+    //    **negative** voltage: the panel's common back-plane is negative
+    //    (E Ink's ED060 datasheet: VCOM −2.5 … −0.3 V), and the chip's code
+    //    is that voltage's **magnitude** in units of 10 mV. Without the sign
+    //    the reading looks like a number of the wrong sign, and the number
+    //    that goes into the next image is the magnitude.
+    let millivolts = echoed * 10;
     match VCOM_MEASUREMENT {
         Some(measurement) if echoed == written => {
             let _ = writeln!(
                 out,
-                "{prefix}code={echoed} ({} mV, MEASURED {measurement}) — rail up, measure now",
-                echoed * 10
+                "{prefix}code={echoed} ({millivolts} mV — the rail reads −{}.{:03} V against GND, \
+                 MEASURED {measurement}) — rail up, measure now",
+                millivolts / 1000,
+                millivolts % 1000
             );
         }
         _ => {
             let _ = writeln!(
                 out,
-                "{prefix}code={echoed} ({} mV, UNCONFIRMED) — rail up, measure now",
-                echoed * 10
+                "{prefix}code={echoed} ({millivolts} mV — the rail reads −{}.{:03} V against GND, \
+                 UNCONFIRMED) — rail up, measure now",
+                millivolts / 1000,
+                millivolts % 1000
             );
         }
     }

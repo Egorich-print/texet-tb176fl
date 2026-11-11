@@ -42,8 +42,13 @@ cargo test --lib --target "$HOST"
 # above. The tests hold in both, and the second run is what checks the
 # "measured" wording — the probe image itself carries the unconfirmed
 # default.
+#
+# The number is inside the **panel's** range (E Ink's ED060 datasheet: VCOM
+# −2.5 … −0.3 V, i.e. 300 – 2500 mV in magnitude) and is **not** the
+# project's own default, so the run checks a build that carries a voltage of
+# its own.
 echo "==> kernel unit tests (host: with a measured VCOM voltage)"
-TEXET_VCOM_MV=4800 TEXET_VCOM_MEASURED=gate-check \
+TEXET_VCOM_MV=1700 TEXET_VCOM_MEASURED=gate-check \
     cargo test --lib --target "$HOST"
 
 # The kernel is a **separate workspace**, so the repository's root
@@ -91,9 +96,12 @@ cargo clippy --bin tb176fl-kernel --target armv7a-none-eabihf \
 # The **panel** configuration drives the glass — and a panel-driving image
 # may only be built with a **measured** voltage: the kernel refuses the
 # build otherwise (`firmware/kernel/src/vcom_hw.rs`), because an unconfirmed
-# bias on the glass is what this project's own P1 forbids. The lint is not
-# an image, so it is linted with a stand-in measurement.
-TEXET_VCOM_MV=4700 TEXET_VCOM_MEASURED=gate-stand-in \
+# bias on the glass is what this project's own P1 forbids. It also refuses a
+# voltage the **panel** could not take (E Ink's ED060 datasheet: VCOM
+# −2.5 … −0.3 V, i.e. 300 … 2500 mV) — so the stand-in here is inside that
+# range, and the lint is not an image, so it is linted with a stand-in
+# measurement.
+TEXET_VCOM_MV=1500 TEXET_VCOM_MEASURED=gate-stand-in \
     cargo clippy --bin tb176fl-kernel --target armv7a-none-eabihf \
     --features rk2918,ebc-window,atag-block,panel-hw -- -D warnings
 # The **probe** configuration: the same, plus the VCOM probe that replaces the

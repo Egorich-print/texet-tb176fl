@@ -189,20 +189,33 @@ python3 scripts/uart-send.py "vcom hold"
 # → the console prints:
 #   vcom: rail up (ENABLE 0x20 → 0xAF)
 #   vcom: chip id=0x65
-#   vcom: chip held code=470 (4700 mV) before this kernel wrote anything
-#   vcom: code=470 (4700 mV, UNCONFIRMED) — rail up, measure now
+#   vcom: chip held code=0 (0 mV) before this kernel wrote anything
+#   vcom: code=150 (1500 mV — the rail reads −1.500 V against GND, UNCONFIRMED) — rail up, measure now
 #   vcom: holding the rail — measure VCOM against GND; 'vcom release' takes it down
 #   vcom: ... still up (~3 s)
 ```
 
-The rail is programmed at **the image's own voltage** — the project's default
-(4700 mV) until a measurement exists — and the console says so on the line:
-`UNCONFIRMED` is the word that must become `MEASURED` once the meter has read
-it. The **panel is not touched**: the rail is a measurement surface, and the
-glass is not excited (`E-252`).
+**⇒ the rail is NEGATIVE — read the sign.** The panel's common back-plane
+is a **negative** voltage: E Ink's ED060 datasheet states it as **−2.5 …
+−0.3 V**, i.e. a magnitude of **300 … 2500 mV** (`E-304`). The chip's code
+is that voltage's **magnitude** in units of 10 mV, so a meter on the rail
+reads about **−1.50 V**, and the number that goes into the next image is
+**1500**, not −1500. The console prints both, so a reading that does not
+match the line is visible at once.
+
+**⇒ which voltage the rail is held at.** The probe **keeps the code the chip
+already holds**, when that code is inside the panel's range: it is the last
+voltage this unit was told to use — the factory's own for this lot
+(`E-296`). Only when the chip holds nothing (or something the panel could
+not take) does the kernel program the project's own candidate, **1500 mV**,
+and the line says so (`UNCONFIRMED`).
+
+The **panel is not touched**: the rail is a measurement surface, and the
+glass is not excited (`E-252`). Never probe VGH or VGL — only the TPS65185's
+own VCOM output against the board's GND.
 
 **⇒ one more line, and it is worth reading carefully.** Before the kernel
-writes its own code, it reads the chip's VCOM registers — they survive a
+writes anything, it reads the chip's VCOM registers — they survive a
 power cycle of the SoC, so they hold **the last voltage this unit was told to
 use**, which is either the factory's or a leftover of an earlier run of our
 own image (`E-296`). It says what the chip was **told**, not what it puts out:
@@ -216,14 +229,21 @@ python3 scripts/uart-send.py "vcom release"
 ```
 
 **The owner's hands, once:** the multimeter's probes on **VCOM** and **GND**,
-and the number read off. That number is the session's most valuable output:
-it is the one fact that turns "4700 mV, the project's own default" into a
-measurement.
+and the number read off — **the magnitude**, in millivolts. That number is
+the session's most valuable output: it is the one fact that turns "1500 mV,
+the project's own default" into a measurement.
+
+**⇒ and the number has to be inside the panel's band.** The chip's amplifier
+reaches 5110 mV; the glass takes 300 … 2500 mV. A reading outside that band
+is a true reading of the rail and **not** a voltage this panel may be driven
+with — so the panel image is refused (`E-304`: the build fails, in the
+kernel and in the script).
 
 **Where the number goes:** into the next image's build, as
 `TEXET_VCOM_MV=<mv> TEXET_VCOM_MEASURED=<date>` — and into the stamp, where
 the stamp says `measured: true`. The gate refuses a panel image whose
-voltage is not measured.
+voltage is not measured, and the kernel refuses one whose voltage the panel
+could not take.
 
 ## 5. The panel image and the durations (the agent)
 

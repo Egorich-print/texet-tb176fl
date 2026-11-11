@@ -44,6 +44,12 @@ SHA256 = re.compile(r"^[0-9a-f]{64}$")
 STAMP_KINDS = {"build", "record"}
 # The chip's code is the voltage in units of 10 mV.
 CODE_STEP = 10
+# The **panel's** own VCOM range — E Ink's ED060 datasheet, §6.2: VCOM is
+# −2.5 … −0.3 V, i.e. a magnitude of 300 … 2500 mV (`E-304`). The TPS65185's
+# amplifier is wider (10 … 5110 mV), and what the chip can hold is not what
+# the glass may be driven with.
+PANEL_VCOM_MV_MIN = 300
+PANEL_VCOM_MV_MAX = 2500
 
 
 def sha256_of(path: pathlib.Path) -> str:
@@ -137,6 +143,18 @@ def main() -> int:
                 failures.append(
                     f"{image_id} is a panel image with an unconfirmed voltage "
                     f"({millivolts} mV) — the kernel refuses to build such an image"
+                )
+            # The second rule: the **panel's** own range. The chip's amplifier
+            # reaches 5110 mV; the glass takes 300 … 2500 mV (E Ink's ED060
+            # datasheet: VCOM −2.5 … −0.3 V, `E-304`). A voltage the chip can
+            # hold is not a voltage the panel may be driven with.
+            if entry.get("variant") == "panel" and not (
+                PANEL_VCOM_MV_MIN <= millivolts <= PANEL_VCOM_MV_MAX
+            ):
+                failures.append(
+                    f"{image_id} is a panel image with {millivolts} mV — the panel's own range "
+                    f"is {PANEL_VCOM_MV_MIN} … {PANEL_VCOM_MV_MAX} mV (E Ink's ED060 datasheet: "
+                    f"VCOM −2.5 … −0.3 V); the chip could hold it, the glass could not"
                 )
 
         files = stamp.get("files") or []

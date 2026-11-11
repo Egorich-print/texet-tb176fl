@@ -29,7 +29,7 @@ a stale stamp is caught before a write, not after it.
     python3 scripts/board-image-stamp.py verify /tmp/ram-boot --image our-boot.bin
 
     python3 scripts/board-image-stamp.py record ~/backups/2026-11-10-board7-i2c-event \\
-        --variant probe --vcom-mv 4700 --source-commit 8cb7b32
+        --variant probe --vcom-mv 1500 --source-commit 8cb7b32
 
 Exit code 0 = the stamp and the files agree; 1 = they do not (or there is no
 stamp); 2 = usage error.
@@ -117,16 +117,22 @@ def vcom_state(millivolts: int | None, measured: str | None) -> dict:
     """What the image says about its VCOM — and whether that is a fact.
 
     A voltage without a measurement is not a measurement: the kernel's own
-    default (4700 mV) is the project's own candidate, not a factory value
-    (`E-252`, `E-261`), so an image built without `TEXET_VCOM_MEASURED` says
-    so — in the file, where the person deciding can see it.
+    default (1500 mV) is the project's own candidate, not a factory value
+    (`E-252`, `E-261`, `E-304`), so an image built without
+    `TEXET_VCOM_MEASURED` says so — in the file, where the person deciding
+    can see it.
     """
     if millivolts is None:
         return {
             "mv": None,
             "code": None,
             "measured": None,
-            "state": "not programmed — this image does not drive the panel's rail",
+            # ⚠ The wording matters here: the **probe** image does bring the
+            # rail up (it holds it for the owner's meter) — what it never does
+            # is put the bias on the **glass**. So this state says what the
+            # image does not do, and does not claim the rail is untouched.
+            "state": "not the panel's bias — this image holds the rail up for a "
+            "measurement and never touches the glass",
         }
     if measured:
         return {

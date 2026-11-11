@@ -58,7 +58,7 @@
 # owner took is a constant in the image and there is nothing to configure on
 # the device.
 #
-#   TEXET_VCOM_MV=4700 TEXET_VCOM_MEASURED=2026-11-10 \
+#   TEXET_VCOM_MV=1500 TEXET_VCOM_MEASURED=2026-11-10 \
 #     BOARD_VARIANT=panel scripts/build-board-image.sh
 #
 # # The image's SHA-256 depends on **where the repository sits**
@@ -133,11 +133,13 @@ build-board-image: BOARD_VARIANT=panel needs a **measured** VCOM voltage.
 
   TEXET_VCOM_MV        the voltage in millivolts — a whole number of the
                        chip's 10 mV steps, inside its range (10 … 5110 mV)
+                       AND inside the **panel's** own range (300 … 2500 mV:
+                       E Ink's ED060 datasheet states VCOM as −2.5 … −0.3 V)
   TEXET_VCOM_MEASURED  the measurement it came from — a date, a note
 
   For example:
 
-    TEXET_VCOM_MV=4700 TEXET_VCOM_MEASURED=2026-11-10 \
+    TEXET_VCOM_MV=1500 TEXET_VCOM_MEASURED=2026-11-10 \
       BOARD_VARIANT=panel scripts/build-board-image.sh
 
 The probe image (BOARD_VARIANT=probe, the default) needs neither: measuring
@@ -182,6 +184,23 @@ VCOM_VALUE=""
 if [ -n "$VCOM_MV" ]; then
     check_vcom_mv "$VCOM_MV" || exit 2
     VCOM_VALUE=$((10#$VCOM_MV))
+fi
+
+# The **panel's** own range — a different question from the chip's.
+#
+# The chip's amplifier spans 10 … 5110 mV, but the **glass** takes far less:
+# E Ink's ED060 datasheet states the common voltage (and the border supply) as
+# −2.5 … −0.3 V, i.e. **300 … 2500 mV in magnitude**. A panel-driving image
+# puts this number on the glass, so "the chip can hold it" is not enough — it
+# must be a voltage the panel can take. The kernel refuses the same build
+# (`vcom_hw.rs`); this is the early, readable refusal.
+PANEL_VCOM_MV_MIN=300
+PANEL_VCOM_MV_MAX=2500
+if [ "$BOARD_VARIANT" = "panel" ] && [ -n "$VCOM_VALUE" ]; then
+    if [ "$VCOM_VALUE" -lt "$PANEL_VCOM_MV_MIN" ] || [ "$VCOM_VALUE" -gt "$PANEL_VCOM_MV_MAX" ]; then
+        echo "build-board-image: the panel's own range is ${PANEL_VCOM_MV_MIN} … ${PANEL_VCOM_MV_MAX} mV (E Ink's ED060 datasheet: VCOM −2.5 … −0.3 V) and this build carries ${VCOM_VALUE} mV — the chip could hold it, the glass could not" >&2
+        exit 2
+    fi
 fi
 
 # The kernel's own default — read out of its source, so the log cannot

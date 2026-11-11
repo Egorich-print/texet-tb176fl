@@ -53,7 +53,7 @@ self_test() {
 [   2.193] TB176FL_BOOT_OK
 [  25.422] clock: source=timer3 ref=uart115200 rate=18000000 Hz (+/-42 ppm spread over 128 bytes)
 [  25.430] [05] TIMER_READY clock=up
-[ 120.556] vcom: chip held code=470 (4700 mV) before this kernel wrote anything
+[ 120.556] vcom: chip held code=150 (1500 mV) before this kernel wrote anything
 [ 120.600] vcom-probe: FAILED: the rail did not come up: Bus(Timeout)
 [ 170.789] panel: hw=mmio mode=3 frame=done refresh=1234 ms per-phase=22 ms over 54 phases
 [ 170.800] panel: residue: PHOTO A — the glass shows the fast stage; photograph it now

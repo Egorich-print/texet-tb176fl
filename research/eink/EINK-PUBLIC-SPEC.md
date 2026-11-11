@@ -17,7 +17,7 @@ shows what the vendor's own published material does and does not add.
 | # | source | what it is | how it was obtained |
 |---|---|---|---|
 | S1 | **E Ink `800-1101 Rev01`** — *AF 16 Tone Grayscale 5-Bit Waveform Flash File Product Specification* (2017-01-11, 5 pages) | E Ink's **own** description of the waveform file's structure and of the **standard update-mode taxonomy** with its typical times and ghosting ratings | a board vendor's product page (Waveshare) — E Ink publishes panel specifications **under NDA**, so a public copy is a third-hand excerpt. It **never names** our panel |
-| S2 | **E Ink's ED060 family datasheets** — `ED060SCE`, `ED060SCM`, `ED060SCT` (600×800, 16 grey levels) | the panel's **geometry, the rails and the pinout**; VCOM is stated as *"recommended to be set in the range of the assigned value ± 0.1 V"* | public (`beyondinfinite.com`, Waveshare) |
+| S2 | **E Ink's ED060 family datasheets** — `ED060SCE`, `ED060SCM`, `ED060SCT` (600×800, 16 grey levels) | the panel's **geometry, the rails and the pinout**; VCOM is stated as *"recommended to be set in the range of the assigned value ± 0.1 V"*, and §6.2 *"Panel DC characteristics"* gives the common voltage itself — **−2.5 … −0.3 V**, typ **"Adjusted"** — i.e. the panel's **range** and the **sign**, but not the per-lot **value** (`E-304`) | public (`beyondinfinite.com`, Waveshare) |
 | S3 | `github.com/developing-today/hardware-doc` — the e-paper subject guide (compiled 2026-08-30) | a community compilation that **quotes S1** and links the ED052TC4/TPS65186 records; it is a **secondary** source and says so | public |
 | S4 | the **factory's own waveform container** (`research/eink/artifacts/waveform-tb176fl-board.rkf`) and the RK2906 OEM packet beside it | this board's container and a **second, different** panel's container | read off the device (`E-209`) and fetched from the OEM tools |
 
@@ -77,8 +77,46 @@ be set in the range of the assigned value ± 0.1 V"*. The word is
 **"assigned"**: the datasheet assigns it per lot and does not publish it.
 **⇒ the geometry and the rails are now corroborated against the panel's own
 family datasheet** (600×800, 16 levels, 0…50 °C operating, the same outline
-and pixel pitch as the ED060SCT) — and the VCOM is confirmed to be the one
-number the datasheet does not give.
+and pixel pitch as the ED060SCT) — and the **assigned** VCOM is confirmed to
+be the one number the datasheet does not give.
+
+**⇒ and §6.2 does give the VCOM's *band* — and its sign (`E-304`).** §6.2
+*"Panel DC characteristics"* states the common voltage and the border supply
+as one row (verbatim):
+
+```text
+Border supply   VCOM   Min −2.5   Typ "Adjusted"   Max −0.3   V
+Common voltage  VCOM   Min −2.5   Typ "Adjusted"   Max −0.3   V
+ICOM  Max 0.25 mA
+Asymmetry source  VAsym = VPOS + VNEG, Min −800, Typ 0, Max 800 mV
+```
+
+⇒ **the panel's VCOM is negative, and its magnitude is 300 … 2500 mV.** The
+typ column says **"Adjusted"**: the value is **assigned per lot** and
+published nowhere. The sibling 6-inch HD sheet (the `ED060SCT` family) gives
+the same row as **−3.5 … −1.5 V** — so the family publishes **negative**
+common voltages, in the **0.3 … 3.5 V** band depending on the variant.
+`CORROBORATED` (E Ink's own published row).
+
+**⇒ what §6.2 settles, and what it still does not.** It settles the **sign**
+(negative) and the **band the glass can take** (a magnitude of
+**300 … 2500 mV**). It does **not** settle the **assigned value** — the one
+number the lot was built for — which stays `UNKNOWN`, and the **meter**
+(`H-014`) still decides. The sheet's own note — *"Vcom is recommended to be
+set in the range of assigned value ± 0.1 V"* — is a tolerance **around** the
+assigned value, not a substitute for it. The sheet's power-up order is
+*"1. VSS → VDD → VNEG → VPOS (Source driver) → VCOM"*: the common voltage
+comes up **last**, after the source driver's rails.
+
+⚠ **and that band is the *panel's*, not the chip's.** The TPS65185's own VCOM
+amplifier spans **0 … −5.11 V** (codes 0…511, units of 10 mV) — **wider**
+than the panel's band. ⇒ **a voltage the chip can hold is not a voltage the
+glass may be driven with**, and the two ranges must not be confused
+(`E-304`). The project now acts on this: the candidate is **1500 mV** (the
+old **4700 mV** was outside the panel's band, and the chip's wider range is
+why it was never caught), and a **panel-driving** build refuses any voltage
+outside **300 … 2500 mV** (`firmware/kernel/src/vcom_hw.rs`,
+`scripts/build-board-image.sh`).
 
 ---
 
@@ -148,8 +186,8 @@ reference packet's: the reference packet names a **different panel**
 
 | question | before | after |
 |---|---|---|
-| is the VCOM in our waveform container? | `UNKNOWN` | **No** — the two candidate words are identical in two different panels' containers (`§2`) |
-| what does the ED060 family's datasheet say about VCOM? | — | it is **assigned per lot** and published nowhere (`§2`) |
+| is the VCOM in our waveform container? | `UNKNOWN` | **No** — the two candidate words are identical in two different panels' containers (`§2`); the datasheet now bounds the value, but only its **band**, not the lot's (`§2`, `E-304`) |
+| what does the ED060 family's datasheet say about VCOM? | — | §6.2: the common voltage is **−2.5 … −0.3 V**, typ **"Adjusted"** — the panel's **range** (a magnitude of **300 … 2500 mV**) and its **sign**; the **assigned** per-lot value is still published nowhere (`§2`, `E-304`) |
 | what did the factory last tell this unit's TPS65185? | `UNKNOWN` | **readable** — the kernel reads it before writing its own code (`§2`) |
 | what are E Ink's typical update times per mode? | — | **450 / 120 / 2000 ms** for the GC16-GL16 family, A2 and INIT (`§3`) |
 | what is E Ink's own ghosting scale? | — | ordinal per mode: GC16 *very low* … A2 *medium* (`§3`) |
@@ -165,7 +203,8 @@ reference packet's: the reference packet names a **different panel**
   `https://waveshare.com/w/upload/c/c4/E-paper-mode-declaration.pdf`
   (⚠ a board vendor's upload pool; the document carries E Ink's own NDA
   notice on its first page and **does not name our panel**).
-* E Ink `ED060SCE` technical specification —
+* E Ink `ED060SCE` technical specification (§6.2 *"Panel DC
+  characteristics"* — the VCOM row) —
   `https://www.beyondinfinite.com/lcd/Library/E-Ink/ED060SCE-V1.pdf`;
   `ED060SCM` — `…/ED060SCM-V0.3.pdf`; the Waveshare `ED060SCT` copy —
   `https://files.waveshare.com/upload/7/7c/6inch-e-paper-datasheet.pdf`.

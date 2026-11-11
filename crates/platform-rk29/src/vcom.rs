@@ -135,10 +135,18 @@
 //!   they are selected through the OEM's `encrypt` device and are not
 //!   constants in the binary (`research/unknown-aspects/
 //!   TPS65185-POWER-CHAIN.md` §5). ⇒ the kernel's own default of
-//!   **4700 mV** (`firmware/kernel/src/vcom_hw.rs`'s `VCOM_MV_DEFAULT`) is
+//!   **1500 mV** (`firmware/kernel/src/vcom_hw.rs`'s `VCOM_MV_DEFAULT`) is
 //!   an **unconfirmed candidate**, not a factory value, and it is labelled
 //!   as one in the code and in
 //!   `research/unknown-aspects-wave2/VCOM-ORDER.md` §5.
+//!
+//! * ⚠ **The chip's range is not the panel's.** The TPS65185's amplifier
+//!   spans **10 – 5110 mV**, and the panel's common voltage is much
+//!   narrower: E Ink's ED060 datasheet states VCOM as **−2.5 … −0.3 V**, i.e.
+//!   a magnitude of **300 – 2500 mV**. A voltage the chip can hold is
+//!   therefore not thereby a voltage the glass may be driven with — the
+//!   panel-driving image refuses anything outside the panel's own range
+//!   (`firmware/kernel/src/vcom_hw.rs`).
 
 use crate::bringup::{Block, Bus, GpioPin};
 use crate::touch::I2cHal;

@@ -28,9 +28,10 @@
 use crate::uart::Uart;
 use crate::vcom_hw::{
     BusReport, I2C_SOURCE_HZ_DEFAULT, I2C_TARGET_HZ, I2C1_FUNCTION, I2C1_SCL_PIN, I2C1_SDA_PIN,
-    PadState, ProbeRail, VCOM_MEASUREMENT, VCOM_MV, VCOM_MV_DEFAULT, VCOM_MV_INPUT, VcomHw,
-    VcomHwError, drive_with_rail, mux_i2c1_pads, open_i2c1_clock_gate, spin_iterations, vcom_code,
-    vcom_hold, vcom_level, vcom_probe,
+    PANEL_VCOM_MV_MAX, PANEL_VCOM_MV_MIN, PadState, ProbeRail, VCOM_MEASUREMENT, VCOM_MV,
+    VCOM_MV_DEFAULT, VCOM_MV_INPUT, VCOM_MV_MAX, VcomHw, VcomHwError, drive_with_rail,
+    mux_i2c1_pads, open_i2c1_clock_gate, spin_iterations, vcom_code, vcom_hold, vcom_level,
+    vcom_probe,
 };
 use texet_platform_rk29::bringup::{self, Block};
 use texet_platform_rk29::i2c::{I2cSnapshot, clock_divider, scl_hz};
@@ -93,9 +94,9 @@ impl RecordingRail {
             log,
             chip_id: Some(0x1A),
             // The chip holds the code the factory's program writes for
-            // 4700 mV: VCOM1 = 0xD6 and VCOM2 = bit 8 plus the factory's
-            // own update bit.
-            echoed: (0xD6, 0x41),
+            // 1500 mV: VCOM1 = 0x96 and VCOM2 = the factory's own update
+            // bit (this code's bit 8 is clear).
+            echoed: (0x96, 0x40),
             // Before anything is written, the chip holds its reset default.
             before: (0x00, 0x00),
             programmed: false,
@@ -420,7 +421,7 @@ fn the_probe_reads_the_chip_back_and_holds_the_rail_up() {
             // reset default.
             Step::VcomReadback(0x00, 0x00),
             Step::VcomProgrammed(vcom_level(VCOM_MV_DEFAULT)),
-            Step::VcomReadback(0xD6, 0x41),
+            Step::VcomReadback(0x96, 0x40),
             Step::RailDown,
         ]
     );
@@ -428,7 +429,7 @@ fn the_probe_reads_the_chip_back_and_holds_the_rail_up() {
     // The measurement window: six five-second steps.
     assert_eq!(delay.slept_ms, vec![5_000; 6]);
 
-    let voltage_line = expected_voltage_line(470, 470);
+    let voltage_line = expected_voltage_line(150, 150);
 
     // What it says — the literal lines the owner reads on the console. The
     // voltage line is the one **this build** renders: the measurement it
@@ -439,7 +440,7 @@ fn the_probe_reads_the_chip_back_and_holds_the_rail_up() {
             "vcom-probe: rail up (ENABLE 0x20 → 0xAF)\n\
 vcom-probe: chip id=0x1A\n\
 vcom-probe: chip held code=0 (0 mV) before this kernel wrote anything\n\
-vcom-probe: chip echoed vcom1=0xD6 vcom2=0x41 → code=470\n\
+vcom-probe: chip echoed vcom1=0x96 vcom2=0x40 → code=150\n\
 {voltage_line}\
 vcom-probe: holding the rail up ~30 s (a calibrated spin: the window is approximate — INFERRED)\n\
 vcom-probe: ... ~30 s left\n\
@@ -613,12 +614,14 @@ fn the_probe_says_when_the_chip_does_not_hold_the_code_that_was_written() {
     // The mismatch is loud, and the printed code is the one the chip holds.
     assert!(
         out.contains(
-            "vcom-probe: WARNING: the chip holds code 16, not the 470 that was written — the I2C write did not take"
+            "vcom-probe: WARNING: the chip holds code 16, not the 150 that was written — the I2C write did not take"
         ),
         "the mismatch is reported: {out}"
     );
     assert!(
-        out.contains("vcom-probe: code=16 (160 mV, UNCONFIRMED) — rail up, measure now"),
+        out.contains(
+            "vcom-probe: code=16 (160 mV — the rail reads −0.160 V against GND, UNCONFIRMED) — rail up, measure now"
+        ),
         "the chip's own code is the one that is printed: {out}"
     );
 }
@@ -632,7 +635,7 @@ fn the_build_time_voltage_is_the_measured_one_or_the_unconfirmed_default() {
         // and no measurement — which is what the probe image is.
         None => {
             assert_eq!(VCOM_MV, VCOM_MV_DEFAULT);
-            assert_eq!(VCOM_MV, 4700);
+            assert_eq!(VCOM_MV, 1500);
             assert!(VCOM_MEASUREMENT.is_none());
         }
         // A build-time voltage: exactly what the build gave, a whole
@@ -668,12 +671,18 @@ fn expected_voltage_line(echoed: u16, written: u16) -> String {
     };
     match measurement {
         Some(measurement) => format!(
-            "vcom-probe: code={echoed} ({} mV, MEASURED {measurement}) — rail up, measure now\n",
-            echoed * 10
+            "vcom-probe: code={echoed} ({} mV — the rail reads −{}.{:03} V against GND, \
+             MEASURED {measurement}) — rail up, measure now\n",
+            echoed * 10,
+            (echoed * 10) / 1000,
+            (echoed * 10) % 1000
         ),
         None => format!(
-            "vcom-probe: code={echoed} ({} mV, UNCONFIRMED) — rail up, measure now\n",
-            echoed * 10
+            "vcom-probe: code={echoed} ({} mV — the rail reads −{}.{:03} V against GND, \
+             UNCONFIRMED) — rail up, measure now\n",
+            echoed * 10,
+            (echoed * 10) / 1000,
+            (echoed * 10) % 1000
         ),
     }
 }
@@ -691,7 +700,7 @@ fn the_voltage_line_says_whether_the_voltage_was_measured() {
 
     // The line is the one this build's own measurement renders.
     assert!(
-        out.contains(&expected_voltage_line(470, 470)),
+        out.contains(&expected_voltage_line(150, 150)),
         "the line names the build's own measurement: {out}"
     );
 
@@ -728,7 +737,7 @@ fn a_chip_that_holds_another_code_is_not_at_the_measured_voltage() {
     // claim the measurement for it, in a measured build as much as in an
     // unmeasured one.
     assert!(
-        out.contains("vcom-probe: code=16 (160 mV, UNCONFIRMED) — rail up, measure now"),
+        out.contains("vcom-probe: code=16 (160 mV — the rail reads −0.160 V against GND, UNCONFIRMED) — rail up, measure now"),
         "the rail is not at the measured voltage, so no measurement is claimed: {out}"
     );
 }
@@ -738,12 +747,19 @@ fn the_voltage_is_the_code_the_factory_computes() {
     // ⚠ The default is the project's own **candidate** — an unconfirmed
     // default, not a factory value: the factory's voltage is not a constant
     // in the factory kernel and stays UNKNOWN.
-    assert_eq!(VCOM_MV_DEFAULT, 4700);
+    assert_eq!(VCOM_MV_DEFAULT, 1500);
+
+    // ⚠ And it is inside the **panel's** range: E Ink's ED060 datasheet
+    // gives the common voltage as −2.5 … −0.3 V, i.e. a magnitude of
+    // 300 – 2500 mV. The old candidate (4700 mV) was outside it — the chip
+    // could hold it, the glass could not.
+    assert!(PANEL_VCOM_MV_MIN <= VCOM_MV_DEFAULT);
+    assert!(VCOM_MV_DEFAULT <= PANEL_VCOM_MV_MAX);
 
     // The factory's arithmetic: the code is the voltage in units of 10 mV,
     // and the factory's own signed argument gives the same code.
-    assert_eq!(vcom_code(VCOM_MV_DEFAULT), 470);
-    assert_eq!(vcom_level(VCOM_MV_DEFAULT), -4700);
+    assert_eq!(vcom_code(VCOM_MV_DEFAULT), 150);
+    assert_eq!(vcom_level(VCOM_MV_DEFAULT), -1500);
     assert_eq!(
         factory_vcom_code(vcom_level(VCOM_MV_DEFAULT)),
         vcom_code(VCOM_MV_DEFAULT)
@@ -752,12 +768,15 @@ fn the_voltage_is_the_code_the_factory_computes() {
     // The two registers the factory writes: VCOM1 is the low byte, VCOM2
     // carries bit 8.
     let code = vcom_code(VCOM_MV_DEFAULT);
-    assert_eq!((code & 0xFF) as u8, 0xD6);
-    assert_eq!(((code >> 8) & 0x01) as u8, 0x01);
+    assert_eq!((code & 0xFF) as u8, 0x96);
+    assert_eq!(((code >> 8) & 0x01) as u8, 0x00);
 
-    // The part's amplifier spans codes 0 – 511, i.e. 0 – 5110 mV.
+    // The part's amplifier spans codes 0 – 511, i.e. 0 – 5110 mV — which is
+    // **wider** than the panel's range, and that is the whole point: what the
+    // chip can hold and what the glass can take are two different questions.
     assert_eq!(vcom_code(0), 0);
     assert_eq!(vcom_code(5110), 511);
+    assert!(VCOM_MV_MAX > PANEL_VCOM_MV_MAX);
 }
 
 #[test]
@@ -828,19 +847,21 @@ fn the_chip_says_what_it_held_before_the_kernel_wrote_anything() {
     let log: Log = Rc::new(RefCell::new(Vec::new()));
     let mut rail = RecordingRail::new(Rc::clone(&log));
     // The chip already holds the code this kernel is about to write: the
-    // factory programmed this voltage.
-    rail.before = (0xD6, 0x41);
+    // factory programmed this voltage. VCOM1 = 0x96, VCOM2 = 0x40 (the
+    // factory's update bit) ⇒ code 150 ⇒ 1500 mV — inside the panel's
+    // range, so this is a voltage the glass could take.
+    rail.before = (0x96, 0x40);
     let mut delay = FakeDelay::default();
     let mut out = String::new();
 
     vcom_probe(&mut rail, &mut delay, &mut out, VCOM_MV_DEFAULT).expect("the probe runs");
 
     assert!(
-        out.contains("chip held code=470 (4700 mV) before this kernel wrote anything"),
+        out.contains("chip held code=150 (1500 mV) before this kernel wrote anything"),
         "the console must say what the chip held: {out}"
     );
     assert!(
-        out.contains("NOTE: the chip already held code 470 before this kernel wrote it"),
+        out.contains("NOTE: the chip already held code 150 before this kernel wrote it"),
         "the console must say that the code was already there: {out}"
     );
 
@@ -859,6 +880,77 @@ fn the_chip_says_what_it_held_before_the_kernel_wrote_anything() {
     assert!(
         !out.contains("NOTE: the chip already held code"),
         "a chip that held another code must not be reported as the factory's: {out}"
+    );
+}
+
+/// The probe **keeps** the voltage the chip already holds, when the panel
+/// could take it — that code is the last voltage this unit was told to use,
+/// and overwriting it would throw away the best answer the hardware has.
+///
+/// A code the panel could **not** take is not a lot's voltage: it is the
+/// chip's reset default or a leftover of an earlier run of this project's own
+/// image, and the project's own candidate is programmed instead.
+#[test]
+fn the_probe_keeps_the_voltage_the_chip_already_holds_when_the_panel_could_take_it() {
+    // A chip that holds the factory's own code: 1500 mV, inside the panel's
+    // range.
+    let log: Log = Rc::new(RefCell::new(Vec::new()));
+    let mut rail = RecordingRail::new(Rc::clone(&log));
+    rail.before = (0x96, 0x40);
+    let mut delay = FakeDelay::default();
+    let mut out = String::new();
+
+    vcom_probe(&mut rail, &mut delay, &mut out, VCOM_MV_DEFAULT).expect("the probe runs");
+
+    assert!(
+        out.contains("keeping the chip's own code 150 (1500 mV)"),
+        "the probe must keep the voltage the chip already holds: {out}"
+    );
+    assert!(
+        log.borrow()
+            .contains(&Step::VcomProgrammed(vcom_level(1500))),
+        "the rail is programmed at the code the chip already held: {out}"
+    );
+
+    // A chip that holds nothing (the reset default) gets the project's own
+    // candidate — and the console says which one it is.
+    let log: Log = Rc::new(RefCell::new(Vec::new()));
+    let mut rail = RecordingRail::new(Rc::clone(&log));
+    rail.before = (0x00, 0x00);
+    let mut delay = FakeDelay::default();
+    let mut out = String::new();
+
+    vcom_probe(&mut rail, &mut delay, &mut out, VCOM_MV_DEFAULT).expect("the probe runs");
+
+    assert!(
+        !out.contains("keeping the chip's own code"),
+        "a chip that holds nothing has nothing to keep: {out}"
+    );
+    assert!(
+        log.borrow()
+            .contains(&Step::VcomProgrammed(vcom_level(VCOM_MV_DEFAULT))),
+        "the project's own candidate is programmed instead: {out}"
+    );
+
+    // And a code the panel could not take — the old 4700 mV candidate, left
+    // over from an earlier run of this project's own image — is not kept
+    // either: the glass could not take it.
+    let log: Log = Rc::new(RefCell::new(Vec::new()));
+    let mut rail = RecordingRail::new(Rc::clone(&log));
+    rail.before = (0xD6, 0x41);
+    let mut delay = FakeDelay::default();
+    let mut out = String::new();
+
+    vcom_probe(&mut rail, &mut delay, &mut out, VCOM_MV_DEFAULT).expect("the probe runs");
+
+    assert!(
+        !out.contains("keeping the chip's own code"),
+        "a voltage the panel could not take must not be kept: {out}"
+    );
+    assert!(
+        log.borrow()
+            .contains(&Step::VcomProgrammed(vcom_level(VCOM_MV_DEFAULT))),
+        "the project's own candidate is programmed instead: {out}"
     );
 }
 
@@ -891,7 +983,7 @@ fn the_hold_keeps_the_rail_up_until_the_owner_says_stop() {
     // The gate runs these tests **twice** — once without a measured voltage
     // and once with one (`scripts/check-kernel-tests.sh`) — so the assertion
     // follows the build instead of one of the two states.
-    assert!(console.written.contains("4700 mV"));
+    assert!(console.written.contains(&format!("{} mV", VCOM_MV_DEFAULT)));
     if VCOM_MEASUREMENT.is_some() {
         assert!(
             console.written.contains("MEASURED"),

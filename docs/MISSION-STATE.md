@@ -4513,3 +4513,73 @@ optional. An image registered without one does not pass — the checker says
 the sixth image's own record blanked). So the real eleventh image must name
 where its record is (`docs/MISSION-STATE.md`, the section that describes it),
 because that is where the project's own account of it lives.
+
+---
+
+## 52. The panel's own VCOM range — the number the project was about to put on the glass was outside it (2026-11-11, 14:00–15:30)
+
+**The finding.** E Ink's **ED060 family datasheet**, §6.2 "Panel DC
+characteristics", states the panel's common voltage twice, for the border
+supply and for the common voltage itself:
+
+```text
+Border supply   VCOM   Min −2.5   Typ "Adjusted"   Max −0.3   V
+Common voltage  VCOM   Min −2.5   Typ "Adjusted"   Max −0.3   V
+```
+
+⇒ the **common back-plane is negative**, and for the SCE family (this board's
+panel is `ED060SCET1`) its **magnitude is 300 … 2500 mV**. The typ column
+says "Adjusted": the value is **assigned per lot** and published nowhere —
+which is what `E-296` already established, from the other side.
+
+**⇒ and the project's own candidate was outside that range.** The TPS65185's
+amplifier spans **0 … −5.11 V**, so **4700 mV** was a voltage the *chip*
+could hold — which is exactly why nobody caught it: the chip's range is
+**wider** than the panel's, and the two questions are different. The
+candidate came from the project's own notes (`research/unknown-aspects-wave2/
+VCOM-ORDER.md` §5, which already said it was not a factory value) and was
+never checked against the panel. Had the meter measured the rail at that
+candidate and the measured number gone into the panel image, the glass would
+have been driven at **−4.70 V** against a panel that takes **−2.5 … −0.3 V**.
+
+**⇒ two fail-closed rails, and they ask different questions.** The first one
+existed: a panel-driving image needs a **measured** voltage — *"do we know
+where this number came from?"* The second one now exists too: a
+panel-driving image is **refused** unless its voltage is inside the **panel's
+own range** — *"may this glass take it?"* A number must pass both, and the
+second one is inside the kernel (a **compile-time** refusal, so the image
+cannot be built at all) as well as in `scripts/build-board-image.sh` (a
+readable refusal before anything is compiled).
+
+**⇒ what else changed, and why.**
+
+* the **candidate** is now **1500 mV** — inside the panel's band, and the
+  middle of what the ED060 family publishes;
+* the **probe keeps the voltage the chip already holds**, when that voltage is
+  inside the panel's band: it is the last voltage this unit was told to use,
+  i.e. the factory's own for this lot (`E-296`, `E-297`), and overwriting it
+  with the project's candidate would throw away the best answer the hardware
+  has. A code outside the band is not a lot's voltage (it is the chip's reset
+  default, or a leftover of an earlier run of this project's own image), and
+  the candidate is programmed instead;
+* the **console names the sign**, because the owner's meter reads a
+  **negative** voltage and the number that goes into the next image is its
+  magnitude: `code=150 (1500 mV — the rail reads −1.500 V against GND,
+  UNCONFIRMED)`.
+
+**⇒ what it changes for the session.** The meter's reading is now a number
+the panel could take — or the session stops and the number is treated as what
+it is. The **tenth image is rebuilt** (its candidate and its console lines
+changed), so its hash changes and the owner's approval has to be given for the
+new one. The **panel image** (the eleventh) can now only be built with a
+measured voltage **inside** 300 … 2500 mV — which is what the meter on the
+rail gives, as long as the reading is in that band.
+
+**⇒ what does not change.** The lot's assigned value is still `UNKNOWN`; the
+meter is still the only *measurement* of the rail; the absolute duration and
+the three residues are still `BLOCKED_HARDWARE` (`E-295`, `E-298`); and the
+board still cannot measure its own rail — there is no hwmon voltage input
+and no ADC path for it in the factory kernel (checked on 2026‑11‑11, the
+strings are the chip's register names in the kernel's own symbol table).
+
+⇒ **evidence:** `E-304`.

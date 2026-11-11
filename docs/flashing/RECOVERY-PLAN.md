@@ -485,11 +485,17 @@ printf 'reboot loader\n' > /dev/cu.wchusbserial10     # the console line
 ## The fourth write: the VCOM probe and a hand-over that works (2026-11-10)
 
 The image below is the first one that **does not touch the glass**: the
-VCOM voltage is still `UNKNOWN` (4700 mV is an unconfirmed default), and
-the project's own P1 forbids driving the panel with an unverified bias. It
-brings the **rail** up alone, so the voltage can finally be measured — and
-it carries the fixed loader hand-over, so **after this write the loader is
-reachable without the owner's hands**.
+VCOM voltage is still `UNKNOWN` (the project's own candidate is now
+**1500 mV**, an unconfirmed default, `E-304`), and the project's own P1
+forbids driving the panel with an unverified bias. It brings the **rail**
+up alone, so the voltage can finally be measured — and it carries the fixed
+loader hand-over, so **after this write the loader is reachable without the
+owner's hands**.
+
+*(The image itself carries the older candidate: the fourth, fifth, sixth and
+seventh images were built before the change of 2026-11-11, and they hold
+**4700 mV** — a voltage the panel cannot take (`E-304`). Their bytes do not
+move.)*
 
 | | |
 |---|---|
@@ -539,8 +545,10 @@ python3 scripts/boot-readback-verify.py \
 |---|---|---|
 | `vcom-probe: rail up (ENABLE 0x20 → 0xAF)` | **new** | the rail came up (`E-261`) |
 | `vcom-probe: chip id=0x1A` | **new** | the chip answered over `i2c-1` (`E-260`) |
-| `vcom-probe: chip echoed vcom1=0xD6 vcom2=0x41 → code=470` | **new** | the read-back proves the I²C path end to end |
-| `vcom-probe: code=470 (4700 mV, UNCONFIRMED) — rail up, measure now` | **new** | the line to measure against — the voltage is still unverified |
+| `vcom-probe: chip held code=0 (0 mV) before this kernel wrote anything` | **new** | what the chip held **before** this kernel wrote anything — `0` on a unit nobody programmed; the line carries whatever the chip answers (`E-304`) |
+| `vcom-probe: keeping the chip's own code 150 (1500 mV) — it is inside the panel's range (−2.5 … −0.3 V), so it is the voltage this unit was told to use` | **new** | printed only when the held code is **inside** the panel's range: then the chip's own code is kept and the project's candidate is not written at all (`E-304`) |
+| `vcom-probe: chip echoed vcom1=0x96 vcom2=0x40 → code=150` | **new** | the read-back proves the I²C path end to end |
+| `vcom-probe: code=150 (1500 mV — the rail reads −1.500 V against GND, UNCONFIRMED) — rail up, measure now` | **new** | the line to measure against — the voltage is still unverified (`E-304`) |
 | `vcom-probe: rail down` | **new** | the rail is taken down again |
 | the `panel-hw` lines | **absent** | the probe replaces the panel drive — the glass is not excited |
 | `TB176FL_BOOT_OK` | unchanged | the twelve milestones still complete |
@@ -687,8 +695,10 @@ by the tools, rather than by the board.
 | `BUILD=====9` | **present** | the loader's counter was reset, i.e. a cold boot, not a warm one |
 | `TB176FL-HANDOVER r0=0x00000000 r1=0x00000b71 r2=0x60000800` | **new** | our kernel reached its own console — the first line of the fourth attempt, and the one that was missing |
 | `vcom-probe: rail up (ENABLE 0x20 → 0xAF)` | **new** | the rail came up (`E-261`) |
-| `vcom-probe: chip echoed vcom1=0xD6 vcom2=0x41 → code=470` | **new** | the read-back proves the I²C path end to end |
-| `vcom-probe: code=470 (4700 mV, UNCONFIRMED) — rail up, measure now` | **new** | the line to measure against — the voltage is still unverified |
+| `vcom-probe: chip held code=0 (0 mV) before this kernel wrote anything` | **new** | what the chip held **before** this kernel wrote anything — `0` on a unit nobody programmed (`E-304`) |
+| `vcom-probe: keeping the chip's own code 150 (1500 mV) — it is inside the panel's range (−2.5 … −0.3 V), so it is the voltage this unit was told to use` | **new** | printed only when the held code is **inside** the panel's range: then the chip's own code is kept (`E-304`) |
+| `vcom-probe: chip echoed vcom1=0x96 vcom2=0x40 → code=150` | **new** | the read-back proves the I²C path end to end |
+| `vcom-probe: code=150 (1500 mV — the rail reads −1.500 V against GND, UNCONFIRMED) — rail up, measure now` | **new** | the line to measure against — the voltage is still unverified (`E-304`) |
 | `vcom-probe: rail down` | **new** | the rail is taken down again |
 | `panel: hw=mmio mode=0 chunks=0 bytes=0 frame=NO-DONE error=the frame was never driven waveform=container` | **new** | the **probe** ran, and nothing else: under `vcom-probe` the frame path is unreachable, so the panel was never driven and every counter is zero **on purpose** (`E-275`). `waveform=container` — and not `waveform=synthetic` — says the loader staged this board's own container into the EBC window (`0x6BE00000`, `E-210`), so the next image can drive the panel with the panel's **own** phase table |
 | `panel: geometry=600x800 words=0 irq=0x00000000 img=BAD codes=0/0ph win=0x00000000` | **new** | the same zeroed frame counters, on the second line. `img=BAD` here is **expected**, not a defect: no frame was composed, so the EBC's image address was never programmed (`E-275`) |
@@ -752,8 +762,10 @@ The same four steps as the fifth write — **back up, preflight, write, verify**
 | `TB176FL-HANDOVER r0=0x00000000 r1=0x00000b71 r2=0x60000800` | **present** | our kernel reached its own console |
 | `vcom-probe: rail up (ENABLE 0x20 → 0xAF)` | **new** | the rail came up — the I²C path works end to end, for the first time |
 | `vcom-probe: chip id=0x1A` | **new** | the chip answered |
-| `vcom-probe: chip echoed vcom1=0xD6 vcom2=0x41 → code=470` | **new** | the read-back proves the I²C path |
-| `vcom-probe: code=470 (4700 mV, UNCONFIRMED) — rail up, measure now` | **new** | **the line to measure against** — the window is open for about 30 s |
+| `vcom-probe: chip held code=0 (0 mV) before this kernel wrote anything` | **new** | what the chip held **before** this kernel wrote anything — `0` on a unit nobody programmed (`E-304`) |
+| `vcom-probe: keeping the chip's own code 150 (1500 mV) — it is inside the panel's range (−2.5 … −0.3 V), so it is the voltage this unit was told to use` | **new** | printed only when the held code is **inside** the panel's range: then the chip's own code is kept (`E-304`) |
+| `vcom-probe: chip echoed vcom1=0x96 vcom2=0x40 → code=150` | **new** | the read-back proves the I²C path |
+| `vcom-probe: code=150 (1500 mV — the rail reads −1.500 V against GND, UNCONFIRMED) — rail up, measure now` | **new** | **the line to measure against** — the window is open for about 30 s (`E-304`) |
 | `vcom-probe: holding the rail up ~30 s (a calibrated spin: …)` | **new** | the window's countdown — the meter goes on **VCOM** and **GND** now |
 | `vcom-probe: rail down` | **new** | the rail is taken down again |
 | `panel: hw=mmio mode=0 chunks=0 bytes=0 frame=NO-DONE error=… waveform=container` | **present** | the probe still replaces the panel drive — the glass is not excited (`E-275`) |
@@ -790,7 +802,7 @@ was verified. The archived file is the one the approval covers.
 
 ### What it adds to the seventh
 
-| | seventh image | eighth image |
+| | sixth image | seventh image |
 |---|---|---|
 | the I²C wait | bit 1 after a written byte — an event the controller never raises | **bit 0** — the factory's own code |
 | the arming | not reproduced | `0x14 \|= 0x83` before every phase, masked off after |
@@ -807,11 +819,12 @@ The same four steps as the fifth write — **back up, preflight, write, verify**
 
 **The preflight reads the stamp.** A `board-image.stamp.json` sits next to the
 archived container and says what the image **is**: the variant, the voltage it
-programs (`4700 mV`, the chip's code 470) **and that the voltage is not a
-measurement**, the source it was built from, and the hashes of the files it
-describes. The preflight re-hashes the container against the stamp and
-**stops the write** if the stamp does not describe the file about to be
-written — a stale stamp is caught here, not after the write:
+programs (**1500 mV**, the chip's code 150 — the project's own candidate,
+`E-304`) **and that the voltage is not a measurement**, the source it was
+built from, and the hashes of the files it describes. The preflight re-hashes
+the container against the stamp and **stops the write** if the stamp does not
+describe the file about to be written — a stale stamp is caught here, not
+after the write:
 
 ```sh
 python3 scripts/board-write-preflight.py \
@@ -826,15 +839,24 @@ python3 scripts/board-write-preflight.py \
   PASS  kernel layout    stack=0x6146a310 (inside System RAM), reset vector is a branch
   PASS  stamp            our-boot.bin matches the stamp (6b6377c5e0974ae7…)
   ----  variant          probe
-  ----  vcom             4700 mV (code 470) — UNCONFIRMED (the project's own default, not a measured voltage)
+  ----  vcom             1500 mV (code 150) — UNCONFIRMED (the project's own default, not a measured voltage)
   ----  source           3512ef6 (feature/seventh-image) — the project's record
   ----  write range      sectors 0x8000..0x82bf (704 sectors, 360448 bytes)
   PASS  rollback         …/sector8000-2c0-part.bin (360448 bytes)
 ```
 
-The voltage line is the point of the whole thing: **4700 mV is this project's
+⚠ **The archived seventh image's own stamp still says 4700 mV.** It was
+written on 2026-11-10, before the candidate changed; the line above is what
+the **next** stamp says (`E-304`). The archived stamp is not rewritten — and
+the preflight still passes, because it compares the **file** with the stamp
+beside it.
+
+The voltage line is the point of the whole thing: **1500 mV is this project's
 own default, not a measurement** — which is exactly why this image is a probe
-and the eighth one is not (`E-290`).
+and the eighth one is not (`E-290`). And the default is now **inside the
+panel's own range** (−2.5 … −0.3 V): 4700 mV, the candidate this image was
+built with, was **outside** it, and would have put −4.70 V on the glass
+(`E-304`).
 
 ### What the boot log must say
 
@@ -843,8 +865,10 @@ and the eighth one is not (`E-290`).
 | `TB176FL-HANDOVER r0=0x00000000 r1=0x00000b71 r2=0x60000800` | **present** | our kernel reached its own console |
 | `vcom-probe: rail up (ENABLE 0x20 → 0xAF)` | **new** | the rail came up — the I²C path works end to end, for the first time |
 | `vcom-probe: chip id=0x1A` | **new** | the chip answered |
-| `vcom-probe: chip echoed vcom1=0xD6 vcom2=0x41 → code=470` | **new** | the read-back proves the I²C path |
-| `vcom-probe: code=470 (4700 mV, UNCONFIRMED) — rail up, measure now` | **new** | **the line to measure against** — the window is open for about 30 s |
+| `vcom-probe: chip held code=0 (0 mV) before this kernel wrote anything` | **new** | what the chip held **before** this kernel wrote anything — `0` on a unit nobody programmed (`E-304`) |
+| `vcom-probe: keeping the chip's own code 150 (1500 mV) — it is inside the panel's range (−2.5 … −0.3 V), so it is the voltage this unit was told to use` | **new** | printed only when the held code is **inside** the panel's range: then the chip's own code is kept (`E-304`) |
+| `vcom-probe: chip echoed vcom1=0x96 vcom2=0x40 → code=150` | **new** | the read-back proves the I²C path |
+| `vcom-probe: code=150 (1500 mV — the rail reads −1.500 V against GND, UNCONFIRMED) — rail up, measure now` | **new** | **the line to measure against** — the window is open for about 30 s (`E-304`) |
 | `vcom-probe: holding the rail up ~30 s (a calibrated spin: …)` | **new** | the window's countdown — the meter goes on **VCOM** and **GND** now |
 | `vcom-probe: rail down` | **new** | the rail is taken down again |
 | `panel: hw=mmio mode=0 chunks=0 bytes=0 frame=NO-DONE error=… waveform=container` | **present** | the probe still replaces the panel drive — the glass is not excited (`E-275`) |
@@ -882,21 +906,32 @@ panel-driving image may not carry an unconfirmed bias (`E-272`,
 `research/eink/VCOM-MEASURED-VOLTAGE.md`). The build fails closed — in the
 kernel and in the script.
 
-### What it adds to the sixth
+### What it adds to the seventh
 
-| | sixth image | seventh image |
+| | seventh image | eighth image |
 |---|---|---|
 | the features | `…,panel-hw,vcom-probe` | `…,panel-hw` — **no** probe |
 | the glass | **not** excited | driven for real |
-| the VCOM voltage | the project's unconfirmed default (4700 mV) | **the measured one**, a constant in the image |
+| the VCOM voltage | the project's unconfirmed default (**1500 mV**, `E-304`) | **the measured one**, a constant in the image |
 | the phase table | not staged — the probe replaces the panel drive | the board's own table, decoded by the factory's rule |
 | the frame path | not in the image at all | in the image — the factory's ending and acknowledge |
+
+*The probe column's voltage is the project's **candidate**, and the candidate
+changed on 2026-11-11 (`E-304`): it is **1500 mV** now — inside the panel's
+own range (−2.5 … −0.3 V), where the older **4700 mV** was not. The archived
+sixth and seventh images carry that older candidate, and their bytes do not
+move.*
 
 ### The procedure
 
 **1. Measure.** The seventh image holds the rail up for about 30 s. Put the
 meter on the rail in that window: one probe on **VCOM**, the other on
 **GND**. Write down what the meter reads — in millivolts — and the date.
+
+⚠ **The rail reads negative.** The panel's common back-plane is
+**−2.5 … −0.3 V**, so the meter's number is a **negative** one, and the number
+that goes into the next image is its **magnitude** — the console says so on
+its own line (*the rail reads −1.500 V against GND*, `E-304`).
 
 The probe's own console line says which voltage it *programmed*; the meter
 says what the rail *carries*. If they differ, the rail does not carry the
@@ -913,15 +948,24 @@ TEXET_VCOM_MV=<millivolts> TEXET_VCOM_MEASURED=<date> \
 
 The build **refuses** to produce a panel-driving image without a measured
 voltage — the kernel says *"a panel-driving image needs a measured VCOM
-voltage"*, and the script refuses before it starts.
+voltage"*, and the script refuses before it starts. And it refuses a voltage
+the **glass** cannot take: a panel-driving image outside **300 … 2500 mV**
+is a **compile-time** error — the panel's own range, −2.5 … −0.3 V
+(`E-304`). A measured number therefore has to pass **two** rails: it must be
+traceable to a measurement, and it must be inside the band the datasheet
+gives.
 
 The build also leaves a **stamp** next to the image
 (`board-image.stamp.json`) — and this is the one stamp whose voltage **is**
 measured:
 
 ```
-  PASS  vcom             4700 mV (code 470), measured 2026-11-XX
+  PASS  vcom             1500 mV (code 150), measured 2026-11-XX
 ```
+
+The number on that line is the **meter's** — 1500 mV is the *shape* of the
+line, not a measurement, and the value that goes there has to land inside
+300 … 2500 mV as well (`E-304`).
 
 So the eighth image's stamp is a `build` stamp (the build's own), while the
 fifth, sixth and seventh carry `record` stamps — written afterwards from the

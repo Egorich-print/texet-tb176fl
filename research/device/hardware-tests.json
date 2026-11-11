@@ -251,13 +251,14 @@
    "title": "the panel's high-voltage bias",
    "status": "NOT RUN — HARDWARE REQUIRED",
    "probes": "The voltage the panel's VCOM rail actually runs at, and whether the rail can be brought up over I2C at all.",
-   "how": "Build the kernel with the 'vcom-probe' feature (E-261): it opens the i2c-1 clock gate (CRU +0x64, bit 12, active low), brings the TPS65185 rail up (ENABLE 0x20 -> 0xAF), programs the candidate VCOM code, reads the chip's own VCOM registers back, holds the rail up for about 30 s and takes it down again — WITHOUT touching the panel (no EBC write, no bus mux, no GPIO). During that window the owner reads the VCOM net with a multimeter in DC volts, against the board's GND, on the TPS65185's own VCOM output. Never probe VGH or VGL. The factory takes this voltage from user space (the 'encrypt' ioctl), so nothing in the repository carries it (E-252); the 4700 mV the kernel programs is an unconfirmed candidate.",
+   "how": "Build the kernel with the 'vcom-probe' feature (E-261): it opens the i2c-1 clock gate (CRU +0x64, bit 12, active low), brings the TPS65185 rail up (ENABLE 0x20 -> 0xAF), programs the candidate VCOM code, reads the chip's own VCOM registers back, holds the rail up for about 30 s and takes it down again — WITHOUT touching the panel (no EBC write, no bus mux, no GPIO). During that window the owner reads the VCOM net with a multimeter in DC volts, against the board's GND, on the TPS65185's own VCOM output. Never probe VGH or VGL. The factory takes this voltage from user space (the 'encrypt' ioctl), so nothing in the repository carries it (E-252); the 1500 mV the kernel programs is an unconfirmed candidate. The rail reads NEGATIVE — the panel's common back-plane is negative (E Ink's ED060 datasheet, section 6.2 'Panel DC characteristics': VCOM -2.5 ... -0.3 V), so the console names the sign, and what goes into the next image is the MAGNITUDE of the reading, not the signed number. If the chip already holds a code inside the panel's own band (300 ... 2500 mV), the probe keeps that code — it is the voltage this unit was last told to use — and programs the candidate only when the chip holds nothing, or something the panel could not take (E-304). Any voltage outside 300 ... 2500 mV cannot be used to drive the panel, whatever it was measured at: the chip's amplifier reaches further than the glass can take, and a panel-driving build refuses such a voltage (E-304).",
    "settles": [
     "Q-007"
    ],
    "related_evidence": [
     "E-252",
-    "E-261"
+    "E-261",
+    "E-304"
    ],
    "evidence": []
   }
