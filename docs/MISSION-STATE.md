@@ -5542,3 +5542,39 @@ the price of a phase by `--fill`, and the three residues by
 **only** the book, the meter and the camera.
 
 ⇒ **evidence:** `E-320`.
+
+---
+
+## 71. The capture that was too short — and the photograph it would have misfiled (2026-11-11, offline)
+
+The last thing the visit's software had to get right was the **length** of
+the capture — and it did not.
+
+⇒ **the trap.** The photograph experiment waits **120 s per photograph**, and
+the board prints the cue **before** it waits
+(`firmware/kernel/src/display.rs`, `photo_pause`). On the panel image the
+first cue arrives at ~35 s, the second at ~155 s, the **third at ~275 s**,
+and the experiment ends at ~395 s. The session driver's default capture is
+**240 s** — so the capture that the runbook's command takes keeps the cues
+**A and B** and loses **C**.
+
+⇒ **and that is not a missing picture, it is a wrong number.** The third
+photograph would still be taken — the glass shows the stage — but the record
+would not know **which** stage it shows. A residue filed against the wrong
+stage is a wrong number that looks perfectly right, and it would sit in the
+simulator's model for ever.
+
+⇒ **so a short capture is now named as short.** The report compares the
+cues it found with the three the experiment prints and **names the missing
+ones**, with the reason (the experiment waits 120 s per photograph, so the
+panel image's capture needs **600 s** — `--capture 600`). The session driver
+says how long the capture actually was and what it should have been.
+
+⇒ **⇒ the rule, the third time.** A chunk boundary cut a price (`E-314`), a
+late capture cut a rate (`E-317`), and a short capture would have cut a
+**stage**. All three are the same shape: **the number is not missing from
+the board, it is missing from the capture** — and a reader that cannot say
+*why* turns that into a wrong measurement. So every reader now names the
+reason, and the runbook names the flag.
+
+⇒ **evidence:** `E-321`.

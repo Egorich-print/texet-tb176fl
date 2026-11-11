@@ -179,10 +179,22 @@ fi
 # the panel's own price (`per-phase=`) is at the **end** of a ~140-character
 # line. On the board's real capture of 2026-11-11 that string appears zero
 # times in the raw log, while the number is there, whole.
-python3 "$ROOT/scripts/session-report.py" "$LOG" || {
+REPORT="$(python3 "$ROOT/scripts/session-report.py" "$LOG")" || {
     echo "session-after-write: the capture carries no console lines" >&2
     exit 1
 }
+printf '%s\n' "$REPORT"
+
+# The photograph experiment waits **120 s per photograph**, and the board
+# prints the cue *before* it waits — so a capture that is too short keeps the
+# first cues and loses the last ones. A photograph whose cue is missing
+# cannot be tied to its stage, and its residue would land in the record
+# against the **wrong** stage, silently.
+if printf '%s\n' "$REPORT" | grep -q "PHOTO " && [ "$CAPTURE_SECONDS" -lt 600 ]; then
+    echo "    NOTE: the capture was ${CAPTURE_SECONDS}s, and the photograph" >&2
+    echo "    experiment waits 120 s per photograph — the panel image needs" >&2
+    echo "    --capture 600" >&2
+fi
 
 if [ "$WANT_FILL" -eq 1 ]; then
     echo

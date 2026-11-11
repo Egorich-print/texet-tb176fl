@@ -115,6 +115,10 @@ ITEMS = [
 # The panel's own report line — the source of the two numbers above it.
 PANEL_LINE = re.compile(r"panel: .*refresh=")
 
+# The three photographs, and the letters the board names them by.
+PHOTO_LETTERS = ("A", "B", "C")
+PHOTO_CUE = re.compile(r"PHOTO ([ABC])")
+
 
 def collect(lines: list[tuple[float, str]]) -> dict:
     """What the capture carries — one entry per item."""
@@ -194,6 +198,30 @@ def report(path: Path) -> int:
             out.append("    the line the panel's numbers came from:")
             out.append(f"      [{seconds:9.3f}s] {text}")
             break
+
+    # **The capture may have ended too early.**
+    #
+    # The photograph experiment waits **120 s per photograph**, and the board
+    # prints the cue *before* it waits. So a capture that is too short keeps
+    # the first cues and loses the last ones — and a photograph whose cue is
+    # missing cannot be tied to its stage: its residue would land in the
+    # record against the **wrong** stage, silently.
+    cues = found.get("the photo cues") or []
+    letters = {
+        match.group(1)
+        for _, text in cues
+        for match in [PHOTO_CUE.search(text)]
+        if match
+    }
+    if letters and len(letters) < len(PHOTO_LETTERS):
+        missing = [letter for letter in PHOTO_LETTERS if letter not in letters]
+        out.append("")
+        out.append("    the capture ended before the cue for photo "
+                    + ", ".join(missing) + ".")
+        out.append("      The experiment waits 120 s per photograph, so the panel")
+        out.append("      image's capture needs 600 s (--capture 600). A photograph")
+        out.append("      whose cue is missing cannot be tied to its stage, and its")
+        out.append("      residue would land in the record against the wrong one.")
 
     # **The capture may have begun too late.**
     #
@@ -363,6 +391,31 @@ def self_test() -> int:
             "a late capture still finds the price",
             "11 ms over 54 phases" in late_text,
             True,
+        )
+
+        # A capture that ended **too early**: the first two cues are there
+        # and the third is not. The experiment waits 120 s per photograph, so
+        # a short capture loses the last cue — and a photograph without its
+        # cue cannot be tied to its stage.
+        check(
+            "a short capture is named as short",
+            "the capture ended before the cue for photo C" in complete,
+            True,
+        )
+        whole = Path(folder) / "whole.log"
+        whole.write_text(
+            render_capture(
+                SYNTHETIC_LINES
+                + [(171.6, "panel: residue: PHOTO C — the glass shows the "
+                           "differential stage; photograph it now")]
+            ),
+            encoding="utf-8",
+        )
+        whole_text = _report_text(whole)
+        check(
+            "a capture with every cue raises no such warning",
+            "the capture ended before the cue" in whole_text,
+            False,
         )
 
     if failures:
