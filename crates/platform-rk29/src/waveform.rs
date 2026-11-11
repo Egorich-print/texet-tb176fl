@@ -293,6 +293,18 @@ pub fn compositor_phase_counts(temp_c: i32) -> VendorPhaseCounts {
 /// [`MEASURED_PHASE_PROVENANCE`] change together**, and the provenance names
 /// the image, the capture and the temperature the number came from. A number
 /// without its provenance is a guess.
+///
+/// ⇒ **two sources, one quantity.** The number is the price of one phase of
+/// this board's own GC16 table, and it can be read two ways — the
+/// **provenance says which**. The **board's own** line
+/// (`per-phase=<N> ms over <P> phases`) is measured between the `GO` word and
+/// the frame-done bit (`E-295`). And if the board's clock **could not be
+/// measured** (`clock: … rate=UNKNOWN`), the board cannot measure it at all:
+/// then the number is the **host's own** measurement over the same capture —
+/// the same interval bracketed from outside by the console's markers
+/// (`scripts/refresh-timing.py`) — which is the same quantity to within the
+/// capture's own resolution, and systematically a little longer, because the
+/// console's two marker lines sit inside the bracket.
 pub const MEASURED_PHASE_MS: Option<u32> = None;
 
 /// Where [`MEASURED_PHASE_MS`] came from — or why there is none.

@@ -248,6 +248,13 @@ is a true reading of the rail and **not** a voltage this panel may be driven
 with — so the panel image is refused (`E-304`: the build fails, in the
 kernel and in the script).
 
+**⇒ and the number is read to the chip's own step.** The chip's code is the
+voltage in **units of 10 mV**, so the reading is rounded to the nearest
+10 mV: a meter that says **−1.487 V** is code **149**, i.e. **1490 mV**, and
+the build refuses anything that is not a whole number of those steps (with
+the reason on the line). The rounding is 5 mV at worst — a tenth of a
+percent of the rail — and it is the chip's own resolution, not ours.
+
 **Where the number goes:** into the next image's build, as
 `TEXET_VCOM_MV=<mv> TEXET_VCOM_MEASURED=<date>` — and into the stamp, where
 the stamp says `measured: true`. The gate refuses a panel image whose
@@ -290,16 +297,26 @@ panel: hw=mmio mode=3 … frame=done refresh=1234 ms … per-phase=22 ms over 54
 `per-phase` is the price of **one phase of the board's own GC16 table** —
 the number the simulator's cost model needs. It goes into
 `texet_platform_rk29::waveform::measured_phase()` **together with its
-provenance** (the image, the capture, the temperature), because a number
-without where it came from is a guess.
+provenance** (the image, the capture, the temperature, **and which of the
+two sources below it came from**), because a number without where it came
+from is a guess.
 
-The host's own timestamps remain a useful **cross-check** — they bracket the
-same interval from the outside, and they include the driver's work, so the
-two differ by exactly that part:
+The host's own timestamps are the **second source**, and they are not only a
+cross-check:
 
 ```sh
 python3 scripts/refresh-timing.py /tmp/tb176/boot.log --json /tmp/tb176/timings.json
 ```
+
+**⇒ the rule for the visit.** The **board's** line is the source whenever
+the board could measure it — and it can only measure it if its clock is up
+(`clock: source=… rate=… Hz`, not `rate=UNKNOWN`). **If the clock is down,
+the board measures nothing**, and then the host's measurement *is* the
+source: it brackets the same interval from the outside, and it is the same
+quantity — systematically a little longer, because the console's two marker
+lines sit inside its bracket, and to within the capture's own resolution
+(the tool prints it). ⇒ **the visit cannot end without a number either way**,
+and the provenance says which source it was.
 
 **⇒ until the number exists, the simulator says so.** The policy's
 `full_refresh_ms` is still a placeholder — and every tool prints it as such:
@@ -380,6 +397,33 @@ next stage overwrites it (the countdown is on the console).
 the glass keeps its state: if photograph **C** is late, it is still a
 photograph of the differential stage. Photographs **A** and **B** are the ones
 that are lost if the owner misses the window.
+
+**⇒ and a photograph the tool will accept.** The tool finds the screen in
+the picture by itself (`scripts/residue-from-photo.py`: `--crop` is optional,
+and the result says whether the rectangle was found automatically) — so the
+owner's part is the *photograph*, not the geometry. Five things, and all of
+them are cheap:
+
+* **the screen fills the frame** — the closer the screen is to the camera,
+  the more pixels each patch has, and the less a few pixels of a wrong
+  rectangle matter;
+* **the light is even and diffuse** — a lamp or a window in front of the
+  book, not a bare flash and not a shadow of the hand; the tool checks the
+  reference ladder's monotonicity and refuses a picture whose lighting is
+  uneven;
+* **the book lies flat** and the camera is straight above it — the tool turns
+  a picture that was shot sideways by itself, but a flat one is one problem
+  less;
+* **the same place for all three pictures** — the same distance, the same
+  light, the same position on the table;
+* **no motion** — the shot right after the console says *photograph it now*,
+  with the book untouched since.
+
+⇒ **and if a photograph is refused, say so and take it again at once** —
+the stage is still on the glass until the countdown ends (120 s), and a
+second picture of the same stage is free. The tool's refusal names its
+reason (the crop, the lighting, the ladder), which is what the next picture
+has to fix.
 
 **⇒ the capture has to be long enough.** The experiment waits 120 s per
 photograph, so the capture needs `--duration 600` (ten minutes) or a stop
