@@ -156,14 +156,16 @@ approved sha256, the stamp's freshness (`E-271`) and the rollback's coverage
 has never been seen to fire is not a check.
 
 **⇒ everything after the write is one command**
-(`scripts/session-after-write.sh --image <image> --plan`): the read-back and
-its byte-for-byte verification, the capture and the reset that boots the new
-image, the **numbers the board said** — the clock's own rate, the refresh's
-duration, the chip's held voltage code — each printed with the line it came
-from, and the calibration plan the photographs are read against. The write
-itself is the only step the script does not do: a script never carries the
-destructive verb (`AGENTS.md`, rule 19.1). The extraction has its own test
-(`SELF_TEST=1`, in the gate).
+(`scripts/session-after-write.sh --image <image> --fill --plan`): the
+read-back and its byte-for-byte verification, the capture and the reset that
+boots the new image, the **numbers the board said** — the clock's own rate,
+the refresh's duration, the chip's held voltage code — each printed with the
+line it came from, the **price of a phase** written into the record from
+that very capture (**no number is typed by hand**), and the calibration plan
+the photographs are read against. The write itself is the only step the
+script does not do: a script never carries the destructive verb (`AGENTS.md`,
+rule 19.1). The extraction has its own test (`SELF_TEST=1`, in the gate), and
+so has the chain that fills the record.
 
 **⇒ the image to write is prepared and waiting.** `board11b-bootstate-clock`
 — sha256 `ed3a918ab0493256978a2d865eca5ed3086743c66b30f275a6f1f9dc29045639`,

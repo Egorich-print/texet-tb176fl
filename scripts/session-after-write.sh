@@ -13,7 +13,9 @@
 #   3. prints the **numbers** the board said — the clock's own measurement,
 #      the refresh's duration and the chip's held voltage code — each with
 #      the line it was read from;
-#   4. prints the calibration plan, which is what the photographs are read
+#   4. with `--fill`, writes the **price of a phase** into the record from
+#      that very capture — no number is typed by hand;
+#   5. prints the calibration plan, which is what the photographs are read
 #      against.
 #
 # Nothing here writes flash: the verbs used are `r` (read) and `v` (version),
@@ -22,7 +24,7 @@
 #
 # Usage:
 #   scripts/session-after-write.sh --image <our-boot.bin> [--sectors 768]
-#                                   [--capture 240] [--plan]
+#                                   [--capture 240] [--fill] [--plan]
 #
 set -uo pipefail
 
@@ -31,6 +33,7 @@ IMAGE=""
 SECTORS=768
 CAPTURE_SECONDS=240
 WANT_PLAN=0
+WANT_FILL=0
 OUT_DIR="${OUT_DIR:-/tmp/tb176}"
 
 while [ $# -gt 0 ]; do
@@ -39,6 +42,7 @@ while [ $# -gt 0 ]; do
         --sectors) SECTORS="$2"; shift 2 ;;
         --capture) CAPTURE_SECONDS="$2"; shift 2 ;;
         --plan) WANT_PLAN=1; shift ;;
+        --fill) WANT_FILL=1; shift ;;
         *) echo "session-after-write: unknown argument '$1'" >&2; exit 2 ;;
     esac
 done
@@ -82,6 +86,25 @@ self_test() {
         return 1
     fi
     rm -f "$fake"
+
+    # The **fill** chain, rehearsed: the capture → the reading → the record.
+    # The filling is a **dry run** — the record is not touched — because the
+    # point is that the number reaches the constant **without a hand typing
+    # it**, and that chain is the last link where one could.
+    local capture
+    local timing
+    capture="$(mktemp -t tb176fl-selftest-capture.XXXXXX)"
+    timing="$(mktemp -t tb176fl-selftest-timing.XXXXXX)"
+    if python3 "$ROOT/scripts/refresh-timing.py" --write-synthetic "$capture" > /dev/null \
+        && python3 "$ROOT/scripts/refresh-timing.py" "$capture" --json "$timing" > /dev/null \
+        && python3 "$ROOT/scripts/fill-panel-measurements.py" --id phase_ms \
+               --reading "$timing" --dry-run > /dev/null; then
+        :
+    else
+        echo "    MISSING: the capture -> the reading -> the record chain" >&2
+        missing=1
+    fi
+    rm -f "$capture" "$timing"
 
     for check in 'TB176FL_BOOT_OK' '18000000 Hz' 'TIMER_READY' '150 (1500 mV)' \
                  'vcom-probe:' '635 ms' '11 ms over 54 phases' \
@@ -161,9 +184,34 @@ python3 "$ROOT/scripts/session-report.py" "$LOG" || {
     exit 1
 }
 
+if [ "$WANT_FILL" -eq 1 ]; then
+    echo
+    echo "==> 5. the measurement into the record"
+    # The price of a phase, from **this** capture — and **no number is
+    # typed**. The tool that reads the capture writes the reading, and the
+    # tool that fills the record takes it: the number reaches the tree with
+    # its provenance, and a slip cannot happen between the console and the
+    # constant.
+    #
+    # A capture with no frame (the probe image, which never drives the
+    # panel) has no price to write — that is not a failure, it is the
+    # answer, and nothing is filled.
+    if python3 "$ROOT/scripts/refresh-timing.py" "$LOG" --json "$OUT_DIR/timing.json"; then
+        python3 "$ROOT/scripts/fill-panel-measurements.py" --id phase_ms \
+            --reading "$OUT_DIR/timing.json" || {
+            echo "session-after-write: the record was NOT filled" >&2
+            exit 1
+        }
+        echo "    the record now carries the price of a phase, with its provenance"
+    else
+        echo "    this capture has no frame — the price of a phase is not measured"
+        echo "    here, and nothing is filled"
+    fi
+fi
+
 if [ "$WANT_PLAN" -eq 1 ]; then
     echo
-    echo "==> 5. the calibration plan (the photographs are read against it)"
+    echo "==> 6. the calibration plan (the photographs are read against it)"
     ( cd "$ROOT" && cargo run -p calibration-plan --quiet ) > "$OUT_DIR/plan.json" \
         && echo "    plan: $OUT_DIR/plan.json" \
         || echo "    the plan could not be built" >&2

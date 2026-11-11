@@ -291,6 +291,33 @@ def synthetic_capture(lines: list[tuple[float, str]]) -> str:
     return render_capture(lines, chunk_step=ADAPTER_CHUNK_STEP)
 
 
+# The board's own frame — the shape a real capture of the panel path has.
+# The markers bracket the drive, the panel's report carries the board's own
+# measurement, and the residue experiment's fast monochrome stage follows
+# with a **different** waveform and its own phase count (E-193).
+FRAMES = [
+    (1.0, "panel: drive start"),
+    (2.0, "panel: frame start"),
+    (2.7, "panel: frame done"),
+    (
+        2.71,
+        "panel: hw=mmio mode=3 chunks=54 bytes=3456 nz=3456 crc=0x12345678 "
+        "frame=done refresh=635 ms waveform=container per-phase=11 ms over 54 phases",
+    ),
+    (
+        2.71,
+        "panel: geometry=600x800 words=120000 irq=0x00000000 img=ok "
+        "codes=6480000/54ph win=0x02580320",
+    ),
+    (
+        5.0,
+        "panel: residue: fast hw=mmio mode=12 chunks=10 bytes=1200 nz=1200 "
+        "crc=0x87654321 frame=done refresh=117 ms waveform=container "
+        "per-phase=11 ms over 10 phases",
+    ),
+]
+
+
 def self_test() -> int:
     """The tool's own rehearsal — a capture with a **known** answer.
 
@@ -306,31 +333,7 @@ def self_test() -> int:
     The host's bracket is **longer** than the board's measurement by
     construction here: the console's marker lines sit inside it.
     """
-    frames = [
-        (1.0, "panel: drive start"),
-        (2.0, "panel: frame start"),
-        (2.7, "panel: frame done"),
-        (
-            2.71,
-            "panel: hw=mmio mode=3 chunks=54 bytes=3456 nz=3456 crc=0x12345678 "
-            "frame=done refresh=635 ms waveform=container per-phase=11 ms over 54 phases",
-        ),
-        (
-            2.71,
-            "panel: geometry=600x800 words=120000 irq=0x00000000 img=ok "
-            "codes=6480000/54ph win=0x02580320",
-        ),
-        # The residue experiment's **fast monochrome** stage — a *different*
-        # waveform: the two-level row, ten phases. Its price per phase is
-        # read on its own, and never compared with the GC16 one by the
-        # counts (E-193).
-        (
-            5.0,
-            "panel: residue: fast hw=mmio mode=12 chunks=10 bytes=1200 nz=1200 "
-            "crc=0x87654321 frame=done refresh=117 ms waveform=container "
-            "per-phase=11 ms over 10 phases",
-        ),
-    ]
+    frames = FRAMES
     without_a_clock = [
         (1.0, "panel: drive start"),
         (2.0, "panel: frame start"),
@@ -447,10 +450,22 @@ def main() -> int:
         action="store_true",
         help="rehearse the tool on a synthetic capture with a known answer",
     )
+    ap.add_argument(
+        "--write-synthetic",
+        type=Path,
+        metavar="PATH",
+        help="write a synthetic capture in the adapter's own format and stop",
+    )
     args = ap.parse_args()
 
     if args.self_test:
         return self_test()
+
+    if args.write_synthetic is not None:
+        args.write_synthetic.parent.mkdir(parents=True, exist_ok=True)
+        args.write_synthetic.write_text(synthetic_capture(FRAMES), encoding="utf-8")
+        print(f"refresh-timing: synthetic capture -> {args.write_synthetic}")
+        return 0
 
     if args.capture is None:
         ap.error("a capture is needed (or --self-test)")

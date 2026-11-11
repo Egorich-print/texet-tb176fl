@@ -5505,3 +5505,40 @@ arithmetic cannot be done wrong by hand at the visit, by accident, in a
 hurry.
 
 ⇒ **evidence:** `E-319`.
+
+---
+
+## 70. The price of a phase reaches the record without a hand typing it (2026-11-11, offline)
+
+The visit's chain had **one** link left where a number was carried by hand:
+the price of a phase came out of the capture as a number on a console line,
+and it then had to be carried into `MEASURED_PHASE_MS` and the record's
+provenance **by a person**. The record would have carried a slip as a
+**measurement** — with a provenance that pointed at nothing.
+
+⇒ **the chain is one command now.**
+`scripts/session-after-write.sh --fill` runs it: the capture →
+`scripts/refresh-timing.py --json` (the reading, carrying the capture's own
+hash) → `scripts/fill-panel-measurements.py --id phase_ms` (the record, the
+Rust constant and its provenance). **No number is typed**, and the provenance
+names the capture it came from — so the record's number points at the bytes
+that produced it.
+
+⇒ **and it is rehearsed**, on every gate run: the script's own test runs the
+chain on a synthetic capture written the way the adapter writes it (40-byte
+chunks, `scripts/refresh-timing.py --write-synthetic`) — as a **dry run**,
+so the record is not touched.
+
+⇒ **and a capture with no frame fills nothing.** The probe image never
+drives the panel, so its capture has no price to write. That is not a
+failure — it is the answer — and the script says so instead of writing
+something.
+
+⇒ **⇒ the visit's four numbers now reach the tree without a hand touching
+any of them**: the rail's voltage by `scripts/vcom-from-meter.py` (`E-319`),
+the price of a phase by `--fill`, and the three residues by
+`scripts/residue-from-photo.py` + `scripts/fill-panel-measurements.py`
+(the same path, one command per photograph). What the visit buys is now
+**only** the book, the meter and the camera.
+
+⇒ **evidence:** `E-320`.

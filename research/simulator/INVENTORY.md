@@ -113,6 +113,16 @@ count and keeps the fraction.) The gate runs the rehearsal, and the tool was
 checked against the **real** capture of the last visit — where it correctly
 refused to invent a frame the probe image never drove.
 
+⇒ **and the number reaches the record without a hand typing it.** The
+session driver's `--fill` runs the whole chain — the capture → the reading →
+`scripts/fill-panel-measurements.py` — and the chain is rehearsed on every
+gate run, as a dry run, so the rehearsal does not touch the record
+(`E-320`). The rail's voltage travels the same way:
+`scripts/vcom-from-meter.py` turns the meter's reading into the next image's
+voltage — the sign, the chip's 10 mV step and the panel's own band — and
+prints the exact command to run (`E-319`). ⇒ the visit's four numbers reach
+the tree without anyone typing one of them.
+
 ⇒ **and the rail's last guard is rehearsed too.** The write's **preflight**
 (`scripts/board-write-preflight.py`) is the last thing between a wrong image
 and the flash, and its most important check is the **layout** one: the
