@@ -348,8 +348,8 @@
    "title": "the eleventh image, rebuilt — the probe with the board's state, and a report that says what it ran at",
    "why": "the same probe as board11 (the board's state is established before the chip is asked, the order the factory uses - E-309, E-310), with the kernel's two additions: the clock's own rate is printed at the END of the boot, so a capture that began late still carries it, and the probe's failure report names the bus's own speed and the source it assumed - because the tree our kernel inherits is the loader's, not the factory's (research/boot/CLOCK.md 3.4), so 360 kHz is an assumption until the measured rate says otherwise",
    "variant": "probe",
-   "status": "prepared",
-   "status_note": "built 2026-11-11 from the tree at 34efc03; the write preflight passes every line (the sha, the loader's own rules, the layout - stack 0x61471038 inside System RAM - the stamp, the rollback's coverage). **Not yet written** - the write needs the owner's approval of this hash, and the approval of board11's hash does not carry over (E-271)",
+   "status": "approved",
+   "status_note": "built 2026-11-11 from the tree at 34efc03; the write preflight passes every line (the sha, the loader's own rules, the layout - stack 0x61471038 inside System RAM - the stamp, the rollback's coverage). Approved by the owner on 2026-11-11 for this hash; the approval is bound to it, so a rebuild needs a new one (E-271). The write waits for the book to be reconnected, and the multimeter is to be found by then.",
    "archive": "~/backups/2026-11-11-board11b-bootstate-clock",
    "record": "docs/MISSION-STATE.md 67",
    "stamp": {
@@ -381,6 +381,12 @@
      }
     ],
     "built_at": "2026-11-11T19:01:03Z"
+   },
+   "approval": {
+    "date": "2026-11-11",
+    "by": "the owner",
+    "sha256": "ed3a918ab0493256978a2d865eca5ed3086743c66b30f275a6f1f9dc29045639",
+    "scope": "the write of this file into the boot partition - 768 sectors at 0x8000. The approval is bound to this hash: a rebuild hashes differently and needs a new approval (E-271). It supersedes the approval of board11's hash, whose bytes the kernel's two added lines replaced (E-317, E-318)."
    }
   }
  ]

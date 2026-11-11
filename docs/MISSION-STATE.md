@@ -5436,3 +5436,32 @@ the owner's approval of this hash.
 ⇒ **evidence:** `E-315` (the image and the manifest), `E-317` (the clock's
 line at the end of the boot), `E-318` (the bus's own speed), `E-271` (an
 approval is bound to a hash).
+
+---
+
+## 68. The owner approved the eleventh image, rebuilt (2026-11-11, 21:46)
+
+Asked, and answered: **the write of image №11b is approved** — sha256
+`ed3a918ab0493256978a2d865eca5ed3086743c66b30f275a6f1f9dc29045639`, 768
+sectors at `0x8000`, the **probe** variant (the glass is never touched).
+
+⇒ **and the previous approval is explicitly superseded.** The owner approved
+`8dedf2a7…aad7f` an hour earlier; the kernel's two added lines
+(`E-317`, `E-318`) replaced those bytes, and an approval is bound to a hash
+(`E-271`), so it did not carry over. The manifest records both: №11 is
+`superseded`, and its approval note says why; №11b is `approved`, with the
+new hash against it.
+
+⇒ **what the write now waits for.** The book. It is disconnected — the owner
+turned the UART and the book off until the next session — and the
+**multimeter** is to be found by then.
+
+⇒ **⇒ everything on our side of the visit is done.** The image exists, its
+hash is known and approved, the preflight passes every line of it, the runbook
+spells the write out, and the numbers the visit must produce are read by
+tools that have been rehearsed on captures in the adapter's own format. What
+the visit buys is the four numbers the simulator is still missing — the
+rail's voltage, the price of a phase, and the three residues.
+
+⇒ **evidence:** `E-315` (the image), `E-317` and `E-318` (what the rebuilt
+kernel adds), `E-271` (an approval is bound to a hash).

@@ -176,11 +176,12 @@ boot, so a capture that began late still carries it, and the probe's failure
 report names the bus's own speed and the source it assumed. The write
 preflight has already passed every line of it.
 
-**⇒ the owner's approval is bound to a hash.** The previous build of this
-image (`8dedf2a7…aad7f`) **was** approved on 2026-11-11, and the kernel's
-two additions superseded its bytes — so that approval did **not** carry over
-(`E-271`), and the manifest says `prepared` for this one. What the write
-still waits for is the owner's approval of **this** hash, and the book
+**⇒ and the owner has approved that hash** (2026-11-11), so this step is
+**not** a question to ask again — the manifest says `approved`, with the
+approval recorded against the hash. The previous build of this image
+(`8dedf2a7…aad7f`) **was** approved too, and the kernel's two additions
+superseded its bytes: an approval is bound to a hash (`E-271`), so the new
+one was asked for and given. What the write still waits for is the book
 itself.
 
 ## 3. The capture (the agent)
