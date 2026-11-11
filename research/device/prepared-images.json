@@ -299,11 +299,11 @@
   },
   {
    "id": "board11-bootstate-probe",
-   "title": "the eleventh image — the probe with the board's **state**, so the chip is asked the way the factory asks it",
-   "why": "the tenth image was built before the rail's silence was found: the probe asked the chip while the board was not in the state the factory's chip was in — the panel's power (GPIO 186 low) and the EBC's bus mux (GRF[0xC0]) are raised by the factory *before* the chip answers (E-309). This image establishes that state as a **step of the sequence**, immediately before the chip is addressed for the first time, and the order is host-tested (E-310) — so the next visit asks the question the board can answer",
+   "title": "the eleventh image — the probe with the board's state, so the chip is asked the way the factory asks it",
+   "why": "the tenth image was built before the rail's silence was found: the probe asked the chip while the board was not in the state the factory's chip was in — the panel's power (GPIO 186 low) and the EBC's bus mux (GRF[0xC0]) are raised by the factory *before* the chip answers (E-309). This image establishes that state as a step of the sequence, immediately before the chip is addressed for the first time, and the order is host-tested (E-310) — so the next visit asks the question the board can answer",
    "variant": "probe",
    "status": "prepared",
-   "status_note": "built 2026-11-11 from the tree at fac1bae; the write preflight passes every line (sha, the loader's rules, the layout — stack 0x61470958 inside System RAM, the stamp, the rollback's coverage); **not yet written** — the write needs the owner's approval of this hash",
+   "status_note": "built 2026-11-11 from the tree at fac1bae; the write preflight passes every line (sha, the loader's rules, the layout — stack 0x61470958 inside System RAM, the stamp, the rollback's coverage); not yet written — the write needs the owner's approval of this hash",
    "archive": "~/backups/2026-11-11-board11-bootstate-probe",
    "record": "docs/MISSION-STATE.md §62",
    "stamp": {
