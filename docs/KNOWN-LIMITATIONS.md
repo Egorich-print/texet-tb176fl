@@ -370,9 +370,11 @@ refresh than the book performs. The residual belongs in the picture, not in
 the plan (`crates/eink-compositor`, `the_plan_ignores_the_residual_image`).
 
 *Updated 2026-11-10:* the preview's layout is now the **book's**: the margin
-is the device's own reader margin (24 px, `ReaderSettings::default`), not the
+is **our** reader's own margin (24 px, `ReaderSettings::default`), not the
 preview's 8 — so `pages` and `region` are the numbers the book produces.
-`--margin` tightens it when a denser preview is wanted.
+`--margin` tightens it when a denser preview is wanted. (The **factory**
+reader's own margin is 32 px, `research/simulator/factory-reader-resources.json`;
+the preview follows *our* reader, which is the one the kernel draws with.)
 
 ---
 
@@ -446,9 +448,30 @@ What is still missing:
   glyph between the steps. A real device would want either several rasterised
   sizes or a scalable face.
 * **The face has no grey levels**, so the text on our pages is 1-bit while
-  the panel can show sixteen. If the factory reader draws its text with
-  anti-aliased edges, our pages will look heavier than the device's — a
-  difference we can only settle on the hardware.
+  the panel can show sixteen. **The factory's side of this is settled — and
+  not on the hardware:** the factory reader draws its text with
+  anti-aliasing **by default** (`E-288`: the reader's own profile sets the
+  anti-alias preference to `true`, and every one of the 29 shipped faces is
+  an outline font). **⇒ our pages will look heavier than the device's**, and
+  that is a *known* difference, not an open question — there is nothing left
+  to measure, and no reason to go to the book for it.
+* **Our typography is not the factory's**, and the factory's numbers are
+  known (`research/simulator/factory-reader-resources.json`, all `VERIFIED`):
+
+  | | the factory reader | ours |
+  |---|---|---|
+  | body text | **29 px**, a scalable outline face (default family *Serif*) | an **integer scale** of a 12 px bitmap face |
+  | margins | **32 px** | 24 px |
+  | line box | the face's own `descent − ascent + leading` | the face's cell height plus a fixed 4 px leading |
+  | page indicator | `"%d/%d"` | none |
+  | anti-aliasing | on | none (1-bit) |
+
+  **⇒ the simulator predicts *our* reader exactly** — it runs the same
+  renderer crate the kernel does, so a page in the preview is the page our
+  device would draw — and **not** the factory reader's page. That is a
+  deliberate boundary, not a silent one: the numbers above say exactly how
+  far the two are apart, and the seam where a scalable face would go is
+  named (a `TextMeasurer` and a glyph source).
 * **No shaping and no kerning**, so Latin, Cyrillic and mixed-script text
   all use the same naive advance. Nothing in the pipeline needs more yet.
 * **No hinting**, so the small sizes are not optically optimised.

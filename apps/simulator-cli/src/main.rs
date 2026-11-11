@@ -49,10 +49,12 @@ struct Options {
     size: TextSize,
     /// The margin around the text, in pixels.
     ///
-    /// The **device's** margin by default (`ReaderSettings::default`): the
-    /// simulator's job is to predict the book, and a preview margin of its
-    /// own would make `pages` and `region` the preview's numbers instead of
-    /// the book's.
+    /// **Our** reader's margin by default (`ReaderSettings::default`, 24 px):
+    /// the simulator's job is to predict the book, and a preview margin of
+    /// its own would make `pages` and `region` the preview's numbers instead
+    /// of the book's. (The **factory** reader's own margin is 32 px —
+    /// `research/simulator/factory-reader-resources.json` — and this preview
+    /// follows *our* reader, which is the one the kernel draws with.)
     margin: u32,
     width: u32,
     height: u32,
@@ -72,7 +74,11 @@ impl Default for Options {
             pgm: None,
             ascii: false,
             size: TextSize::Normal,
-            // The device's own reader margin (24 px) — see `ReaderSettings`.
+            // **Our** reader's own margin (24 px, `ReaderSettings`) — the
+            // factory's reader uses 32 px
+            // (`research/simulator/factory-reader-resources.json`), and this
+            // preview follows *our* reader, which is the one the kernel
+            // draws with.
             margin: ReaderSettings::default().margin,
             // The panel's real geometry (E-043b): 600x800 - portrait.
             width: 600,
@@ -174,8 +180,8 @@ fn print_usage() {
          [--page N] [--pgm out.pgm] [--ascii] [--size NAME] [--margin PX] \
          [--width W] [--height H] [--intent fast|interactive|quality|full] \
          [--temp C] [--search TEXT]\n\n     The format is taken from the file's extension when \
-         --format is not given.\n     The margin is the device's own reader margin (24 px) \
-         unless --margin says otherwise."
+         --format is not given.\n     The margin is our reader's own (24 px; the factory's \
+         reader uses 32 px) unless --margin says otherwise."
     );
 }
 

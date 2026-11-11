@@ -3803,6 +3803,19 @@ not the way a preview does. The numbers are in
 `research/simulator/factory-reader-resources.json` (machine-readable), and
 the carved `system.img` stays out of git.
 
+*Corrected 2026-11-11:* the **facts** are in, but the **implementation is
+not**. The simulator and the kernel share **one** renderer, so the preview is
+the page *our* reader draws — and our typography is not the factory's: a
+12 px bitmap face at an integer scale, 24 px margins, a fixed leading and no
+page indicator, against the factory's 29 px of an outline face, 32 px
+margins, the face's own `descent − ascent + leading` and a `"%d/%d"`
+indicator. The anti-aliasing question this section settled is settled — the
+factory reader anti-aliases **by default** (`E-288`), so our pages **will**
+look heavier, and that is a *known* difference rather than an open one. The
+deviation is tabulated in `docs/KNOWN-LIMITATIONS.md` §6, and the seam where
+a scalable face would go is named there too (a `TextMeasurer` and a glyph
+source).
+
 ---
 
 ## 46. The kernel gets a time base, and the refresh becomes a measurement (2026-11-11, 06:40–09:30)
@@ -4397,3 +4410,29 @@ console reports would be a measurement of a guess.
 purpose, the smoke test fails with `FAIL: the clock could not measure the
 rate, but the milestone does not say so` (rc 1), and the script was
 restored afterwards.
+
+### 51.5 The typography gap was named, not "settled on the hardware"
+
+`docs/KNOWN-LIMITATIONS.md` §6 said the text would look heavier than the
+device's — "a difference we can only settle on the hardware". That was true
+when it was written and **stopped being true** when `E-288` settled the
+reader's side offline: the factory reader anti-aliases **by default**, and
+every one of its 29 faces is an outline font. **⇒ nothing is left to
+measure, and nothing left to ask the book.**
+
+⇒ the deviation is now **tabulated** instead of implied:
+
+| | the factory reader | ours |
+|---|---|---|
+| body text | 29 px, a scalable outline face | an integer scale of a 12 px bitmap face |
+| margins | 32 px | 24 px |
+| line box | the face's own `descent − ascent + leading` | the cell height plus a fixed 4 px leading |
+| page indicator | `"%d/%d"` | none |
+| anti-aliasing | on | none (1-bit) |
+
+⇒ and the three places that said "the **device's** own reader margin (24 px)"
+now say **our** reader's — because the factory's is 32 px, and the preview
+follows *our* reader (the one the kernel draws with), not the factory's.
+§45.4's claim that the simulator "renders a page the way the *device* does"
+is corrected the same way: the simulator predicts **our** reader exactly, and
+that is a deliberate boundary with the numbers written down.
