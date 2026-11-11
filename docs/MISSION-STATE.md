@@ -5808,6 +5808,12 @@ but **never writes them to the chip** ⇒ the chip runs on its own defaults, our
 probe included. That narrows `E-309` §5.4, which had listed them as "the next
 thing to write".
 
+⇒ **and the owner approved the thirteenth image** (2026-11-12): sha256
+`8603a9adfb308c1c3a3e1bf08a2ad074e2b0415ceaec4360f5de497ca990c3e0`, the
+manifest says `approved` with the approval bound to that hash (`E-271`), and
+the twelfth image becomes `superseded` — the same probe, with the ladder
+added. ⇒ **one image to write, one approval, one visit.**
+
 ⇒ **and the thirteenth image is prepared and waiting.** `board13-sclladder` —
 sha256 `8603a9adfb308c1c3a3e1bf08a2ad074e2b0415ceaec4360f5de497ca990c3e0`,
 393 216 B, 768 sectors, archive `~/backups/2026-11-12-board13-sclladder`, built

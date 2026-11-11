@@ -169,19 +169,22 @@ the destructive verb (`AGENTS.md`, rule 19.1). The extraction has its own
 test (`SELF_TEST=1`, in the gate), and so has the chain that fills the
 record.
 
-**⇒ the image to write is prepared and waiting.** `board12-busspeed`
-— sha256 `6e32288191565126dd6f423e4a9e6a24cb1153164d84f5bb00eeac98c8c887d9`,
+**⇒ the image to write is prepared, approved and waiting.**
+`board13-sclladder` — sha256
+`8603a9adfb308c1c3a3e1bf08a2ad074e2b0415ceaec4360f5de497ca990c3e0`,
 393 216 B, 768 sectors, archive
-`~/backups/2026-11-11-board12-busspeed` (`E-315`, `E-317`, `E-318`,
-`E-322`). It is the probe that establishes the board's **state** before the
-chip is asked — the order the factory uses (`E-309`, `E-310`) — it prints the
-clock's own rate at the **end** of the boot, so a capture that began late
-still carries it, and it runs the **bus at a speed the chip can answer at**:
-the divider's source is the tree's **measured** rate and the target is
-100 kHz, so the bus lands in standard mode whatever the loader's tree is
-(`E-322`). The probe names the source it used — measured or nominal — on the
-success path as well as on the failure path. The write preflight has already
-passed every line of it.
+`~/backups/2026-11-12-board13-sclladder` (`E-315`, `E-317`, `E-318`,
+`E-322`, `E-325`). It is the probe that establishes the board's **state**
+before the chip is asked — the order the factory uses (`E-309`, `E-310`) — it
+prints the clock's own rate at the **end** of the boot, so a capture that
+began late still carries it, and it runs the **bus at a speed the chip can
+answer at**: the divider's source is the tree's **measured** rate and the
+target is 100 kHz, so the bus lands in standard mode whatever the loader's
+tree is (`E-322`). The probe names the source it used — measured or nominal
+— on the success path as well as on the failure path, and it asks the chip at
+**four speeds** until it answers, so a wrong guess about the speed cannot
+cost the visit (`E-325`). The write preflight has already passed every line
+of it, and the owner approved this hash on 2026-11-12.
 
 **⇒ and a thirteenth image is prepared beside it.** `board13-sclladder` —
 sha256 `8603a9adfb308c1c3a3e1bf08a2ad074e2b0415ceaec4360f5de497ca990c3e0`,
@@ -191,10 +194,9 @@ state, the measured clock, the 100 kHz target — and one addition: the chip is
 asked at **four bus speeds** until it answers, and the console prints the rate
 that answered. ⇒ a wrong guess about the bus's speed cannot cost the visit,
 and the rate that answers becomes a fact about this board. The write preflight
-passes every line of it as well. ⇒ **it needs the owner's approval of its own
-hash** (an approval is bound to a hash, `E-271`), and the twelfth image stays
-approved meanwhile — write whichever the owner has approved, and if both are
-approved, the thirteenth.
+passes every line of it as well. ⇒ **the owner approved its hash on 2026-11-12** (an approval is bound to a
+hash, `E-271`), so **the thirteenth image is the one to write**, and the
+twelfth becomes `superseded` — the same probe, with the ladder added.
 
 **⇒ and the owner has approved the twelfth image's hash** (2026-11-11), so this
 step is **not** a question to ask again — the manifest says `approved`, with the

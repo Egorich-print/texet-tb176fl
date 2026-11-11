@@ -78,8 +78,9 @@ and each one is prepared:
    `board13-sclladder`, sha256 `8603a9ad…c3e0`, built from the tree at
    `0e9cc70` — the **same probe** plus the **speed ladder** (`E-325`), so a
    wrong guess about the bus's speed cannot cost the visit. Its preflight
-   passes every line; it waits for the owner's approval of its own hash
-   (`E-271`), and the twelfth image stays approved meanwhile;
+   passes every line and **the owner approved its hash on 2026-11-12**
+   (`E-271`) ⇒ **the thirteenth image is the one to write**, and the twelfth
+   is `superseded`;
 2. **`vcom hold`** — the rail comes up and stays up; the owner reads the
    **rail's** voltage with the multimeter, on the board's **silkscreened
    `VCOM` pad** with the **`GND` pad beside it** (the right edge of the main
@@ -175,6 +176,8 @@ So that the next agent does not walk these again:
 | `E-315` | the **probe image with the board's state** is prepared and waiting (`board11-bootstate-probe`, sha256 `8dedf2a7…aad7f`) — the image on the board predates the fix by fourteen commits, and the preflight has already passed this one. **Do not rebuild it**: the hash is bound to the path and the commit | `E-315` |
 | `E-322` | the **bus's speed** was the probe's other fault, and the board's own capture had been saying so: the tree the loader left ticks at **74 856 240 Hz**, the divider was computed from the factory's **nominal** 36 MHz, and the bus ran at **748 562 Hz** — past the rail's chip. The source is now the **measured** rate, the target is **100 kHz** (so the bus lands in standard mode for any source within a factor of four), and the probe **names** the source it used. ⇒ **the twelfth image** (`board12-busspeed`, sha256 `6e322881…87d9`) replaces the eleventh, and it waits for the owner's approval of its own hash | `E-322` |
 | `E-323` | the **meter's probe point** was a promise the board could not keep — the runbook said "VCOM and GND" and there is no schematic in the tree. The teardown photo shows the board's **silkscreened `VCOM` pad with a `GND` pad beside it**, on the right edge of the main board — and the **reading** says which net it is (the rail is negative, the EBC's control line is not), with the tool refusing anything outside the panel's band | `E-323` |
+| `E-324` | the **board's power recipe** is readable out of the factory's own code (`act_ldo1` 2.5 V, `act_ldo2` 1.8 V, `act_ldo3`/`act_dcdc1` 3.0 V, `act_dcdc2` 1.5 V, `vcore` 1.25 V, `act_ldo4` enabled then disabled) — and the standing fallback **lost**: the E-Ink PMIC's supply is **3 … 6 V** (TI TPS65185 §7.2, lockout 2.9 V), so every one of those rails is *below* the chip's own lockout. ⇒ **the ACT8931 is not the chip's supply**, and the next question is **one multimeter reading**: the board's silkscreened **`3.3V`** pad, the only exposed net in the chip's range | `E-324` |
+| `E-325` | the probe **no longer bets the visit on one bus speed**: it asks the chip at 100 / 400 / 200 / 50 kHz — resetting the controller before each attempt, because a timed-out transfer leaves it busy — and prints the rate that answered. The policy is **host-tested**, and the divider arithmetic was re-checked against the factory's own code, instruction by instruction | `E-325` |
 | — | the **measurement's whole path is one command** (`scripts/fill-panel-measurements.py`), and the console port is **found, not remembered** (`scripts/console_lines.py`) | — |
 | — | **the order the probe was missing is now host-tested**: the board's power state is a **step of the sequence** (`vcom_hw::BoardState`), not a side effect of building the rail — so "the state before the chip" is a fact the host checks, and not a fact the next visit to the book finds out | this session |
 

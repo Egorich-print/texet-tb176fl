@@ -617,6 +617,45 @@ limits that stay limits (the rotation, the register sequence, the per-pair
 residue, the inert age escalation) are listed there as **decisions**, with
 the reason, so they are not mistaken for gaps waiting to be filled.
 
+### Correction (2026-11-12) — the power recipe is readable, the fallback lost, and the probe stopped betting on one speed
+
+**⇒ the board's power recipe is now readable** (`E-324`). `act8931_set_init`
+is the only place the factory programs the ACT8931, and the tool
+`tools/kernel-recover/act8931_rails.py` re-derives it from the binary:
+`act_ldo1` 2.50 V, `act_ldo2` 1.80 V, `act_ldo3`/`act_dcdc1` 3.00 V,
+`act_dcdc2` 1.50 V, **`vcore` 1.25 V**, and `act_ldo4` enabled then disabled.
+The order is the factory's — **enable → set_voltage → set_mode(NORMAL) → put**.
+
+**⇒ and the standing fallback lost.** The E-Ink PMIC's supply is **3 … 6 V**
+(TI TPS65185, `SLVSAQ8G` Rev. G §7.2) with an undervoltage lockout at
+**2.9 V** ⇒ every rail the factory sets but the two 3.0 V ones is *below* the
+chip's own lockout, so **the ACT8931 is not what powers the TPS65185**, and
+mirroring its recipe would not have brought the chip back. The board's
+silkscreened **`3.3V`** pad is the only exposed net inside the chip's range
+⇒ **one multimeter reading** now names the cause if the chip stays silent:
+3.3 V there = the chip has its supply; 0 V = the supply switch
+(`papyrus-pwr`, GPIO 217) is the problem.
+
+**⇒ and the probe no longer bets the visit on one bus speed** (`E-325`). It
+asks the chip at **100 / 400 / 200 / 50 kHz** until it answers — resetting the
+controller before each attempt, because a timed-out transfer leaves it busy
+— and prints the rate that answered. The policy is **host-tested**; the
+divider arithmetic was re-checked against `rk29_i2c_clockrate` instruction by
+instruction.
+
+**⇒ the image to write is the thirteenth**, `board13-sclladder`, sha256
+`8603a9adfb308c1c3a3e1bf08a2ad074e2b0415ceaec4360f5de497ca990c3e0`, 768
+sectors, archive `~/backups/2026-11-12-board13-sclladder`, built from the
+tree at `0e9cc70`. The write preflight passes every line, and **the owner
+approved that hash on 2026-11-12**; the twelfth image (`6e322881…87d9`) is
+`superseded` (its bytes lack the ladder).
+
+⇒ the four numbers the simulator still wants are still `BLOCKED_HARDWARE` —
+the rail's voltage, the price of a phase and the three residues — and the
+visit is **one** visit: write the image, read the `3.3V` pad, hold the rail,
+measure it, build the panel image from the reading, take the three
+photographs.
+
 ## 8. What to do next — MISSION-002
 
 > **Read this before the list below.** The plan below is the *original*
