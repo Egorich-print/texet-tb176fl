@@ -166,6 +166,24 @@ dispatch, the waveform container (per-mode temperature tables, records,
   scheduler"* — and now say what is true: the ghost belongs in the **picture**
   (the CLI prints `ghost pixels : N`), and the plan stays the **device's**
   plan;
+
+  *Updated 2026-11-11 (`E-322`):* **the bus ran at 748 kHz — a second cause,
+  found in the same capture, and a nominal that the board itself had already
+  contradicted.* The failed probe's capture carries the board's own clock
+  line: `rate=74856240 Hz … nominal=36000000 Hz dev=1079340 ppm` — the tree
+  the **loader** left ticks at **74 856 240 Hz**, **2.08×** the factory's
+  nominal 36 MHz. The I²C divider is computed from that source, so the
+  divider `0x21` was **360 kHz on paper and 748 562 Hz on the wire** — past
+  the TPS65185's Fast mode (400 kHz) — and the capture shows that very
+  divider in the controller's register (`en=0x61`). ⇒ the source is now the
+  tree's **measured** rate, and the target is **100 kHz** instead of the
+  board's 400 kHz: the divider's search then lands the bus in **[50 kHz,
+  118 kHz] for any source from 1 MHz to 1.2 GHz**, so a source that is wrong
+  by a factor of four still leaves the bus in standard mode. The probe names
+  the source it used and says whether it is **measured** or the nominal. ⇒
+  **the honest remainder is the same as before:** the fix is on the board
+  only when the next image runs, and the rail's voltage is still
+  `BLOCKED_HARDWARE`;
 * the exact userspace call sites of `requestEpdMode`.
 
 ✅ **The panel's part number is known** (updated 2026-11-10): this board's

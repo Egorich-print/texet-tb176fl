@@ -262,6 +262,42 @@ identified in them).
 nominal 36 MHz is used only as a **cross-check** in the boot line, and the
 line labels it `nominal=`.
 
+### 3.5 ⚠ The tree's rate was **measured** — and it is not the nominal (2026-11-11)
+
+> **A dated correction, added to §3.4 rather than written into it.** §3.4
+> says the loader's tree is `UNKNOWN`. That was true when it was written; it
+> is no longer true, and the difference matters to the I²C bus.
+
+**The measurement** — the board's own boot, `research/boot/live/probe-fail-clock-20261111.txt`
+(the capture of the failed probe run; the second boot in it printed the
+line):
+
+```text
+clock: source=timer3 ref=uart115200 rate=74856240 Hz (+/-14468 ppm spread over 16 bytes) nominal=36000000 Hz dev=1079340 ppm
+clock: check sleep(100 ms) elapsed=100.276169 ms error=2761 ppm
+```
+
+**VERIFIED** (the capture, with its SHA-256 in the file's header):
+
+| what | value | label |
+|---|---|---|
+| **timer 3's rate in our tree** | **74 856 240 Hz** | `VERIFIED` — measured against the console's 115200 baud, with the sleep self-check at 2761 ppm |
+| the factory's nominal for the same clock | 36 000 000 Hz | `VERIFIED` (the factory's boot log) |
+| the **deviation** | **1 079 340 ppm** — the tree's rate is **2.08×** the nominal | `VERIFIED` (the line's own `dev=`) |
+| the **I²C controller's source** (`pclk_periph`) | `UNKNOWN` — but **37–75 MHz** | `INFERRED` (timer 3's parent is `pclk_periph` in the *factory's* tree, §3.1; the relation between timer 3 and `pclk_periph` in the *loader's* tree is not known) |
+
+⇒ **three things follow.**
+
+1. **The loader does leave a peripheral clock running** — §3.4's question is
+   answered: the tree is not the factory's, but it is *a* tree, and its
+   peripheral domain ticks at **74.86 MHz** as timer 3 sees it.
+2. **The nominal 36 MHz is wrong for this board's tree.** Anything computed
+   from it is off by a factor of two — and the I²C divider was exactly that
+   (§5, `E-322`).
+3. **The measurement is good enough to be a source.** The 16-byte burst's
+   spread is ±14 468 ppm (1.4 %) and the sleep self-check is 2761 ppm
+   (0.28 %) — so the number is a clock, not a coincidence.
+
 ---
 
 ## 4. The CPU's cycle counter

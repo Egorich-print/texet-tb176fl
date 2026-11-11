@@ -635,6 +635,21 @@ pub fn is_up() -> bool {
     with_installed(|_| ()).is_some()
 }
 
+/// The clock's **measured** rate, in hertz.
+///
+/// The rate is a **measurement**: the counter's own ticks counted against
+/// the console's bit rate ([`REFERENCE_BAUD`]). On this board it came out at
+/// **74 856 240 Hz** — the tree the **loader** left, which is **2.08×** the
+/// factory's nominal 36 MHz (`research/boot/live/probe-fail-clock-20261111.txt`,
+/// `E-322`).
+///
+/// `None` when no clock is installed — the host and the QEMU model. The
+/// answer is then **not** a number: a caller that needs the tree's rate
+/// says so rather than assuming one.
+pub fn measured_rate_hz() -> Option<u64> {
+    with_installed(|clock| clock.rate_hz())
+}
+
 /// Waits for about `ms` milliseconds.
 ///
 /// The **measured** clock is used when there is one. When there is not, the

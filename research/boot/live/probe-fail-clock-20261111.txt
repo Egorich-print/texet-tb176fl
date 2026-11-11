@@ -1,0 +1,76 @@
+# The probe's failure, and the board's own clock (2026-11-11, 17:4x-18:06)
+#
+# Source : /tmp/tb176/live-console.log  (the raw capture of the CH341A,
+#          UART1 at 115200 8N1; the adapter's own text log, 40-byte chunks)
+# SHA-256: 8323c6f4cc3ecc7d6815b6700fdfd7034431f2aa227bb91a243d5e38db48574d
+# Size   : 7697 bytes
+# Raw    : /tmp/tb176/live-console.log.bin — sha256
+#          8fb11a59b021059fd9ed21a79f27dc8802b1e46dc3c563cb9ace55cdc9ceb591
+#          (1665 bytes; the capture stopped early — "the port disappeared" —
+#           which is why the second boot's tail is missing)
+#
+# Decoded with `scripts/decode-uart-capture.py` (the lines are rebuilt first:
+# the adapter's reads are ~40 bytes, so a console line spans several chunks —
+# `E-314`).
+#
+# **Why this capture is in the tree.** It is the only capture that carries
+# **two** facts at once:
+#
+# 1. **the probe's failure** — the rail did not come up (`Bus(Timeout)`), and
+#    the controller's own registers say what the state was: the divider field
+#    read back as `0x21` (`en=0x61`), the bus was **busy** and had **not**
+#    been NACKed (`st=0x01`), and no event had arrived (`ev=0x00`);
+# 2. **the board's clock, measured on the board** — `rate=74856240 Hz`
+#    against the console's 115200 baud, with the sleep self-check at
+#    100.276 ms for 100 ms (2761 ppm).
+#
+# ⇒ the second fact is the one this capture was kept for: the kernel's clock
+# measurement is the tree's **own** rate, and it is **not** the factory's
+# nominal 36 MHz — it is **74.86 MHz**, 2.08× higher (`dev=1079340 ppm`).
+# The I²C controller's source clock is `pclk_periph`, and the divider `0x21`
+# was computed from the **nominal** 36 MHz; at the measured rate that
+# divider means **748 kHz**, not the 360 kHz the factory's tree gets. See
+# `E-322`.
+#
+# The capture is the *failed probe* run: the probe failed at 9.255 s, the
+# kernel handed the board back to the loader (25.9 s), the loader booted our
+# image again (40.4 s) — and that second boot printed the clock line.
+
+[    9.255s] vcom: FAILED: the rail did not come up: Bus(Timeout)
+[    9.255s] vcom: pads sda=1 scl=1
+[    9.297s] vcom: pads0 sda=1 scl=1
+[    9.337s] vcom: gpio6 dr=0x02020000 dd=0x02020000
+[    9.378s] vcom: grf g1l=0x00005000 pull=0x000000e0
+[    9.419s] vcom: ext g1=0xfe7f205f (was 0xfe7f205f) pull was 0x000000e0
+[    9.461s] vcom: en=0x61 b6run d=divider
+[    9.502s] vcom: st=0x01 b0busy b1nack
+[    9.541s] vcom: ev=0x00 b0tx b1rx b7err
+[    9.582s] vcom: cmd=0x00 5addr 4data 6stop
+[    9.626s] vcom: ctrl=0x0c b2on b3dir b4stop
+[    9.626s] vcom-probe: rail down
+[   25.897s] 
+[   25.897s] Loader DDR Init Version 2.06
+[   25.911s] RSLR=0x0 RDGR=0x5A
+[   25.911s] DDR3
+[   25.911s] bus width=16 col=10 bank=8 row=14 CS=1
+[   25.911s] size=256MB
+[   25.911s] OUT
+[   26.317s] BUILD=====9
+[   26.331s] F:32 1061 2 1 24
+[   26.342s] GetRemapTbl flag = 0
+[   26.398s] OK! 80247
+[   26.398s] unsigned!
+[   26.398s] SecureBootEn = 0
+[   26.398s] Boot ver: 2013-03-08#2.37
+[   26.412s] wav_addr = 6be00000
+[   26.412s] OtpBlk 7fe 7ff
+[   26.443s] OtpBlk 7fe 7ff
+[   26.476s] wav = 9714
+[   26.476s] start_linux=====159358
+[   26.519s]  201317 Starting kernel...@0x60408000
+[   26.519s] 
+[   40.387s] TB176FL-HANDOVER r0=0x00000000 r1=0x00000b71 r2=0x60000800
+[   40.387s] vbar=0x60408000 cpacr=0x00f00000 sctlr=0x00c50078 fpexc=0x40000000
+[   40.387s]                   clock: source=timer3 ref=uart115200 rate=74856240 Hz (+/-14468 ppm spread over 16 bytes) nominal=36000000 Hz dev=1079340 ppm
+[   40.508s] clock: check sleep(100 ms) elapsed=100.276169 ms error=2761 ppm
+[   40.514s] bootinfo: ram_base=0x60000000 ram_size=0x0be00000 source=fallback reason=no-mem atag_addr=0x60000800 cmdline=console=ttyS1,115200n8n androidboot.console=ttyS1 init=/init initrd=0x62000000,0x030000 mtdparts=rk29xxnand:0x00002000@0x00002000(misc),0x00004000@0x00004000(kernel),0x00008000@0x00008000(boot),0x00008000@0x00010000(recovery),0x00078000@0x00018000(backup),0x0003a000@0x00090000(cache),0x00100000@0x000ca000(userdata),0x00002000@0x001ca000(kpanic),0x00080000@0x001cc000(system),-@0x0024c000(user) bootver=2013-03-08#2.37 firmware_ver=1.0.1

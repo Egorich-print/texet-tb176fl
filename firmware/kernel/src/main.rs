@@ -820,7 +820,9 @@ fn hold_the_rail(console: &mut Console) {
     // (`0x2000_8000`) are mapped in this firmware's address space (this
     // kernel runs without an MMU), and the rail's own sequence touches
     // nothing else.
-    let mut rail = match unsafe { vcom_hw::VcomHw::board(vcom_hw::I2C_SOURCE_HZ_DEFAULT) } {
+    // The rate of the controller's `"i2c"` clock: the tree's **measured**
+    // rate when the kernel has a clock, the nominal otherwise (`E-322`).
+    let mut rail = match unsafe { vcom_hw::VcomHw::board(vcom_hw::i2c_source_hz()) } {
         Ok(rail) => rail,
         Err(error) => {
             let mut w = UartWriter::new(&mut *console);

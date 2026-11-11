@@ -138,7 +138,8 @@ use texet_platform_rk29::vcom::{self, BusGpioError, Delay, Gpio, Tps65185, VcomE
 use crate::loader_reboot::{TriggerMatcher, UART_POLL_LIMIT};
 use crate::uart::{Uart, UartWriter};
 
-/// The controller's **source** rate — the rate of the `"i2c"` clock.
+/// The controller's **source** rate — the rate of the `"i2c"` clock — when
+/// this kernel has **no measurement** of the tree's rate.
 ///
 /// The factory reads it at runtime with `clk_get_rate(clk_get("i2c"))` (file
 /// `0x287298`), so it is a **parameter** of [`VcomHw::board`] and not a
@@ -156,27 +157,69 @@ use crate::uart::{Uart, UartWriter};
 /// parent (binding row file `0x4E10B0`) — a note read that row and
 /// generalised it to the whole bus.
 ///
-/// With this rate and the board's own 400 kHz target the divider is
-/// **`0x21`** (exp 1 in bits 2:0, rem 4 in bits 5:3) and the SCL rate that
-/// comes out is **360 kHz**
-/// (`texet_platform_rk29::i2c::clock_divider` / `scl_hz`).
-///
-/// ⚠ The **achieved** rate is 360 kHz only if `pclk_periph` is still at
-/// 36 MHz when this kernel runs: this kernel does **no** clock init (the
-/// factory's `rk29_clock_init` programs the CRU's `CLKSEL` block), and
-/// which `CLKSEL` field selects `pclk_periph`'s source is still
-/// **`UNKNOWN`**
-/// (`research/unknown-aspects-wave2/VCOM-VOLTAGE-AND-I2C-CLOCK.md` §6.5
-/// and §8 item 4). The **divider** is robust: any source in 32–64 MHz
-/// gives `0x21` (the same note, claim 21).
+/// ⚠ **And it is the *factory's* tree, not ours.** This kernel inherits the
+/// **loader's** tree, and the board's own timer 3 measures **74 856 240 Hz**
+/// there — **2.08×** this nominal (`E-322`). ⇒ this constant is only the
+/// **fallback**: [`i2c_source_hz`] prefers the tree's **measured** rate.
 pub const I2C_SOURCE_HZ_DEFAULT: u32 = i2c::I2C1_SOURCE_HZ;
 
-/// The SCL rate the board asks its controllers for: **400 kHz**.
+/// The SCL rate this driver asks the bus for: **100 kHz**.
 ///
-/// `VERIFIED` — the platform data of every controller carries `0x61A80` =
-/// 400 000 at offset `0x0C` (factory file `0x4E5034`); the driver falls back
-/// to 100 kHz when that field is empty (file `0x287BF8`).
-pub const I2C_TARGET_HZ: u32 = i2c::BOARD_SCL_HZ;
+/// ⚠ **Not the board's own 400 kHz** — and the difference is the whole
+/// point.
+///
+/// `VERIFIED` — the board asks for 400 kHz: the platform data of every
+/// controller carries `0x61A80` = 400 000 at offset `0x0C` (factory file
+/// `0x4E5034`); the driver falls back to 100 kHz when that field is empty
+/// (file `0x287BF8`).
+///
+/// ⇒ **and the factory can afford that target, because it computes the
+/// divider from the rate it reads at runtime.** Our kernel does not: the
+/// divider comes from the tree's rate, and the tree is the **loader's** —
+/// where the board's own timer measures **74 856 240 Hz** against the
+/// factory's nominal 36 MHz (`E-322`). The divider `0x21` that the nominal
+/// produces is **360 kHz at 36 MHz** and **748 kHz at 74.86 MHz**, and
+/// 748 kHz is past the rail's own chip (Fast mode, 400 kHz).
+///
+/// ⇒ **the target is what absorbs the uncertainty.** The divider's search
+/// lands the bus in **[50 kHz, 118 kHz] for any source from 1 MHz to
+/// 1.2 GHz** — standard mode, the mode every I²C device must support, and
+/// far below the chip's maximum. At the sources this board actually has
+/// (37–75 MHz) it lands at **94 kHz**.
+///
+/// The traffic the rail needs is a handful of register writes; it is not
+/// throughput-bound, and a bus that works is worth more than a fast one.
+pub const I2C_TARGET_HZ: u32 = i2c::SAFE_SCL_HZ;
+
+/// The rate of the controller's `"i2c"` clock, **as this kernel knows it**.
+///
+/// The kernel's own clock measurement is the **tree's own rate** — the
+/// board's timer 3, measured against the console's bit rate
+/// ([`crate::clock::measured_rate_hz`]). It is used in place of the nominal
+/// [`I2C_SOURCE_HZ_DEFAULT`] whenever a clock is installed.
+///
+/// ⚠ **The relation between timer 3 and `pclk_periph` in the *loader's* tree
+/// is not known** (`research/boot/CLOCK.md` §3.5): the measured rate may be
+/// the bus's rate, or twice it, or half of it. ⇒ the error is a **factor**,
+/// and the target ([`I2C_TARGET_HZ`]) is chosen so that a factor of four
+/// still leaves the bus in standard mode.
+///
+/// The **nominal** is the fallback — and it is labelled as such wherever it
+/// is printed, because a number nobody measured must not be printed as one.
+pub fn i2c_source_hz() -> u32 {
+    match crate::clock::measured_rate_hz() {
+        Some(hz) if hz > 0 && hz <= u32::MAX as u64 => hz as u32,
+        _ => I2C_SOURCE_HZ_DEFAULT,
+    }
+}
+
+/// Whether [`i2c_source_hz`] is a **measurement** or the nominal.
+///
+/// The report says which: a number nobody measured must not be printed as
+/// one.
+pub fn i2c_source_is_measured() -> bool {
+    matches!(crate::clock::measured_rate_hz(), Some(hz) if hz > 0)
+}
 
 /// How long the I²C controller's reset is held before it is released.
 ///
@@ -882,6 +925,17 @@ pub struct BusReport {
     pub registers: I2cSnapshot,
     /// The rail's own pins and the pads' pull state — see [`PinState`].
     pub pins: Option<PinState>,
+    /// The rate of the controller's `"i2c"` clock — the **source** the
+    /// divider was computed from.
+    ///
+    /// The report names it, because the speed the bus ran at is this number
+    /// divided by the divider's own arithmetic — and because a source that
+    /// nobody measured must be labelled as the nominal.
+    pub source_hz: u32,
+    /// Whether that source is a **measurement** or the nominal.
+    ///
+    /// `true` when the kernel's own clock measurement gave it (`E-322`).
+    pub source_measured: bool,
 }
 
 /// The rail's own pins, and the pads' pull state, read at the moment the
@@ -1094,6 +1148,11 @@ where
     if let Some(id) = rail.chip_id() {
         let _ = writeln!(out, "{prefix}chip id=0x{id:02X}");
     }
+    // The bus's own two lines — **the speed the bus answered at**, and the
+    // source it was computed from. On the success path they are the answer
+    // to "did the chip really answer, or did something else move the
+    // registers": the chip's id came back **over this bus, at this speed**.
+    report_bus_clock(rail, out);
 
     // 2. **What the chip held BEFORE this kernel wrote anything.**
     //
@@ -1390,28 +1449,7 @@ fn report_bus<R: ProbeRail, W: core::fmt::Write>(rail: &mut R, out: &mut W) {
         report.registers.enable
     );
     rail.pace();
-    // The bus's own clock, from the **divider this kernel wrote** — and the
-    // source it assumed to compute it from.
-    //
-    // The source is an **assumption**: `pclk_periph` is 36 MHz in the
-    // *factory's* clock tree, but our kernel inherits the **loader's** tree,
-    // and that one is `UNKNOWN` (`research/boot/CLOCK.md` §3.4). The
-    // clock's own measured rate says what the tree really is — the kernel
-    // prints it at the end of the boot (`E-317`) — so these lines and that
-    // one together say whether the bus ran at the speed we meant it to.
-    //
-    // Two lines, and **short**: the console's adapter drops the tail of a
-    // long burst, so a report line must stay under 40 bytes (`E-279`).
-    let divider = (report.registers.enable & 0x3F) as u8;
-    let _ = writeln!(
-        out,
-        "vcom: i2c1 scl={} Hz div=0x{:02x}",
-        i2c::scl_hz(i2c::I2C1_SOURCE_HZ, divider),
-        divider
-    );
-    rail.pace();
-    let _ = writeln!(out, "vcom: i2c1 src=36 MHz assumed pclk");
-    rail.pace();
+    report_bus_clock(rail, out);
     let _ = writeln!(
         out,
         "vcom: st=0x{:02x} b0busy b1nack",
@@ -1435,6 +1473,42 @@ fn report_bus<R: ProbeRail, W: core::fmt::Write>(rail: &mut R, out: &mut W) {
         "vcom: ctrl=0x{:02x} b2on b3dir b4stop",
         report.registers.ctrl
     );
+}
+
+/// The bus's own clock, in **two short lines**: the speed it ran at, and
+/// the source that was used to compute it.
+///
+/// The source is **measured** when the kernel has a clock: the board's own
+/// timer 3 says the tree's rate (`E-322`), and that rate is **2.08×** the
+/// factory's nominal 36 MHz. So the divider this kernel writes is not the
+/// factory's `0x21`, and the speed that comes out is **not** 360 kHz — and
+/// the report has to say which, or the number is a guess.
+///
+/// **Short**: the console's adapter drops the tail of a long burst, so a
+/// report line must stay under 40 bytes (`E-279`).
+fn report_bus_clock<R: ProbeRail, W: core::fmt::Write>(rail: &mut R, out: &mut W) {
+    let Some(report) = rail.bus_report() else {
+        return;
+    };
+    let divider = (report.registers.enable & 0x3F) as u8;
+    let _ = writeln!(
+        out,
+        "vcom: i2c1 scl={} Hz div=0x{:02x}",
+        i2c::scl_hz(report.source_hz, divider),
+        divider
+    );
+    rail.pace();
+    let _ = writeln!(
+        out,
+        "vcom: i2c1 src={} Hz {}",
+        report.source_hz,
+        if report.source_measured {
+            "measured"
+        } else {
+            "nominal"
+        }
+    );
+    rail.pace();
 }
 
 /// Brings the rail down after a failure, and says so.
@@ -1476,6 +1550,10 @@ fn probe_console() -> crate::uart::Pl011Uart {
 pub struct VcomHw {
     rail: Tps65185<RailI2c, RailGpio, BoardDelay>,
     probed: bool,
+    /// The rate of the controller's `"i2c"` clock — the **source** the
+    /// divider was computed from, so that the report can name the speed the
+    /// bus actually ran at.
+    source_hz: u32,
     /// What the I²C1 pads were, and what this kernel made them.
     pads: PadState,
     /// The pads' **live** levels and their pull register, as they were
@@ -1594,6 +1672,7 @@ impl VcomHw {
         Ok(VcomHw {
             rail,
             probed: false,
+            source_hz,
             pads,
             before: Some(before),
         })
@@ -1706,6 +1785,8 @@ impl ProbeRail for VcomHw {
             pads: self.pads,
             registers,
             pins: self.read_pins(self.before),
+            source_hz: self.source_hz,
+            source_measured: i2c_source_is_measured(),
         })
     }
 

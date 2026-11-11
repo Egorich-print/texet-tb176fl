@@ -110,6 +110,12 @@ struct RecordingRail {
     programmed: bool,
     /// Whether the rail's power-on is the step that fails.
     power_on_fails: bool,
+    /// The rate of the controller's `"i2c"` clock — the source the divider
+    /// was computed from. The **nominal** by default; the measured one when
+    /// a test says so (`E-322`).
+    source_hz: u32,
+    /// Whether that source is a measurement or the nominal.
+    source_measured: bool,
 }
 
 impl RecordingRail {
@@ -126,6 +132,8 @@ impl RecordingRail {
             before: (0x00, 0x00),
             programmed: false,
             power_on_fails: false,
+            source_hz: I2C_SOURCE_HZ_DEFAULT,
+            source_measured: false,
         }
     }
 }
@@ -190,6 +198,8 @@ impl ProbeRail for RecordingRail {
                 ctrl: 0x0000_0000,
             },
             pins: None,
+            source_hz: self.source_hz,
+            source_measured: self.source_measured,
         })
     }
 }
@@ -530,6 +540,8 @@ fn the_probe_reads_the_chip_back_and_holds_the_rail_up() {
         format!(
             "vcom-probe: rail up (ENABLE 0x20 → 0xAF)\n\
 vcom-probe: chip id=0x1A\n\
+vcom: i2c1 scl=360000 Hz div=0x21\n\
+vcom: i2c1 src=36000000 Hz nominal\n\
 vcom-probe: chip held code=0 (0 mV) before this kernel wrote anything\n\
 vcom-probe: chip echoed vcom1=0x96 vcom2=0x40 → code=150\n\
 {voltage_line}\
@@ -574,7 +586,7 @@ vcom: pads sda=1 scl=1\n\
 vcom: pads0 sda=0 scl=0\n\
 vcom: en=0x21 b6run d=divider\n\
 vcom: i2c1 scl=360000 Hz div=0x21\n\
-vcom: i2c1 src=36 MHz assumed pclk\n\
+vcom: i2c1 src=36000000 Hz nominal\n\
 vcom: st=0x02 b0busy b1nack\n\
 vcom: ev=0x80 b0tx b1rx b7err\n\
 vcom: cmd=0x00 5addr 4data 6stop\n\
@@ -620,16 +632,16 @@ fn the_failure_report_carries_the_pads_and_the_controllers_registers() {
         "the controller's events are reported: {out}"
     );
     // The bus's own clock — from the divider this kernel wrote, and the
-    // source it **assumed** to compute it from. The tree our kernel
-    // inherits is the loader's, not the factory's, and that one is
-    // `UNKNOWN` (`research/boot/CLOCK.md` §3.4).
+    // source it computed that divider from. The source is **named as the
+    // nominal** here, because the host has no clock: a number nobody
+    // measured must not be printed as one (`E-322`).
     assert!(
         out.contains("vcom: i2c1 scl=360000 Hz div=0x21"),
         "the bus's clock is reported: {out}"
     );
     assert!(
-        out.contains("vcom: i2c1 src=36 MHz assumed pclk"),
-        "the bus's source is named as an assumption: {out}"
+        out.contains("vcom: i2c1 src=36000000 Hz nominal"),
+        "the bus's source is named as the nominal: {out}"
     );
     // Every line of the **report** is short: the console's adapter drops the
     // tail of a long burst, and the sixth image's one-line report lost
@@ -641,6 +653,60 @@ fn the_failure_report_carries_the_pads_and_the_controllers_registers() {
             line.len()
         );
     }
+}
+
+/// The report names the source it used — and says whether that source is a
+/// **measurement** or the nominal (`E-322`).
+#[test]
+fn the_report_names_the_measured_source_and_the_speed_it_gave() {
+    let log: Log = Rc::new(RefCell::new(Vec::new()));
+    let mut rail = RecordingRail::new(Rc::clone(&log));
+    let mut state = RecordingState {
+        log: Rc::clone(&log),
+    };
+    // The tree's **measured** rate: 74 856 240 Hz (`E-322`).
+    rail.source_hz = 74_856_240;
+    rail.source_measured = true;
+    rail.power_on_fails = true;
+    let mut delay = FakeDelay::default();
+    let mut out = String::new();
+
+    vcom_probe(&mut rail, &mut state, &mut delay, &mut out, VCOM_MV_DEFAULT)
+        .expect_err("the rail failed");
+
+    assert!(
+        out.contains("vcom: i2c1 src=74856240 Hz measured"),
+        "the source is named as a measurement: {out}"
+    );
+    // And the speed follows **that** source — not the 360 kHz the nominal
+    // would have claimed. (The fake's divider is the factory's `0x21`.)
+    assert!(
+        out.contains("vcom: i2c1 scl=748562 Hz div=0x21"),
+        "the speed is the one the source gives: {out}"
+    );
+}
+
+/// The divider this kernel writes — for the tree's **measured** rate and for
+/// the nominal — and the speed that comes out of each.
+#[test]
+fn the_divider_the_measured_rate_gives_is_a_standard_mode_one() {
+    // The measured rate, the safe target, and the divider the factory's own
+    // search picks for them (`E-322`).
+    let divider = clock_divider(74_856_240, I2C_TARGET_HZ).expect("a divider");
+    assert_eq!(divider, 0x24);
+    assert_eq!(scl_hz(74_856_240, divider), 93_570);
+    // And the **nominal**, for the build with no clock: a different divider,
+    // the same speed.
+    let nominal = clock_divider(I2C_SOURCE_HZ_DEFAULT, I2C_TARGET_HZ).expect("a divider");
+    assert_eq!(nominal, 0x23);
+    assert_eq!(scl_hz(I2C_SOURCE_HZ_DEFAULT, nominal), 90_000);
+    // Both are standard mode, and both are far below the rail's chip's Fast
+    // mode (400 kHz) — which the **factory's** 400 kHz target would have
+    // exceeded at the measured rate.
+    assert!(scl_hz(74_856_240, divider) <= 400_000);
+    assert!(scl_hz(I2C_SOURCE_HZ_DEFAULT, nominal) <= 400_000);
+    // The factory's own target at the measured rate: over the chip's max.
+    assert!(scl_hz(74_856_240, 0x21) > 400_000);
 }
 
 /// The GRF, as a fake: the mux write is an MMIO write, so it is checked
@@ -916,16 +982,27 @@ fn the_voltage_is_the_code_the_factory_computes() {
 
 #[test]
 fn the_source_clock_is_a_parameter_and_the_divider_follows_from_it() {
-    // The board asks its controllers for 400 kHz.
-    assert_eq!(I2C_TARGET_HZ, 400_000);
+    // The board asks its controllers for 400 kHz — a **factory fact** — but
+    // this driver asks for less, because the divider it writes comes from a
+    // rate it cannot read (`E-322`).
+    assert_eq!(I2C_TARGET_HZ, 100_000);
+    assert_eq!(texet_platform_rk29::i2c::BOARD_SCL_HZ, 400_000);
     // `i2c-1` runs off `pclk_periph` — 36 MHz on the live board — not
     // `pclk_cpu` (37 MHz), which is `i2c-0`'s parent.
     assert_eq!(I2C_SOURCE_HZ_DEFAULT, 36_000_000);
-    // The divider the factory would have computed: exp 1 (bits 2:0) and
-    // rem 4 (bits 5:3) ⇒ 0x21, and the rate that comes out of it.
+    // The divider this driver writes for the nominal: exp 3 (bits 2:0) and
+    // rem 4 (bits 5:3) ⇒ 0x23, and the rate that comes out of it — standard
+    // mode, not the factory's 360 kHz.
     let divider = clock_divider(I2C_SOURCE_HZ_DEFAULT, I2C_TARGET_HZ).expect("a divider");
-    assert_eq!(divider, 0x21);
-    assert_eq!(scl_hz(I2C_SOURCE_HZ_DEFAULT, divider), 360_000);
+    assert_eq!(divider, 0x23);
+    assert_eq!(scl_hz(I2C_SOURCE_HZ_DEFAULT, divider), 90_000);
+    // The **factory's** own divider — 400 kHz from the nominal — is `0x21`,
+    // and it means 360 kHz at 36 MHz and **748 kHz** at the tree's measured
+    // rate: past the rail's chip. That is the whole reason for the target.
+    let factory = clock_divider(I2C_SOURCE_HZ_DEFAULT, 400_000).expect("a divider");
+    assert_eq!(factory, 0x21);
+    assert_eq!(scl_hz(I2C_SOURCE_HZ_DEFAULT, factory), 360_000);
+    assert!(scl_hz(74_856_240, factory) > 400_000);
 }
 
 #[test]

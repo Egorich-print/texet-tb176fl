@@ -488,6 +488,49 @@ pub const BOARD_SCL_HZ: u32 = 400_000;
 /// VERIFIED (file `0x287BF8`, the `0x186A0` = 100 000 literal).
 pub const DEFAULT_SCL_HZ: u32 = 100_000;
 
+/// The SCL rate a bus whose **source rate is not known** should ask for:
+/// **100 kHz**.
+///
+/// # Why this number exists
+///
+/// The board asks for [`BOARD_SCL_HZ`] (400 kHz) — and the factory computes
+/// the divider from the rate it **reads at runtime**, so its bus is always
+/// 400 kHz. Our kernel does not read the rate: it inherits the **loader's**
+/// clock tree, and the divider it writes is computed from a *nominal*.
+///
+/// ⇒ **and the tree is not the nominal.** The board's own timer 3 measures
+/// **74 856 240 Hz** in our tree — **2.08×** the factory's nominal 36 MHz
+/// (`research/boot/live/probe-fail-clock-20261111.txt`, `E-322`). The
+/// divider `0x21` that the nominal produces is therefore **360 kHz at
+/// 36 MHz and 748 kHz at 74.86 MHz** — and 748 kHz is past what the rail's
+/// own chip is specified for (Fast mode, 400 kHz).
+///
+/// # Why 100 kHz fixes it
+///
+/// The divider's search (the factory's, [`clock_divider`]) picks the first
+/// exponent whose count fits in three bits, so the rate that comes out is
+/// close to the target whatever the source is — **provided the source is
+/// the right one**. With this target the search lands the bus in
+/// **[50 kHz, 118 kHz] for every source from 1 MHz to 1.2 GHz** (the host
+/// test below walks the whole range) — that is **standard mode**, the mode
+/// every I²C device must support, and far below the chip's 400 kHz.
+///
+/// ⇒ the bus works whatever the loader's tree is, and the register traffic
+/// the rail needs (a handful of writes) is not throughput-bound.
+pub const SAFE_SCL_HZ: u32 = 100_000;
+
+/// The divisor a divider field stands for: the SCL rate is
+/// `source / divider_denominator(divider)`.
+///
+/// VERIFIED — the factory's own arithmetic (file `0x287314`):
+/// `source / (5 * (rem + 1) << (exp + 1))`, with the exponent in the low
+/// bits of the field and the count in bits 5:3.
+pub const fn divider_denominator(divider: u8) -> u32 {
+    let exp = (divider & 0x7) as u32;
+    let rem = (divider >> 3) as u32;
+    (5 * (rem + 1)) << (exp + 1)
+}
+
 /// Whether a "no acknowledge" on the **last** byte of a write is
 /// tolerated.
 ///
@@ -1062,5 +1105,57 @@ mod tests {
         // `i2c-1`'s parent is `pclk_periph` (36 MHz); `pclk_cpu` (37 MHz)
         // is `i2c-0`'s parent.
         assert_eq!(I2C1_SOURCE_HZ, 36_000_000);
+    }
+
+    #[test]
+    fn the_denominator_is_the_divider_s_own_arithmetic() {
+        // The rate is `source / (5 * (rem + 1) << (exp + 1))` — the
+        // denominator is the same number the factory divides by.
+        for divider in 0u8..64 {
+            let expected = I2C1_SOURCE_HZ / divider_denominator(divider);
+            assert_eq!(scl_hz(I2C1_SOURCE_HZ, divider), expected);
+        }
+        // The board's own divider: exp 1, rem 4 → (5 * 5) << 2 = 100.
+        assert_eq!(divider_denominator(0x21), 100);
+        assert_eq!(scl_hz(36_000_000, 0x21), 360_000);
+        // And at the tree's **measured** rate the very same divider means
+        // 748 kHz — over the chip's 400 kHz (`E-322`).
+        assert_eq!(scl_hz(74_856_240, 0x21), 748_562);
+    }
+
+    #[test]
+    fn the_safe_target_keeps_the_bus_in_standard_mode_for_any_source() {
+        // The point of [`SAFE_SCL_HZ`]: whatever the loader's tree is, the
+        // bus must land below the chip's 400 kHz (Fast mode) and above a
+        // rate a transfer can finish in.
+        //
+        // The walk is in `u64` on purpose: the source grows by 2 % each step
+        // and would overflow a `u32` long before it leaves the range.
+        let mut source: u64 = 1_000_000;
+        while source <= 1_200_000_000 {
+            let source_hz = source as u32;
+            let divider = clock_divider(source_hz, SAFE_SCL_HZ).expect("a divider");
+            let scl = scl_hz(source_hz, divider);
+            assert!(
+                (50_000..=118_000).contains(&scl),
+                "source {source} gave {scl} Hz (divider 0x{divider:02x})"
+            );
+            source = source * 102 / 100 + 1;
+        }
+    }
+
+    #[test]
+    fn the_sources_this_board_has_land_the_bus_at_standard_mode() {
+        // The tree's measured rate (74 856 240 Hz) and the nominal beside it:
+        // both give ~94 kHz — the chip's standard mode, and a long way below
+        // its 400 kHz.
+        for source in [36_000_000u32, 37_428_120, 74_856_240, 149_712_480] {
+            let divider = clock_divider(source, SAFE_SCL_HZ).expect("a divider");
+            let scl = scl_hz(source, divider);
+            assert!(
+                (80_000..=100_000).contains(&scl),
+                "source {source} gave {scl} Hz"
+            );
+        }
     }
 }

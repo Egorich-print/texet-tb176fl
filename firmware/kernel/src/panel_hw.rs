@@ -114,7 +114,7 @@ pub fn drive(
     //
     // SAFETY: the board build — the controller's register block and GPIO
     // port 6 are mapped in this firmware's address space (no MMU).
-    let mut rail = match unsafe { VcomHw::board(vcom_hw::I2C_SOURCE_HZ_DEFAULT) } {
+    let mut rail = match unsafe { VcomHw::board(vcom_hw::i2c_source_hz()) } {
         Ok(rail) => rail,
         Err(error) => {
             // The rail fails closed: without the controller's `"i2c"` clock

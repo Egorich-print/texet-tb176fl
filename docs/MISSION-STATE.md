@@ -5578,3 +5578,55 @@ the board, it is missing from the capture** — and a reader that cannot say
 reason, and the runbook names the flag.
 
 ⇒ **evidence:** `E-321`.
+
+---
+
+## 72. The bus was running at 748 kHz — because the divider came from a nominal that is 2.08× off (2026-11-11, offline)
+
+The probe failed on 2026-11-11 and the explanation was the board's **state**
+(`E-309`: the factory powers the rail and raises the bus mux before the chip
+answers). That may be true — and it is not the whole story, because the
+capture that failed carries a second fact that nobody had read yet.
+
+⇒ **the measurement.** The board's own clock line is in that capture
+(`research/boot/live/probe-fail-clock-20261111.txt`):
+
+```text
+clock: source=timer3 ref=uart115200 rate=74856240 Hz (+/-14468 ppm spread over 16 bytes) nominal=36000000 Hz dev=1079340 ppm
+```
+
+⇒ **the tree is not the factory's.** The **loader** left a peripheral clock
+running at **74 856 240 Hz**, where the factory's tree ticks at 36 MHz —
+**2.08×**. The note that said "the loader's tree is `UNKNOWN`"
+(`research/boot/CLOCK.md` §3.4) now has the number, with the capture that
+carries it, in §3.5.
+
+⇒ **and that number is the bus.** The I²C divider is computed from the
+source clock: `0x21` is **360 kHz at 36 MHz** and **748 562 Hz at 74.86 MHz**
+— past the TPS65185's Fast mode (400 kHz). The failed capture shows that very
+divider in the controller's own register (`vcom: en=0x61` ⇒ the field is
+`0x21`), so the bus really did run at 748 kHz when the chip was asked.
+
+⇒ **so the fix is two small things.** The **source** is now the tree's
+**measured** rate (the kernel's own clock measurement), and the **target** is
+**100 kHz** instead of the board's 400 kHz. The second is what makes the
+first safe: the relation between timer 3 and `pclk_periph` in the loader's
+tree is `UNKNOWN` — the measured rate may be the bus's rate, or twice it, or
+half of it — and the divider's search lands the bus in **[50 kHz, 118 kHz]
+for every source from 1 MHz to 1.2 GHz**. At the sources this board has
+(37–75 MHz) it lands at **94 kHz**: standard mode, far below the chip's
+limit. A source that is wrong by a factor of four still works.
+
+⇒ **and the report says which.** `vcom: i2c1 src=74856240 Hz measured` —
+on the **success** path as well as on the failure path, because a speed
+nobody can account for is how a visit is lost, and a number nobody measured
+must not be printed as one.
+
+⇒ **⇒ the rule, the fourth time.** `E-314` (a chunk boundary cut a price),
+`E-317` (a late capture cut a rate), `E-321` (a short capture would have cut
+a stage) — and now `E-322`: **a number computed from a nominal is a guess
+that looks like a measurement.** The bus's speed was never in doubt — it was
+in a register, computed from a constant that the board itself had already
+contradicted. ⇒ **the hardware's own numbers are read, not assumed.**
+
+⇒ **evidence:** `E-322`.

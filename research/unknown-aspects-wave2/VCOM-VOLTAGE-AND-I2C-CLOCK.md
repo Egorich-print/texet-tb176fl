@@ -441,6 +441,32 @@ is already at 36 MHz when our kernel runs.
 `0x4E16C8`), and read the `CLKSEL` index and value they use. That is the
 same route that settled the gate id.
 
+### ⚠ SUPERSEDED (2026-11-11, `E-322`) — the divider is **not** robust here
+
+> The note above says the divider of claim 20 is the same `0x21` for any source
+> in 32–64 MHz (claim 21), and that the achieved rate is 360 kHz *if* the
+> peripheral bus clock is at 36 MHz. **The board has answered the second half:
+> it is not.**
+>
+> The board's own timer 3 measures **74 856 240 Hz** in *our* tree — the
+> tree the **loader** left — against the factory's nominal 36 MHz
+> (`research/boot/live/probe-fail-clock-20261111.txt`, `research/boot/CLOCK.md`
+> §3.5). That is **2.08×** the nominal, so the divider `0x21` means
+> **748 562 Hz** on the wire, not 360 kHz — past the TPS65185's Fast mode
+> (400 kHz) — and the failed probe's own report shows that divider in the
+> controller's register (`vcom: en=0x61`).
+>
+> ⇒ the *robustness* of claim 21 was never the property that mattered: it
+> holds only inside the 32–64 MHz window, and this board's tree is outside it.
+> The driver now takes the **measured** rate as the source and asks for
+> **100 kHz** — the divider's search then lands the bus in **[50 kHz,
+> 118 kHz] for any source from 1 MHz to 1.2 GHz**, so the unknown factor
+> between timer 3 and `pclk_periph` cannot break the bus.
+>
+> The *open* question above — which `CLKSEL` field selects `pclk_periph`'s
+> source — is still open, and it no longer blocks anything: the bus no
+> longer depends on knowing it.
+
 ---
 
 ## 7. Corrections this note forces on other documents
