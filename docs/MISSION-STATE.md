@@ -4485,3 +4485,31 @@ with the wrong ID is refused.
 — in the record's own `how_to_fill_this_in`: what to fill in, which constant
 consumes it, what the provenance must cite (the entry's evidence ID and the
 artefact's first 16 hex characters) and what the checker then proves.
+
+### 51.8 The eleventh image's path was rehearsed too
+
+The **panel** image is the one the simulator is really waiting for: it is
+the only build that drives the glass, and the only one that yields the
+refresh's duration and the three residues. Its path has two steps the
+project had never run end to end — the **build** with a voltage, and the
+**registration** in the manifest of prepared images.
+
+⇒ both were rehearsed on 2026‑11‑11, on a scratch worktree, with a
+placeholder voltage:
+
+* `TEXET_VCOM_MV=… TEXET_VCOM_MEASURED=… BOARD_VARIANT=panel` builds a
+  **panel** image — 409 600 B, **800 sectors**, features without the probe's
+  `vcom-probe`;
+* `scripts/prepared-images.py add …` registers it, and
+  `scripts/check-prepared-images.py` passes — including the rule that
+  **a panel image carries a measured voltage**, the kernel's own rule;
+* the worktree was removed and the tree's manifest still lists the **six**
+  images it listed before. The rehearsal image was never written to
+  anything.
+
+⇒ one small thing worth knowing: the manifest's `--record` is **not**
+optional. An image registered without one does not pass — the checker says
+`has no record` and returns 1 (measured on a copy of the manifest, 2026‑11‑11,
+the sixth image's own record blanked). So the real eleventh image must name
+where its record is (`docs/MISSION-STATE.md`, the section that describes it),
+because that is where the project's own account of it lives.
