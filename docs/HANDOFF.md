@@ -449,7 +449,7 @@ without one), the board stopped enumerating, and the CPU is sitting in
 What is in the flash right now is the **eighth image** (the factory's own
 enable edge for the VCOM rail), and it is safe: it boots, it prints its trace,
 it drives nothing on the panel. The **tenth image** is built and waiting in
-`~/backups/2026-11-11-board10-clock-probe/` (sha256 `d3c6d9ea…8c70`, 736
+`~/backups/2026-11-11-board10-clock-probe/` (sha256 `4bbdeb92…2265`, 768
 sectors, the **probe** variant — the glass is not touched): the ninth
 image's I²C pull-up, the kernel's **own clock**, the refresh's **measured
 duration**, the patched SRAM stub and the I-cache invalidate before the

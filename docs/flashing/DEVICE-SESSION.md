@@ -57,7 +57,7 @@ the time of writing, which boots, prints its trace and drives nothing on the
 panel.
 
 **⇒ the image to write is the tenth** (`~/backups/2026-11-11-board10-clock-probe`,
-sha256 `d3c6d9ea…8c70`, 736 sectors, the **probe** variant): the ninth
+sha256 `4bbdeb92…2265`, 768 sectors, the **probe** variant): the ninth
 image's pull-up fix, the kernel's **own clock** (`E-295`), the refresh's
 measured duration, the patched SRAM stub and the I-cache invalidate before
 the hand-over jump (`E-293`). The glass is **not** touched by it.

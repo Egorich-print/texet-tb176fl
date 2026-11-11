@@ -3880,7 +3880,7 @@ says so in words (`E-295`).
 and the refresh's duration are all still `UNKNOWN`.
 
 **⇒ the tenth image** (`~/backups/2026-11-11-board10-clock-probe`, sha256
-`d3c6d9ea…8c70`, 736 sectors, the **probe** variant — the glass is not
+`4bbdeb92…2265`, 768 sectors, the **probe** variant — the glass is not
 touched) carries: the ninth image's pull-up fix, this clock, the refresh
 measurement, the patched SRAM stub and the I-cache invalidate before the
 hand-over jump (`E-293`).

@@ -217,8 +217,8 @@
     },
     {
       "id": "board10-clock-probe",
-      "title": "the tenth image — the kernel's own clock, the refresh's measured duration, and the loader's stub with its addresses made physical",
-      "why": "the ninth image was never written; this one adds the pull-up fix, the measured time base (the delays were 208x too long, E-292), the refresh's own duration measured between the GO word and the frame-done bit (E-295), the patched SRAM stub (E-293) and the I-cache invalidate before the jump",
+      "title": "the tenth image — the kernel's own clock, the refresh's measured duration, the chip's own last VCOM, and the loader's stub with its addresses made physical",
+      "why": "the ninth image was never written; this one adds the pull-up fix, the measured time base (the delays were 208x too long, E-292), the refresh's own duration measured between the GO word and the frame-done bit (E-295), the chip's VCOM read BEFORE the kernel writes its own (E-296), the patched SRAM stub and the I-cache invalidate before the jump (E-293)",
       "variant": "probe",
       "status": "prepared",
       "status_note": "built and verified, not written — the book is in EXCEPTION_HALT and needs the owner's power cycle",
@@ -237,23 +237,23 @@
           "state": "not programmed — this image does not drive the panel's rail"
         },
         "source": {
-          "commit": "fb365fbdb7c08f444763a238ffa2e7fcb0959887",
+          "commit": "848814279bd786b048fb9ebbadc5df5e7af3801c",
           "branch": "feature/seventh-image",
           "state": "the tree the build ran in"
         },
         "files": [
           {
             "name": "our-boot.bin",
-            "bytes": 376832,
-            "sha256": "d3c6d9eaeb3c1429d014568e15c569663cf28638dd84f18926c39fc37acb8c70"
+            "bytes": 393216,
+            "sha256": "4bbdeb92d4bbd92103b15a66527559de71b08ccb73419d92c2f6397152302265"
           },
           {
             "name": "tb176fl-kernel.bin",
-            "bytes": 360120,
-            "sha256": "92400c260b48ad60f22bc37a3de1faa39724e43ef151ae1ca4a662cf4da9ba4a"
+            "bytes": 360648,
+            "sha256": "406d8e0f28ffdbd9a8a785bdcc1709b2f0f581390242ab27f8577c7df717fc9b"
           }
         ],
-        "built_at": "2026-11-11T01:48:08Z"
+        "built_at": "2026-11-11T02:13:43Z"
       }
     }
   ]
