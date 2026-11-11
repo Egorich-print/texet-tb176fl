@@ -22,14 +22,16 @@ use texet_platform_rk29::bringup::{
 /// A host-side bus: a register file per block plus a write log.
 #[derive(Debug)]
 struct FakeBus {
-    regs: [[u32; 64]; 5],
+    // One register file per block. The array is indexed by the block's
+    // discriminant, so it must have room for **every** block the enum names.
+    regs: [[u32; 64]; 8],
     writes: Vec<(Block, u16, u32)>,
 }
 
 impl FakeBus {
     fn new() -> Self {
         FakeBus {
-            regs: [[0; 64]; 5],
+            regs: [[0; 64]; 8],
             writes: Vec::new(),
         }
     }

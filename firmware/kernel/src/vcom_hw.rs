@@ -759,6 +759,41 @@ pub struct BusReport {
     pub pads: PadState,
     /// The controller's own registers.
     pub registers: I2cSnapshot,
+    /// The rail's own pins and the pads' pull state — see [`PinState`].
+    pub pins: Option<PinState>,
+}
+
+/// The rail's own pins, and the pads' pull state, read at the moment the
+/// probe failed.
+///
+/// The **enable line** is the point of this: the rail's two pins are on
+/// port 6, and the question a failed probe has to answer first is whether
+/// the line was actually driven at all. The factory's probe takes the
+/// enable line **low** before it brings it high (`E-291`), and a kernel
+/// that skips that step leaves the chip uninitialised — so the data
+/// register's bit 25 (GPIO 217) and the direction register's bit 25 say
+/// whether this kernel did it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct PinState {
+    /// Port 6's **data** register — the level each pin drives.
+    pub dr: u32,
+    /// Port 6's **direction** register — which pins are outputs.
+    pub ddr: u32,
+    /// The GRF's `GPIO1L_CON` — the pads' function register, read raw.
+    pub mux: u32,
+    /// The GRF's `GPIO1_PULL` — the pads' pull register, read raw.
+    ///
+    /// The factory does not write it for these pads (`E-291`), so this is
+    /// whatever the hardware reset left in it — the same value the
+    /// factory's own I²C ran with.
+    pub pull: u32,
+    /// The GRF's `GPIO1_PULL` **before** this kernel set the pull-up.
+    pub pull_before: u32,
+    /// Port 1's `EXT_PORT` — the pads' **live** levels (bit 6 = SDA,
+    /// bit 7 = SCL).
+    pub ext: u32,
+    /// Port 1's `EXT_PORT` **before** this kernel set the pull-up.
+    pub ext_before: u32,
 }
 
 /// How long the probe holds the rail up: **30 seconds**, nominally.
@@ -966,6 +1001,30 @@ fn report_bus<R: ProbeRail, W: core::fmt::Write>(rail: &mut R, out: &mut W) {
         report.pads.sda_before, report.pads.scl_before
     );
     rail.pace();
+    // The rail's own pins and the pads' pull state — the question a failed
+    // probe has to answer first: was the enable line driven at all?
+    if let Some(pins) = report.pins {
+        let _ = writeln!(
+            out,
+            "vcom: gpio6 dr=0x{:08x} dd=0x{:08x}",
+            pins.dr, pins.ddr
+        );
+        rail.pace();
+        let _ = writeln!(
+            out,
+            "vcom: grf g1l=0x{:08x} pull=0x{:08x}",
+            pins.mux, pins.pull
+        );
+        rail.pace();
+        // The pads' **live** levels — bit 6 = SDA, bit 7 = SCL — and the
+        // pull register as it was before this kernel pulled the pads up.
+        let _ = writeln!(
+            out,
+            "vcom: ext g1=0x{:08x} (was 0x{:08x}) pull was 0x{:08x}",
+            pins.ext, pins.ext_before, pins.pull_before
+        );
+        rail.pace();
+    }
     let _ = writeln!(
         out,
         "vcom: en=0x{:02x} b6run d=divider",
@@ -1038,6 +1097,9 @@ pub struct VcomHw {
     probed: bool,
     /// What the I²C1 pads were, and what this kernel made them.
     pads: PadState,
+    /// The pads' **live** levels and their pull register, as they were
+    /// **before** this kernel set the pull-up: `(EXT_PORT, GPIO1_PULL)`.
+    before: Option<(u32, u32)>,
 }
 
 impl VcomHw {
@@ -1077,6 +1139,33 @@ impl VcomHw {
         let mut grf = unsafe { MmioWindow::with_size(iomux::GRF_BASE, iomux::GRF_SIZE) };
         let pads = mux_i2c1_pads(&mut grf);
 
+        // The pads' **electrical** state: the live levels and the pull
+        // register, before this kernel touches the pull.
+        //
+        // The factory does not write the pull register **for these pads** —
+        // a static scan of the recovered kernel finds no reference to one
+        // at all, because the factory's own gpiolib computes the address at
+        // run time (`E-291`) — so the pads keep whatever the hardware reset
+        // left in them. An I²C bus needs its lines **pulled up**, and a pad
+        // that is pulled **down** holds SCL low: the master starts a
+        // transfer, the clock never rises, and the phase never ends — which
+        // is exactly what the console showed (`st=0x01` busy, `ev=0x00` no
+        // event, and the address phase's silence).
+        //
+        // The factory's own gpiolib settles the encoding: **one bit per
+        // pad**, **set means pull-up** (`rk29_gpiolib_PullUpDown`, file
+        // `0x1E4510`), and the port's pull register is at
+        // `GRF + (port + 30) * 4`.
+        let gpio1 = unsafe {
+            MmioWindow::with_size(bringup::Block::Gpio1.base(), bringup::Block::Gpio1.size())
+        };
+        let before = (
+            gpio1.read32(bringup::GPIO_EXT_PORT_OFFSET),
+            grf.read32(iomux::pull_offset(1).unwrap_or(0)),
+        );
+        iomux::set_pull_up(&mut grf, 1, I2C1_SDA_PIN, true);
+        iomux::set_pull_up(&mut grf, 1, I2C1_SCL_PIN, true);
+
         // SAFETY: the caller upholds the mapping precondition above.
         let mut i2c = unsafe { RailI2c::new(i2c::I2C1_PHYS_BASE) };
         // The factory holds the controller in reset for ~17 ms before it
@@ -1096,6 +1185,7 @@ impl VcomHw {
             rail,
             probed: false,
             pads,
+            before: Some(before),
         })
     }
 
@@ -1141,6 +1231,47 @@ impl VcomHw {
     pub fn chip_id(&self) -> Option<u8> {
         self.rail.chip_id()
     }
+
+    /// Reads the rail's own pins and the pads' pull state.
+    ///
+    /// The answer a failed probe needs first: **was the enable line actually
+    /// driven?** GPIO 217 is port 6's pin 25, GPIO 209 is pin 17 — so the
+    /// data register's bits 25 and 17 and the direction register's bits 25
+    /// and 17 say whether this kernel moved them (`E-291`).
+    ///
+    /// The GRF's two registers come with it: the pads' function register
+    /// (raw, not the decoded field) and their pull register — which the
+    /// factory never writes, so it shows what the hardware reset left.
+    ///
+    /// And port 1's **`EXT_PORT`**: the pads' **live** levels, bit 6 = SDA
+    /// and bit 7 = SCL. A bus whose lines never rise is a bus the master
+    /// cannot clock — and that is what the address phase's silence says.
+    fn read_pins(&self, before: Option<(u32, u32)>) -> Option<PinState> {
+        // SAFETY: the board build — GPIO port 6, GPIO port 1 and the GRF are
+        // mapped in this firmware's address space (this kernel runs without
+        // an MMU), and the reads touch nothing but those blocks.
+        let gpio6 = unsafe {
+            MmioWindow::with_size(bringup::Block::Gpio6.base(), bringup::Block::Gpio6.size())
+        };
+        let gpio1 = unsafe {
+            MmioWindow::with_size(bringup::Block::Gpio1.base(), bringup::Block::Gpio1.size())
+        };
+        let grf = unsafe { MmioWindow::with_size(iomux::GRF_BASE, iomux::GRF_SIZE) };
+        let (ext, pull) = (
+            gpio1.read32(bringup::GPIO_EXT_PORT_OFFSET),
+            grf.read32(iomux::pull_offset(1).unwrap_or(0)),
+        );
+        let (ext_before, pull_before) = before.unwrap_or((ext, pull));
+        Some(PinState {
+            dr: gpio6.read32(bringup::GPIO_DR_OFFSET),
+            ddr: gpio6.read32(bringup::GPIO_DDR_OFFSET),
+            mux: grf.read32(iomux::mux_offset(1, I2C1_SDA_PIN).unwrap_or(0)),
+            pull,
+            pull_before,
+            ext,
+            ext_before,
+        })
+    }
 }
 
 /// The rail's own **read-back**: the chip's VCOM registers, over the bus the
@@ -1164,6 +1295,7 @@ impl ProbeRail for VcomHw {
         Some(BusReport {
             pads: self.pads,
             registers,
+            pins: self.read_pins(self.before),
         })
     }
 

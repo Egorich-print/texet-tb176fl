@@ -1380,6 +1380,21 @@ pub fn install_sram_stub(bus: &mut impl Bus) {
     zero_region(bus, CPU_SRAM_LOW_BASE + SRAM_DATA_OFFSET, 0x1000);
     // 4. The data block.
     bus.write_bytes(CPU_SRAM_LOW_BASE + SRAM_DATA_OFFSET, sram_data_block());
+    // 5. The cache maintenance **again**, after the copy.
+    //
+    // The copy must be in **memory** before the CPU fetches it, and it is
+    // written through the SRAM's **low** alias while the CPU fetches it
+    // through its **high** one — a virtually tagged cache would hold the
+    // dirty line under the low alias's tag, and the fetch through the high
+    // alias would miss it.
+    //
+    // In this kernel's normal state the data cache is **off** (`sctlr` bit 2
+    // clear — see [`flush_data_cache`]), every store has already reached
+    // memory, and this call returns at once. It is kept because it is the
+    // one thing that makes the copy visible **whatever** the cache state is
+    // — and the factory's own routine turns the caches off only *after* it
+    // has been entered (`E-291`).
+    flush_data_cache();
 }
 
 // ---------------------------------------------------------------------------

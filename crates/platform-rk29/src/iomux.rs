@@ -277,6 +277,71 @@ pub const fn field_mask(pin: u8) -> u32 {
     FIELD_MASK << field_shift(pin)
 }
 
+/// The offset of the **pull** register of port 0 inside the GRF.
+///
+/// `CORROBORATED` — the public tree's `iomux.h` puts the pull registers at
+/// `GRF + 0x78 … + 0x90`, four bytes apart, one per port `0`…`6`
+/// (`RK29_GRF_GPIO0_PULL` … `RK29_GRF_GPIO6_PULL`).
+///
+/// ⚠ **A static scan of the recovered kernel finds no reference at all to a
+/// pull register** — and that is **not** evidence that the factory never
+/// writes one. The address is **computed at run time**: the factory's
+/// `rk29_gpiolib_PullUpDown` (kernel file `0x1E4510`) computes the port's
+/// register as `GRF + (port + 30) * 4`, so the constant never appears in the
+/// image (`E-291`). The factory *has* a pull API; what it does **not** do is
+/// use it on the **I²C pads** — those keep whatever the hardware reset left
+/// in them, and the factory's own I²C works with that.
+pub const PULL_FIRST_OFFSET: u16 = 0x78;
+
+/// The offset of a port's **pull** register inside the GRF.
+///
+/// `None` for a port that has none (port 7 and up).
+pub const fn pull_offset(port: u8) -> Option<u16> {
+    if port > 6 {
+        return None;
+    }
+    Some(PULL_FIRST_OFFSET + (port as u16) * 4)
+}
+
+/// Sets a pad's **pull-up**, or clears it for a pull-down.
+///
+/// The factory's own gpiolib settles the encoding. `rk29_gpiolib_PullUpDown`
+/// (kernel file `0x1E4510`) computes the port's pull register as
+/// `GRF + (port + 30) * 4` — `GRF + 0x78` for port 0 — and it uses **one bit
+/// per pad**: the bit is **set** when a pull-**up** is asked for and
+/// **cleared** for a pull-down (`mov r4, #1`; `orr r1, r0, r4, lsl r1` /
+/// `bic r1, r0, r4, lsl r1`).
+///
+/// ⇒ the bit at `pin` is the pad's pull, and **one means pull-up**
+/// (`INFERRED` — from the function's own name and argument; the bit's
+/// layout is `VERIFIED`).
+///
+/// The value that is read back is the pad's, whatever it was: the factory
+/// never writes this register for the I²C pads, so a kernel that does has
+/// to say so (`E-291`).
+pub fn set_pull_up(bus: &mut impl GrfBus, port: u8, pin: u8, up: bool) -> bool {
+    let Some(offset) = pull_offset(port) else {
+        return false;
+    };
+    let mask = 1u32 << (pin % 32);
+    let value = bus.read32(offset);
+    let value = if up { value | mask } else { value & !mask };
+    bus.write32(offset, value);
+    true
+}
+
+/// The offset of the iomux register that holds a pin's function field.
+///
+/// The same lookup as [`mux_bank`], but it answers with the **offset inside
+/// the GRF** rather than with the bank itself — which is what a caller that
+/// reads the raw register wants.
+pub const fn mux_offset(port: u8, pin: u8) -> Option<u16> {
+    match mux_bank(port, pin) {
+        Some(bank) => Some(bank.offset),
+        None => None,
+    }
+}
+
 /// The **physical** address of the iomux register that holds a pin's
 /// function field, or `None` for a pad that has no field.
 ///

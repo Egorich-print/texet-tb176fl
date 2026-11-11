@@ -3596,3 +3596,115 @@ voltage the image carries before the write. The eighth image — the panel one
 — still fails closed until the VCOM rail has been measured, and when it is
 built it will carry a `build` stamp with a **measured** voltage in it, and the
 manifest will say so in the same way.
+
+## 44. The enable edge, the pads' pull, and a hand-over that died (2026-11-11, 02:28–04:10)
+
+The owner's mandate for this stretch: *«Книга на месте, можешь добирать всё что
+нужно для симулятора, чтобы не обращаться постоянно к книге»*. The simulator's
+three missing numbers are the **rail's voltage**, the **refresh's real
+duration** and the **glass's residual image**; the first two need a working
+panel, and a working panel needs the rail. So the rail came first.
+
+### 44.1 The factory's probe was not doing what we read it doing
+
+Our probe took the rail up by driving GPIO 217 **high**. The factory's
+`papyrus_probe` does something else, and the difference is one instruction's
+worth of argument: its first `gpio_direction_output` (file `0x1A4168`) is called
+with `r1 = r7`, and `r7` holds the **return of `gpio_request`** (`mov r7, r0` @
+`0x1A4138`) — **zero** on success. The pin therefore goes **LOW**, and only
+110 ms later (`msleep(0x6E)` @ `0x1A4170`) does it go **HIGH**. The
+low-to-high edge is the TPS65185's **power-on**; a pin that was never low
+leaves the part uninitialised, its I²C interface dead and the bus reading as
+stuck.
+
+That is **E-291**, and it is the kind of thing a screenshot of a decompiled
+listing cannot show and an instruction-by-instruction reading can.
+
+### 44.2 The eighth image: the edge was given, and the rail still did not come up
+
+The **eighth image** (`~/backups/2026-11-11-board8-power-edge/our-boot.bin`,
+sha256 `c9d2a8c6…`) follows the factory's order. It was written at 03:00 after
+a backup (`sha256 83fbe7b8…`) and a preflight, and it was read back
+byte-for-byte (88 pages). Its boot is in
+`research/boot/live/our-kernel-boot8-20261111.txt`.
+
+The rail still failed — and the report the eighth image added says exactly
+what the board held at that moment:
+
+| the register | the value | what it says |
+|---|---|---|
+| GPIO6 `DR` / `DDR` | `0x02020000` / `0x02020000` | bits 25 (GPIO 217) and 17 (GPIO 209) are set **and** driven — the enable line really did go low and high |
+| GRF `GPIO1L_CON` | `0x00005000` | the pads took function 1 — the I²C mux worked |
+| GRF `GPIO1_PULL` | `0x00000020` | bits 6 and 7 (**SDA**, **SCL**) are **not** pulled up |
+| I²C1 `ENABLE` | `0x61` | the controller runs; the divider `0x21` = 360 kHz |
+| I²C1 `STATUS` | `0x01` | **busy**, and **no NACK** |
+| I²C1 `EVENTS` | `0x00` | no event ever arrived |
+| I²C1 `CMD` | `0x00` | the address phase **began and did not finish** |
+
+A NACK would have said *the chip is there and refused*. **Silence** says the
+bus is held — and the only thing on a bus that can hold it low is a pad that
+is pulled **down**.
+
+### 44.3 The pull register exists — a static scan just cannot see it
+
+The earlier reading — *«the recovered kernel never writes a pull register»* —
+was **wrong**, and wrong in an instructive way. The factory's
+`rk29_gpiolib_PullUpDown` (file `0x1E4510`) computes the port's pull register
+as `GRF + (port + 30) * 4`: the address is **computed at run time**, so the
+constant never appears in the image and a scan of the whole kernel finds
+nothing. What is true is narrower and still decisive: the factory does not
+write that register **for the I²C pads** — those keep whatever the hardware
+reset left in them, and the factory's own I²C ran with that.
+
+The encoding is settled by the same function: **one bit per pad**, and the bit
+is **set for a pull-up**.
+
+### 44.4 The ninth image: the pull-up, the live levels, the faulting address
+
+The **ninth image** (`~/backups/2026-11-11-board9-pull-fix/our-boot.bin`,
+sha256 `c83af9ad…`, kernel 337 744 B) adds three things:
+
+* the pads are **pulled up** before the probe (`iomux::set_pull_up`);
+* the report reads the pads' **live** levels — `EXT_PORT` (base + `0x50`), bit 6
+  = SDA, bit 7 = SCL — and the pull register **before and after**, so the next
+  attempt distinguishes *the bus is held* from *the controller is dead*;
+* the exception handler prints the **faulting address** (`DFAR`), because the
+  hand-over's failure was exactly a question of *which* address was read.
+
+### 44.5 The hand-over died, and the board is waiting for a pair of hands
+
+The `reboot loader` command reached the hand-over — the banner printed, the
+factory's stub was installed in the always-on SRAM, and the kernel entered
+the factory's reset routine at `0x10131760`. Then:
+
+```text
+EXCEPTION slot=4 pc=0xc025c106 cpsr=0x3500a300
+EXCEPTION_HALT
+```
+
+and the board **stopped enumerating** — `rkflashtool v` answers *cannot open
+device*, and the console is silent.
+
+The cause is structural, not a typo: the factory's stub was written for the
+factory kernel, which runs **with the MMU on**. This kernel has **no MMU**,
+so every address is physical, and the stub's **virtual** reads
+(`0xFED04FFF` → `0xFED04010`) are unmapped. The board was left in
+`EXCEPTION_HALT`, and nothing in that state can be reached from the outside:
+the CPU is stopped, there is no USB gadget in our kernel, and the exception
+handler does not watch the power key.
+
+**So the eighth image is still in the flash, and it is safe** — it boots, it
+prints its trace, it drives nothing on the panel. What it needs is a **power
+cycle**: hold the power key ~15 s, release ~3 s, press ~1 s. The board comes
+back on the eighth image, and the hand-over is retried from a board that
+answers.
+
+### 44.6 The handover
+
+Two things are ready for the board's return: the ninth image (the pull-up and
+the diagnostics) and the hand-over's own diagnosis — the **byte-exact** analysis
+of the factory's SRAM stub, which is what says whether the stub can be made to
+run without an MMU (`research/boot/SRAM-STUB-ANALYSIS.md`).
+
+The rail's voltage still needs the owner's multimeter, and the panel image is
+still gated on that measurement — the kernel refuses to build one without it.

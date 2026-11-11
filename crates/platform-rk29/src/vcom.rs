@@ -62,9 +62,22 @@
 //!
 //! # The sequences
 //!
-//! **Probe** (`papyrus_probe`, file `0x1A40C4`) — GPIO 217 high, 110 ms,
-//! GPIO 217 high again, GPIO 209 high, 50 ms, read REVID, then write
+//! **Probe** (`papyrus_probe`, file `0x1A40C4`) — GPIO 217 **low**, 110 ms,
+//! GPIO 217 high, GPIO 209 high, 50 ms, read REVID, then write
 //! **ENABLE = `0x00`** (the cached mask starts at zero, file `0x1A41E8`).
+//!
+//! ⚠ **The first move is the enable line going LOW, and it matters.**
+//! The factory's first `gpio_direction_output` (file `0x1A4168`) is called
+//! with `r1 = r7`, and `r7` is the **return of `gpio_request`** — zero on
+//! success (`mov r7, r0` at file `0x1A4138`, `orr r7, r0, r7` at file
+//! `0x1A4144`). So the pin goes **low**, and only 110 ms later does it go
+//! high (file `0x1A417C`, with `priv[0x48] = 1`). That low-to-high edge is
+//! the chip's power-on: the TPS65185 latches its enable on the edge, and a
+//! pin that was never low leaves the part uninitialised — its I²C interface
+//! stays dead and the bus reads as stuck.
+//!
+//! An earlier reading of this factory code took the argument for a *level*
+//! and called the first move "217 high"; the disassembly settles it (`E-291`).
 //!
 //! **Power on** (`papyrus_hw_power_req`, file `0x1A4570`) — GPIO 217 high,
 //! 10 ms, **ENABLE = mask | `0x20`** (that is `0x20` on a fresh part), then
@@ -264,9 +277,11 @@ pub const VCOM_SETTLE_MS: u32 = 10;
 /// `VERIFIED` (`msleep(50)`, file `0x1A44E0`).
 pub const VCOM_POLL_INTERVAL_MS: u32 = 50;
 
-/// The settle time after GPIO 217 goes high at probe time.
+/// The gap between GPIO 217 going **low** and going **high** at probe time.
 ///
-/// `VERIFIED` (`msleep(0x6E)` = 110 ms, file `0x1A4170`).
+/// `VERIFIED` (`msleep(0x6E)` = 110 ms, file `0x1A4170`). This is the
+/// factory's own pause between the two halves of the enable edge — the
+/// chip's power-on.
 pub const PROBE_SETTLE_MS: u32 = 110;
 
 /// The settle time after GPIO 209 goes high at probe time.
@@ -450,15 +465,23 @@ where
 
     /// Brings the rail up, the way the factory's probe does.
     ///
-    /// GPIO 217 high, 110 ms, GPIO 217 high again, GPIO 209 high, 50 ms,
+    /// GPIO 217 **low**, 110 ms, GPIO 217 high, GPIO 209 high, 50 ms,
     /// then the chip id is read and **ENABLE = `0x00`** is written — the
     /// factory's cached mask starts at zero (files `0x1A4168`–`0x1A41F8`).
+    ///
+    /// The **low** first is the factory's own: `gpio_direction_output(217,
+    /// 0)` is what the probe does before it waits the 110 ms (file
+    /// `0x1A4168`), and that low-to-high edge is the part's power-on.
+    /// Skipping it leaves the chip uninitialised and the I²C bus dead
+    /// (`E-291`).
     ///
     /// Returns the REVID byte the factory prints as
     /// `TPS6518%dr%dp%d`.
     pub fn init(&mut self) -> Result<u8, VcomError<H::Error>> {
+        // The enable line goes **low** first — the factory's own order, and
+        // the edge the chip needs (file `0x1A4168`).
         self.gpio
-            .set_output(PAPYRUS_PWR_GPIO, true)
+            .set_output(PAPYRUS_PWR_GPIO, false)
             .map_err(VcomError::Bus)?;
         self.delay
             .sleep_ms(PROBE_SETTLE_MS)

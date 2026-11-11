@@ -141,6 +141,7 @@ impl ProbeRail for RecordingRail {
                 cmd: 0x0000_0000,
                 ctrl: 0x0000_0000,
             },
+            pins: None,
         })
     }
 }

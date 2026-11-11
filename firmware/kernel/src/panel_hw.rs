@@ -144,6 +144,11 @@ pub fn drive(
     // UNKNOWN (`research/unknown-aspects-wave2/VCOM-ORDER.md` §5). A
     // panel-driving image cannot be built without a measured voltage at
     // all (`vcom_hw`'s own guard).
+    //
+    // The **drive marker** goes first: it opens the interval the host times,
+    // so the whole hardware cycle — the rail, the bring-up, the frame and the
+    // teardown — is measured rather than guessed.
+    mark("panel: drive start");
     let outcome = vcom_hw::drive_with_rail(&mut rail, &mut preparation, vcom_hw::VCOM_MV);
 
     match outcome {
@@ -238,6 +243,14 @@ impl PowerPath for BoardPreparation<'_> {
     /// The frame itself — the same call the host path makes, with the real
     /// registers behind it.
     fn frame(&mut self) -> Result<(), Self::Error> {
+        // The frame's own **timing**. The kernel has no working timer
+        // (`Milestone::TimerReady` is still pending), so the *host's* clock is
+        // the one that measures: the capture tool timestamps every line it
+        // writes, and these two markers bracket the frame exactly. What
+        // comes out is a **measurement** of how long the panel actually took
+        // — the one number the simulator's timings are still a placeholder
+        // for (`docs/KNOWN-LIMITATIONS.md` §4).
+        mark("panel: frame start");
         let hal = self
             .hal
             .take()
@@ -254,6 +267,7 @@ impl PowerPath for BoardPreparation<'_> {
             self.phases,
             &mut *self,
         );
+        mark("panel: frame done");
         self.probe = Some(probe);
         Ok(())
     }
@@ -264,6 +278,25 @@ impl PowerPath for BoardPreparation<'_> {
         bringup::tear_down(self.bus);
         Ok(())
     }
+}
+
+/// A marker on the board's console.
+///
+/// The console is the only clock this kernel has: `Milestone::TimerReady` is
+/// still pending, so the kernel cannot time the frame itself — but the
+/// **host** can, because the capture tool timestamps every line it writes.
+/// Two markers around the frame turn "how long does a refresh take" from a
+/// placeholder into a measurement.
+///
+/// The markers are written on the board's own console (UART1 — the same port
+/// the loader and the factory kernel use, `E-223`) and the writes are
+/// ignored: a console that refuses a byte must not stop a refresh.
+fn mark(line: &str) {
+    use core::fmt::Write;
+    let mut console = crate::uart::Rk2918Uart::console();
+    let mut writer = crate::uart::UartWriter::new(&mut console);
+    let _ = writer.write_str(line);
+    let _ = writer.write_str("\n");
 }
 
 /// The probe for a frame that was never driven.

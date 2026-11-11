@@ -1,0 +1,75 @@
+# Read-only commands for the teXet TB-176FL's root shell (ttyS1, 115200 8N1).
+#
+# What this is for
+# ----------------
+# The book is at hand, and every fact that only the book can give should be
+# taken in one pass — so the simulator stops needing the device for the next
+# thing (`docs/flashing/DEVICE-SESSION.md`).
+#
+# Everything here is a READ. The root shell is the factory kernel's Android
+# userland, and these commands only look: `cat`, `ls`, `dmesg`, `uname`.
+# Nothing writes to the flash, nothing reconfigures the device, nothing is
+# sent to the panel.
+#
+# How to run it
+# -------------
+#     python3 scripts/uart-console-session.py \
+#         scripts/console-commands/simulator-harvest.txt \
+#         --out research/device/uart/live/harvest-<date>.txt
+#
+# The book must be BOOTED (not in loader mode) for this: the root shell lives
+# in the factory userland, and the loader's own console has no shell.
+
+# --- what the simulator needs ------------------------------------------------
+#
+# The panel's temperature: the phase table is per temperature band, so the
+# simulator's phase count — and the timing derived from it — is only right at
+# the band the panel is in.
+cat /sys/class/thermal/thermal_zone0/temp
+cat /sys/class/thermal/thermal_zone1/temp
+cat /sys/class/thermal/thermal_zone2/temp
+ls /sys/class/thermal/
+
+# The EBC's debug switch: read it to see what it is set to. It is NOT
+# changed here — the factory kernel's own debug level is the owner's call,
+# and `E-287` is where the finding about it is recorded.
+cat /sys/devices/platform/rk29-ebc.0/ebc_dbg
+
+# The panel's own driver: the framebuffer's own geometry and format, and the
+# graphics devices the factory userland draws through.
+cat /sys/class/graphics/fb0/virtual_size
+cat /sys/class/graphics/fb0/modes
+cat /sys/class/graphics/fb0/bits_per_pixel
+cat /sys/class/graphics/fb0/stride
+ls /dev/graphics
+ls /dev/epd
+ls /dev/ebc
+
+# The factory reader's own rendering: the faces it draws its text with. This
+# is what settles the open question — whether the factory anti-aliases its
+# text (`E-288`) — because a face with more than one bit per pixel is a face
+# with grey.
+ls /system/fonts
+ls /system/app
+ls /system/lib
+ls /system/etc
+
+# The factory's own log of the EBC and the EPD path: the timings, if the
+# factory prints any.
+dmesg | busybox grep -i -e ebc -e epd -e eink -e wave
+
+# The frontlight: the levels the device offers (Q-005).
+cat /sys/class/leds/lcd-backlight/brightness
+ls /sys/class/leds/lcd-backlight/
+
+# The touch: the resolution the device reports (Q-006).
+cat /proc/bus/input/devices
+
+# The battery: what the device says it has (Q-007).
+cat /sys/class/power_supply/battery/capacity
+cat /sys/class/power_supply/battery/status
+
+# The basics, so the capture is self-describing.
+uname -a
+cat /proc/version
+cat /proc/cpuinfo

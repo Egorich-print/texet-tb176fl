@@ -1,0 +1,160 @@
+# The eighth image's boot, on the book (2026-11-11, 02:58-03:03)
+#
+# Source : /tmp/tb176/board8-probe.log  (the raw capture of the CH341A,
+#          UART1 at 115200 8N1, 240 s)
+# SHA-256: 65acd7ff5e5fcd2e9ea147d5f0a8241fa6da3bb450dbe3fc1bbccb5623fae656
+# Size   : 10450 bytes
+#
+# The image is the **power-edge** probe: the factory's own order for the
+# rail's enable line is now followed (GPIO 217 **low**, 110 ms, **high**,
+# GPIO 209 high, 50 ms). The rail still did not come up, and the report
+# says what the board's own registers held at that moment:
+#
+#   * `gpio6 dr=0x02020000 dd=0x02020000` - bits 25 (GPIO 217) and 17
+#     (GPIO 209) are set **and** driven, so the enable line really did go
+#     low and high;
+#   * `grf g1l=0x00005000` - the I2C pads took function 1;
+#   * `grf pull=0x00000020` - bits 6 and 7 (SDA, SCL) are **not** pulled
+#     up;
+#   * `en=0x61` (the controller runs, divider 0x21), `st=0x01` (busy, **no**
+#     NACK), `ev=0x00`, `cmd=0x00`, `ctrl=0x0c` - the address phase began
+#     and did not finish.
+#
+# The timestamps are the **host's**, as the capture wrote them.
+
+[   2.193] 
+[   2.193] Loader DDR Init Version 2.06
+[   2.193] 
+[   2.193] 
+[   2.205] size=256MB
+[   2.205] OUT
+[   2.205] 
+[   2.608] BUILD=====31296485
+[   2.608] 
+[   2.621] F:32 1061 2 1 24
+[   2.621] 
+[   2.632] GetRemapTbl flag = 0
+[   2.632] 
+[   2.689] OK! 31376776
+[   2.689] unsigned!
+[   2.689] SecureB
+[   2.691] ootEn = 0
+[   2.691] Boot ver: 2013-03-08#
+[   2.692] 2.37
+[   2.692] 
+[   2.702] wav_addr = 6be00000
+[   2.702] OtpBlk 7fe
+[   2.703] 7ff
+[   2.703] 
+[   2.734] OtpBlk 7fe 7ff
+[   2.734] 
+[   2.765] wav = 9714
+[   2.765] s
+[   2.767] tart_linux=====31456123
+[   2.767] 
+[   2.806]  31494884 Starting kernel...@0x6
+[   2.808] 0408000
+[   2.808] 
+[   2.808] 
+[  25.422] TB176FL-HANDOVER r0=0x00000000 r
+[  25.424] 1=0x00000b71 r2=0x60000800
+[  25.424] vbar=
+[  25.427] 0x60408000 cpacr=0x00f00000 sctl
+[  25.430] r=0x00c50078 fpexc=0x40000000
+[  25.430] bo
+[  25.433] otinfo: ram_base=0x60000000 ram_
+[  25.435] size=0x0be00000 source=fallback
+[  25.438] reason=no-mem atag_addr=0x600008
+[  25.441] 00 cmdline=console=ttyS1,115200n
+[  25.444] 8n androidboot.console=ttyS1 ini
+[  25.447] t=/init initrd=0x62000000,0x0300
+[  25.449] 00 mtdparts=rk29xxnand:0x0000200
+[  25.452] 0@0x00002000(misc),0x00004000@0x
+[  25.455] 00004000(kernel),0x00008000@0x00
+[  25.458] 008000(boot),0x00008000@0x000100
+[  25.460] 00(recovery),0x00078000@0x000180
+[  25.463] 00(backup),0x0003a000@0x00090000
+[  25.466] (cache),0x00100000@0x000ca000(us
+[  25.469] erdata),0x00002000@0x001ca000(kp
+[  25.471] anic),0x00080000@0x001cc000(syst
+[  25.474] em),-@0x0024c000(user) bootver=2
+[  25.477] 013-03-08#2.37 firmware_ver=1.0.
+[  25.477] 1
+[  25.477] 
+[  97.871] panel: drive start
+[  97.871] 
+[ 120.553] vcom-probe: FAILED: the rail did
+[ 120.556]  not come up: Bus(Timeout)
+[ 120.556] vcom:
+[ 120.558]  pads sda=1 scl=1
+[ 120.558] 
+[ 128.892] vcom: pads0 sda=0 scl=0
+[ 128.892] 
+[ 137.228] vcom: gpio6 dr=0x02020000 dd=0x0
+[ 137.229] 2020000
+[ 137.229] 
+[ 145.073] vcom: grf g1l=0x00005000 pull=0x
+[ 145.074] 00000020
+[ 145.074] 
+[ 152.919] vcom: en=0x61 b6run d=divider
+[ 152.919] 
+[ 157.087] vcom: st=0x01 b0busy b1nack
+[ 157.087] 
+[ 161.255] vcom: ev=0x00 b0tx b1rx b7err
+[ 161.255] 
+[ 166.018] vcom: cmd=0x00 5addr 4data 6stop
+[ 166.018] 
+[ 166.018] 
+[ 170.781] vcom: ctrl=0x0c b2on b3dir b4sto
+[ 170.783] p
+[ 170.783] vcom-probe: rail down
+[ 170.783] panel: h
+[ 170.786] w=mmio mode=0 chunks=0 bytes=0 n
+[ 170.789] z=0 crc=0x00000000 frame=NO-DONE
+[ 170.792]  error=the VCOM rail failed: Bus
+[ 170.794] (Timeout) waveform=container
+[ 170.794] pan
+[ 170.797] el: geometry=600x800 words=0 irq
+[ 170.800] =0x00000000 img=BAD codes=0/0ph
+[ 170.803] win=0x00000000
+[ 170.803] panel: moved=0/48
+[ 170.806] 0000
+[ 170.806] --- tb176fl boot trace ---
+[ 170.806] 
+[ 170.808] heap used: 5018925 bytes
+[ 170.808] reader:
+[ 170.811]  books=1 bytes=2574 pages=3 page
+[ 170.814] =0 toc=4 hits=3 ink=71225
+[ 170.814] displa
+[ 170.817] y: mode=Full phases=57 region=60
+[ 170.819] 0x800+0+0 changed=71225 measured
+[ 170.822] =true
+[ 170.822] [00] BOOT_ENTER board:tb17
+[ 170.825] 6fl-rk2906
+[ 170.825] [01] STACK_READY sp=_
+[ 170.828] _stack_top
+[ 170.828] [02] BSS_READY bss+da
+[ 170.831] ta=ok
+[ 170.831] [03] EXCEPTIONS_READY vect
+[ 170.833] ors=16,vbar=set
+[ 170.833] [04] MMIO_READY
+[ 170.836] uart=ok
+[ 170.836] [05] TIMER_READY pending
+[ 170.839] 
+[ 170.839] [06] MEMORY_READY heap=16M,allo
+[ 170.842] c=ok
+[ 170.842] [07] STORAGE_PROBE ram-fs=o
+[ 170.844] k,nand=absent
+[ 170.844] [08] DISPLAY_PROBE
+[ 170.847]  plan=measured
+[ 170.847] [09] INPUT_PROBE
+[ 170.850] skipped:no-touch-driver
+[ 170.850] [10] NET
+[ 170.853] WORK_PROBE skipped
+[ 170.853] [11] UI_READY
+[ 170.856]  boot-complete
+[ 170.856] TB176FL_BOOT_OK
+[ 170.856] 
+[ 170.923] power-key: armed (gpio199=gpio6_
+[ 170.925] a7, level 0x2003e050)
+[ 170.925] 

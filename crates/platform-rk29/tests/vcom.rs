@@ -336,12 +336,13 @@ fn the_probe_brings_the_pins_up_and_clears_the_enable_mask() {
     };
     assert_eq!(revid, 0, "the fake part answers with REVID = 0");
 
-    // The factory drives 217 high, waits 110 ms, drives 217 high again,
-    // drives 209 high and waits 50 ms (files 0x1A4168 - 0x1A4190).
+    // The factory drives 217 **low**, waits 110 ms, drives 217 high, drives
+    // 209 high and waits 50 ms (files 0x1A4168 - 0x1A4190). The low comes
+    // first: it is the chip's power-on edge (`E-291`).
     assert_eq!(
         logs.gpio(),
         vec![
-            (PAPYRUS_PWR_GPIO, true),
+            (PAPYRUS_PWR_GPIO, false),
             (PAPYRUS_PWR_GPIO, true),
             (PAPYRUS_VCOM_CTL_GPIO, true),
         ]

@@ -303,8 +303,44 @@ pub unsafe extern "C" fn exception_entry(frame: *const u32, slot: u32) -> ! {
         let _ = write_hex(&mut w, insn);
     }
     let _ = w.write_str("\n");
+    // The **faulting address** — CP15's `DFAR` (c7, c14). For a data abort
+    // it is the address that was not mapped, which is the one fact that
+    // says *which* address the kernel touched; the loader hand-over's
+    // 2026-11-11 failure was exactly that: a stub that reads through the
+    // factory's **virtual** addresses, which this MMU-less kernel does not
+    // have (`E-291`).
+    if let Some(address) = data_fault_address() {
+        let _ = w.write_str(" dfar=0x");
+        let _ = write_hex(&mut w, address);
+    }
+    let _ = w.write_str("\n");
     let _ = w.write_str("EXCEPTION_HALT\n");
     halt()
+}
+
+/// The address that faulted, read out of CP15's `DFAR`.
+///
+/// `None` when the fault is not a data abort, or when the CPU does not let
+/// the register be read (`SCTLR.V` clear).
+fn data_fault_address() -> Option<u32> {
+    #[cfg(target_arch = "arm")]
+    // SAFETY: `mrc` only reads CP15; it touches no memory and cannot fault.
+    unsafe {
+        let sctlr: u32;
+        core::arch::asm!("mrc p15, 0, {0}, c1, c0, 0", out(reg) sctlr);
+        // SCTLR.V — the "vectored aborts" bit — is what makes the fault
+        // registers readable.
+        if sctlr & (1 << 13) == 0 {
+            return None;
+        }
+        let dfar: u32;
+        core::arch::asm!("mrc p15, 0, {0}, c7, c14, 0", out(reg) dfar);
+        Some(dfar)
+    }
+    #[cfg(not(target_arch = "arm"))]
+    {
+        None
+    }
 }
 
 /// Halts the CPU.

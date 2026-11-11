@@ -93,6 +93,11 @@ pub enum Block {
     ///
     /// iomap row: file `0x1EA08` (`0xFED3C000` / `0x2003C000`, 8 KiB).
     Gpio4,
+    /// **GPIO port 1** — holds the I²C pads (`GPIO1_A6` = SDA,
+    /// `GPIO1_A7` = SCL) and their `EXT_PORT`, the pads' **live** levels.
+    ///
+    /// iomap row: file `0x1E9D8` (`0xFED80000` / `0x20080000`, 16 KiB).
+    Gpio1,
     /// **GPIO port 5** — holds GPIO 186 (the panel's power line).
     ///
     /// iomap row: file `0x1EA18` (`0xFED8C000` / `0x2008C000`, 16 KiB).
@@ -116,6 +121,7 @@ impl Block {
             Block::Gpio4 => 0x2003_C000,
             Block::Gpio5 => 0x2008_C000,
             Block::Gpio6 => 0x2003_E000,
+            Block::Gpio1 => 0x2008_0000,
         }
     }
 
@@ -128,6 +134,7 @@ impl Block {
             Block::Gpio4 => Some(4),
             Block::Gpio5 => Some(5),
             Block::Gpio6 => Some(6),
+            Block::Gpio1 => Some(1),
             Block::Cru | Block::Grf => None,
         }
     }
@@ -143,6 +150,7 @@ impl Block {
             Block::Gpio4 => 0x0000_2000,
             Block::Gpio5 => 0x0000_4000,
             Block::Gpio6 => 0x0000_2000,
+            Block::Gpio1 => 0x0000_4000,
         }
     }
 }
@@ -186,6 +194,17 @@ pub const GPIO_DR_OFFSET: u16 = 0x00;
 ///
 /// `VERIFIED` — see [`GPIO_DR_OFFSET`].
 pub const GPIO_DDR_OFFSET: u16 = 0x04;
+
+/// Offset of a GPIO port's **external status** register (`EXT_PORT`).
+///
+/// This is the pad's **live** level — the pin's own electrical state, not
+/// the value the GPIO block last wrote.
+///
+/// `VERIFIED` — the factory's `rk29_gpiolib_get` (file `0x39470`) reads the
+/// level out of `[pReg + 0x50]` and returns that pin's bit of it; the
+/// project's own power-key trigger reads GPIO 6's block at `0x2003E050`
+/// (`E-247`).
+pub const GPIO_EXT_PORT_OFFSET: u16 = 0x50;
 
 /// One pin of a GPIO port.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
