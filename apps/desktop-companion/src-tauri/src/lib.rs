@@ -22,10 +22,11 @@ use texet_document_core::reader::search;
 use texet_document_core::{Block, DocumentModel};
 use texet_document_formats::{Format, parse_model};
 use texet_eink_compositor::{Compositor, PanelBackend};
-use texet_eink_core::{Frame, PixelFormat, RefreshIntent};
+use texet_eink_core::{Frame, PixelFormat, RefreshIntent, RefreshMode};
 use texet_eink_raster::frame_to_pgm;
 use texet_eink_simulator::{
-    NOMINAL_TEMPERATURE_C, SimulatedPanel, measured_phase, vendor_phase_counts,
+    GhostingModel, NOMINAL_TEMPERATURE_C, SimulatedPanel, measured_phase, measured_residue,
+    vendor_phase_counts,
 };
 use texet_platform_rk29::mode::{ModeId, ModeKind};
 use texet_platform_rk29::waveform::{
@@ -216,6 +217,15 @@ pub struct RefreshReport {
     /// what a measured panel might also cost. The flag is what the console
     /// shows next to it (`E-295`).
     pub timing_measured: bool,
+    /// The **residue** each refresh mode leaves behind — the fraction of the
+    /// old tone that survives the drive — and whether it is a **measurement**
+    /// or the project's own calibration.
+    ///
+    /// The ghost above is only as good as the number that produced it, and the
+    /// number alone does not say: 0.10 is the project's own calibration and
+    /// could also be a measurement. The flag is what the console shows next
+    /// to it (`E-298`).
+    pub residue: Vec<ResidueFact>,
     /// The refresh's cost **in memory** on the device: the drive codes the
     /// EBC reads, and the three buffers together.
     pub phases: u8,
@@ -225,6 +235,20 @@ pub struct RefreshReport {
     pub stats_refreshes: u32,
     pub stats_full_refreshes: u32,
     pub stats_partial_refreshes: u32,
+}
+
+/// One refresh mode's residue, as the console shows it.
+#[derive(Debug, Clone, Serialize)]
+pub struct ResidueFact {
+    /// The mode — `Full`, `Partial`, `FastMono`.
+    pub mode: String,
+    /// The residue the model uses: the fraction of the old tone that
+    /// survives the drive.
+    pub residue: f32,
+    /// Whether it is a **measurement** or the project's own calibration.
+    pub measured: bool,
+    /// Where it came from — the artefact and its date, or why there is none.
+    pub provenance: String,
 }
 
 /// One step of a refresh queue.
@@ -848,6 +872,28 @@ fn refresh_once(
         .unwrap_or(0);
     let session_refreshes = compositor.backend().history.len() as u32;
 
+    // The residue each mode leaves — and whether it is a measurement. The
+    // ghost above is only as good as this number, so the console says which
+    // kind of claim it is: the project's own calibration until a photograph
+    // of this glass says what it is (`E-298`).
+    let ghosting = GhostingModel::default();
+    let residue = [
+        RefreshMode::Full,
+        RefreshMode::Partial,
+        RefreshMode::FastMono,
+    ]
+    .iter()
+    .map(|mode| {
+        let (measured, provenance) = measured_residue(*mode);
+        ResidueFact {
+            mode: format!("{mode:?}"),
+            residue: ghosting.residue_for_mode(*mode),
+            measured: measured.is_some(),
+            provenance: provenance.to_string(),
+        }
+    })
+    .collect();
+
     Ok(RefreshReport {
         mode: format!("{:?}", plan.mode),
         waveform: format!("{:?}", plan.waveform),
@@ -859,6 +905,7 @@ fn refresh_once(
         session_refreshes,
         estimated_ms: plan.estimated_ms,
         timing_measured: measured_phase().0.is_some(),
+        residue,
         phases: cost.map(|c| c.phases).unwrap_or(0),
         code_bytes: cost.map(|c| c.code_bytes).unwrap_or(0),
         total_bytes: cost.map(|c| c.total_bytes).unwrap_or(0),
@@ -2732,6 +2779,48 @@ mod tests {
             report.total_bytes > report.code_bytes,
             "the window and the lane array are on top of the codes"
         );
+    }
+
+    /// The ghost model says **which kind of claim** each residue is.
+    ///
+    /// The console shows the ghost, and the ghost is only as good as the
+    /// residue that produced it — and the residue alone does not say: 0.10 is
+    /// the project's own calibration and could also be a measurement. So the
+    /// report carries the flag and the provenance for every mode, the way it
+    /// does for the duration (`E-295`, `E-298`).
+    #[test]
+    fn the_ghost_model_says_whether_it_was_measured() {
+        let dims = Dimensions::new(600, 800);
+        let mut session = SessionPanel::default();
+        let report = refresh_once(&mut session, "golden-doc.md", "md", 0, dims, "fast")
+            .expect("the refresh must be planned");
+        assert_eq!(
+            report.residue.len(),
+            3,
+            "every refresh mode has a residue: {}",
+            report.residue.len()
+        );
+        for fact in &report.residue {
+            assert!(
+                (0.0..=1.0).contains(&fact.residue),
+                "a residue is a fraction of the old tone: {}",
+                fact.residue
+            );
+            assert!(
+                !fact.provenance.is_empty(),
+                "a residue without a provenance is a guess: {}",
+                fact.mode
+            );
+            // The flag and the provenance must agree: a calibration says it
+            // is not a measurement, and a measurement does not.
+            assert_eq!(
+                fact.measured,
+                !fact.provenance.contains("not measured"),
+                "the residue of {} says it is measured ({}) and its provenance says otherwise",
+                fact.mode,
+                fact.provenance
+            );
+        }
     }
 
     /// The exported frames are the **test frames**: the glass and the

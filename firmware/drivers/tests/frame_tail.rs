@@ -52,6 +52,10 @@ use texet_platform_rk29::regs;
 /// (`texet_platform_rk29::waveform::VENDOR_PHASE_COUNTS`, `E-280`).
 const FULL_PHASE_COUNT: u32 = 54;
 
+/// The panel's nominal temperature — the number the plan and the driver
+/// must both use.
+const TEMPERATURE_C: i32 = 22;
+
 /// A fixed, usable image address — the same one the golden uses.
 const IMAGE_ADDRESS: u32 = 0x6044_F330;
 
@@ -139,6 +143,7 @@ fn panel() -> Rk29Panel<RecordingHal, SyntheticWaveform> {
         SyntheticWaveform::new(FULL_PHASE_COUNT as usize),
         WinDsp::tb176fl(),
         IMAGE_ADDRESS,
+        TEMPERATURE_C,
     )
 }
 

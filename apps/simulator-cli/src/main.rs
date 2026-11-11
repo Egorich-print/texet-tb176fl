@@ -25,10 +25,10 @@ use texet_document_core::DocumentModel;
 use texet_document_core::reader::search;
 use texet_document_formats::{Format, parse_model};
 use texet_eink_compositor::{Compositor, PanelBackend};
-use texet_eink_core::{Frame, PixelFormat, RefreshIntent};
+use texet_eink_core::{Frame, PixelFormat, RefreshIntent, RefreshMode};
 use texet_eink_raster::font;
 use texet_eink_raster::{draw_page, frame_to_ascii};
-use texet_eink_simulator::{SimulatedPanel, vendor_phase_counts};
+use texet_eink_simulator::{GhostingModel, SimulatedPanel, measured_residue, vendor_phase_counts};
 use texet_text_layout::DocumentRenderer;
 use texet_text_layout::settings::{ReaderSettings, TextSize};
 
@@ -78,7 +78,10 @@ impl Default for Options {
             width: 600,
             height: 800,
             intent: RefreshIntent::Fast,
-            temp: 20,
+            // The panel's nominal temperature — the same number the kernel
+            // plans with (`NOMINAL_PANEL_TEMPERATURE_C`), so the model and the
+            // device run the same phases.
+            temp: texet_eink_simulator::NOMINAL_TEMPERATURE_C,
             search: None,
         }
     }
@@ -388,6 +391,27 @@ fn main() -> ExitCode {
         "moved pixels   : {moved} (the board's own table decides — a pixel the \
          waveform leaves alone keeps its tone)"
     );
+
+    // The **ghost**: the fraction of the old tone each refresh mode leaves
+    // behind. It is this film's own property, and the model uses one number
+    // per mode — the project's own calibration until a photograph of this
+    // glass says what it is. So every line says which kind of claim it is.
+    println!();
+    println!("--- the ghost (the residue each refresh mode leaves) ---");
+    let ghosting = GhostingModel::default();
+    for mode in [
+        RefreshMode::Full,
+        RefreshMode::Partial,
+        RefreshMode::FastMono,
+    ] {
+        let (measured, provenance) = measured_residue(mode);
+        let residue = ghosting.residue_for_mode(mode);
+        let kind = match measured {
+            Some(value) => format!("measured ({value:.4}) — {provenance}"),
+            None => format!("the project's own calibration, not a measurement — {provenance}"),
+        };
+        println!("{mode:?} residue : {residue:.4} ({kind})");
+    }
 
     // What the refresh costs **in memory** on the device: the EBC's
     // drive-code buffer (one byte per source word, per phase), the source

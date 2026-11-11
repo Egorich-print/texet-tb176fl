@@ -15,6 +15,10 @@ use texet_firmware_drivers::{FrameSink, Rk29Panel, WaveformSource};
 use texet_platform_rk29::ebc::{EbcHal, VA_TO_PHYSICAL_OFFSET, WinDsp, image_address_is_usable};
 use texet_platform_rk29::regs;
 
+/// The panel's nominal temperature — the number the plan and the driver must
+/// both use, or they read different bands of the board's own container.
+const TEMPERATURE_C: i32 = 22;
+
 /// Records every register write, in order.
 #[derive(Debug, Default)]
 struct RecordingHal {
@@ -110,7 +114,13 @@ fn a_frame_becomes_register_writes_and_drive_codes() {
     // applied here (E-239).
     const IMAGE_ADDRESS: u32 = 0x6044_F330;
     assert!(image_address_is_usable(IMAGE_ADDRESS));
-    let mut panel = Rk29Panel::new(hal, FixedWaveform(table.clone()), geometry, IMAGE_ADDRESS);
+    let mut panel = Rk29Panel::new(
+        hal,
+        FixedWaveform(table.clone()),
+        geometry,
+        IMAGE_ADDRESS,
+        TEMPERATURE_C,
+    );
 
     let mut sink = Window(vec![0u16; (dims.width as usize * dims.height as usize) / 4]);
     assert!(panel.publish(&frame, &mut sink));
@@ -246,6 +256,7 @@ fn the_real_container_drives_a_refresh() {
             win5_c: 0,
         },
         0x1000_0000,
+        TEMPERATURE_C,
     );
     let dims = Dimensions::new(4, 2);
     let mut compositor =
@@ -339,6 +350,105 @@ fn the_staged_codes_move_every_pixel() {
         texet_platform_rk29::waveform::moved_pixels_from_codes(&codes, phases as usize, words),
         4,
         "the opposite extreme's codes move every pixel of the picture"
+    );
+}
+
+/// The driver and the plan must read the **same** band of the board's own
+/// container.
+///
+/// The container holds one record per temperature band, and the driver picks
+/// the band from the temperature it was given. The plan picks its phase count
+/// from the temperature it was given too — and the two were once **20 °C**
+/// and **22 °C**, which are different bands: 57 phases and 54. The driver
+/// then staged the first 54 phases of a 57-phase table — a waveform the plan
+/// never described, and the phases that finish the GC16 drive missing, which
+/// on E Ink means a panel that never quite cleans (`E-300`).
+///
+/// This runs against **this board's own container**, so the bands are the
+/// board's own and not a stand-in.
+#[test]
+fn the_driver_reads_the_band_the_plan_names() {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../research/eink/artifacts/waveform-tb176fl-board.rkf");
+    let Ok(blob) = std::fs::read(&path) else {
+        eprintln!("skipped: this board's waveform artefact is not present");
+        return;
+    };
+    let parsed = texet_platform_rk29::waveform::WaveformBlob::parse(&blob)
+        .expect("the container passes the kernel's checks");
+
+    // Mode 3 is `EPD_FULL_GL16` — the sixteen-level GC16 row.
+    const MODE: u8 = 3;
+    let at_22 = parsed
+        .phase_table(MODE, 22)
+        .expect("the mode has a table at 22 °C");
+    let at_20 = parsed
+        .phase_table(MODE, 20)
+        .expect("the mode has a table at 20 °C");
+    assert_eq!(
+        at_22.len(),
+        texet_platform_rk29::waveform::vendor_phase_count(MODE, 22).expect("the count") as usize
+            * 64,
+        "the 22 °C record holds one 64-byte block per phase"
+    );
+    assert_ne!(
+        at_20.len(),
+        at_22.len(),
+        "the two bands must be different tables — that is the whole hazard: a \
+         driver that reads one and a plan that names the other stages a \
+         waveform nobody planned"
+    );
+
+    // --- and the driver refuses when the two disagree ------------------------
+    //
+    // A plan of 54 phases, a driver told 20 °C (57 phases of table) — the
+    // driver must **refuse**, not stage the first 54 phases of the wrong
+    // table.
+    let dims = Dimensions::new(4, 2);
+    let mut frame = Frame::new(dims, PixelFormat::Gray4);
+    frame.fill(Gray::BLACK);
+    let words = (dims.width as usize * dims.height as usize) / 4;
+    let phases = 54usize;
+
+    let mut compositor = texet_eink_compositor::Compositor::new(
+        texet_eink_simulator::SimulatedPanel::new(dims),
+        dims,
+        PixelFormat::Gray4,
+    );
+    compositor.set_phase_counts(texet_eink_simulator::vendor_phase_counts(22));
+    compositor.invalidate(Rect::new(0, 0, dims.width, dims.height));
+    let plan = compositor
+        .refresh(RefreshIntent::Quality)
+        .expect("the plan");
+
+    let lanes = texet_firmware_drivers::full_refresh_lanes(&frame).expect("the lanes are built");
+    let mut source = texet_firmware_drivers::Window::new(words);
+    let mut codes = texet_firmware_drivers::CodeBuffer::new(words * phases);
+
+    // The driver, told the **other** band, must refuse.
+    let wrong = Rk29Panel::new(
+        RecordingHal::default(),
+        parsed.clone(),
+        WinDsp::tb176fl(),
+        0x1000_0000,
+        20,
+    );
+    assert!(
+        !wrong.transform(&frame, &lanes, &mut source, &mut codes, &plan),
+        "a table that does not match the plan must be refused, not applied"
+    );
+
+    // And told the plan's own band, it stages the refresh.
+    let right = Rk29Panel::new(
+        RecordingHal::default(),
+        parsed.clone(),
+        WinDsp::tb176fl(),
+        0x1000_0000,
+        TEMPERATURE_C,
+    );
+    assert!(
+        right.transform(&frame, &lanes, &mut source, &mut codes, &plan),
+        "the plan's own band must be driven"
     );
 }
 

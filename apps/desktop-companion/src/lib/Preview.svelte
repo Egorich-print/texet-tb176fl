@@ -365,6 +365,15 @@
 						({report.timing_measured ? 'measured on the board' : 'a model, not a measurement'})
 					</span>
 				</dd>
+				<dt>ghost model</dt>
+				<dd>
+					{#each report.residue as r (r.mode)}
+						{r.mode}: {r.residue.toFixed(4)}
+						<span class="dim" title={r.provenance}>
+							({r.measured ? 'measured on this glass' : 'the project’s own calibration, not a measurement'})
+						</span><br />
+					{/each}
+				</dd>
 				<dt>data volume</dt>
 				<dd>
 					{mib(report.code_bytes)} of codes

@@ -4227,6 +4227,37 @@ three modes, so the two cannot drift apart again. The QEMU boot now says
 `phases=54` beside the `54ph` it stages: **the plan and the drive agree down
 to the phase** (`E-300`).
 
+**⇒ and the DRIVER kept a third temperature — the one that chose the table.**
+The driver reads the waveform *record* of the band its temperature falls
+into (`phase_table(mode_id, self.temperature_c)`), and its temperature was a
+**default of 20 °C** that nobody set: `set_temperature` had **no caller in
+the kernel** (only the host benchmark). So on the board the plan would have
+named the 22 °C band (54 phases) while the driver read the **20 °C** band (57
+phases) and staged the first 54 phases of a 57-phase table — a waveform the
+plan never described, with the phases that finish the GC16 drive missing,
+which on E Ink means a panel that never quite cleans. **The dangerous
+direction is silent**: a longer table still *fits* the buffer, so nothing
+would have refused — and the residue experiment would have measured the
+wrong thing without saying so.
+
+⇒ so the driver's temperature is now an **argument** (`Rk29Panel::new(…,
+temperature_c)` — a default is a number nobody sets), and the driver
+**refuses** a table whose phase count differs from the plan's. The QEMU
+model's synthetic table is a **stand-in** (one table for every mode) and is
+exempt by name (`WaveformSource::is_stand_in`). The regression test runs
+against **this board's own container**
+(`firmware/drivers/tests/panel_refresh.rs`): it shows that the two bands are
+different tables, that a driver told the wrong band **refuses**, and that
+the plan's own band is driven.
+
+**⇒ and the console now says which kind of claim the ghost is.** The
+simulator's residue was a *calibration* and every tool had to say so — but
+the **desktop companion** showed the ghost without saying whether the
+number behind it was measured, and the CLI did not show it at all. Both do
+now: the companion's PREVIEW carries the residue of each mode with its flag
+and its provenance, and `tb176fl-sim` prints the same three lines. A number
+without that word next to it is a guess wearing a decimal point.
+
 **⇒ what this does not change.** The panel's **real** temperature is still
 `UNKNOWN` — there is no sensor, so 22 °C is a **choice**, and the project's
 nominal, not a measurement. The three residues and the phase price are still

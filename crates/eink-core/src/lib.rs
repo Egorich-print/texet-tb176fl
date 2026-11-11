@@ -707,7 +707,12 @@ impl PanelState {
             consecutive_failures: 0,
             safe_state: false,
             battery_ok: true,
-            temperature_c: 20,
+            // The project's nominal panel temperature. The number itself does
+            // not change any decision here — the range check is 0…49 °C — but
+            // it is the **same** number the kernel plans with and the
+            // simulator models with, so nobody has to wonder which one this
+            // is (`E-300`).
+            temperature_c: 22,
             phase_counts: PhaseCounts::STRUCTURAL,
             pixels,
             last_full_refresh_ms: 0,

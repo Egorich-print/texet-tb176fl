@@ -59,6 +59,19 @@ pub trait WaveformSource {
     /// `None` means "this mode has no waveform at this temperature" — the
     /// driver must then refuse the update.
     fn phase_table(&self, mode_id: u8, temp_c: i32) -> Option<&[u8]>;
+
+    /// Whether this source is a **stand-in** rather than the board's own
+    /// table.
+    ///
+    /// The QEMU model's synthetic table is one table for every mode and every
+    /// temperature — it is there so the driver has *something* to drive, not
+    /// to be the waveform — so it may be longer than the refresh needs. The
+    /// board's own container is not: its record belongs to one band, and the
+    /// driver refuses when that record and the plan disagree about the phase
+    /// count (see [`Rk29Panel::transform`]).
+    fn is_stand_in(&self) -> bool {
+        false
+    }
 }
 
 /// A parsed vendor waveform container is a [`WaveformSource`].
@@ -148,13 +161,28 @@ impl<H, W> Rk29Panel<H, W> {
     /// `window` is the window/DSP geometry the EBC is programmed with; the
     /// driver does not guess it, because most of its fields are still
     /// `UNKNOWN` (see `research/eink/EBC-REFRESH-SEQUENCE.md` §3).
-    pub fn new(hal: H, waveform: W, window: WinDsp, image_address: u32) -> Self {
+    ///
+    /// **`temperature_c` is the panel temperature the refresh is planned
+    /// for, and it must be the same number the plan was built with.** The
+    /// driver reads the waveform *record* of the band that temperature falls
+    /// into (`band_index`), so a driver that planned at one temperature and
+    /// read the table of another would stage a waveform the plan does not
+    /// describe — and would stage **more** phases than the plan's buffer
+    /// holds. It is an argument and not a default for that reason: a default
+    /// is a number nobody sets (`E-300`).
+    pub fn new(
+        hal: H,
+        waveform: W,
+        window: WinDsp,
+        image_address: u32,
+        temperature_c: i32,
+    ) -> Self {
         Rk29Panel {
             hal,
             waveform,
             driver: EbcDriver::tb176fl(),
             geometry: PanelGeometry::TB176FL,
-            temperature_c: 20,
+            temperature_c,
             window,
             image_address,
             scan: PanelScan::tb176fl(),
@@ -416,6 +444,28 @@ impl<H: EbcHal<Error: core::fmt::Debug>, W: WaveformSource> Rk29Panel<H, W> {
         let words = (dims.width as usize * dims.height as usize) / PixelWord::PIXELS;
         let source = &source_window.window()[..words];
         let phases = usize::from(plan.mechanism.phases);
+        // **The table must be the one the plan describes.**
+        //
+        // The board's own container holds one record per band, and the driver
+        // reads the record of the band the panel's temperature falls into. If
+        // that record carries a different number of phases than the plan
+        // expects, the two do not describe the same refresh — and the wrong
+        // one is silently applied, because a longer table still *fits* the
+        // buffer and only its first `phases` phases are used. The refresh
+        // would then be driven with a waveform the plan never described.
+        //
+        // That is not a hypothetical: the driver and the plan once named
+        // different temperatures (20 °C and 22 °C), and the bands they chose
+        // carry 57 and 54 phases (`E-300`). The driver **refuses** instead.
+        //
+        // A **stand-in** — the QEMU model's synthetic table — is exempt: it
+        // is one table for every mode, and it is not the waveform.
+        if !self.waveform.is_stand_in() {
+            let table_phases = table.len() / 64;
+            if table_phases != phases {
+                return false;
+            }
+        }
         let buffer = codes.codes();
         // The buffer may be **larger** than this refresh needs.
         //
@@ -528,6 +578,12 @@ mod tests {
                 None
             }
         }
+
+        /// One table for every mode and every temperature — a stand-in, not
+        /// the board's own waveform.
+        fn is_stand_in(&self) -> bool {
+            true
+        }
     }
 
     fn plan(mode: RefreshMode) -> RefreshPlan {
@@ -566,7 +622,7 @@ mod tests {
     fn the_driver_writes_the_factory_sequence() {
         // Mode 3 is `EPD_FULL_GL16` — the sixteen-level GC16 waveform the
         // full refresh reads (`E-280`).
-        let mut panel = Rk29Panel::new(FakeHal::default(), OneMode(3), window(), 0x6BF0_0000);
+        let mut panel = Rk29Panel::new(FakeHal::default(), OneMode(3), window(), 0x6BF0_0000, 22);
         panel
             .drive(&plan(RefreshMode::Full))
             .expect("the refresh runs");
@@ -655,7 +711,7 @@ mod tests {
     /// wrote with what the map claims.
     #[test]
     fn the_map_and_the_driver_agree() {
-        let mut panel = Rk29Panel::new(FakeHal::default(), OneMode(3), window(), 0x6BF0_0000);
+        let mut panel = Rk29Panel::new(FakeHal::default(), OneMode(3), window(), 0x6BF0_0000, 22);
         panel
             .drive(&plan(RefreshMode::Full))
             .expect("the refresh runs");
@@ -687,7 +743,7 @@ mod tests {
 
     #[test]
     fn a_mode_without_a_waveform_is_refused() {
-        let mut panel = Rk29Panel::new(FakeHal::default(), OneMode(2), window(), 0x6BF0_0000);
+        let mut panel = Rk29Panel::new(FakeHal::default(), OneMode(2), window(), 0x6BF0_0000, 22);
         // the partial mode is id 7, and the source only knows id 2
         let err = panel.drive(&plan(RefreshMode::Partial)).unwrap_err();
         assert_eq!(err, BackendError::NoWaveform(RefreshMode::Partial));
@@ -714,7 +770,7 @@ mod tests {
             }
         }
         let mut sink = Window(vec![0; 2]);
-        let panel = Rk29Panel::new(FakeHal::default(), OneMode(2), window(), 0x6BF0_0000);
+        let panel = Rk29Panel::new(FakeHal::default(), OneMode(2), window(), 0x6BF0_0000, 22);
         assert!(panel.publish(&frame, &mut sink));
         assert_eq!(sink.0[0], 0x4321);
         assert_eq!(sink.0[1], 0x8765);

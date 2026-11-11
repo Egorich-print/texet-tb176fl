@@ -135,6 +135,20 @@ export interface PageSummary {
 	lines: LineSummary[];
 }
 
+/**
+ * One refresh mode's residue — the fraction of the old tone that survives
+ * the drive — and whether it is a measurement from this glass or the
+ * project's own calibration (`E-298`).
+ */
+export interface ResidueFact {
+	/** The mode — `Full`, `Partial`, `FastMono`. */
+	mode: string;
+	residue: number;
+	measured: boolean;
+	/** Where it came from — the artefact and its date, or why there is none. */
+	provenance: string;
+}
+
 export interface RefreshReport {
 	mode: string;
 	waveform: string;
@@ -150,6 +164,11 @@ export interface RefreshReport {
 	estimated_ms: number;
 	/** Whether the duration is a measurement from the board or the model's placeholder (`E-295`). */
 	timing_measured: boolean;
+	/**
+	 * The residue each refresh mode leaves behind, and whether it is a
+	 * measurement from this glass or the project's own calibration (`E-298`).
+	 */
+	residue: ResidueFact[];
 	/** The refresh's cost in memory on the device: the drive codes and the phase count. */
 	phases: number;
 	code_bytes: number;
@@ -540,6 +559,29 @@ const MOCK_REFRESH: RefreshReport = {
 	session_refreshes: 1,
 	estimated_ms: 180,
 	timing_measured: false,
+	residue: [
+		{
+			mode: 'Full',
+			residue: 0.02,
+			measured: false,
+			provenance:
+				"not measured: the panel has never been driven with the calibration pattern, and no photograph of this glass exists (E-298)",
+		},
+		{
+			mode: 'Partial',
+			residue: 0.1,
+			measured: false,
+			provenance:
+				"not measured: the panel has never been driven with the calibration pattern, and no photograph of this glass exists (E-298)",
+		},
+		{
+			mode: 'FastMono',
+			residue: 0.02,
+			measured: false,
+			provenance:
+				"not measured: the panel has never been driven with the calibration pattern, and no photograph of this glass exists (E-298)",
+		},
+	],
 	phases: 54,
 	code_bytes: 6480000,
 	total_bytes: 6960000,

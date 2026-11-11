@@ -250,6 +250,17 @@ impl WaveformSource for Source<'_> {
             Source::Synthetic(table) => table.phase_table(mode_id, temp_c),
         }
     }
+
+    /// The synthetic table is a **stand-in** — one table for every mode, and
+    /// not the board's own waveform — so the driver does not hold it to the
+    /// plan's phase count. The container's records are the board's own, and
+    /// they are.
+    fn is_stand_in(&self) -> bool {
+        match self {
+            Source::Container(_) => false,
+            Source::Synthetic(_) => true,
+        }
+    }
 }
 
 /// What a HAL wrote, when it can show it — and whether it wrote to the chip
@@ -686,7 +697,11 @@ where
         // The compositor drives the panel directly here — not the simulator. The
         // backend *is* the driver, so `refresh()` plans the update and programs
         // the EBC in one step, exactly as it will on the board.
-        let panel = Rk29Panel::new(hal, source, WinDsp::tb176fl(), image_address);
+        // The driver's temperature is **the plan's** temperature: the driver
+        // reads the waveform record of the band it falls into, so a driver that
+        // read another band's record would stage a table the plan does not
+        // describe (`E-300`).
+        let panel = Rk29Panel::new(hal, source, WinDsp::tb176fl(), image_address, temperature_c);
         let mut compositor = Compositor::new(panel, dims, PixelFormat::Gray4);
         compositor.set_phase_counts(counts);
 

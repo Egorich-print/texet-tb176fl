@@ -535,6 +535,18 @@ it. The kernel's own test compares the plan it builds with the model's
 temperature is still `UNKNOWN`: 22 °C is the project's nominal, not a
 measurement.
 
+⇒ **and the driver had a third temperature — the one that chose the table.**
+The driver's temperature is a **default of 20 °C** that nobody set (the
+kernel never called `set_temperature`), and it is the number that selects
+the waveform *record* the panel is driven with. On the board the plan would
+have named the 22 °C band while the driver read the 20 °C one — 57 phases
+against 54 — and staged the first 54 phases of it; nothing would have
+refused, and the panel would have been driven with a waveform the plan never
+described. The temperature is now an **argument**, and the driver **refuses**
+a table that does not match the plan (`firmware/drivers/tests/panel_refresh.rs`,
+`the_driver_reads_the_band_the_plan_names`, against this board's own
+container).
+
 ⇒ **and the measured numbers have one home.** The record is
 `research/simulator/panel-measurements.json` — the value, the date, the
 artefact and its SHA-256 — and `scripts/check-panel-measurements.py` (in the

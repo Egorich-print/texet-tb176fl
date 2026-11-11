@@ -260,6 +260,7 @@ fn the_factory_register_sequence_is_pinned() {
         SyntheticWaveform::new(phases),
         WinDsp::tb176fl(),
         IMAGE_ADDRESS,
+        TEMPERATURE_C,
     );
     panel.drive(&plan).expect("the refresh drives");
 
@@ -294,6 +295,7 @@ fn the_packed_frame_and_drive_codes_are_pinned() {
         SyntheticWaveform::new(phases),
         WinDsp::tb176fl(),
         IMAGE_ADDRESS,
+        TEMPERATURE_C,
     );
 
     let mut window = Window::new(words);

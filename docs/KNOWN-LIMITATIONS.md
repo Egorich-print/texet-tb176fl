@@ -139,6 +139,19 @@ simulator used to name *different* temperatures (the plan 20 °C, the drive
 does not perform. There is now **one** constant for the whole project, and
 the kernel's own test checks that the plan it builds and the model agree.
 
+**The driver kept a third one — and it was the one that chose the table.**
+The driver reads the waveform *record* of the band its temperature falls
+into, and its temperature was a **default of 20 °C** that nobody set (the
+kernel never called `set_temperature`). On the board the plan would have
+named the 22 °C band while the driver read the 20 °C one — a different
+record, 57 phases against 54 — and staged the first 54 phases of it. A
+longer table still *fits* the buffer, so **nothing would have refused**:
+the panel would have been driven with a waveform the plan never described,
+and the phases that finish the GC16 drive missing, which on E Ink means a
+panel that never quite cleans. The driver's temperature is now an
+**argument**, and the driver **refuses** a table whose phase count differs
+from the plan's.
+
 *Updated 2026-11-11 (`E-296`):* what E Ink **publishes** about this family
 was collected in `research/eink/EINK-PUBLIC-SPEC.md`, and it settles two
 things and sharpens a third:

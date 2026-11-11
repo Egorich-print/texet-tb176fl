@@ -188,4 +188,11 @@ impl WaveformSource for SyntheticWaveform {
     fn phase_table(&self, _mode_id: u8, _temp_c: i32) -> Option<&[u8]> {
         Some(&self.table)
     }
+
+    /// It is a stand-in: one table for every mode and every temperature, and
+    /// not the board's own waveform — so the driver does not hold it to the
+    /// plan's phase count.
+    fn is_stand_in(&self) -> bool {
+        true
+    }
 }

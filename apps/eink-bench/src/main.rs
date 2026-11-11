@@ -160,13 +160,13 @@ fn measure(scenario: &Scenario) -> Measurement {
     let words = (PANEL.width as usize * PANEL.height as usize) / 4;
     let mut window = Window::new(words);
     let mut codes = CodeBuffer::new(words * phases);
-    let mut driver = Rk29Panel::new(
+    let driver = Rk29Panel::new(
         RecordingHal::new(),
         SyntheticWaveform::new(phases),
         WinDsp::tb176fl(),
         codes.address(),
+        TEMPERATURE_C,
     );
-    driver.set_temperature(TEMPERATURE_C);
 
     // --- convert: the frame into the EBC's source-word format ---
     let started = Instant::now();
@@ -504,13 +504,13 @@ mod tests {
         let phases = usize::from(counts.full.max(1));
         let words = (PANEL.width as usize * PANEL.height as usize) / 4;
 
-        let mut driver = Rk29Panel::new(
+        let driver = Rk29Panel::new(
             RecordingHal::new(),
             SyntheticWaveform::new(phases),
             WinDsp::tb176fl(),
             0x1000_0000,
+            TEMPERATURE_C,
         );
-        driver.set_temperature(TEMPERATURE_C);
 
         // The driver's own combined call.
         let mut window = Window::new(words);
