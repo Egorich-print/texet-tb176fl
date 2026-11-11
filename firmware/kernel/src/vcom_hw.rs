@@ -851,7 +851,49 @@ pub trait ProbeRail: VcomRail {
     /// The default does nothing — a rail that has no clock to spend on a
     /// pause (the host, the QEMU model) does not need one.
     fn pace(&mut self) {}
+
+    /// The bus's **speed ladder**: the rates the chip may be asked at, in
+    /// order.
+    ///
+    /// The chip answers at **one** speed, and a wrong guess must not cost
+    /// the owner a visit: the rail's voltage is the one number the simulator
+    /// cannot do without, and the only way to get it is the chip answering
+    /// (`E-261`). So the probe walks a short ladder instead of betting the
+    /// visit on one rate.
+    ///
+    /// The empty list means **one speed only** — the default, and what a
+    /// rail that cannot change its speed (the host, the QEMU model) says.
+    fn speed_ladder(&self) -> &'static [u32] {
+        &[]
+    }
+
+    /// Asks the chip again, at another speed.
+    ///
+    /// Returns whether the chip **answered**. The answer is the whole point:
+    /// a chip that answers at some speed is a chip that is there, and the
+    /// probe carries on at that speed instead of reporting a failure.
+    ///
+    /// The default says no — a rail with no bus of its own cannot be asked
+    /// at another speed.
+    fn ask_at_speed(&mut self, _target_hz: u32) -> bool {
+        false
+    }
 }
+
+/// The bus's **speed ladder**: the rates the probe may try, in order.
+///
+/// The first entry is the board's own target — the **standard-mode** rate
+/// ([`I2C_TARGET_HZ`], 100 kHz), the one the chip is specified for. The
+/// second is the **factory's own request**: 400 kHz, the rate the board's
+/// platform data asks of every controller (`E-255`). The last two bracket
+/// them, so a chip that answers somewhere else on the ladder is still found.
+///
+/// ⇒ **the rates are targets, not promises.** The divider is the factory's
+/// own search, and it *undershoots*: at the board's measured source
+/// (74 856 240 Hz, `E-322`) these four targets come out as 93 570,
+/// 374 281, 187 140 and 46 785 Hz — and the console prints the rate the
+/// bus actually ran at, never the one that was asked for.
+pub const SCL_LADDER_HZ: [u32; 4] = [I2C_TARGET_HZ, 400_000, 200_000, 50_000];
 
 /// The board's **power state** — what has to be true before the chip is
 /// addressed.
@@ -1132,7 +1174,33 @@ where
     // the host and cannot drift from the code that runs on the board.
     state.establish();
 
-    // 1. The rail up — the factory's own order. This also probes the chip,
+    // 1. The chip's **first question** — at the board's target speed, and, if
+    //    the chip does not answer there, at the other rates of the ladder.
+    //
+    //    The chip answers at **one** speed, and the rail's voltage is the one
+    //    number the simulator cannot do without (`E-261`): so a wrong guess
+    //    about the bus's speed must not cost the owner a visit. The ladder
+    //    is short (four rates), and the rate the bus **actually** ran at is
+    //    what the console prints — the factory's own divider search
+    //    undershoots the target (`E-322`).
+    let mut answered = false;
+    for &target in rail.speed_ladder() {
+        if rail.ask_at_speed(target) {
+            answered = true;
+            break;
+        }
+        let _ = writeln!(out, "{prefix}no answer at {} Hz", ladder_rate(rail, target));
+        rail.pace();
+    }
+    if answered {
+        let _ = writeln!(out, "{prefix}the chip answered");
+        rail.pace();
+    } else if !rail.speed_ladder().is_empty() {
+        let _ = writeln!(out, "{prefix}no answer at any speed");
+        rail.pace();
+    }
+
+    // 2. The rail up — the factory's own order. This also probes the chip,
     //    so the chip id is known only after it.
     if let Err(error) = rail.power_on() {
         let _ = writeln!(out, "{prefix}FAILED: the rail did not come up: {error:?}");
@@ -1154,7 +1222,7 @@ where
     // registers": the chip's id came back **over this bus, at this speed**.
     report_bus_clock(rail, out);
 
-    // 2. **What the chip held BEFORE this kernel wrote anything.**
+    // 3. **What the chip held BEFORE this kernel wrote anything.**
     //
     // The TPS65185 keeps its registers across a power cycle of the SoC — it
     // sits on the battery's rail — so what is in the VCOM registers now is
@@ -1186,7 +1254,7 @@ where
         }
     };
 
-    // 3. The VCOM code — and **what is already there wins**, when the panel
+    // 4. The VCOM code — and **what is already there wins**, when the panel
     //    could take it.
     //
     //    The chip's held code is the last voltage this unit was **told** to
@@ -1223,7 +1291,7 @@ where
         return Err(error);
     }
 
-    // 4. The read-back — what the chip really holds. The code is VCOM1 plus
+    // 5. The read-back — what the chip really holds. The code is VCOM1 plus
     //    bit 8 of VCOM2; bit 6 of VCOM2 is the factory's own update bit
     //    (file `0x1A44B4`), whose meaning is datasheet-side and `UNKNOWN`.
     let (vcom1, vcom2) = match rail.read_vcom_registers() {
@@ -1262,7 +1330,7 @@ where
         );
     }
 
-    // 5. The measurement line — the voltage the rail carries, and whether
+    // 6. The measurement line — the voltage the rail carries, and whether
     //    that voltage is a measurement or the project's own default.
     //
     //    The **sign** is on the line, because the owner's meter will read a
@@ -1763,6 +1831,21 @@ impl VcomHw {
     }
 }
 
+/// The rate the bus **runs at** for a wanted rate.
+///
+/// The factory's own divider search *undershoots* the target — it takes the
+/// smallest exponent whose count still fits in three bits (file `0x287300`)
+/// — so the rate that comes out is below the one that was asked for. The
+/// console prints this one and never the target.
+fn ladder_rate<R: ProbeRail>(rail: &mut R, target_hz: u32) -> u32 {
+    let source = rail
+        .bus_report()
+        .map(|report| report.source_hz)
+        .unwrap_or(I2C_SOURCE_HZ_DEFAULT);
+    let divider = i2c::clock_divider(source, target_hz).unwrap_or(0x3F);
+    i2c::scl_hz(source, divider)
+}
+
 /// The rail's own **read-back**: the chip's VCOM registers, over the bus the
 /// rail already uses.
 ///
@@ -1794,6 +1877,48 @@ impl ProbeRail for VcomHw {
     fn pace(&mut self) {
         let mut delay = BoardDelay;
         let _ = delay.sleep_ms(REPORT_PACE_MS);
+    }
+
+    /// The bus's **speed ladder** — the four rates the probe may try.
+    fn speed_ladder(&self) -> &'static [u32] {
+        &SCL_LADDER_HZ
+    }
+
+    /// Asks the chip again, at another speed.
+    ///
+    /// The controller is **reset** before every attempt: a transfer that
+    /// timed out leaves the controller **busy**, and a busy controller does
+    /// not start the next address phase — so the next attempt would fail
+    /// for the wrong reason and the ladder would measure nothing. The
+    /// factory resets the controller the same way (file `0x2873AC`), and
+    /// holds it for ~17 ms (`I2C_RESET_SETTLE_MS`).
+    ///
+    /// The divider is then written for the wanted rate — the factory's own
+    /// search — and the chip is asked again, exactly as it was asked the
+    /// first time.
+    fn ask_at_speed(&mut self, target_hz: u32) -> bool {
+        let source = self.source_hz;
+        {
+            let hal = self.rail.hal_mut();
+            hal.assert_reset();
+            let mut delay = BoardDelay;
+            if delay.sleep_ms(I2C_RESET_SETTLE_MS).is_err() {
+                return false;
+            }
+            hal.release_reset();
+            if hal.start(source, target_hz).is_err() {
+                return false;
+            }
+        }
+        // The chip's own first question, at this speed.
+        self.probed = false;
+        match self.rail.init() {
+            Ok(_) => {
+                self.probed = true;
+                true
+            }
+            Err(_) => false,
+        }
     }
 }
 

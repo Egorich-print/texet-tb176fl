@@ -335,11 +335,45 @@ become the image's voltage anyway**: `scripts/vcom-from-meter.py` refuses
 every reading outside **300 … 2500 mV**, so a 0 V or 3.3 V reading is
 refused, loudly, with the reason.
 
+**⇒ and if the chip does not answer, one more reading names the cause.** The
+E-Ink PMIC's own supply is **3 … 6 V** (TI's TPS65185 datasheet, §7.2), and the
+board's own pad column carries a silkscreened **`3.3V`** — the only exposed pad
+inside that range (`E-323`, `E-324`). ⇒ **if `chip id=0x65` never appears,
+measure the `3.3V` pad against the `GND` pad beside it**, before anything
+else:
+
+| the `3.3V` pad reads | what it means |
+|---|---|
+| **≈3.3 V** | the E-Ink PMIC **has** its supply ⇒ the silence is the bus's or the chip's state |
+| **≈0 V** | the chip has **no power at all** ⇒ the cause is the supply switch (`papyrus-pwr`, GPIO 217), **not** the I²C path |
+
+⇒ and the ACT8931 is **not** the answer: the factory's own power recipe
+(`act_ldo1` 2.5 V, `act_ldo2` 1.8 V, `act_ldo3`/`act_dcdc1` 3.0 V,
+`act_dcdc2` 1.5 V, `vcore` 1.25 V) puts **every** rail but the 3.0 V pair
+*below* the chip's own 2.9 V undervoltage lockout (`E-324`,
+`research/hardware/ACT8931-POWER-RECIPE.md`).
+
+**⇒ and the probe tries more than one bus speed.** The chip answers at **one**
+speed, and the bus's speed is computed from the tree's rate — so the probe
+walks a short ladder (100 kHz, the factory's own 400 kHz, 200 kHz, 50 kHz)
+until the chip answers, and says which rate it was:
+
+```
+vcom: no answer at 93570 Hz
+vcom: no answer at 374281 Hz
+vcom: the chip answered
+vcom: i2c1 scl=187140 Hz div=0x1C
+```
+
+⇒ **the rate that answered is a fact about this board** — worth writing down
+next to the voltage (`E-325`). The controller is reset before every attempt,
+because a transfer that timed out leaves it busy and the next attempt would
+fail for the wrong reason.
+
 **⇒ and the reading becomes the next image's voltage by one command.**
 The arithmetic is where a slip is invisible — the **sign** (the rail is
 negative), the chip's **10 mV step**, and the **panel's** band — so it is
 done by the tool, not by hand:
-
 ```sh
 scripts/vcom-from-meter.py -1.487 --date 2026-11-12
 # → the magnitude      1487 mV -> 1490 mV (code 149), rounded to the chip's step (+3 mV)

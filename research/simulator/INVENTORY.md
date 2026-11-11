@@ -201,13 +201,36 @@ waiting to be filled.
 ## 5. What a failed probe would mean
 
 If the probe image does **not** answer, the head of the chain is somewhere
-else, and the next candidate is already named and testable: the **ACT8931**,
-the main PMIC. The factory probes it at 0.246 s and programs it at 0.306 s
-(`act_ldo1`…`act_ldo3`), and our kernel never touches it. Which rail feeds
-the TPS65185 is `UNKNOWN` (`research/hardware/POWER-TREE.md`).
+else — and the candidates are now **named, ranked and cheap to tell apart**.
 
-⇒ the fallback is not a guess: it is one more image, one more visit, and one
-more named PMIC.
+**The speed is no longer a candidate to bet on.** The probe walks a short
+ladder — 100 kHz, the factory's own 400 kHz, 200 kHz, 50 kHz — until the
+chip answers, and says which rate it was (`E-325`). So a wrong guess about
+the bus's speed cannot cost the visit, and the rate that answered is a fact
+about the board.
+
+**The PMIC's supply is the next candidate, and the meter names it.** The
+E-Ink PMIC's supply is **3 … 6 V** (TI's TPS65185 datasheet, §7.2), and the
+board's pad column has a silkscreened **`3.3V`** — the only exposed pad
+inside that range (`E-323`, `E-324`). ⇒ **measure the `3.3V` pad against
+`GND`**: 3.3 V there means the chip *has* its supply and the silence is the
+bus's or the chip's state; **0 V** means the chip has no power at all, and
+the cause is the supply switch (`papyrus-pwr`, GPIO 217).
+
+**And the ACT8931 is demoted.** It used to be the standing fallback ("the
+factory programs it at 0.306 s and our kernel never touches it"). Its
+**whole recipe** is now known — `act_ldo1` 2.5 V, `act_ldo2` 1.8 V,
+`act_ldo3`/`act_dcdc1` 3.0 V, `act_dcdc2` 1.5 V, `vcore` 1.25 V, and
+`act_ldo4` enabled then disabled (`E-324`,
+`research/hardware/ACT8931-POWER-RECIPE.md`) — and **none of those rails can
+feed the TPS65185**: they are all *below* the chip's own 2.9 V undervoltage
+lockout, except the two 3.0 V ones, and 3.0 V is not a rail the board
+exposes. ⇒ mirroring the ACT's recipe in our kernel would **not** have
+brought the chip back, and the effort goes elsewhere.
+
+⇒ the fallback is not a guess: it is **one more reading** (the `3.3V` pad)
+and, if that reading is 3.3 V, **one named line** in the console's own
+report.
 
 ---
 
@@ -222,6 +245,8 @@ more named PMIC.
 | the phase duration from a capture | `scripts/refresh-timing.py` |
 | the pattern, its four stages and the plan | `crates/eink-core/src/pattern.rs`, `apps/calibration-plan` |
 | the probe's order, and the state that fixes it | `firmware/kernel/src/vcom_hw.rs` (`BoardState`, `BoardPower`), `firmware/kernel/tests/vcom_hw.rs` |
+| the probe's **speed ladder** — the bus rates the chip may answer at | `firmware/kernel/src/vcom_hw.rs` (`SCL_LADDER_HZ`, `ProbeRail::speed_ladder`) |
+| the board's **power recipe** (the factory's own PMIC settings) | `research/hardware/ACT8931-POWER-RECIPE.md`, `tools/kernel-recover/act8931_rails.py` |
 | the board image and its two variants | `scripts/build-board-image.sh`, `docs/flashing/DEVICE-SESSION.md` §6 |
 | the session runbook | `docs/flashing/DEVICE-SESSION.md` |
 | the model under review, with its addendum | `research/simulator/SIMULATOR-REVIEW.md` |

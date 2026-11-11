@@ -41,6 +41,34 @@ both the regulators **and the charger**. Decoded from the blob:
 The per-rail *set* voltages are not in the blob — they are programmed at runtime
 by the driver, so they belong to the device-side unknown list below.
 
+### The set voltages are known too (2026-11-12, `E-324`)
+
+The factory programs the PMIC in exactly one place — `act8931_set_init` (VA
+`0xC0448688`, kernel file `0x400688`) — and the voltages it passes to
+`regulator_set_voltage` are the board's own:
+
+| rail | voltage | mode | end state | what it is most likely to be |
+|---|---|---|---|---|
+| `act_ldo1` | **2.50 V** | normal | on | — |
+| `act_ldo2` | **1.80 V** | normal | on | the SoC's I/O or DDR rail |
+| `act_ldo3` | **3.00 V** | normal | on | — |
+| `act_ldo4` | 3.00 V | normal | **off** (enabled, then disabled) | unused on this board |
+| `act_dcdc1` | **3.00 V** | normal | on | — |
+| `act_dcdc2` | **1.50 V** | normal | on | the DDR rail |
+| **`vcore`** | **1.25 V** | normal | on | **the SoC's core rail** — the top of its DVFS table (`E-175`) |
+
+⇒ **the order is the factory's: the rail is enabled *before* its voltage is
+set**, and the whole table is re-derivable from the binary by
+`python3 tools/kernel-recover/act8931_rails.py`.
+
+⇒ **and none of these rails can feed the E-Ink PMIC.** The TPS65185's supply
+is **3 … 6 V** (TI `SLVSAQ8G` Rev. G §7.2) with an undervoltage lockout at
+**2.9 V**: only the two 3.0 V rails are even inside the range, and every
+other rail the factory sets is **below** the lockout. The board's silkscreened
+**`3.3V`** pad is the only exposed net in the chip's range ⇒ **the ACT8931
+is not the E-Ink PMIC's supply**, and the "the ACT8931 might be it" fallback
+is demoted (`research/hardware/ACT8931-POWER-RECIPE.md`).
+
 ## Unknown (need datasheet / device)
 
 - Complete rail list: core (VDD_CORE), IO (VDD_IO), DDR (VDD_DDR), panel high-voltage

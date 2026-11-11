@@ -5730,3 +5730,85 @@ reading is only a measurement if you know what you measured.** The board
 had the answer silkscreened all along; nobody had read the photo.
 
 ⇒ **evidence:** `E-323`.
+
+## 75. The board's power recipe — and the fallback that just lost (2026-11-12, offline)
+
+The **ACT8931** was the standing fallback: "the factory programs the main PMIC
+at 0.306 s and our kernel never touches it" (`E-309`). If the probe image
+came back silent, the ACT was the next thing to mirror — and that would have
+been another image, another approval and another visit.
+
+⇒ **so the question was asked offline: what does the factory actually program
+on that PMIC?** The answer is one function —
+`act8931_set_init` (VA `0xC0448688`, kernel file `0x400688`) — and it is
+**readable**:
+
+```text
+rail            voltage  mode  end state
+act_ldo1         2.50 V     8  on
+act_ldo2         1.80 V     8  on
+act_ldo3         3.00 V     8  on
+act_ldo4         3.00 V     8  off      ← enabled, then disabled
+act_dcdc1        3.00 V     8  on
+act_dcdc2        1.50 V     8  on
+vcore            1.25 V     8  on        ← the SoC's core rail, named
+```
+
+The voltages are the factory's **own constants**, the order is the factory's
+(**enable → set_voltage → set_mode(NORMAL) → put** — the rail is switched on
+*before* its voltage is set), and the whole table is re-derivable from the
+binary by one command (`python3 tools/kernel-recover/act8931_rails.py`, a
+small ARM interpreter that walks the function's literal pool, its calls and
+its argument registers).
+
+⇒ **and the decisive cross-check kills the fallback.** The E-Ink PMIC's
+supply is **3 … 6 V** (TI's TPS65185 datasheet `SLVSAQ8G` Rev. G, §7.2),
+with an undervoltage lockout at **2.9 V**. ⇒ of the seven rails the factory
+sets, **only the two 3.0 V ones are inside the chip's range at all**, and
+**every other one is below the chip's own lockout** — 2.5 V, 1.8 V, 1.5 V,
+1.25 V. A TPS65185 fed from any of them would simply be **off**. ⇒ **the
+ACT8931 is not what powers the E-Ink chip**, and mirroring its recipe in our
+kernel would **not** have brought the chip back.
+
+⇒ **the board says what does.** Its pad column carries a silkscreened
+**`3.3V`** — the only exposed net inside the chip's range (`E-323`) — so the
+next question is **one multimeter reading**, not another image:
+
+| the `3.3V` pad reads | what it means |
+|---|---|
+| **≈3.3 V** | the E-Ink PMIC **has** its supply ⇒ the silence is the bus's or the chip's state |
+| **≈0 V** | the chip has **no power at all** ⇒ the cause is the supply switch (`papyrus-pwr`, GPIO 217) |
+
+⇒ **and the bus's speed stopped being a bet.** The chip answers at **one**
+speed, and the speed is computed from the tree's rate — which is only
+*measured* now (`E-322`). ⇒ the probe now walks a short ladder — **100 kHz**
+(the board's target, standard mode), **400 kHz** (the factory's own request),
+**200 kHz**, **50 kHz** — until the chip answers, and says which rate it was.
+The controller is **reset before every attempt**, because a transfer that
+timed out leaves it busy and the next attempt would fail for the wrong
+reason. ⇒ a wrong guess about the speed cannot cost the visit, and the rate
+that answers becomes a fact about this board.
+
+⇒ **the policy is host-tested, not just written down.** The sweep lives in
+the **shared head** of the probe (`rail_up`), so the host test
+`the_probe_walks_the_speed_ladder_until_the_chip_answers` drives a chip that
+answers only at the second rate and asserts the order, the printed rates and
+that the probe carried on to the rail; a second test proves every rate the
+ladder can produce stays inside the chip's 400 kHz fast mode.
+
+⇒ **and the divider arithmetic was re-checked against the factory's code**,
+instruction by instruction: `rk29_i2c_clockrate` (file `0x287284`) computes
+`SCL = source / (5·(lo+1) << (hi+1))` with the **exponent in the field's low
+bits**, and the board's own 400 kHz request at 36 MHz reproduces the factory's
+`0x21` exactly ⇒ our divider code is the factory's own.
+
+⇒ **one correction, made in place of a guess.** The factory *caches* the
+TPS65185's `UPSEQ0/1` and `DWNSEQ0/1` values (`0xE1`, `0x55`, `0x1B`, `0xC0`)
+but **never writes them to the chip** ⇒ the chip runs on its own defaults, our
+probe included. That narrows `E-309` §5.4, which had listed them as "the next
+thing to write".
+
+⇒ **evidence:** `E-324`, `E-325`; `research/hardware/ACT8931-POWER-RECIPE.md`;
+`tools/kernel-recover/act8931_rails.py`; `docs/flashing/DEVICE-SESSION.md` §4;
+`docs/hardware/POWER-TREE.md`.
+

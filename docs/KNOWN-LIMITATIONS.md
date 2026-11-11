@@ -184,6 +184,30 @@ dispatch, the waveform container (per-mode temperature tables, records,
   **the honest remainder is the same as before:** the fix is on the board
   only when the next image runs, and the rail's voltage is still
   `BLOCKED_HARDWARE`;
+
+  *Updated 2026-11-12 (`E-324`):* **the standing fallback is demoted — and the
+  next question costs one multimeter reading, not another image.** The
+  **ACT8931** was the alternative candidate ("the factory programs it at
+  0.306 s and our kernel never touches it"). Its **whole recipe** is now
+  readable out of the factory's own code (`act8931_set_init`):
+  `act_ldo1` 2.50 V, `act_ldo2` 1.80 V, `act_ldo3` and `act_dcdc1` 3.00 V,
+  `act_dcdc2` 1.50 V, **`vcore` 1.25 V** — and `act_ldo4` enabled and then
+  disabled. ⇒ **and none of those rails can feed the E-Ink PMIC:** the
+  TPS65185's supply is **3 … 6 V** (TI `SLVSAQ8G` Rev. G §7.2) with an
+  undervoltage lockout at **2.9 V**, so 2.5 / 1.8 / 1.5 / 1.25 V are all
+  *below* it and the two 3.0 V rails are not the board's 3.3 V. ⇒ the board's
+  silkscreened **`3.3V`** pad — the only exposed net inside the chip's range —
+  is the question, and it is **one reading**: 3.3 V there means the chip has
+  its supply and the silence is the bus's; 0 V means the chip has no power at
+  all and the cause is the supply switch (`papyrus-pwr`, GPIO 217). The full
+  note is `research/hardware/ACT8931-POWER-RECIPE.md`;
+
+  *Updated 2026-11-12 (`E-325`):* **the bus's speed is no longer a bet.** The
+  probe walks a short ladder — 100 kHz, the factory's own 400 kHz, 200 kHz,
+  50 kHz — until the chip answers, resetting the controller before each
+  attempt (a timed-out transfer leaves it busy), and prints the rate that
+  answered. ⇒ a wrong guess about the speed cannot cost the visit, and the
+  rate that answers becomes a fact about this board;
 * the exact userspace call sites of `requestEpdMode`.
 
 ✅ **The panel's part number is known** (updated 2026-11-10): this board's

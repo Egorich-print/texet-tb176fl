@@ -28,8 +28,8 @@
 use crate::uart::Uart;
 use crate::vcom_hw::{
     BusReport, I2C_SOURCE_HZ_DEFAULT, I2C_TARGET_HZ, I2C1_FUNCTION, I2C1_SCL_PIN, I2C1_SDA_PIN,
-    PANEL_VCOM_MV_MAX, PANEL_VCOM_MV_MIN, PadState, ProbeRail, VCOM_MEASUREMENT, VCOM_MV,
-    VCOM_MV_DEFAULT, VCOM_MV_INPUT, VCOM_MV_MAX, VcomHw, VcomHwError, drive_with_rail,
+    PANEL_VCOM_MV_MAX, PANEL_VCOM_MV_MIN, PadState, ProbeRail, SCL_LADDER_HZ, VCOM_MEASUREMENT,
+    VCOM_MV, VCOM_MV_DEFAULT, VCOM_MV_INPUT, VCOM_MV_MAX, VcomHw, VcomHwError, drive_with_rail,
     mux_i2c1_pads, open_i2c1_clock_gate, spin_iterations, vcom_code, vcom_hold, vcom_level,
     vcom_probe,
 };
@@ -116,6 +116,13 @@ struct RecordingRail {
     source_hz: u32,
     /// Whether that source is a measurement or the nominal.
     source_measured: bool,
+    /// The speeds the rail may be asked at — empty means **one speed only**,
+    /// which is what a rail without a bus of its own says.
+    ladder: &'static [u32],
+    /// The speed at which the chip answers. `None` = it answers at none.
+    answers_at_hz: Option<u32>,
+    /// Every speed the probe asked at, in order.
+    tried: Vec<u32>,
 }
 
 impl RecordingRail {
@@ -134,6 +141,9 @@ impl RecordingRail {
             power_on_fails: false,
             source_hz: I2C_SOURCE_HZ_DEFAULT,
             source_measured: false,
+            ladder: &[],
+            answers_at_hz: None,
+            tried: Vec::new(),
         }
     }
 }
@@ -201,6 +211,17 @@ impl ProbeRail for RecordingRail {
             source_hz: self.source_hz,
             source_measured: self.source_measured,
         })
+    }
+
+    /// The speeds this rail may be asked at.
+    fn speed_ladder(&self) -> &'static [u32] {
+        self.ladder
+    }
+
+    /// The chip answers at **one** speed, and the probe has to find it.
+    fn ask_at_speed(&mut self, target_hz: u32) -> bool {
+        self.tried.push(target_hz);
+        self.answers_at_hz == Some(target_hz)
     }
 }
 
@@ -555,6 +576,58 @@ vcom-probe: ... ~5 s left\n\
 vcom-probe: rail down\n"
         )
     );
+}
+
+/// The chip answers at **one** speed — and the rail's voltage is the one
+/// number the simulator cannot do without (`E-261`). So a wrong guess about
+/// the bus's speed must not cost the owner a visit: the probe walks a short
+/// ladder until the chip answers.
+#[test]
+fn the_probe_walks_the_speed_ladder_until_the_chip_answers() {
+    let log: Log = Rc::new(RefCell::new(Vec::new()));
+    let mut rail = RecordingRail::new(Rc::clone(&log));
+    let mut state = RecordingState {
+        log: Rc::clone(&log),
+    };
+    // A chip that answers at the **second** rate of the ladder and nowhere
+    // else.
+    rail.ladder = &[100_000, 400_000];
+    rail.answers_at_hz = Some(400_000);
+    let mut delay = FakeDelay::default();
+    let mut out = String::new();
+
+    vcom_probe(&mut rail, &mut state, &mut delay, &mut out, VCOM_MV_DEFAULT)
+        .expect("the probe runs");
+
+    // The ladder was walked in order, and it stopped where the chip answered.
+    assert_eq!(rail.tried, vec![100_000, 400_000]);
+    // The console says what happened at each rate — and it says the **rate
+    // the bus ran at**, not the target: at the nominal source the 100 kHz
+    // target comes out as 90 kHz (`E-322`'s arithmetic).
+    assert!(out.contains("vcom-probe: no answer at 90000 Hz"), "{out}");
+    assert!(out.contains("vcom-probe: the chip answered"), "{out}");
+    // And the probe carried on: the rail came up and the chip was read back.
+    assert!(log.borrow().contains(&Step::RailUp));
+}
+
+/// Every rate the ladder can produce is one the chip is specified for.
+///
+/// The TPS65185 answers at 100 kHz (standard mode) and 400 kHz (fast mode),
+/// and the ladder's rates are the factory's own divider search — which
+/// *undershoots* the target, so the rate that comes out is below the one
+/// that was asked for. The check is that no rate of the ladder ever leaves
+/// the chip's own range.
+#[test]
+fn every_rate_the_ladder_produces_is_one_the_chip_is_specified_for() {
+    // The board's **measured** source (`E-322`) and the nominal one.
+    for source in [74_856_240u32, 36_000_000] {
+        for target in SCL_LADDER_HZ {
+            let divider = clock_divider(source, target).expect("a divider");
+            let rate = scl_hz(source, divider);
+            assert!(rate <= 400_000, "{rate} Hz is past the chip's fast mode");
+            assert!(rate >= 40_000, "{rate} Hz is not a bus a chip answers on");
+        }
+    }
 }
 
 #[test]
