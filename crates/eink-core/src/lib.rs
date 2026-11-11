@@ -33,6 +33,10 @@ use core::fmt;
 
 use texet_common::{Dimensions, Gray, Point, Rect};
 
+/// The panel's **calibration pattern** — the image the residual measurement
+/// is taken from.
+pub mod pattern;
+
 /// Pixel layout of a framebuffer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PixelFormat {

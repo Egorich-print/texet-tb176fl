@@ -27,21 +27,27 @@ use crate::{CodeSink, FrameSink, WaveformSource};
 /// same driver runs against an MMIO HAL over `regs::EBC_BASE`.
 #[derive(Debug)]
 pub struct RecordingHal {
-    writes: [(u16, u32); 32],
-    len: usize,
+    writes: Vec<(u16, u32)>,
 }
+
+/// How many register writes the recording HAL keeps.
+///
+/// One frame is **31 writes** (the factory's own sequence, `E-269`), and the
+/// residue experiment drives **three** of them — so the buffer has to hold
+/// more than one frame's worth, or the second frame's sequence would be
+/// truncated at the first frame's length and the check would read the wrong
+/// writes. The cap is a runaway guard, not a limit: a driver that wrote
+/// thousands of registers would be a bug worth seeing.
+const MAX_RECORDED_WRITES: usize = 256;
 
 impl RecordingHal {
     pub fn new() -> Self {
-        RecordingHal {
-            writes: [(0, 0); 32],
-            len: 0,
-        }
+        RecordingHal { writes: Vec::new() }
     }
 
     /// The register writes, in order.
     pub fn writes(&self) -> &[(u16, u32)] {
-        &self.writes[..self.len]
+        &self.writes
     }
 }
 
@@ -55,9 +61,8 @@ impl EbcHal for RecordingHal {
     type Error = core::convert::Infallible;
 
     fn write_reg(&mut self, offset: u16, value: u32) -> Result<(), Self::Error> {
-        if self.len < self.writes.len() {
-            self.writes[self.len] = (offset, value);
-            self.len += 1;
+        if self.writes.len() < MAX_RECORDED_WRITES {
+            self.writes.push((offset, value));
         }
         Ok(())
     }

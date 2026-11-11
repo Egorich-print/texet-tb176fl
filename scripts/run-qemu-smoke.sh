@@ -153,6 +153,24 @@ if ! printf '%s' "$MOVED" | grep -q "moved=480000/480000"; then
     exit 1
 fi
 
+# The **differential** refresh must move *less* than the full one, and
+# exactly the residual ladder. It carries the page's previous tone, so a
+# pixel that did not change is not moved (E-281, E-282) - that is what makes
+# it differential, and what lets the glass keep its residual. If this
+# number ever equals the full one, the lane array went back to carrying the
+# opposite extreme and the residual measurement would measure nothing.
+DIFF_MOVED="$(grep -o 'panel: residue: diff moved=[0-9]*/[0-9]*' "$LOG" | head -1 || true)"
+if [ -z "$DIFF_MOVED" ]; then
+    echo "FAIL: the differential refresh did not report how many pixels it moved" >&2
+    grep -o "panel: .*" "$LOG" >&2 || true
+    exit 1
+fi
+if ! printf '%s' "$DIFF_MOVED" | grep -q "moved=112000/480000"; then
+    echo "FAIL: the differential refresh did not move exactly the residual ladder: $DIFF_MOVED" >&2
+    grep -o "panel: .*" "$LOG" >&2 || true
+    exit 1
+fi
+
 # The reader must have drawn a **book**, not a placeholder: the store holds
 # one book, it was parsed into more than one page, its outline has entries,
 # the find path found the probe word, and the frame carries ink. A boot that
@@ -201,6 +219,8 @@ fi
 echo "==> PASS: kernel booted, all 12 milestones emitted in order, sentinel present."
 echo "==> PASS: the real panel driver wrote the factory's register sequence."
 echo "    ($SEQ)"
+echo "==> PASS: the differential refresh moved only the residual ladder."
+echo "    ($DIFF_MOVED)"
 echo "==> PASS: the reader parsed a book, paginated it and drew it on the panel."
 echo "    ($READER_LINE)"
 echo "    (qemu-verified only. Hardware behaviour is still NOT RUN — HARDWARE REQUIRED.)"

@@ -7,7 +7,7 @@ three can only come from the book itself:
 |---|---|---|
 | the **rail's voltage** | what the TPS65185 actually puts on VCOM | the book + a multimeter |
 | the **refresh's duration** | how long a full / partial / fast pass really takes | the book, measured through the console |
-| the **residual image** | what the glass keeps after a refresh | the book + a camera |
+| the **residual image** | what the glass keeps after a refresh | the book + a camera — **the path exists now** (§6, `E-298`) |
 
 Everything the book can give is taken **in one pass**, so the next question
 about the panel does not need the device to come back. This is the order, and
@@ -207,25 +207,77 @@ python3 scripts/refresh-timing.py /tmp/tb176/boot.log --json /tmp/tb176/timings.
 placeholders, and every tool prints them as such:
 `estimated time : 180 ms (a placeholder, not a measurement — …)`.
 
-## 6. The glass — and why the photo waits (the owner's camera, later)
+## 6. The glass — and the photograph (the owner's camera, once)
 
-The residual image is the glass's own memory: a photo of the screen after a
-known sequence of refreshes is the measurement, and the simulator's residue
-model is checked against it.
+The residual image is the glass's own memory: a photograph of the screen
+after a known sequence of refreshes **is** the measurement, and the
+simulator's residue model is checked against it.
 
-**⇒ but a full refresh *cleans* the glass, so a photo after one shows no
-residual to measure.** The residual is what a **partial** refresh leaves —
-and a partial refresh has to carry the page's **previous** tone, because the
-table's balance is what makes a differential update differential
-(`E-281`). **That path is not implemented**: the driver **refuses** rather
-than guesses (`firmware/drivers/src/lanes.rs`), and the lane semantics for a
-differential update are still an open research question (`E-143`).
+**⇒ the path that makes it possible exists now.** A partial refresh has to
+carry the page's **previous** tone — the table's balance is what makes a
+differential update differential (`E-281`, `E-282`) — and the driver used to
+**refuse** rather than guess. It no longer refuses: the semantics are
+established (`E-298`), and the driver carries the tone the panel is in now.
 
-**⇒ so the photo is not in this session's chain, and that is deliberate.**
-The session ends at §5; the ghosting measurement waits for the differential
-drive — a *research* step, not a device step, and one that needs no owner's
-hands. The camera is needed then, and the sequence of refreshes will be
-written down with it, so that the photo has a defined history.
+**⇒ and a full refresh cannot answer it.** A full refresh carries the
+opposite extreme of every target and moves every pixel: it **cleans** the
+glass, so a photograph after it shows no residual at all.
+
+### What the panel image does
+
+The **panel** image drives **three** frames, in this order:
+
+| # | what | mode | why |
+|---|---|---|---|
+| 1 | the **reader's page** | full | the product path on the glass — a parsed, paginated, rasterised book through the real registers. It is also a full refresh, so the glass is **clean** when the measurement starts. |
+| 2 | the calibration pattern's **base** stage | full | sixteen **clean** patches (one per grey level) and sixteen **residual** patches at the tones they start from. |
+| 3 | the pattern's **differential** stage | partial | the residual ladder **inverted**, every pixel carried in the tone it is in now. |
+
+The console says what happened, and the last line says what to do:
+
+```text
+panel: moved=480000/480000
+panel: residue: base moved=480000/480000
+panel: residue: diff moved=112000/480000
+panel: residue: changed=112000 patches=32
+panel: residue: the glass shows the differential stage — photograph it now
+```
+
+⇒ `moved=480000/480000` — the full refresh moves **every** pixel.
+⇒ `moved=112000/480000` — the differential one moves **only the residual
+ladder**: the clean ladder was **not** moved, which is what makes it
+differential, and what lets the clean ladder stay the reference.
+⇒ the **durations** are on the same lines (`refresh=<ms> ms`, `per-phase=<ms>
+ms over <n> phases`, `E-295`) — so **one visit** produces the residual **and**
+the durations.
+
+### The photograph
+
+**The owner's hands, once more: the camera.** Flat light, straight on, after
+the console says *photograph it now*. The glass shows the **differential
+stage**.
+
+The photograph is read against the pattern's own description
+(`texet_eink_core::pattern` — the same numbers the device drew):
+
+* the **sixteen clean patches** say how this panel renders each grey level —
+  the calibration that turns a photograph into a number;
+* the **sixteen residual patches** say how much of the old tone survived the
+  drive: `residue = (observed − target) / (old − target)`.
+
+The measured value goes into the simulator's
+`MEASURED_RESIDUE_PARTIAL` **together with its provenance** — the same
+discipline as the measured per-phase price (`E-295`). Until the photograph
+exists, the constant is `None` and every tool calls the residue a
+**calibration**, not a measurement.
+
+The full design, the geometry and the reading protocol:
+`research/simulator/RESIDUAL-EXPERIMENT.md`.
+
+**⇒ what the photograph does not settle:** the **full** refresh's residue
+(only the final state is photographable) and the fast monochrome pass's (a
+two-level drive needs its own pattern). The experiment measures the one that
+was the last open question of the simulator's three.
 
 ## What each step produces
 
@@ -236,7 +288,7 @@ written down with it, so that the photo has a defined history.
 | 3 | the console log | `research/boot/live/our-kernel-boot<n>-<date>.txt` |
 | 4 | the voltage | the next image's stamp (`measured: true`), `E-292`… |
 | 5 | the durations | `waveform::measured_phase()` (with its provenance) → the simulator's policy (`SchedulerPolicy`), the companion — `E-295` |
-| 6 | the photo | **deferred**: it needs the differential drive first (§6) — the simulator's residue model, checked against the glass |
+| 6 | the photo | `texet_eink_simulator::MEASURED_RESIDUE_PARTIAL` (with its provenance) — the simulator's residue model, checked against the glass (`E-298`) |
 
 ## When something goes wrong
 
@@ -255,3 +307,8 @@ written down with it, so that the photo has a defined history.
   not, and neither does the whole of the offline work (the simulator, the
   compiler, the analysis). Nothing in this document requires the book to be
   *present* — only steps 1, 4 and 6 require hands on it.
+* **The photograph is unreadable** — a patch whose mean grey does not match
+  the clean ladder's calibration is a **measurement problem**, not a residue:
+  the light was uneven, or the camera was not straight on. The experiment is
+  repeatable: the same image drives the same three frames, and the second
+  run is a second photograph.

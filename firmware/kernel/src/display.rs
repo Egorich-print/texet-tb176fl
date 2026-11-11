@@ -42,6 +42,7 @@ use alloc::vec::Vec;
 
 use texet_common::{Dimensions, Rect};
 use texet_eink_compositor::{Compositor, PanelBackend};
+use texet_eink_core::pattern::Calibration;
 use texet_eink_core::{Frame, PixelFormat, RefreshIntent, RefreshMode};
 use texet_eink_simulator::{SimulatedPanel, vendor_phase_counts};
 use texet_firmware_drivers::WaveformSource;
@@ -75,6 +76,12 @@ pub struct DisplayProbe {
 /// What the panel path produced.
 #[derive(Debug)]
 pub struct PanelProbe {
+    /// The refresh mode the frame was driven in — `None` when nothing was
+    /// driven at all.
+    ///
+    /// It is the **plan's** mode, not a guess from what was written: the
+    /// vendor mode id it maps to is in the hardware report.
+    pub mode: Option<RefreshMode>,
     /// Every register the driver wrote, in order.
     pub writes: Vec<(u16, u32)>,
     /// The interrupt status the driver saw when the frame finished.
@@ -192,6 +199,24 @@ impl HwReport {
                 text.push_str(" refresh=");
                 text.push_str(&(ns / 1_000_000).to_string());
                 text.push_str(" ms");
+                // **A frame that returned at once was not measured.**
+                //
+                // The wait is for the frame-done bit, and the factory's
+                // software never writes that bit — its acknowledge writes the
+                // controller's own shadow, which does not carry bit 1 — so the
+                // controller has to clear the flag itself when a frame starts
+                // (`INFERRED`: the factory drives frames back to back, so it
+                // must). **If that inference is wrong**, the flag would still
+                // be latched from the previous frame and the wait would
+                // return at once: the duration would be a number, and a
+                // meaningless one. A frame that comes back in less than a
+                // millisecond is that case, and the report says so instead of
+                // quoting a number nobody can use.
+                if ns < 1_000_000 {
+                    text.push_str(
+                        " (the frame returned at once — the frame-done flag may be latched)",
+                    );
+                }
             }
             None => text.push_str(" refresh=unmeasured"),
         }
@@ -494,7 +519,7 @@ fn draw_reader(frame: &mut Frame, reader: &ReaderApp) {
 /// third-party and is **not committed** (see `research/eink/artifacts/`), and
 /// what is verified here is the *sequence*, not the waveform content. On the
 /// board the parsed container out of the waveform window is the source.
-pub fn drive_panel(reader: &ReaderApp, temperature_c: i32) -> PanelProbe {
+pub fn drive_panel(reader: &ReaderApp, temperature_c: i32) -> ExperimentProbe {
     drive_panel_with(reader, temperature_c, None)
 }
 
@@ -526,7 +551,7 @@ pub fn drive_panel_with(
     reader: &ReaderApp,
     temperature_c: i32,
     waveform: Option<WaveformBlob>,
-) -> PanelProbe {
+) -> ExperimentProbe {
     let counts = vendor_phase_counts(temperature_c);
     let phases = usize::from(counts.full.max(1));
 
@@ -540,7 +565,7 @@ pub fn drive_panel_with(
             Some(blob) => Source::Container(blob),
             None => Source::Synthetic(SyntheticWaveform::new(phases)),
         };
-        drive_panel_core(
+        drive_panel_experiment(
             RecordingHal::new(),
             source,
             reader,
@@ -551,255 +576,405 @@ pub fn drive_panel_with(
     }
 }
 
-/// Drives one refresh: the compositor's frame, transformed into the EBC's
-/// drive codes, and the panel driven with them.
+/// One run of the panel: the driver, the compositor, and the buffers a frame
+/// is transformed through.
 ///
-/// The host drives it with a HAL that records the register writes; the board
-/// drives it with the real registers, after the panel has been brought up and
-/// the phase table staged. Everything else is the same code — which is the
-/// point: the sequence the host records is the sequence the board executes.
-pub(crate) fn drive_panel_core<H, P>(
-    hal: H,
-    source: Source<'_>,
-    reader: &ReaderApp,
-    temperature_c: i32,
+/// The buffers are allocated **once** and every refresh the run drives
+/// reuses them: the drive codes are one byte per source word **per phase**
+/// (`E-142`), so this panel's GC16 waveform needs **6.5 MB** of them — and
+/// the heap's allocator never frees (`firmware/kernel/src/heap.rs`), so a
+/// second refresh that allocated its own would not fit in the 16 MiB heap.
+struct PanelRun<'a, H: EbcHal<Error: core::fmt::Debug>, P> {
+    /// The compositor, with the panel driver as its backend.
+    compositor: Compositor<Rk29Panel<H, Source<'a>>>,
+    /// The source window: the frame in the EBC's own packing.
+    source_window: Window,
+    /// The EBC's image buffer: the drive codes.
+    code_buffer: CodeBuffer,
+    /// The number of source words — a quarter of the pixels.
+    words: usize,
+    /// The phases the buffers are sized for.
     phases: usize,
-    mut prepare: P,
-) -> PanelProbe
+    /// Whether the panel was really driven, or only recorded.
+    drive_kind: PanelDrive,
+    /// Whether the waveform was the panel's **own** container.
+    real_waveform: bool,
+    /// The panel's preparation — the staging of the phase table.
+    prepare: P,
+}
+
+impl<'a, H, P> PanelRun<'a, H, P>
 where
     H: EbcHal<Error: core::fmt::Debug> + HalView,
     P: PreFrame,
 {
-    let dims = Dimensions::new(PANEL_WIDTH, PANEL_HEIGHT);
-    let counts = vendor_phase_counts(temperature_c);
+    /// Sets the run up: the buffers, the panel and the compositor.
+    ///
+    /// `None` when the refresh **does not fit in the heap** — the memory is
+    /// checked *before* it is taken, because a refresh that does not fit has
+    /// to be refused rather than to take the kernel down.
+    fn new(
+        hal: H,
+        source: Source<'a>,
+        temperature_c: i32,
+        phases: usize,
+        prepare: P,
+    ) -> Option<Self> {
+        let dims = Dimensions::new(PANEL_WIDTH, PANEL_HEIGHT);
+        let counts = vendor_phase_counts(temperature_c);
+        let words = source_words(PANEL_WIDTH, PANEL_HEIGHT) as usize;
 
-    // --- the EBC's image buffer ---------------------------------------------
-    //
-    // The EBC does **not** read the framebuffer window the frame is composed
-    // in: it reads a **kernel-heap buffer in System RAM, by DMA**, and the
-    // address it is given in `REG 0x24` is that buffer's **physical** address
-    // (`research/eink/wave3/EBC-IMAGE-BUFFER.md` §0). This kernel is linked at
-    // a physical address, so the address it holds already *is* physical — the
-    // factory's `+0xA0000000` is its own virtual→physical conversion and must
-    // not be applied here. The only constraint left is the plain one: the
-    // buffer must lie in System RAM. The heap does.
-    //
-    // What the EBC reads there are the **drive codes**: one byte per source
-    // word, per phase. The factory's host-side transformation produces them
-    // from the source window and the phase table, and the output index is
-    // reset at every phase boundary — so the buffer is
-    // `phases × bytes-per-frame` long.
-    let words = source_words(PANEL_WIDTH, PANEL_HEIGHT) as usize;
+        // Whether this HAL writes to the chip or only records what would be
+        // written to it.
+        let drive_kind = if hal.is_hardware() {
+            PanelDrive::Mmio
+        } else {
+            PanelDrive::Recorded
+        };
+        // The waveform source: the panel's **own** container when the loader
+        // staged one in the EBC window (`E-210`), and the synthetic table
+        // otherwise. Both are the same trait, so the driver does not care.
+        let real_waveform = matches!(source, Source::Container(_));
 
-    // Whether this HAL writes to the chip or only records what would be
-    // written to it.
-    let drive_kind = if hal.is_hardware() {
-        PanelDrive::Mmio
-    } else {
-        PanelDrive::Recorded
-    };
-    // The waveform source: the panel's **own** container when the loader
-    // staged one in the EBC window (`E-210`), and the synthetic table
-    // otherwise. Both are the same trait, so the driver does not care.
-    let real_waveform = matches!(source, Source::Container(_));
+        // **What the refresh costs in memory — checked before it is taken.**
+        //
+        // The drive codes are one byte per source word **per phase** (the
+        // factory's own buffer shape, `E-142`), so the code buffer is
+        // `phases × bytes-per-frame` bytes: **6.5 MB** for the GC16
+        // waveform's 54 phases at 22 °C, plus the source window and the lane
+        // array. The heap is 16 MiB and its allocator is a **bump allocator
+        // that never frees** (`firmware/kernel/src/heap.rs`), so a refresh
+        // that does not fit has to be **refused** — an out-of-memory here
+        // would take the kernel down instead of the panel.
+        //
+        // The size is the **device's own**, and it is computed by the crate
+        // that describes the EBC's memory (`texet_platform_rk29::ebc`), so
+        // the simulator and the companion quote the same numbers the refusal
+        // is built on.
+        let needed = refresh_footprint_bytes(PANEL_WIDTH, PANEL_HEIGHT, phases as u32) as usize;
+        let free = crate::heap::HEAP_SIZE.saturating_sub(crate::heap::heap_used());
+        if needed > free {
+            return None;
+        }
 
-    // **What the refresh costs in memory — checked before it is taken.**
-    //
-    // The drive codes are one byte per source word **per phase** (the
-    // factory's own buffer shape, `E-142`), so the code buffer is
-    // `phases × words` bytes: **6.5 MB** for the GC16 waveform's 54 phases
-    // at 22 °C, plus the source window and the lane array. The heap is
-    // 16 MiB and its allocator is a **bump allocator that never frees**
-    // (`firmware/kernel/src/heap.rs`), so a refresh that does not fit has
-    // to be **refused** — an out-of-memory here would take the kernel
-    // down instead of the panel.
-    //
-    // The size is the **device's own**, and it is computed by the crate
-    // that describes the EBC's memory (`texet_platform_rk29::ebc`), so the
-    // simulator and the companion quote the same numbers the refusal is
-    // built on.
-    let needed = refresh_footprint_bytes(PANEL_WIDTH, PANEL_HEIGHT, phases as u32) as usize;
-    let free = crate::heap::HEAP_SIZE.saturating_sub(crate::heap::heap_used());
-    if needed > free {
-        return no_drive(drive_kind, real_waveform, None);
-    }
+        let source_window = Window::new(words);
+        let code_buffer = CodeBuffer::new(words * phases);
+        let image_address = code_buffer.address();
 
-    let mut source_window = Window::new(words);
-    let mut code_buffer = CodeBuffer::new(words * phases);
-    let image_address = code_buffer.address();
+        // --- the compositor's side, with the **real panel** as its backend ------
+        //
+        // The compositor drives the panel directly here — not the simulator. The
+        // backend *is* the driver, so `refresh()` plans the update and programs
+        // the EBC in one step, exactly as it will on the board.
+        let panel = Rk29Panel::new(hal, source, WinDsp::tb176fl(), image_address);
+        let mut compositor = Compositor::new(panel, dims, PixelFormat::Gray4);
+        compositor.set_phase_counts(counts);
 
-    // --- the compositor's side, with the **real panel** as its backend ------
-    //
-    // The compositor drives the panel directly here — not the simulator. The
-    // backend *is* the driver, so `refresh()` plans the update and programs
-    // the EBC in one step, exactly as it will on the board.
-    let panel = Rk29Panel::new(hal, source, WinDsp::tb176fl(), image_address);
-    let mut compositor = Compositor::new(panel, dims, PixelFormat::Gray4);
-    compositor.set_phase_counts(counts);
-    draw_reader(compositor.frame_mut(), reader);
-    compositor.invalidate(Rect::new(0, 0, dims.width, dims.height));
-
-    // --- the driver's side ----------------------------------------------------
-    //
-    // The frame is packed into the source window and transformed into the
-    // EBC's image buffer — the factory's chain, in the factory's order — and
-    // only then is the panel driven.
-    let frame = compositor.frame().clone();
-    let plan = compositor.plan(RefreshIntent::Quality);
-    // The lane array is one word per source word, one nibble per pixel.
-    //
-    // The board's own tables are indexed by **(target grey, the tone the
-    // pixel is in now)** (`E-281`), and the imbalance of the two
-    // polarities says where the drive cancels out: on the `0xD1` GC16 row
-    // it cancels out **on the diagonal** (`E-282`) — a pixel already at its
-    // target is not moved.
-    //
-    // The **zero** array this replaces was not a neutral placeholder: it
-    // carries every pixel in lane 0, and lane 0 *is* the diagonal for a
-    // black target — so every black pixel of the image got **no drive at
-    // all** (`E-280`), and the panel would have been told to lighten the
-    // whites and nothing else. The image would have come out half-drawn.
-    //
-    // A full refresh therefore carries the **opposite extreme** of each
-    // target — the strongest drive the table has, and the only one that
-    // moves every pixel. A differential refresh would carry the page's
-    // *previous* tone, and this path has no page history: the driver
-    // refuses rather than guess.
-    let Some(lanes) = texet_firmware_drivers::lane_array(&frame, plan.mode) else {
-        return no_drive(drive_kind, real_waveform, None);
-    };
-    let transformed = compositor.backend_mut().transform(
-        &frame,
-        &lanes,
-        &mut source_window,
-        &mut code_buffer,
-        &plan,
-    );
-    if !transformed {
-        // The driver's own refusal: the frame did not fit, or the mode has no
-        // waveform. Nothing is driven in that case.
-        return no_drive(drive_kind, real_waveform, None);
-    }
-
-    // --- the frame's ending --------------------------------------------------
-    //
-    // The factory's rule is a **runtime** one: the number of 64-byte chunks
-    // it staged into the EBC's own memory decides which of its two endings it
-    // writes — the whole-page form (`0x3C = 0x8028`, `0x00 = 0xFC` then
-    // `0xFD`) when a whole page went in, the count form
-    // (`0x3C = (count << 9) | 0x28`, `0x00 = ((count - 1) << 2) & 0xFF` then
-    // that word with bit 0 set) when a short tail did. The factory writes
-    // the `REG 0x00` word **twice**, the first time with bit 0 clear
-    // (`crates/platform-rk29/src/ebc.rs`, `FrameTail`;
-    // `research/eink/EBC-FRAME-ENDING.md`, `E-269`). The count comes from the
-    // preparation: on the board, from the phase table that was actually
-    // staged; on the host, from the vendor's own phase count.
-    let Some(mode_id) = mode_id_for(plan.mode) else {
-        return no_drive(
+        Some(PanelRun {
+            compositor,
+            source_window,
+            code_buffer,
+            words,
+            phases,
             drive_kind,
             real_waveform,
-            Some(HwReport {
-                mode_id: 0,
-                staged_chunks: 0,
-                staged_bytes: 0,
-                table: Default::default(),
-                frame_done: false,
-                refresh_ns: None,
-                message: Some(String::from("the refresh mode has no vendor mode id")),
-            }),
-        );
-    };
-    // **How much of the picture the panel actually moves.**
-    //
-    // The board's own table says which pixels a refresh moves: where the
-    // drive balances out, the pixel keeps its tone — ghost included — so a
-    // refresh that moved few pixels **drew** few pixels, and the image came
-    // out half-drawn. The full refresh carries the opposite extreme of every
-    // target precisely so that this number is the whole picture (`E-282`).
-    //
-    // It is the number the fourth write's failure did **not** have: the
-    // image came out half-drawn and the board said nothing about it. Now it
-    // says so — in the log, on the device.
-    let source = source_window.window();
-    let moved_pixels = waveform::moved_pixels(&source[..words], &lanes, mode_id);
+            prepare,
+        })
+    }
 
-    let staged = match prepare.prepare(mode_id) {
-        Ok(count) => count,
-        Err(message) => {
+    /// Plans and drives **one** refresh.
+    ///
+    /// `previous` is the page the panel was last driven with — the
+    /// **history** a differential refresh needs. It carries the tone every
+    /// pixel is in now, so the board's own table leaves the pixels that did
+    /// not change **alone** (`E-281`, `E-282`): that is what makes a partial
+    /// update differential, and what lets a residual survive it. A **full**
+    /// refresh ignores it: it carries the opposite extreme of every target and
+    /// moves every pixel.
+    fn refresh(&mut self, intent: RefreshIntent, previous: Option<&Frame>) -> PanelProbe {
+        // The frame is packed into the source window and transformed into the
+        // EBC's image buffer — the factory's chain, in the factory's order — and
+        // only then is the panel driven.
+        let frame = self.compositor.frame().clone();
+        let plan = self.compositor.plan(intent);
+        // The lane array is one word per source word, one nibble per pixel.
+        //
+        // The board's own tables are indexed by **(target grey, the tone the
+        // pixel is in now)** (`E-281`), and the imbalance of the two
+        // polarities says where the drive cancels out: on the `0xD1` GC16 row
+        // it cancels out **on the diagonal** (`E-282`) — a pixel already at its
+        // target is not moved.
+        //
+        // The **zero** array this replaces was not a neutral placeholder: it
+        // carries every pixel in lane 0, and lane 0 *is* the diagonal for a
+        // black target — so every black pixel of the image got **no drive at
+        // all** (`E-280`), and the panel would have been told to lighten the
+        // whites and nothing else. The image would have come out half-drawn.
+        //
+        // A full refresh therefore carries the **opposite extreme** of each
+        // target — the strongest drive the table has, and the only one that
+        // moves every pixel. A differential refresh carries the page's
+        // *previous* tone, and that needs the page's history: without it the
+        // driver **refuses** rather than guess.
+        let Some(lanes) =
+            texet_firmware_drivers::lane_array_with_history(&frame, plan.mode, previous)
+        else {
+            return no_drive(self.drive_kind, self.real_waveform, None);
+        };
+        let transformed = self.compositor.backend_mut().transform(
+            &frame,
+            &lanes,
+            &mut self.source_window,
+            &mut self.code_buffer,
+            &plan,
+        );
+        if !transformed {
+            // The driver's own refusal: the frame did not fit, or the mode has no
+            // waveform. Nothing is driven in that case.
+            return no_drive(self.drive_kind, self.real_waveform, None);
+        }
+
+        // --- the frame's ending --------------------------------------------------
+        //
+        // The factory's rule is a **runtime** one: the number of 64-byte chunks
+        // it staged into the EBC's own memory decides which of its two endings it
+        // writes — the whole-page form (`0x3C = 0x8028`, `0x00 = 0xFC` then
+        // `0xFD`) when a whole page went in, the count form
+        // (`0x3C = (count << 9) | 0x28`, `0x00 = ((count - 1) << 2) & 0xFF` then
+        // that word with bit 0 set) when a short tail did. The factory writes
+        // the `REG 0x00` word **twice**, the first time with bit 0 clear
+        // (`crates/platform-rk29/src/ebc.rs`, `FrameTail`;
+        // `research/eink/EBC-FRAME-ENDING.md`, `E-269`). The count comes from the
+        // preparation: on the board, from the phase table that was actually
+        // staged; on the host, from the vendor's own phase count.
+        let Some(mode_id) = mode_id_for(plan.mode) else {
             return no_drive(
-                drive_kind,
-                real_waveform,
+                self.drive_kind,
+                self.real_waveform,
                 Some(HwReport {
-                    mode_id,
+                    mode_id: 0,
                     staged_chunks: 0,
                     staged_bytes: 0,
                     table: Default::default(),
                     frame_done: false,
                     refresh_ns: None,
-                    message: Some(String::from(message)),
+                    message: Some(String::from("the refresh mode has no vendor mode id")),
                 }),
             );
+        };
+        // **How much of the picture the panel actually moves.**
+        //
+        // The board's own table says which pixels a refresh moves: where the
+        // drive balances out, the pixel keeps its tone — ghost included — so a
+        // refresh that moved few pixels **drew** few pixels, and the image came
+        // out half-drawn. The full refresh carries the opposite extreme of every
+        // target precisely so that this number is the whole picture (`E-282`).
+        //
+        // It is the number the fourth write's failure did **not** have: the
+        // image came out half-drawn and the board said nothing about it. Now it
+        // says so — in the log, on the device.
+        let source = self.source_window.window();
+        let moved_pixels = waveform::moved_pixels(&source[..self.words], &lanes, mode_id);
+
+        let staged = match self.prepare.prepare(mode_id) {
+            Ok(count) => count,
+            Err(message) => {
+                return no_drive(
+                    self.drive_kind,
+                    self.real_waveform,
+                    Some(HwReport {
+                        mode_id,
+                        staged_chunks: 0,
+                        staged_bytes: 0,
+                        table: Default::default(),
+                        frame_done: false,
+                        refresh_ns: None,
+                        message: Some(String::from(message)),
+                    }),
+                );
+            }
+        };
+        // The table's own content — what actually went into the EBC's memory.
+        // The count above says how much; this says what.
+        let table = self.prepare.staged_fingerprint().unwrap_or_default();
+        self.compositor
+            .backend_mut()
+            .set_frame_tail(FrameTail::Count(staged.max(1)));
+
+        // Drive: the compositor's own refresh, with the panel as the backend.
+        //
+        // The HAL's trace is **cumulative** — it holds every write since the
+        // run began — so the writes of *this* refresh are the ones after the
+        // mark. Without the mark the second refresh would be checked against
+        // the first one's sequence.
+        let trace_start = self.compositor.backend().hal().trace().len();
+        let driven = self.compositor.refresh(intent);
+        let writes = self.compositor.backend().hal().trace()[trace_start..].to_vec();
+        // The status the driver saw is the frame-done bit the factory's IRQ
+        // handler acks; the HAL reports it directly.
+        let irq_status = regs::IRQ_FRAME_DONE;
+
+        // What the hardware reported — only when the panel was really driven.
+        //
+        // The **duration** is the frame's own: the wait for the frame-done bit,
+        // measured by the kernel's clock (`TimedHal`). It is `None` when the
+        // kernel had no time base — never a zero.
+        let refresh_ns = self.compositor.backend().hal().frame_duration_ns();
+        let hw = if self.drive_kind == PanelDrive::Mmio {
+            Some(HwReport {
+                mode_id,
+                staged_chunks: staged,
+                staged_bytes: staged * 64,
+                table,
+                frame_done: driven.is_ok(),
+                refresh_ns,
+                message: driven.err().map(|error| format!("{error:?}")),
+            })
+        } else {
+            None
+        };
+
+        PanelProbe {
+            mode: Some(plan.mode),
+            sequence_ok: is_factory_sequence(&writes, self.code_buffer.address()),
+            writes,
+            status: irq_status,
+            words: self.words as u32,
+            width: PANEL_WIDTH,
+            height: PANEL_HEIGHT,
+            image_address_ok: image_address_is_in_ram(
+                self.code_buffer.address(),
+                crate::heap::heap_base() as u32,
+                (crate::heap::heap_end() - crate::heap::heap_base()) as u32,
+            ),
+            code_bytes: self.code_buffer.len() as u32,
+            phases: self.phases as u32,
+            moved_pixels,
+            window_word: WinDsp::tb176fl().registers()[2].1,
+            real_waveform: self.real_waveform,
+            drive: self.drive_kind,
+            hw,
         }
-    };
-    // The table's own content — what actually went into the EBC's memory.
-    // The count above says how much; this says what.
-    let table = prepare.staged_fingerprint().unwrap_or_default();
-    compositor
-        .backend_mut()
-        .set_frame_tail(FrameTail::Count(staged.max(1)));
+    }
+}
 
-    // Drive: the compositor's own refresh, with the panel as the backend.
-    let driven = compositor.refresh(RefreshIntent::Quality);
-    let writes = compositor.backend().hal().trace().to_vec();
-    // The status the driver saw is the frame-done bit the factory's IRQ
-    // handler acks; the HAL reports it directly.
-    let irq_status = regs::IRQ_FRAME_DONE;
+/// What the residual experiment did.
+#[derive(Debug)]
+pub struct ExperimentProbe {
+    /// The **reader's page** — the product path, on the glass.
+    pub reader: PanelProbe,
+    /// The pattern's **base** stage — a full refresh, the clean reference.
+    pub base: PanelProbe,
+    /// The pattern's **differential** stage — the residual measurement. `None`
+    /// when it did not run, and the console says why.
+    pub differential: Option<PanelProbe>,
+    /// How many patches the pattern has.
+    pub patches: u32,
+    /// How many pixels the differential refresh changes.
+    pub changed_pixels: u64,
+    /// The mode the differential refresh was driven in.
+    pub differential_mode: Option<RefreshMode>,
+}
 
-    // What the hardware reported — only when the panel was really driven.
-    //
-    // The **duration** is the frame's own: the wait for the frame-done bit,
-    // measured by the kernel's clock (`TimedHal`). It is `None` when the
-    // kernel had no time base — never a zero.
-    let refresh_ns = compositor.backend().hal().frame_duration_ns();
-    let hw = if drive_kind == PanelDrive::Mmio {
-        Some(HwReport {
-            mode_id,
-            staged_chunks: staged,
-            staged_bytes: staged * 64,
-            table,
-            frame_done: driven.is_ok(),
-            refresh_ns,
-            message: driven.err().map(|error| format!("{error:?}")),
-        })
+/// Drives the **residual experiment**: two refreshes, the second one
+/// differential.
+///
+/// The first refresh is a **full** one of the calibration pattern's base
+/// stage: it cleans the glass and puts a known picture on it. The second
+/// refresh is the pattern's **differential** stage — the residual ladder
+/// inverted — and it carries the **page's previous tone**, so the pixels that
+/// did not change are not moved and the ones that did are driven out of the
+/// tone they are in. What the glass shows afterwards is the **residual**:
+/// what the drive left of the old tone.
+///
+/// The two refreshes share one set of buffers: the drive codes are 6.5 MB
+/// each and the heap never frees, so a second set would not fit.
+///
+/// **The second refresh needs the modes to agree on the phase count** — the
+/// buffer is sized for one of them. On this board the full and the partial
+/// mode read the **same** table (`E-280`), so they do; when they do not, the
+/// experiment says so instead of driving something it cannot stage.
+pub(crate) fn drive_panel_experiment<H, P>(
+    hal: H,
+    source: Source<'_>,
+    reader: &ReaderApp,
+    temperature_c: i32,
+    phases: usize,
+    prepare: P,
+) -> ExperimentProbe
+where
+    H: EbcHal<Error: core::fmt::Debug> + HalView,
+    P: PreFrame,
+{
+    let dims = Dimensions::new(PANEL_WIDTH, PANEL_HEIGHT);
+    let calibration = Calibration::new(dims);
+    let drive_kind = if hal.is_hardware() {
+        PanelDrive::Mmio
     } else {
-        None
+        PanelDrive::Recorded
+    };
+    let real_waveform = matches!(source, Source::Container(_));
+
+    let empty = ExperimentProbe {
+        reader: no_drive(drive_kind, real_waveform, None),
+        base: no_drive(drive_kind, real_waveform, None),
+        differential: None,
+        patches: calibration.patches().len() as u32,
+        changed_pixels: calibration.changed_pixels(),
+        differential_mode: None,
+    };
+    let Some(mut run) = PanelRun::new(hal, source, temperature_c, phases, prepare) else {
+        return empty;
     };
 
-    PanelProbe {
-        sequence_ok: is_factory_sequence(&writes, image_address),
-        writes,
-        status: irq_status,
-        words: words as u32,
-        width: PANEL_WIDTH,
-        height: PANEL_HEIGHT,
-        image_address_ok: image_address_is_in_ram(
-            image_address,
-            crate::heap::heap_base() as u32,
-            (crate::heap::heap_end() - crate::heap::heap_base()) as u32,
-        ),
-        code_bytes: code_buffer.len() as u32,
-        phases: phases as u32,
-        moved_pixels,
-        window_word: WinDsp::tb176fl().registers()[2].1,
-        real_waveform,
-        drive: drive_kind,
-        hw,
+    // --- the first refresh: the **reader's page** -----------------------------
+    //
+    // The product path, on the glass: a book that was parsed, paginated and
+    // rasterised, driven through the real registers. It is the proof that the
+    // whole chain reaches the panel — and it is a **full** refresh, so the
+    // glass is clean when the measurement starts.
+    draw_reader(run.compositor.frame_mut(), reader);
+    run.compositor
+        .invalidate(Rect::new(0, 0, dims.width, dims.height));
+    let reader_probe = run.refresh(RefreshIntent::Quality, None);
+
+    // --- the second refresh: the pattern's **base** stage ---------------------
+    //
+    // A full refresh of the calibration pattern: sixteen clean patches, one
+    // per grey level, and the residual ladder at the tones it starts from.
+    calibration.draw_base(run.compositor.frame_mut());
+    run.compositor
+        .invalidate(Rect::new(0, 0, dims.width, dims.height));
+    let base = run.refresh(RefreshIntent::Quality, None);
+
+    // --- the third refresh: the pattern's **differential** stage ---------------
+    //
+    // The history is the picture the glass is showing now: the base frame.
+    // A full refresh settles every pixel (`E-284`), so its greys **are** the
+    // tones the panel is in.
+    let previous = run.compositor.frame().clone();
+    calibration.draw_differential(run.compositor.frame_mut());
+    let differential = run.refresh(RefreshIntent::Fast, Some(&previous));
+
+    // The mode is the **plan's**, not a guess: the scheduler chose a partial
+    // refresh because the change was small enough, and the driver carried
+    // the page's previous tone because of it.
+    let differential_mode = differential.mode;
+
+    ExperimentProbe {
+        reader: reader_probe,
+        base,
+        differential: Some(differential),
+        patches: calibration.patches().len() as u32,
+        changed_pixels: calibration.changed_pixels(),
+        differential_mode,
     }
 }
 
 /// The probe for a drive that did not happen.
 fn no_drive(drive: PanelDrive, real_waveform: bool, hw: Option<HwReport>) -> PanelProbe {
     PanelProbe {
+        mode: None,
         writes: Vec::new(),
         status: 0,
         sequence_ok: false,
@@ -914,7 +1089,7 @@ mod tests {
     #[test]
     fn the_panel_driver_writes_the_factorys_sequence() {
         let (app, _) = reader::build(panel_geometry()).expect("the reader must build");
-        let probe = drive_panel(&app, 22);
+        let probe = drive_panel(&app, 22).base;
         assert!(
             probe.sequence_ok,
             "the register sequence is not the factory's: {:?}",
@@ -955,7 +1130,7 @@ mod tests {
         };
         let waveform = waveform_from_window(&bytes).expect("the window's bytes are the container");
         let (app, _) = reader::build(panel_geometry()).expect("the reader must build");
-        let probe = drive_panel_with(&app, 22, Some(waveform));
+        let probe = drive_panel_with(&app, 22, Some(waveform)).base;
         assert!(
             probe.real_waveform,
             "the panel was not driven with its own waveform"
@@ -991,7 +1166,7 @@ mod tests {
         };
         let waveform = waveform_from_window(&bytes).expect("the window's bytes are the container");
         let (app, _) = reader::build(panel_geometry()).expect("the reader must build");
-        let probe = drive_panel_with(&app, 22, Some(waveform));
+        let probe = drive_panel_with(&app, 22, Some(waveform)).base;
         assert_eq!(
             probe.moved_pixels,
             PANEL_WIDTH * PANEL_HEIGHT,
@@ -1003,7 +1178,7 @@ mod tests {
     #[test]
     fn the_panel_is_programmed_at_its_real_geometry() {
         let (app, _) = reader::build(panel_geometry()).expect("the reader must build");
-        let probe = drive_panel(&app, 22);
+        let probe = drive_panel(&app, 22).base;
         assert_eq!(probe.width, 600);
         assert_eq!(probe.height, 800);
         // The frame is 4 bpp, so 600×800 pixels are 600×800/4 16-bit
@@ -1049,7 +1224,7 @@ mod tests {
     #[test]
     fn the_frame_ends_with_the_count_the_factory_would_use() {
         let (app, _) = reader::build(panel_geometry()).expect("the reader must build");
-        let probe = drive_panel(&app, 22);
+        let probe = drive_panel(&app, 22).base;
         assert_eq!(probe.drive, PanelDrive::Recorded);
 
         // The count is the **mode the driver asks for**'s own phase count —
@@ -1222,7 +1397,7 @@ mod tests {
             },
             clock,
         );
-        let probe = drive_panel_core(
+        let probe = drive_panel_experiment(
             hal,
             Source::Synthetic(SyntheticWaveform::new(phases)),
             &app,
@@ -1230,13 +1405,106 @@ mod tests {
             phases,
             HostPreparation { temperature_c: 22 },
         );
-        let report = probe.hw.expect("the hardware report is there");
+        let report = probe.reader.hw.expect("the hardware report is there");
         assert_eq!(
             report.refresh_ns,
             Some(1_000_000),
             "the frame's own duration is not in the report"
         );
         assert!(report.describe().contains("refresh=1 ms"));
+    }
+
+    /// **The experiment drives three frames** — the reader's page, the
+    /// pattern's base stage and its differential stage — and each of them is
+    /// the factory's own register sequence.
+    #[test]
+    fn the_experiment_drives_three_frames() {
+        let (app, _) = reader::build(panel_geometry()).expect("the reader must build");
+        let experiment = drive_panel(&app, 22);
+        assert!(
+            experiment.reader.sequence_ok,
+            "the reader's page was not driven with the factory's sequence"
+        );
+        assert!(
+            experiment.base.sequence_ok,
+            "the pattern's base stage was not driven with the factory's sequence"
+        );
+        let differential = experiment
+            .differential
+            .as_ref()
+            .expect("the differential stage ran");
+        assert!(
+            differential.sequence_ok,
+            "the differential stage was not driven with the factory's sequence"
+        );
+        // The pattern: sixteen clean patches and sixteen residual ones.
+        assert_eq!(experiment.patches, 32);
+    }
+
+    /// **The differential stage is a *partial* refresh, and it is the one
+    /// that moves less.**
+    ///
+    /// A full refresh carries the opposite extreme of every target and moves
+    /// **every** pixel — it cleans the glass. The differential refresh
+    /// carries the tone each pixel is in now, so the pixels that did not
+    /// change are **not moved** (`E-281`, `E-282`). That difference is the
+    /// whole measurement: the clean ladder must survive the second refresh
+    /// untouched, and the residual ladder must be driven.
+    #[test]
+    fn the_differential_refresh_moves_less_than_the_full_one() {
+        let path = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../research/eink/artifacts/waveform-tb176fl-board.rkf"
+        );
+        let Ok(bytes) = std::fs::read(path) else {
+            eprintln!("skipped: this board's waveform artefact is not present");
+            return;
+        };
+        let waveform = waveform_from_window(&bytes).expect("the window's bytes are the container");
+        let (app, _) = reader::build(panel_geometry()).expect("the reader must build");
+        let experiment = drive_panel_with(&app, 22, Some(waveform));
+
+        // The full refresh moves the whole picture.
+        assert_eq!(
+            experiment.base.moved_pixels,
+            PANEL_WIDTH * PANEL_HEIGHT,
+            "a full refresh must move every pixel"
+        );
+        // The differential one moves less: the clean ladder is not touched.
+        let differential = experiment
+            .differential
+            .as_ref()
+            .expect("the differential stage ran");
+        assert!(
+            differential.moved_pixels < experiment.base.moved_pixels,
+            "a differential refresh must move fewer pixels than a full one: {} against {}",
+            differential.moved_pixels,
+            experiment.base.moved_pixels
+        );
+        // And it moves exactly the patches that changed.
+        assert_eq!(
+            u64::from(differential.moved_pixels),
+            experiment.changed_pixels,
+            "the differential refresh must move exactly the residual ladder"
+        );
+    }
+
+    /// The mode the differential stage is driven in is the **partial** one —
+    /// the vendor's mode 7 — and the base stage is the full one, mode 3.
+    #[test]
+    fn the_experiment_drives_a_full_and_then_a_partial_refresh() {
+        let path = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../research/eink/artifacts/waveform-tb176fl-board.rkf"
+        );
+        let Ok(bytes) = std::fs::read(path) else {
+            eprintln!("skipped: this board's waveform artefact is not present");
+            return;
+        };
+        let waveform = waveform_from_window(&bytes).expect("the window's bytes are the container");
+        let (app, _) = reader::build(panel_geometry()).expect("the reader must build");
+        let experiment = drive_panel_with(&app, 22, Some(waveform));
+        assert_eq!(experiment.differential_mode, Some(RefreshMode::Partial));
     }
 
     /// The report says **unmeasured** when nothing was measured — it never

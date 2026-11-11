@@ -73,7 +73,9 @@ use texet_platform_rk29::regs;
 use texet_platform_rk29::waveform::WaveformBlob;
 use texet_reader_app::ReaderApp;
 
-use crate::display::{self, HwReport, PanelDrive, PanelProbe, PreFrame, Source, TimedHal};
+use crate::display::{
+    self, ExperimentProbe, HwReport, PanelDrive, PanelProbe, PreFrame, Source, TimedHal,
+};
 use crate::vcom_hw::{self, DriveError, PowerPath, VcomHw};
 
 /// Drives one frame on the real hardware.
@@ -91,7 +93,7 @@ pub fn drive(
     temperature_c: i32,
     waveform: Option<WaveformBlob>,
     phases: usize,
-) -> PanelProbe {
+) -> ExperimentProbe {
     // SAFETY: the board build. The CRU, the GRF and the three GPIO ports are
     // mapped in this firmware's address space (no MMU), and the panel's
     // bring-up is what makes the EBC's own block reachable.
@@ -181,7 +183,7 @@ struct BoardPreparation<'a> {
     hal: Option<TimedHal<MmioBackend>>,
     /// The board's own container, when the loader staged one.
     blob: Option<&'a WaveformBlob>,
-    /// The reader — what the frame is drawn from.
+    /// The reader — what the first frame is drawn from.
     reader: &'a ReaderApp,
     /// The panel's temperature — the container's tables are per temperature.
     temperature_c: i32,
@@ -191,8 +193,8 @@ struct BoardPreparation<'a> {
     /// reports as `nz=` and `crc=`, so the log can tell the factory's table
     /// from a run of zeros (`E-273`).
     fingerprint: Option<texet_platform_rk29::waveform::TableFingerprint>,
-    /// What the frame produced.
-    probe: Option<PanelProbe>,
+    /// What the frames produced.
+    probe: Option<ExperimentProbe>,
 }
 
 impl PreFrame for &mut BoardPreparation<'_> {
@@ -266,7 +268,7 @@ impl PowerPath for BoardPreparation<'_> {
             Some(blob) => Source::Container(blob),
             None => Source::Synthetic(SyntheticWaveform::new(self.phases)),
         };
-        let probe = display::drive_panel_core(
+        let probe = display::drive_panel_experiment(
             hal,
             source,
             self.reader,
@@ -306,10 +308,11 @@ fn mark(line: &str) {
     let _ = writer.write_str("\n");
 }
 
-/// The probe for a frame that was never driven.
-fn failed(message: &str, real_waveform: bool) -> PanelProbe {
+/// The probe for frames that were never driven.
+fn failed(message: &str, real_waveform: bool) -> ExperimentProbe {
     let dims = display::panel_geometry();
-    PanelProbe {
+    let base = PanelProbe {
+        mode: None,
         writes: Vec::new(),
         status: 0,
         sequence_ok: false,
@@ -332,5 +335,29 @@ fn failed(message: &str, real_waveform: bool) -> PanelProbe {
             refresh_ns: None,
             message: Some(String::from(message)),
         }),
+    };
+    ExperimentProbe {
+        reader: PanelProbe {
+            mode: None,
+            writes: Vec::new(),
+            status: 0,
+            sequence_ok: false,
+            words: 0,
+            width: dims.width,
+            height: dims.height,
+            image_address_ok: false,
+            code_bytes: 0,
+            phases: 0,
+            moved_pixels: 0,
+            window_word: 0,
+            real_waveform,
+            drive: PanelDrive::Mmio,
+            hw: None,
+        },
+        base,
+        differential: None,
+        patches: 0,
+        changed_pixels: 0,
+        differential_mode: None,
     }
 }

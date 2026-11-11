@@ -99,6 +99,12 @@ dispatch, the waveform container (per-mode temperature tables, records,
   (`EPD_AUTO` … `EPD_A2`, `CORROBORATED` by Rockchip's public `ebc-dev` ABI,
   `E-097`), but the names were not read off this device, and the **duration
   of a phase** is still a placeholder;
+* the panel's **residual** — the absolute value the simulator's residue model
+  approximates is a property of **this film**, and the only way to it is a
+  **photograph of this board's own glass**. The path to that photograph now
+  exists (`E-298`): the differential drive is implemented, the calibration
+  pattern is built, and the panel image leaves the glass in the state the
+  photograph needs. The number itself is still `BLOCKED_HARDWARE`;
 * whether the *device's own* waveform is the OEM `waveform.rkf`. That file
   was re-fetched, **passes the factory kernel's own validation** (magic
   `rkf:v` at `+8`, the `Einks` tag at `+0x1C`, and the trailing CRC-32
@@ -185,6 +191,23 @@ duration is the policy's placeholder — and every tool says so in words
 measured price lives in one place
 (`texet_platform_rk29::waveform::measured_phase()`) with its provenance
 beside it, and it is `None` until the panel is measured.
+
+*Updated 2026-11-11 (`E-298`):* the **residue** is in the same state, one
+step further along. The residue model is still a **calibration** — three
+constants with the right *order* and no measurement behind them — but the
+**path to the measurement now exists**: the driver carries the page's
+**previous tone** for a differential refresh (the semantics were established
+in `E-281`/`E-282`; only the driver was behind), and the panel image drives
+a **calibration pattern** whose photograph carries the whole measurement — a
+clean ladder of sixteen patches as the calibration, and sixteen inverted
+patches whose residual is what the drive left of the old tone. The measured
+value goes into `texet_eink_simulator::MEASURED_RESIDUE_PARTIAL` with its
+provenance, exactly as the measured per-phase price goes into
+`MEASURED_PHASE_MS`; both are `None` until the hardware answers, and every
+tool says so in words. **What the photograph does not settle:** the *full*
+refresh's residue and the fast monochrome pass's — only the final state is
+photographable, and the fast pass is a two-level drive that needs its own
+pattern.
 
 *Updated 2026-11-04:* the **per-mode phase counts are no longer
 `BLOCKED_HARDWARE`** — they were read out of the recovered OEM waveform

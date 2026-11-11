@@ -26,13 +26,26 @@
 //! the DSP descriptor's nibbles (`E-143`) — which is a different question,
 //! and the one that is still open.)
 //!
-//! ## The differential refresh is not implemented here
+//! ## The differential refresh carries the page's **previous** tone
 //!
 //! A **partial** or **fast monochrome** refresh must carry the page's
 //! *previous* tone, because the table's balance is what makes a
 //! differential update differential: an unchanged pixel is not moved, so its
-//! ghost survives. That needs the page's history, and the caller has to
-//! supply it — this module **refuses** rather than guess.
+//! ghost survives.
+//!
+//! That tone is the one the panel is in **now** — and the device cannot read
+//! the glass back, so it is what the device last wrote. The caller supplies
+//! it as the **previous frame**; this module does not guess it, and without
+//! it the differential modes still **refuse**.
+//!
+//! ## What the two arrays mean on this board
+//!
+//! The full and the partial modes read the **same** waveform table and the
+//! **same** DSP control word on this board — the DSP groups put modes 2, 3, 6
+//! and 7 in one group (`crates/platform-rk29/src/mode.rs`) — so **nothing at
+//! the controller distinguishes them but the tone the driver carries**. That is
+//! the whole difference, and it is why a differential drive is a matter of the
+//! lane array and not of a new register.
 
 use alloc::vec;
 use alloc::vec::Vec;
@@ -67,15 +80,64 @@ pub fn full_refresh_lanes(frame: &Frame) -> Option<Vec<u16>> {
     Some(lanes)
 }
 
+/// The lane array a **differential** refresh drives with.
+///
+/// Every pixel is carried in the lane of the tone it is in **now** — the
+/// tone of the **previous** frame, packed in the same nibble order the source
+/// window uses.
+///
+/// The previous frame is the page the panel was last driven with. The device
+/// cannot read the glass back, so that frame is the only account of the
+/// panel's state there is — and a full refresh settles every pixel, so the
+/// previous frame's greys **are** the tones the panel is in (`E-284`).
+///
+/// `None` when the frame is not a `Gray4` one or its geometry does not fit
+/// the packer.
+pub fn differential_lanes(previous: &Frame) -> Option<Vec<u16>> {
+    if previous.format() != PixelFormat::Gray4 {
+        return None;
+    }
+    let dims = previous.dims();
+    let words = (dims.width as usize * dims.height as usize) / PixelWord::PIXELS;
+    let mut lanes = vec![0u16; words];
+    // The identity mapping: the lane **is** the tone. (The full refresh maps
+    // the target grey to the opposite extreme instead — `strongest_lane`.)
+    if !pack_gray4_lanes(
+        previous.data(),
+        dims.width as usize,
+        dims.height as usize,
+        |tone| tone,
+        &mut lanes,
+    ) {
+        return None;
+    }
+    Some(lanes)
+}
+
+/// The lane array for a refresh of this mode, with the page's history.
+///
+/// * a **full** refresh carries the opposite extreme of every target and
+///   needs no history;
+/// * a **differential** one carries the page's previous tone and needs it —
+///   without it, it **refuses** rather than guess.
+pub fn lane_array_with_history(
+    frame: &Frame,
+    mode: RefreshMode,
+    previous: Option<&Frame>,
+) -> Option<Vec<u16>> {
+    match mode {
+        RefreshMode::Full => full_refresh_lanes(frame),
+        RefreshMode::Partial | RefreshMode::FastMono => differential_lanes(previous?),
+    }
+}
+
 /// The lane array for a refresh of this mode.
 ///
 /// Only the **full** refresh can be driven without the page's history — see
-/// the module's documentation.
+/// the module's documentation. Use [`lane_array_with_history`] for a
+/// differential refresh.
 pub fn lane_array(frame: &Frame, mode: RefreshMode) -> Option<Vec<u16>> {
-    match mode {
-        RefreshMode::Full => full_refresh_lanes(frame),
-        RefreshMode::Partial | RefreshMode::FastMono => None,
-    }
+    lane_array_with_history(frame, mode, None)
 }
 
 #[cfg(test)]
@@ -157,6 +219,73 @@ mod tests {
         assert!(lane_array(&frame, RefreshMode::Partial).is_none());
         assert!(lane_array(&frame, RefreshMode::FastMono).is_none());
         assert!(lane_array(&frame, RefreshMode::Full).is_some());
+    }
+
+    /// **The differential array carries the tone the pixel is in now.**
+    ///
+    /// Not the target, and not the opposite extreme: the tone of the
+    /// **previous** frame, in the same nibble the source window keeps the
+    /// pixel's own grey in.
+    #[test]
+    fn a_differential_refresh_carries_the_previous_tone() {
+        let previous = frame_of(4, 1, &[Gray::WHITE, Gray::BLACK, Gray(4), Gray(8)]);
+        let lanes = differential_lanes(&previous).expect("the lanes are built");
+        assert_eq!(lanes.len(), 1);
+        // The four pixels are packed D, B, A, C from the low nibble up.
+        assert_eq!(lanes[0] & 0xF, 15, "the first pixel was white");
+        assert_eq!((lanes[0] >> 4) & 0xF, 0, "the second pixel was black");
+        assert_eq!((lanes[0] >> 8) & 0xF, 4);
+        assert_eq!((lanes[0] >> 12) & 0xF, 8);
+    }
+
+    /// **The whole point of the differential drive.** A pixel that is already
+    /// at its target is **not moved** — the table's balance cancels out on the
+    /// diagonal (`E-282`) — so it keeps its tone, **ghost included**.
+    ///
+    /// The full refresh carries the opposite extreme instead, and moves the
+    /// same pixel. That difference is what a partial update *is*, and it is
+    /// what the residual measurement depends on.
+    #[test]
+    fn the_differential_drive_leaves_an_unchanged_pixel_alone() {
+        // The last pixel is at grey 8 in both frames — it did not change.
+        let current = frame_of(4, 1, &[Gray::BLACK, Gray::WHITE, Gray(4), Gray(8)]);
+        let previous = frame_of(4, 1, &[Gray::WHITE, Gray::BLACK, Gray(8), Gray(8)]);
+        let source = source_of(&current);
+        let mode_id = ModeKind::Partial
+            .representative()
+            .expect("the partial refresh has a mode")
+            .get();
+
+        // The differential drive: the page's previous tone.
+        let lanes = differential_lanes(&previous).expect("the lanes are built");
+        assert_eq!(
+            moved_pixels(&source, &lanes, mode_id),
+            3,
+            "the unchanged pixel must not be moved — that is what makes it differential"
+        );
+
+        // The full refresh: the opposite extreme of every target.
+        let full = full_refresh_lanes(&current).expect("the lanes are built");
+        assert_eq!(
+            moved_pixels(&source, &full, mode_id),
+            4,
+            "a full refresh moves every pixel — including the unchanged one"
+        );
+    }
+
+    /// The history is the **caller's** to supply, and the driver asks for it
+    /// by name: a differential refresh without one refuses.
+    #[test]
+    fn a_differential_refresh_with_history_is_driven() {
+        let current = frame_of(4, 1, &[Gray::BLACK; 4]);
+        let previous = frame_of(4, 1, &[Gray::WHITE; 4]);
+        assert!(lane_array_with_history(&current, RefreshMode::Partial, Some(&previous)).is_some());
+        assert!(
+            lane_array_with_history(&current, RefreshMode::FastMono, Some(&previous)).is_some()
+        );
+        assert!(lane_array_with_history(&current, RefreshMode::Partial, None).is_none());
+        // A full refresh never needs the history.
+        assert!(lane_array_with_history(&current, RefreshMode::Full, None).is_some());
     }
 
     /// **The whole point of the eighth image's lane array:** a full refresh

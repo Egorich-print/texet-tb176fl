@@ -468,11 +468,34 @@ duration is now measured on the board, between the `GO` word and the
 frame-done bit, and the simulator's cost model takes a **measured** price per
 phase when one exists (and says "a placeholder" when it does not).
 
-**⇒ the ghosting photo waits for the differential drive**, deliberately: a
-full refresh *cleans* the glass, so the residual can only be photographed
-after a **partial** refresh, and that path carries the page's previous tone
-— which the driver still refuses to guess (`firmware/drivers/src/lanes.rs`,
-`E-281`, `E-143`). That is a research step, and it needs no owner's hands.
+**⇒ the ghosting photo no longer waits for anything.** The differential
+drive is implemented (`E-298`): the driver carries the page's **previous
+tone**, because the board's own tables are indexed by (target grey, the tone
+the pixel is in now) and the balance cancels out on the diagonal — a pixel
+already at its target is **not moved** (`E-281`, `E-282`). On this board a
+partial refresh differs from a full one in exactly one thing: the full mode
+and the partial mode share their DSP word and their waveform table, so the
+**only** difference is what the driver carries.
+
+The **panel image now drives three frames** — the reader's page, the
+calibration pattern's base stage and its differential stage — and the last
+one leaves the glass in the state the photograph needs. The board says it in
+numbers: `moved=480000/480000` for the full refresh and
+**`moved=112000/480000`** for the differential one (only the residual
+ladder; the clean ladder was not moved). One photograph carries the whole
+measurement — the clean ladder is the calibration, the residual ladder is
+the residual (`research/simulator/RESIDUAL-EXPERIMENT.md`).
+
+**⇒ where the factory's VCOM lives, and where it does not.** It is **not**
+in the kernel (the value comes from the USB host), **not** in the OEM's
+ioctl (which selects one of five **GPIO presets**), **not** in the reader
+apps, **not** in the PC updater and **not** in the container (`E-296`). It
+is in the panel's own SPI EEPROM or on the board's resistor network — so the
+meter is the only way, and the chip's own registers are the best hint before
+it.
+
+⇒ **the whole chain is one visit away**, and every number still missing is
+`BLOCKED_HARDWARE` — a fact about the hardware, not about the project.
 
 ## 8. What to do next — MISSION-002
 
@@ -647,7 +670,9 @@ blocking the kernel · **no commits without permission**.
 2. The factory image has **two** config blocks that disagree. Read both.
    (And since 2026-10-31: the RKAF one is the *SDK template* — its RAM size
    and partition table are template values, not this board's.)
-3. **Nothing has run on the device.** Never imply otherwise.
+3. **Since 2026-11-10 our kernel runs on the device** — images 5–8 booted and
+   printed their traces; the *panel* has still never been driven (the VCOM
+   rail did not come up, `E-291`). Never imply more than that.
 4. **No fabricated registers.** `UNKNOWN` is a valid, valuable answer.
 5. **No commits without the owner's permission.**
 6. The next real milestone is **P1: a proven path from the source framebuffer

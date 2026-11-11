@@ -164,6 +164,29 @@ use texet_platform_rk29::waveform::{strongest_lane, waveform_moves};
 /// calibration anchors use.
 pub const NOMINAL_TEMPERATURE_C: i32 = 22;
 
+/// The **measured** residue a **differential** refresh leaves on this glass.
+///
+/// The simulator's residue is a **calibration** until a photograph of this
+/// board's own glass says what it is: the pattern the panel is driven with
+/// (`research/simulator/RESIDUAL-EXPERIMENT.md`) is read against the panel's
+/// own rendering, and what each patch shows after the differential refresh is
+/// the fraction of the old tone that survived the drive — the very number
+/// [`GhostingModel::residue`] uses.
+///
+/// `None` until that photograph exists. When it does, this constant and
+/// [`MEASURED_RESIDUE_PROVENANCE`] change together, and the provenance names
+/// the image, the capture and the patch it was read from. A number without
+/// its provenance is a guess.
+pub const MEASURED_RESIDUE_PARTIAL: Option<f32> = None;
+
+/// Where [`MEASURED_RESIDUE_PARTIAL`] came from — or why there is none.
+pub const MEASURED_RESIDUE_PROVENANCE: &str = "not measured: the panel has never been driven with the calibration pattern, and no photograph of this glass exists (E-298)";
+
+/// The measured residue of a differential refresh, and where it came from.
+pub fn measured_residue() -> (Option<f32>, &'static str) {
+    (MEASURED_RESIDUE_PARTIAL, MEASURED_RESIDUE_PROVENANCE)
+}
+
 /// How the simulator models the residual image left on the panel.
 ///
 /// **The residue belongs to the refresh mode** — the intent, and with it the
@@ -239,6 +262,15 @@ impl GhostingModel {
         self.residue(mode, reference_phases(mode), true)
     }
 
+    /// Whether the **differential** residue this model uses is a
+    /// **measurement** or the project's own calibration.
+    ///
+    /// The two are not the same kind of claim, and every tool that prints a
+    /// residue has to say which one it is showing.
+    pub fn partial_residue_is_measured(&self) -> bool {
+        MEASURED_RESIDUE_PARTIAL.is_some()
+    }
+
     /// The residue a mode leaves before the temperature refines it.
     fn base_for(&self, mode: RefreshMode) -> f32 {
         match mode {
@@ -253,7 +285,8 @@ impl Default for GhostingModel {
     fn default() -> Self {
         GhostingModel {
             full: 0.02,
-            partial: 0.10,
+            // The measurement, when there is one, replaces the calibration.
+            partial: MEASURED_RESIDUE_PARTIAL.unwrap_or(0.10),
             // The fast monochrome pass drives a **complete** binary flip
             // (nine phases of one polarity out of ten, `E-282`), so its
             // residue is the floor — the legacy `0.55` rested on a

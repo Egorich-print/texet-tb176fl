@@ -41,6 +41,7 @@ use core::ptr::addr_of_mut;
 use core::sync::atomic::{AtomicU32, Ordering};
 
 use texet_diagnostics::{BootLog, CollectingSink, Milestone};
+use texet_eink_core::RefreshMode;
 use texet_kernel::bootinfo;
 use texet_kernel::display;
 use texet_kernel::heap;
@@ -51,6 +52,7 @@ use texet_kernel::trace;
 use texet_kernel::uart::Pl011Uart;
 #[cfg(feature = "rk2918")]
 use texet_kernel::uart::Rk2918Uart;
+use texet_kernel::uart::Uart;
 use texet_kernel::uart::UartWriter;
 use texet_kernel::vcom_hw;
 
@@ -626,105 +628,40 @@ pub extern "C" fn rust_boot_main(r0: u32, r1: u32, r2: u32) -> ! {
         .and_then(display::waveform_from_window);
     let panel = display::drive_panel_with(&app, 22, waveform);
     {
+        // The **reader's page** — the product path, on the glass. It keeps the
+        // plain `panel:` prefix: the QEMU smoke test reads this line.
         let mut console = make_console_raw();
         let mut w = UartWriter::new(&mut console);
-        if panel.drive == display::PanelDrive::Mmio {
-            // The panel was driven over the **real** registers: there is no
-            // recorded sequence to show, only what the hardware said.
-            let _ = w.write_str("panel: hw=mmio");
-            if let Some(report) = &panel.hw {
-                let _ = w.write_str(" ");
-                let _ = w.write_str(&report.describe());
-            }
-            let _ = w.write_str(if panel.real_waveform {
-                " waveform=container"
-            } else {
-                " waveform=synthetic"
-            });
-            // The refresh's own duration, and **what one phase of it costs**.
-            //
-            // The duration is measured on the board (between the `GO` word
-            // and the frame-done bit); the phase count is the board's own
-            // (`E-280`), so the ratio is the duration of a single phase —
-            // the number the simulator's cost model needs and could not have
-            // while the kernel had no clock (`E-295`).
-            if let Some(report) = &panel.hw
-                && let Some(ns) = report.refresh_ns
-            {
-                let phases = u64::from(panel.phases.max(1));
-                let _ = w.write_str(" per-phase=");
-                let _ = write_dec(&mut w, (ns / phases / 1_000_000) as u32);
-                let _ = w.write_str(" ms over ");
-                let _ = write_dec(&mut w, panel.phases);
-                let _ = w.write_str(" phases");
-            }
-            let _ = w.write_str("\n");
-        } else {
-            let _ = w.write_str("panel: ");
-            let _ = write_dec(&mut w, panel.writes.len() as u32);
-            let _ = w.write_str(" writes seq=");
-            let _ = w.write_str(if panel.sequence_ok {
-                "factory"
-            } else {
-                "MISMATCH"
-            });
-            let _ = w.write_str(" offs=");
-            for (index, (offset, _)) in panel.writes.iter().enumerate() {
-                if index > 0 {
-                    let _ = w.write_str(",");
-                }
-                let mut buf = [0u8; 2];
-                let v = *offset;
-                buf[0] = b"0123456789abcdef"[(v >> 4) as usize & 0xF];
-                buf[1] = b"0123456789abcdef"[v as usize & 0xF];
-                let _ = w.write_str(core::str::from_utf8(&buf).unwrap_or("??"));
-            }
-            // Which waveform the panel was driven with: the panel's own container
-            // (parsed out of the EBC window on the board) or the synthetic fallback.
-            let _ = w.write_str(if panel.real_waveform {
-                " waveform=container"
-            } else {
-                " waveform=synthetic"
-            });
-            let _ = w.write_str("\n");
-        }
+        report_refresh(&mut w, "", &panel.reader);
     }
     {
+        // The calibration pattern's **base** stage: the clean reference the
+        // residual is read against.
         let mut console = make_console_raw();
         let mut w = UartWriter::new(&mut console);
-        let _ = w.write_str("panel: geometry=");
-        let _ = write_dec(&mut w, panel.width);
-        let _ = w.write_str("x");
-        let _ = write_dec(&mut w, panel.height);
-        let _ = w.write_str(" words=");
-        let _ = write_dec(&mut w, panel.words);
-        let _ = w.write_str(" irq=0x");
-        let _ = write_hex(&mut w, panel.status);
-        let _ = w.write_str(" img=");
-        let _ = w.write_str(if panel.image_address_ok { "ok" } else { "BAD" });
-        let _ = w.write_str(" codes=");
-        let _ = write_dec(&mut w, panel.code_bytes);
-        let _ = w.write_str("/");
-        let _ = write_dec(&mut w, panel.phases);
-        let _ = w.write_str("ph win=0x");
-        let _ = write_hex(&mut w, panel.window_word);
+        report_refresh(&mut w, "residue: base ", &panel.base);
+    }
+    if let Some(differential) = &panel.differential {
+        // The **differential** stage: the residual ladder inverted, every
+        // pixel carried in the tone it is in now. The pixels that did not
+        // change are **not moved** — that is what makes it differential, and
+        // what leaves the clean ladder clean.
+        let mut console = make_console_raw();
+        let mut w = UartWriter::new(&mut console);
+        report_refresh(&mut w, "residue: diff ", differential);
+        let _ = w.write_str("panel: residue: changed=");
+        let _ = write_dec(&mut w, panel.changed_pixels as u32);
+        let _ = w.write_str(" patches=");
+        let _ = write_dec(&mut w, panel.patches);
         let _ = w.write_str("\n");
     }
     {
-        // **How much of the picture the panel actually moves.**
-        //
-        // A pixel the board's own table leaves alone keeps its tone — ghost
-        // included — so a refresh that moved few pixels *drew* few pixels,
-        // and the image came out half-drawn. That is what the fourth write
-        // did, and the board said nothing about it (`E-282`). This line is
-        // the number that would have said so.
+        // **What is on the glass now**, and what the photograph is for.
         let mut console = make_console_raw();
         let mut w = UartWriter::new(&mut console);
-        let _ = w.write_str("panel: moved=");
-        let _ = write_dec(&mut w, panel.moved_pixels);
-        let _ = w.write_str("/");
-        let _ = write_dec(&mut w, panel.width * panel.height);
-        let _ = w.write_str("\n");
+        let _ = w.write_str(
+            "panel: residue: the glass shows the differential stage — photograph it now\n",
+        );
     }
     // The EBC sequence check belongs to the **display** milestone — it is
     // the panel answering. It used to be reported under `InputProbe`, whose
@@ -1077,6 +1014,129 @@ fn make_console() -> Console {
 /// The exception handler uses this: re-initialising the UART from inside an
 /// exception is at best pointless and at worst hides the very fault that is
 /// being reported.
+/// Prints what one refresh produced: the waveform it was driven with, the
+/// duration the hardware reported, the geometry it was programmed with and
+/// how much of the picture the panel actually moved.
+///
+/// `label` goes right after `panel: ` — empty for the **reader's page** (the
+/// QEMU smoke test reads that line) and a name for the residue
+/// experiment's own refreshes, so the log says which refresh a line is
+/// about.
+fn report_refresh<W: Uart>(w: &mut UartWriter<'_, W>, label: &str, panel: &display::PanelProbe) {
+    if panel.drive == display::PanelDrive::Mmio {
+        // The panel was driven over the **real** registers: there is no
+        // recorded sequence to show, only what the hardware said.
+        let _ = w.write_str("panel: ");
+        let _ = w.write_str(label);
+        let _ = w.write_str("hw=mmio");
+        if let Some(report) = &panel.hw {
+            let _ = w.write_str(" ");
+            let _ = w.write_str(&report.describe());
+        }
+        let _ = w.write_str(if panel.real_waveform {
+            " waveform=container"
+        } else {
+            " waveform=synthetic"
+        });
+        // The refresh's own duration, and **what one phase of it costs**.
+        //
+        // The duration is measured on the board (between the `GO` word and
+        // the frame-done bit); the phase count is the board's own
+        // (`E-280`), so the ratio is the duration of a single phase —
+        // the number the simulator's cost model needs and could not have
+        // while the kernel had no clock (`E-295`).
+        if let Some(report) = &panel.hw
+            && let Some(ns) = report.refresh_ns
+        {
+            let phases = u64::from(panel.phases.max(1));
+            let _ = w.write_str(" per-phase=");
+            let _ = write_dec(&mut *w, (ns / phases / 1_000_000) as u32);
+            let _ = w.write_str(" ms over ");
+            let _ = write_dec(&mut *w, panel.phases);
+            let _ = w.write_str(" phases");
+        }
+        let _ = w.write_str("\n");
+    } else {
+        let _ = w.write_str("panel: ");
+        let _ = w.write_str(label);
+        let _ = write_dec(&mut *w, panel.writes.len() as u32);
+        let _ = w.write_str(" writes seq=");
+        let _ = w.write_str(if panel.sequence_ok {
+            "factory"
+        } else {
+            "MISMATCH"
+        });
+        let _ = w.write_str(" offs=");
+        for (index, (offset, _)) in panel.writes.iter().enumerate() {
+            if index > 0 {
+                let _ = w.write_str(",");
+            }
+            let mut buf = [0u8; 2];
+            let v = *offset;
+            buf[0] = b"0123456789abcdef"[(v >> 4) as usize & 0xF];
+            buf[1] = b"0123456789abcdef"[v as usize & 0xF];
+            let _ = w.write_str(core::str::from_utf8(&buf).unwrap_or("??"));
+        }
+        // Which waveform the panel was driven with: the panel's own container
+        // (parsed out of the EBC window on the board) or the synthetic fallback.
+        let _ = w.write_str(if panel.real_waveform {
+            " waveform=container"
+        } else {
+            " waveform=synthetic"
+        });
+        // The mode the **plan** chose — the refresh's intent, which is what
+        // decides the tone the driver carries (the opposite extreme for a
+        // full refresh, the page's previous tone for a differential one).
+        if let Some(mode) = panel.mode {
+            let _ = w.write_str(" mode=");
+            let _ = w.write_str(match mode {
+                RefreshMode::Full => "full",
+                RefreshMode::Partial => "partial",
+                RefreshMode::FastMono => "fastmono",
+            });
+        }
+        let _ = w.write_str("\n");
+    }
+    {
+        // The geometry the EBC was programmed with, and the drive codes.
+        let _ = w.write_str("panel: ");
+        let _ = w.write_str(label);
+        let _ = w.write_str("geometry=");
+        let _ = write_dec(&mut *w, panel.width);
+        let _ = w.write_str("x");
+        let _ = write_dec(&mut *w, panel.height);
+        let _ = w.write_str(" words=");
+        let _ = write_dec(&mut *w, panel.words);
+        let _ = w.write_str(" irq=0x");
+        let _ = write_hex(&mut *w, panel.status);
+        let _ = w.write_str(" img=");
+        let _ = w.write_str(if panel.image_address_ok { "ok" } else { "BAD" });
+        let _ = w.write_str(" codes=");
+        let _ = write_dec(&mut *w, panel.code_bytes);
+        let _ = w.write_str("/");
+        let _ = write_dec(&mut *w, panel.phases);
+        let _ = w.write_str("ph win=0x");
+        let _ = write_hex(&mut *w, panel.window_word);
+        let _ = w.write_str("\n");
+    }
+    {
+        // **How much of the picture the panel actually moves.**
+        //
+        // A pixel the board's own table leaves alone keeps its tone — ghost
+        // included — so a refresh that moved few pixels *drew* few pixels,
+        // and the image came out half-drawn. That is what the fourth write
+        // did, and the board said nothing about it (`E-282`). This line is
+        // the number that would have said so.
+        let _ = w.write_str("panel: ");
+        let _ = w.write_str(label);
+        let _ = w.write_str("moved=");
+        let _ = write_dec(&mut *w, panel.moved_pixels);
+        let _ = w.write_str("/");
+        let _ = write_dec(&mut *w, panel.width * panel.height);
+        let _ = w.write_str("\n");
+    }
+}
+
 fn make_console_raw() -> Console {
     #[cfg(feature = "rk2918")]
     {

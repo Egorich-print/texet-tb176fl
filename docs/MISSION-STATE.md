@@ -3962,3 +3962,125 @@ model approximates. Neither is a specification for this glass.
 **⇒ and the white flash is specified, not a bug:** *"It is also recommended to
 use a white image after a sequence of A2 updates"*, followed by a GC16 — the
 same escalation the scheduler already performs by count.
+
+## 48. The differential drive, and the photograph that ends the session (2026-11-11, 10:20–13:40)
+
+The mandate was: *the book is on the desk, get everything the simulator needs
+so that you do not have to keep going to the book.* The book itself is still
+in `EXCEPTION_HALT` (no USB, no console), so the session was spent on the
+part that needs **no hands**: the three numbers the simulator is missing.
+
+**Two of them are now one visit away, and the third — the residual image —
+got its whole path built today.**
+
+### 48.1 Where the factory's VCOM lives (and where it does not)
+
+The voltage is the one number the factory keeps out of the kernel and out of
+the artefacts we hold. Today it was chased to the end of the chain:
+
+* the **kernel** does not hold it. `papyrus_set_vcom_voltage`
+  (`0xC05ABC90`) computes the register code from a value passed in, and its
+  only caller is the exported `tps65185_vcom_set` (`0xC05AC424`), whose own
+  only caller is the **USB gadget thread** (`0xC06818FC`) — so the number
+  arrives **from the host**;
+* the **OEM's ioctl** (`enc_app_ioctl`, cmd `0xEB`) does not hold it either:
+  it selects one of **five GPIO request names** (`vcom_voltalge1` … `5`) — so
+  the factory picks a VCOM level by **hardware preset**, not by a number in
+  software;
+* the **reader apps** do not hold it — `AlReaderTexet`,
+  `EbookReader_bk6024fl_TEX` and `xrzReader` were searched; the only hit is
+  an unrelated `ImageView`;
+* the **PC updater** (`teXet FW updater.exe`) does not hold it;
+* the **container** does not hold it — proved in the previous session
+  (`E-296`): the two words after the panel code are identical in two
+  different panels' containers.
+
+**⇒ so the number is not in software at all.** It is in the panel's own SPI
+EEPROM (E Ink's model, `E-296`) or on the board's resistor network, and the
+only two ways to it are **the chip's own registers** (which hold *what this
+unit was told*, readable before the kernel writes its own code) and **the
+meter**. That is why the multimeter is not optional — and why the probe
+image's `chip held code=…` line is the best hint available before it.
+
+### 48.2 The differential drive — the last offline blocker
+
+The residual image is the glass's own memory, and the only way to it is a
+photograph. But a photograph after a **full** refresh shows nothing: a full
+refresh carries the opposite extreme of every target, moves **every** pixel
+and **cleans** the glass. The residual is what a **partial** refresh leaves
+— and a partial refresh has to carry the page's **previous** tone, because
+the table's balance is what makes a differential update differential
+(`E-281`, `E-282`). **The driver refused rather than guess.**
+
+**⇒ the semantics were already established; only the driver was behind.**
+The table is indexed by (target grey, tone the pixel is in now); the device
+cannot read the glass back, so that tone is what it last wrote; and the
+imbalance cancels out on the diagonal, so a pixel already at its target is
+not moved. The driver now carries it (`lanes::differential_lanes`), and a
+differential refresh **without** the history still refuses — the refusal is
+now a missing *argument*, not a missing *semantics*.
+
+**⇒ and on this board a partial refresh differs from a full one in exactly
+one thing.** The DSP groups put modes 2, 3, 6 and 7 in **one** group: the
+full mode and the partial mode write the **same** DSP control word
+(`0xF8030000`) and read the **same** table (the `0xD1` row, 54 phases). The
+difference is **what the driver carries** — which is why no new register was
+needed and no new evidence had to be gathered to implement it.
+
+### 48.3 The experiment: three frames, one photograph
+
+The panel image now drives **three** frames:
+
+1. the **reader's page** — the product path on the glass, and a full refresh,
+   so the glass starts clean;
+2. the calibration pattern's **base** stage — sixteen **clean** patches (one
+   per grey level) and sixteen **residual** patches;
+3. the pattern's **differential** stage — the residual ladder **inverted**,
+   every pixel carried in the tone it is in now.
+
+The board says it in numbers: `moved=480000/480000` for the full refresh and
+**`moved=112000/480000`** for the differential one — only the residual ladder,
+because the clean ladder was not moved. The changed area is deliberately
+**under** the scheduler's threshold for a partial update: a bigger change
+escalates to a full refresh, and a full refresh would clean the glass and
+leave nothing to measure.
+
+**⇒ one photograph carries the whole measurement.** The clean ladder is the
+calibration (how this panel renders each level); each residual patch gives
+the fraction of its old tone that survived the drive. The value goes into
+`MEASURED_RESIDUE_PARTIAL` **with** its provenance — the same discipline as
+the measured per-phase price (`E-295`) — and until the photograph exists the
+constant is `None` and every tool calls the residue a **calibration**.
+
+The three frames share **one** set of buffers: the drive codes are 6.5 MB
+for this panel's GC16 waveform and the heap never frees, so a second set
+would not fit in the 16 MiB heap. The QEMU boot shows the heap at
+**15 591 176 of 16 777 216 bytes** after the experiment — it fits, with
+1.19 MB to spare, and a fourth frame would be refused rather than crash.
+
+**⇒ the simulator and the device now agree.** The simulator already modelled
+the differential refresh as *carry the previous tone* while the driver
+refused to do it: the model was right and the driver was behind. Both do the
+same thing now, and the device's own bytes say which pixels move.
+
+The full design, the geometry and the reading protocol:
+`research/simulator/RESIDUAL-EXPERIMENT.md`. The session runbook's §6 now
+ends with the photograph instead of deferring it.
+
+### 48.4 What is left, and what it costs
+
+The three numbers of the simulator:
+
+| the number | where it is now |
+|---|---|
+| the **rail's voltage** | the **meter** — the only way; the chip's own code is the hint before it (`E-296`, §48.1) |
+| the **refresh's duration** | **one visit**: the panel image measures it (`E-295`) and the same image drives the experiment |
+| the **residual image** | **one visit and one photograph** (`E-298`) — the path exists; the picture does not |
+
+**⇒ so the visit is one visit.** The probe image (#10) brings the rail up and
+reads the chip; the owner's meter reads the voltage; the panel image then
+drives the experiment, measures the duration and leaves the glass in the
+state the photograph needs. Nothing in the chain needs a second build for
+the simulator's numbers — and every number that is still missing is
+`BLOCKED_HARDWARE`, which is a fact about the hardware and not about the
+project.
