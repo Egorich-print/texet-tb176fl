@@ -136,6 +136,16 @@ python3 scripts/boot-readback-verify.py --image <image> \
 bash scripts/loader-reset.sh
 ```
 
+**⇒ everything after the write is one command**
+(`scripts/session-after-write.sh --image <image> --plan`): the read-back and
+its byte-for-byte verification, the capture and the reset that boots the new
+image, the **numbers the board said** — the clock's own rate, the refresh's
+duration, the chip's held voltage code — each printed with the line it came
+from, and the calibration plan the photographs are read against. The write
+itself is the only step the script does not do: a script never carries the
+destructive verb (`AGENTS.md`, rule 19.1). The extraction has its own test
+(`SELF_TEST=1`, in the gate).
+
 ## 3. The capture (the agent)
 
 The console writes the boot journal **at the end** of the boot, so the

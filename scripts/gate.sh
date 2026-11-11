@@ -281,6 +281,11 @@ step "panel measurements agree with the constants" python3 scripts/check-panel-m
 # else would notice.
 step "residue reader (a synthetic photograph)" python3 scripts/residue-from-photo.py --self-test
 
+# The session driver's own test: the extraction of the numbers the board
+# prints is the step where a transcription error would poison the model, so
+# it is checked against a synthetic log carrying the board's line shapes.
+step "session driver (a synthetic boot log)" env SELF_TEST=1 bash scripts/session-after-write.sh --image /dev/null
+
 # The hardware-test suite (section 20.5): a test that has not run on the
 # device must say so, and must not claim a result without evidence.
 step "hardware test suite (12 categories)" python3 scripts/check-hardware-tests.py

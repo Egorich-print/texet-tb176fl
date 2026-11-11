@@ -4436,3 +4436,25 @@ follows *our* reader (the one the kernel draws with), not the factory's.
 §45.4's claim that the simulator "renders a page the way the *device* does"
 is corrected the same way: the simulator predicts **our** reader exactly, and
 that is a deliberate boundary with the numbers written down.
+
+### 51.6 The second half of the visit is one command
+
+The write is the only step that needs a hand-typed verb, and it is the step
+before everything else. **⇒ the rest is a script**
+(`scripts/session-after-write.sh --image <image> --plan`):
+
+1. the `boot` partition is read back and compared **byte for byte** with the
+   image that was written;
+2. the console capture starts, the SoC is reset, and the board boots the
+   image that was just written;
+3. the **numbers** are printed — the clock's own rate, the refresh's
+   duration, the chip's held voltage code, the photo cues — each with the
+   line it was read from;
+4. the calibration plan is built, which is what the photographs are read
+   against.
+
+⇒ the extraction is the step where a transcription error would poison the
+model, so it has **its own test**: a synthetic log carrying the board's line
+shapes, in the gate (`session driver (a synthetic boot log)`). The script
+carries no destructive verb: `r` (read) and `v` (version), plus the `b`
+(RESETDEVICE) inside `scripts/loader-reset.sh`.
