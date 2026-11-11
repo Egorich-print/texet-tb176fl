@@ -5388,3 +5388,51 @@ diagnosis (`E-279`). Three of them, one shape: **the console's line is the
 unit, and everything that matters hangs off it.**
 
 ⇒ **evidence:** `E-318`.
+
+---
+
+## 67. The eleventh image, rebuilt — because the kernel learned to say what it ran at (2026-11-11, offline)
+
+The owner approved image №11 on 2026-11-11 (`8dedf2a7…aad7f`). Then the
+kernel changed — it gained two lines (`E-317`, `E-318`) — and the tree no
+longer produces those bytes.
+
+⇒ **and that is the rule working, not the rule breaking.** An approval is
+bound to a **hash** (`E-271`): the file that was approved is the thing to
+write, and a different file needs a different approval. So image №11 became
+`superseded` **before** the write, and its approval did **not** quietly
+carry over to the new bytes.
+
+⇒ **the eleventh image, rebuilt** (`board11b-bootstate-clock`):
+
+| | |
+|---|---|
+| sha256 | `ed3a918ab0493256978a2d865eca5ed3086743c66b30f275a6f1f9dc29045639` |
+| size | 393 216 B, 768 sectors (0x8000 … 0x82ff) |
+| source | `34efc03` (`feature/seventh-image`) |
+| variant | `probe` — the glass is never touched |
+| voltage | 1500 mV (code 150) — **UNCONFIRMED**, the project's own default; the probe's whole job is to measure it |
+| archive | `~/backups/2026-11-11-board11b-bootstate-clock` |
+
+⇒ **the preflight passes every line of it**: the sha, the loader's own rules,
+the **layout** (`stack=0x61471038` — inside System RAM, a *board* address;
+the check the fourth write failed, `E-266`), the stamp and the rollback's
+coverage.
+
+⇒ **what the two added lines are worth.** The clock's own rate is printed at
+the **end** of the boot, so a capture that began late still carries it — and
+that rate is also what says whether the I²C bus ran at the speed we meant it
+to, because the tree our kernel inherits is the **loader's** and the divider
+`0x21` gives 360 kHz only at 36 MHz (`E-318`). The probe's failure report
+names the bus's own speed and the source it assumed. ⇒ **if the probe
+fails, the report says what to look at** — and if it succeeds, the same
+capture carries the number that settles the second candidate.
+
+⇒ **⇒ the visit's first step is once again a decision, not a build.** The
+image exists, its hash is known, the preflight has passed it, and the
+manifest says `prepared` — **not** `written`, because writing the flash needs
+the owner's approval of this hash.
+
+⇒ **evidence:** `E-315` (the image and the manifest), `E-317` (the clock's
+line at the end of the boot), `E-318` (the bus's own speed), `E-271` (an
+approval is bound to a hash).

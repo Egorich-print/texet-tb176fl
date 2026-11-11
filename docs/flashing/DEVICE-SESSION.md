@@ -165,18 +165,23 @@ itself is the only step the script does not do: a script never carries the
 destructive verb (`AGENTS.md`, rule 19.1). The extraction has its own test
 (`SELF_TEST=1`, in the gate).
 
-**⇒ the image to write is prepared and waiting.** `board11-bootstate-probe`
-— sha256 `8dedf2a7495bc11f72d60673440d8969824212d8b1f3c6bd81211bb3af8aad7f`,
-393 216 B, 768 sectors, archive `~/backups/2026-11-11-board11-bootstate-probe`
-(`E-315`). It is the probe that establishes the board's **state** before the
-chip is asked — the order the factory uses (`E-309`, `E-310`) — and the
-write preflight has already passed every line of it.
+**⇒ the image to write is prepared and waiting.** `board11b-bootstate-clock`
+— sha256 `ed3a918ab0493256978a2d865eca5ed3086743c66b30f275a6f1f9dc29045639`,
+393 216 B, 768 sectors, archive
+`~/backups/2026-11-11-board11b-bootstate-clock` (`E-315`, `E-317`,
+`E-318`). It is the probe that establishes the board's **state** before the
+chip is asked — the order the factory uses (`E-309`, `E-310`) — and it
+carries two additions: the clock's own rate is printed at the **end** of the
+boot, so a capture that began late still carries it, and the probe's failure
+report names the bus's own speed and the source it assumed. The write
+preflight has already passed every line of it.
 
-**⇒ and the owner has already approved that hash** (2026-11-11), so this
-step is **not** a question to ask again — the manifest says `approved`, with
-the approval recorded against the hash. The approval is bound to the hash:
-if the image is ever rebuilt, it hashes differently and needs a **new**
-approval (`E-271`). What the write still waits for is the book itself.
+**⇒ the owner's approval is bound to a hash.** The previous build of this
+image (`8dedf2a7…aad7f`) **was** approved on 2026-11-11, and the kernel's
+two additions superseded its bytes — so that approval did **not** carry over
+(`E-271`), and the manifest says `prepared` for this one. What the write
+still waits for is the owner's approval of **this** hash, and the book
+itself.
 
 ## 3. The capture (the agent)
 

@@ -302,8 +302,8 @@
    "title": "the eleventh image — the probe with the board's state, so the chip is asked the way the factory asks it",
    "why": "the tenth image was built before the rail's silence was found: the probe asked the chip while the board was not in the state the factory's chip was in — the panel's power (GPIO 186 low) and the EBC's bus mux (GRF[0xC0]) are raised by the factory *before* the chip answers (E-309). This image establishes that state as a step of the sequence, immediately before the chip is addressed for the first time, and the order is host-tested (E-310) — so the next visit asks the question the board can answer",
    "variant": "probe",
-   "status": "approved",
-   "status_note": "built 2026-11-11 from the tree at fac1bae; the write preflight passes every line (the sha, the loader's own rules, the layout - stack 0x61470958 inside System RAM - the stamp, the rollback's coverage). Approved by the owner on 2026-11-11 for this hash; the approval is bound to it, so a rebuild needs a new one (E-271). The write waits for the book to be reconnected, and the multimeter is to be found by then.",
+   "status": "superseded",
+   "status_note": "built 2026-11-11 and approved by the owner (sha 8dedf2a7…aad7f), but **superseded before the write**: the kernel gained two lines (the clock's own rate at the end of the boot, and the bus's own speed in the probe's failure report), so the tree no longer produces these bytes. The approval was for this hash and does not carry over (E-271)",
    "archive": "~/backups/2026-11-11-board11-bootstate-probe",
    "record": "docs/MISSION-STATE.md §62",
    "stamp": {
@@ -341,6 +341,46 @@
     "by": "the owner",
     "sha256": "8dedf2a7495bc11f72d60673440d8969824212d8b1f3c6bd81211bb3af8aad7f",
     "scope": "the write of this file into the boot partition - 768 sectors at 0x8000. The approval is bound to this hash: a rebuild hashes differently and needs a new approval (E-271)."
+   }
+  },
+  {
+   "id": "board11b-bootstate-clock",
+   "title": "the eleventh image, rebuilt — the probe with the board's state, and a report that says what it ran at",
+   "why": "the same probe as board11 (the board's state is established before the chip is asked, the order the factory uses - E-309, E-310), with the kernel's two additions: the clock's own rate is printed at the END of the boot, so a capture that began late still carries it, and the probe's failure report names the bus's own speed and the source it assumed - because the tree our kernel inherits is the loader's, not the factory's (research/boot/CLOCK.md 3.4), so 360 kHz is an assumption until the measured rate says otherwise",
+   "variant": "probe",
+   "status": "prepared",
+   "status_note": "built 2026-11-11 from the tree at 34efc03; the write preflight passes every line (the sha, the loader's own rules, the layout - stack 0x61471038 inside System RAM - the stamp, the rollback's coverage). **Not yet written** - the write needs the owner's approval of this hash, and the approval of board11's hash does not carry over (E-271)",
+   "archive": "~/backups/2026-11-11-board11b-bootstate-clock",
+   "record": "docs/MISSION-STATE.md 67",
+   "stamp": {
+    "schema": 1,
+    "kind": "build",
+    "variant": "probe",
+    "features": "rk2918,ebc-window,atag-block,panel-hw,vcom-probe",
+    "vcom": {
+     "mv": 1500,
+     "code": 150,
+     "measured": null,
+     "state": "UNCONFIRMED — the project's own default, not a measured voltage"
+    },
+    "source": {
+     "commit": "34efc0359780de92f9b70742564412123821b8cc",
+     "branch": "feature/seventh-image",
+     "state": "the tree the build ran in"
+    },
+    "files": [
+     {
+      "name": "our-boot.bin",
+      "bytes": 393216,
+      "sha256": "ed3a918ab0493256978a2d865eca5ed3086743c66b30f275a6f1f9dc29045639"
+     },
+     {
+      "name": "tb176fl-kernel.bin",
+      "bytes": 364592,
+      "sha256": "f60b5db46aa0c73148799aa219b87e508f4ef7348e4cfc73226a3002380dac68"
+     }
+    ],
+    "built_at": "2026-11-11T19:01:03Z"
    }
   }
  ]
