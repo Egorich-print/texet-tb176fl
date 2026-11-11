@@ -20,6 +20,8 @@ Read-only: it only reads the serial port.
 
 from __future__ import annotations
 
+import console_lines
+
 import fcntl
 import os
 import select
@@ -64,6 +66,10 @@ def open_at(port: str, speed: int):
     """Open the port at a speed. Returns (fd, None) or (None, error)."""
     try:
         fd = os.open(port, os.O_RDWR | os.O_NOCTTY | os.O_NONBLOCK)
+        # The adapter's DTR is the relay's control line, and the driver
+        # asserts it on open: an asserted DTR is a held power button
+        # (`scripts/console_lines.py`).
+        console_lines.release(fd)
     except OSError as exc:
         return None, exc
     attrs = termios.tcgetattr(fd)

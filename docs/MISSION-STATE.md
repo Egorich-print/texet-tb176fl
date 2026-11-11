@@ -4265,3 +4265,89 @@ nominal, not a measurement. The three residues and the phase price are still
 and `rkflashtool v` still answers *cannot open device*. What changed is that
 **when the book comes back, one visit yields all four numbers, and they land
 in one file that the gate checks against the code.**
+
+---
+
+## 51. The book is on the desk, and the way back is shorter than it looked (2026-11-11, 07:50–08:40)
+
+The mandate was the same as §48's: *the book is on the desk — get everything
+the simulator needs, so that you do not have to keep going to the book.* The
+book was in place — and **hung**: `rkflashtool v` answers *cannot open
+device*, the console is silent, and a 40-second capture says `NO OUTPUT
+CAPTURED`. The offline work was already closed (§50), so the session was
+spent on the **way back**, and it is shorter than the plan said.
+
+### 51.1 What the dead board left behind
+
+§44.5 recorded the eighth image's failure: the hand-over died inside the
+factory's SRAM stub, the CPU stopped, and nothing outside the book could
+reach it. What that account did not say is **where in the hand-over the
+board died** — and the answer is the useful part.
+
+The hand-over's own sequence (`firmware/kernel/src/loader_reboot.rs`,
+`prepare_loader_entry`) writes, in this order:
+
+1. the **boot reason** `0x1888AAFF` into the always-on CPU SRAM,
+2. the factory's stub into that SRAM,
+3. the reason **again** (the copy overwrote it),
+4. the **boot mode** `GRF + 0xDC = 6` — *boot from USB*,
+5. …and only then the jump into the factory's reset routine, **where it
+   died**.
+
+**⇒ the board is already pointed at the loader.** The boot mode and the boot
+reason were written **before** the fault, and both live in the always-on
+domain — which a forced off does not necessarily clear, because the battery
+stays connected. **⇒ the owner's power cycle may bring the book up in the
+loader itself**, and the tenth image may be writable straight away
+(`E-302`).
+
+**⇒ the runbook now says so, in the order that matters:** after the cycle,
+**try the loader first** (`rkflashtool v`), and only then the console. And
+the eighth image is not a dead end even then — it boots, prints its trace and
+**answers the console**; what it cannot do is hand over, because its
+hand-over is the broken one. The way out of *that* deadlock is the gesture
+that enters the loader **without** our kernel: with the **battery
+disconnected** the loader's recovery pin floats low, the loader prints
+`RECOVERY key is pressed` and takes RockUsb (`E-250`, `E-251`) — the path
+that worked on 2026-11-09.
+
+### 51.2 The relay, and the one measurement that made it safe
+
+The owner's 5 V relay (`docs/flashing/RECOVERY-PLAN.md`) turns the power
+cycle into a software step: the adapter's **DTR** drives a transistor, the
+transistor's relay contact is across the power button, and closing it **is**
+a button press. The gesture is the owner's recipe — hold ~15 s (the factory's
+forced off), release ~3 s, press ~1 s.
+
+**`scripts/relay-power-cycle.py` performs it**: it opens the adapter,
+**releases DTR and RTS**, does the three steps, releases again, and reports
+whether a Rockchip device appeared on the USB bus (`--wait-usb`). `--probe`
+reports the line's state and touches nothing else; `--invert` covers a
+transistor wired the other way round.
+
+**⇒ and one measurement decided how the console tools had to change.**
+macOS **asserts DTR and RTS when the port is opened** — measured on this
+machine, `dtr=on rts=on` before a byte is written (`E-301`). With the relay
+on DTR, that means *every* console capture would have held the power button
+down for its whole run — and the factory's "hold to power off" is ~15 s, so
+a 240-second capture would have forced the book off in the middle of it, and
+a capture running while the panel was driven would have cut the rail under
+it. The console's data path is **TX and RX**; the two lines are not part of
+it. **⇒ every script that opens the console port now releases them right
+after the open** (`scripts/console_lines.py`), and the relay's own driver
+releases them before and after the gesture.
+
+**⇒ what is ready for the moment the book comes back.** The **tenth image**
+is built, stamped and **passing the preflight** (`sha256 4bbdeb92…2265`,
+768 sectors, the *probe* variant — the glass is not touched); only the
+mandatory pre-write backup is missing, and that is a step of the write
+itself. The **session** is one document (`docs/flashing/DEVICE-SESSION.md`):
+power cycle → loader → backup → preflight → write → read back → verify →
+reset → capture → `vcom hold` → the owner's meter → the eleventh (panel)
+image → the three photographs.
+
+**⇒ what still needs the owner's hands.** The power cycle (or the relay's
+wiring), the **meter** for the rail's voltage (`H-014` — the one number that
+turns "4700 mV, the project's own default" into a measurement), and the
+camera for the three photographs. The write itself is the owner's approval
+and then the agent's hands.

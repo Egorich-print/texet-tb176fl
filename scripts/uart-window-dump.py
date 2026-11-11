@@ -30,6 +30,8 @@ JSON; the raw bytes stay out of git (vendor blob policy).
 
 from __future__ import annotations
 
+import console_lines
+
 import argparse
 import base64
 import hashlib
@@ -75,6 +77,10 @@ def open_port(port: str, baud: int) -> int:
     import fcntl
 
     fd = os.open(port, os.O_RDWR | os.O_NOCTTY | os.O_NONBLOCK)
+    # The adapter's DTR is the relay's control line, and the driver
+    # asserts it on open: an asserted DTR is a held power button
+    # (`scripts/console_lines.py`).
+    console_lines.release(fd)
     attrs = termios.tcgetattr(fd)
     attrs[0] = 0
     attrs[1] = 0

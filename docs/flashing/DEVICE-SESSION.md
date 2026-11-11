@@ -56,6 +56,30 @@ The book comes up on **whatever image is in the flash** — the eighth image at
 the time of writing, which boots, prints its trace and drives nothing on the
 panel.
 
+**⇒ and the eighth image left the board pointed at the loader.** The
+hand-over writes the **boot mode** (`GRF + 0xDC = 6`, "boot from USB") and the
+**boot reason** (`0x1888AAFF`) *before* it enters the factory's SRAM stub —
+and it was the stub that died (`docs/MISSION-STATE.md` §44.5). Both writes
+are in the always-on domain, so they may survive a forced off, and the board
+may come up **in the loader** instead of on the eighth image. **⇒ the first
+thing to try after the cycle is the loader, not the console:**
+
+```sh
+rkflashtool v          # the board is a Rockchip device → write the tenth image
+```
+
+If it does not enumerate, the eighth image boots again — it is **alive** and
+answers the console — but *its* hand-over is the broken one, and the fix is
+in the tenth image, which is not in the flash yet. That is the deadlock this
+step exists to break, so the fallback is the gesture that enters the loader
+**without** our kernel: with the **battery disconnected** the loader's
+recovery pin floats low, the loader prints `RECOVERY key is pressed` and
+takes RockUsb (`E-250`, `E-251`) — the path that worked on 2026-11-09.
+
+**⇒ the relay can do the cycle itself** (`scripts/relay-power-cycle.py`,
+`docs/flashing/RECOVERY-PLAN.md`): it closes the power button through the
+owner's 5 V relay and waits for the board to appear on the USB bus.
+
 **⇒ the image to write is the tenth** (`~/backups/2026-11-11-board10-clock-probe`,
 sha256 `4bbdeb92…2265`, 768 sectors, the **probe** variant): the ninth
 image's pull-up fix, the kernel's **own clock** (`E-295`), the refresh's

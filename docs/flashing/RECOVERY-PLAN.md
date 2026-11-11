@@ -91,6 +91,30 @@ power-off while Android is running is not. The relay contacts (10 A) are
 far above the button's current, and the coil at 5 V draws ~90 mA from the
 Mac's USB — well inside the budget.
 
+**The tool that drives it: `scripts/relay-power-cycle.py`.**
+
+```sh
+scripts/relay-power-cycle.py --probe          # the line's state, and nothing else
+scripts/relay-power-cycle.py --dry-run        # the gesture, printed and not performed
+scripts/relay-power-cycle.py --wait-usb 30    # do it, and wait for the board
+```
+
+It opens the adapter, **releases DTR and RTS**, performs the three steps
+(hold 15 s → release 3 s → press 1 s), releases again and reports whether a
+Rockchip device appeared on the USB bus. `--invert` flips the polarity for a
+transistor wired the other way round.
+
+**⇒ one measured fact makes the wiring safe: macOS asserts DTR and RTS when
+the port is opened** (`E-301`). With the relay on DTR, that means *every*
+console capture would hold the power button down for its whole run — and the
+factory's own "hold to power off" is ~15 s, so a 240-second capture would
+force the book off in the middle of it. **Every script that opens the
+console port therefore releases the two lines right after the open**
+(`scripts/console_lines.py`), and the console's data path — TX and RX — is
+untouched by it. The relay's own script runs **alone**: the DTR line belongs
+to the adapter, not to a file descriptor, so a capture running at the same
+time would fight it over the same line.
+
 **Caveat.** This is the owner's hardware and their call: the relay is
 **optional**, and every loader question so far was answered without it.
 

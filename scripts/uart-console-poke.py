@@ -23,6 +23,8 @@ Read-only in effect: a CR on a console is what a user pressing Enter does.
 
 from __future__ import annotations
 
+import console_lines
+
 import argparse
 import os
 import select
@@ -49,6 +51,10 @@ def find_port() -> str | None:
 
 def open_port(port: str, baud: int) -> int:
     fd = os.open(port, os.O_RDWR | os.O_NOCTTY | os.O_NONBLOCK)
+    # The adapter's DTR is the relay's control line, and the driver
+    # asserts it on open: an asserted DTR is a held power button
+    # (`scripts/console_lines.py`).
+    console_lines.release(fd)
     attrs = termios.tcgetattr(fd)
     attrs[0] = 0  # no input processing: the board must see the CR exactly
     attrs[1] = 0  # no output processing

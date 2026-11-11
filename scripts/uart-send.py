@@ -47,6 +47,8 @@ Exit codes
 
 from __future__ import annotations
 
+import console_lines
+
 import argparse
 import errno
 import fcntl
@@ -71,6 +73,10 @@ EXIT_DEVICE = 3
 def open_port(port: str, baud: int) -> int:
     """Open the console port and put it into raw 8N1 mode."""
     fd = os.open(port, os.O_RDWR | os.O_NOCTTY | os.O_NONBLOCK)
+    # The adapter's DTR is the relay's control line, and the driver
+    # asserts it on open: an asserted DTR is a held power button
+    # (`scripts/console_lines.py`).
+    console_lines.release(fd)
     try:
         attrs = termios.tcgetattr(fd)
         attrs[0] = 0  # iflag: raw

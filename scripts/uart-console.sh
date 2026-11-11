@@ -66,6 +66,9 @@ CUSTOM_BAUDS = (1500000, 921600, 460800, 250000)
 
 port, baud, logpath = sys.argv[1], int(sys.argv[2]), sys.argv[3]
 fd = os.open(port, os.O_RDWR | os.O_NOCTTY)
+# The adapter's DTR is the relay's control line, and the driver asserts it
+# on open: an asserted DTR is a held power button (`scripts/console_lines.py`).
+fcntl.ioctl(fd, termios.TIOCMBIC, struct.pack('i', termios.TIOCM_DTR | termios.TIOCM_RTS))
 a = termios.tcgetattr(fd)
 a[0] = 0                      # iflag: raw
 a[1] = 0                      # oflag: raw
