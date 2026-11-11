@@ -4373,3 +4373,27 @@ derived are gone: they were used nowhere else in the workspace, and the
 **measured** path already produced the right shape (`phases × price`), so the
 placeholder and the measurement now agree on the relation and differ only in
 the absolute (`E-303`).
+
+### 51.4 The QEMU boot now proves the clock does not lie
+
+The tenth image is the one that carries the kernel's **own** time base
+(`E-295`), and its most important new behaviour on the board is a *measured*
+rate. The QEMU model cannot measure one — its cycle counter does not
+advance — and the kernel says exactly that:
+
+```text
+clock: source=ccnt ref=uart115200 rate=UNKNOWN (the counter did not advance)
+[05] TIMER_READY clock=down:the nominal spin remains
+```
+
+⇒ that pairing is now **checked** by the QEMU smoke test: the clock's
+verdict must agree with the milestone it produced. A build that cannot
+measure the rate must say so *and* keep the nominal spin; a build that can
+measure it must say `clock=up`. A silent disagreement would mean the
+kernel's delays are not what it says they are — and every duration the
+console reports would be a measurement of a guess.
+
+⇒ and the check was proved to bite: with the expected milestone broken on
+purpose, the smoke test fails with `FAIL: the clock could not measure the
+rate, but the milestone does not say so` (rc 1), and the script was
+restored afterwards.

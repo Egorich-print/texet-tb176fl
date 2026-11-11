@@ -95,6 +95,31 @@ for m in "${EXPECTED[@]}"; do
     PREV="$IDX"
 done
 
+# The clock's own verdict must agree with the milestone it produced.
+#
+# The rate is **measured** against the console's bit rate, and a build that
+# cannot measure it says so: `rate=UNKNOWN`, and the milestone says the
+# nominal spin remains. A build that *can* measure it says `clock=up`. The
+# pair is the invariant — a disagreement would mean the kernel's delays are
+# not what it says they are, and every duration the console reports would
+# then be a measurement of a guess (E-295).
+CLOCK_VERDICT="$(grep -m1 'clock: source=' "$LOG" || true)"
+if [ -z "$CLOCK_VERDICT" ]; then
+    echo "FAIL: the clock printed no verdict at all" >&2
+    exit 1
+fi
+if printf '%s' "$CLOCK_VERDICT" | grep -q 'rate=UNKNOWN'; then
+    if ! grep -q 'clock=down:the nominal spin remains' "$LOG"; then
+        echo "FAIL: the clock could not measure the rate, but the milestone does not say so" >&2
+        exit 1
+    fi
+else
+    if ! grep -q 'clock=up' "$LOG"; then
+        echo "FAIL: the clock measured a rate, but the milestone does not say the clock is up" >&2
+        exit 1
+    fi
+fi
+
 # The display milestone must have driven the real panel driver, and the
 # register sequence must be the expected one, register by register: the scan
 # block 0x0C..0x1C, the line count, the scan control, the window/DSP block,
