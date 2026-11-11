@@ -25,11 +25,12 @@
 //! Inside the library's own test build both problems are gone: `cfg(test)`
 //! brings in `std` and leaves the global allocator to the test harness.
 
+use crate::uart::Uart;
 use crate::vcom_hw::{
     BusReport, I2C_SOURCE_HZ_DEFAULT, I2C_TARGET_HZ, I2C1_FUNCTION, I2C1_SCL_PIN, I2C1_SDA_PIN,
     PadState, ProbeRail, VCOM_MEASUREMENT, VCOM_MV, VCOM_MV_DEFAULT, VCOM_MV_INPUT, VcomHw,
     VcomHwError, drive_with_rail, mux_i2c1_pads, open_i2c1_clock_gate, spin_iterations, vcom_code,
-    vcom_level, vcom_probe,
+    vcom_hold, vcom_level, vcom_probe,
 };
 use texet_platform_rk29::bringup::{self, Block};
 use texet_platform_rk29::i2c::{I2cSnapshot, clock_divider, scl_hz};
@@ -755,4 +756,97 @@ fn the_delay_is_a_spin_that_is_never_shorter_than_the_factory_s_calibration() {
     assert!(spin_iterations(1) >= 13_000);
     assert_eq!(spin_iterations(0), 0);
     assert_eq!(spin_iterations(2), 2 * spin_iterations(1));
+}
+
+// ---------------------------------------------------------------------------
+// The hold
+// ---------------------------------------------------------------------------
+
+/// A console that records what was written to it and hands out a scripted
+/// line — the owner's `vcom release`.
+#[derive(Debug, Default)]
+struct ScriptedConsole {
+    /// Everything the kernel wrote.
+    written: String,
+    /// The bytes the console hands out, in order.
+    to_read: Vec<u8>,
+}
+
+impl Uart for ScriptedConsole {
+    fn write_byte(&mut self, byte: u8) {
+        self.written.push(byte as char);
+    }
+
+    fn can_read(&self) -> bool {
+        !self.to_read.is_empty()
+    }
+
+    fn read_byte(&mut self) -> Option<u8> {
+        if self.to_read.is_empty() {
+            None
+        } else {
+            Some(self.to_read.remove(0))
+        }
+    }
+}
+
+#[test]
+fn the_hold_keeps_the_rail_up_until_the_owner_says_stop() {
+    let log: Log = Rc::new(RefCell::new(Vec::new()));
+    let mut rail = RecordingRail::new(log.clone());
+    let mut delay = FakeDelay::default();
+    let mut console = ScriptedConsole::default();
+    // The owner's line, with the newline that confirms the word.
+    console.to_read = b"vcom release\n".to_vec();
+
+    vcom_hold(&mut rail, &mut delay, &mut console, VCOM_MV_DEFAULT).expect("the hold runs");
+
+    // The rail went up, was programmed, and came back down.
+    let steps = log.borrow();
+    assert!(steps.contains(&Step::RailUp));
+    assert!(steps.contains(&Step::VcomProgrammed(vcom_level(VCOM_MV_DEFAULT))));
+    assert!(steps.contains(&Step::RailDown));
+    drop(steps);
+
+    // The console says what the owner has to do, and what the rail carries.
+    assert!(console.written.contains("vcom: holding the rail"));
+    assert!(console.written.contains("VCOM against GND"));
+    assert!(console.written.contains("vcom: rail down"));
+    // The voltage is named, and it is named as what it is: a **measurement**
+    // when the build carries one, the project's own default when it does
+    // not.
+    //
+    // The gate runs these tests **twice** — once without a measured voltage
+    // and once with one (`scripts/check-kernel-tests.sh`) — so the assertion
+    // follows the build instead of one of the two states.
+    assert!(console.written.contains("4700 mV"));
+    if VCOM_MEASUREMENT.is_some() {
+        assert!(
+            console.written.contains("MEASURED"),
+            "the line must name the measurement it carries"
+        );
+    } else {
+        assert!(
+            console.written.contains("UNCONFIRMED"),
+            "the line must say that the voltage is the project's own default"
+        );
+    }
+}
+
+#[test]
+fn the_hold_never_drives_the_panel() {
+    // The rail is a measurement surface: the glass is not excited, and the
+    // panel's own power lines never come up (`E-252`).
+    let log: Log = Rc::new(RefCell::new(Vec::new()));
+    let mut rail = RecordingRail::new(log.clone());
+    let mut delay = FakeDelay::default();
+    let mut console = ScriptedConsole::default();
+    console.to_read = b"vcom release\n".to_vec();
+
+    let _ = vcom_hold(&mut rail, &mut delay, &mut console, VCOM_MV_DEFAULT);
+
+    let steps = log.borrow();
+    assert!(!steps.contains(&Step::PanelPowerUp));
+    assert!(!steps.contains(&Step::Frame));
+    assert!(!steps.contains(&Step::PanelPowerDown));
 }

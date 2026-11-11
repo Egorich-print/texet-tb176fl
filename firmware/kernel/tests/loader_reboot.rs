@@ -46,9 +46,9 @@ use crate::loader_reboot::{
     POWER_KEY_MASK, PowerKeyTrigger, SRAM_CODE_LEN, SRAM_CODE_SHA256, SRAM_DATA_LEN,
     SRAM_DATA_OFFSET, SRAM_DATA_SHA256, SRAM_RESET_ROUTINE_ADDRESS, SRAM_RESET_ROUTINE_OFFSET,
     Step, TIMER0_CLEAR_OFFSET, TIMER0_COUNTER_OFFSET, TriggerMatcher, UART_TRIGGER,
-    collect_diagnostics, factory_block_head, install_sram_stub, jump_target_is_the_factory_block,
-    phase1_steps, prepare_loader_entry, read_power_key_pressed, should_enter_loader_mode,
-    sram_code_block, sram_data_block, write_banner, write_diagnostics,
+    choose_gate_control, collect_diagnostics, factory_block_head, install_sram_stub,
+    jump_target_is_the_factory_block, phase1_steps, prepare_loader_entry, read_power_key_pressed,
+    should_enter_loader_mode, sram_code_block, sram_data_block, write_banner, write_diagnostics,
 };
 
 // ---------------------------------------------------------------------------
@@ -746,7 +746,7 @@ fn the_measurement_says_when_the_low_reads_were_skipped() {
 fn the_hand_over_goes_ahead_when_the_jump_target_holds_the_factory_s_block() {
     let mut bus = RecordingBus::new();
     let handover = prepare_loader_entry(&mut bus);
-    assert_eq!(handover, Handover::Ready);
+    assert!(matches!(handover, Handover::Ready { .. }));
     assert!(jump_target_is_the_factory_block(&collect_diagnostics(
         &mut bus
     )));
@@ -787,7 +787,7 @@ fn a_clock_gate_poll_that_never_ends_does_not_hang_the_board() {
     bus.seed(CRU_CLOCK_GATE_BASE + 0x1C, 0xFFFF_FFFF);
     let handover = prepare_loader_entry(&mut bus);
 
-    assert_eq!(handover, Handover::Ready);
+    assert!(matches!(handover, Handover::Ready { .. }));
     // The poll was bounded: the bus saw at most POLL_LIMIT reads of it per
     // poll, and the three polls did not add up to an endless wait.
     let polls = bus
@@ -799,9 +799,84 @@ fn a_clock_gate_poll_that_never_ends_does_not_hang_the_board() {
     assert!(polls > 0, "the polls happened");
 }
 
+#[test]
+fn the_stub_s_gate_choice_changes_nothing_and_ends_the_poll_at_once() {
+    // The stub's entry function sets or clears one bit of the clock-gate
+    // control register and then polls the status register until that bit
+    // reads the wanted state. The bit and the state are this module's
+    // choice — the factory's own are unknown — and the choice must leave
+    // the register exactly as it was, or the poll could spin for ever with
+    // no output at all (`E-293`).
+    //
+    // A bit that is already set is set again: no change, and the poll ends
+    // at once.
+    let (bit, state) = choose_gate_control(0x0000_0004);
+    assert_eq!(bit, 2);
+    assert_eq!(state, 0);
+    assert_eq!(
+        0x0000_0004 | (1 << bit),
+        0x0000_0004,
+        "the register is unchanged"
+    );
+
+    // Every bit clear: a clear bit is cleared again — still no change.
+    let (bit, state) = choose_gate_control(0x0000_0000);
+    assert_eq!(bit, 0);
+    assert_eq!(state, 1);
+    assert_eq!(
+        0x0000_0000 & !(1 << bit),
+        0x0000_0000,
+        "the register is unchanged"
+    );
+
+    // The **lowest** set bit is the one that is chosen: the first gate that
+    // is already in the state we want.
+    let (bit, _) = choose_gate_control(0x8000_0001);
+    assert_eq!(bit, 0);
+}
+
 // ---------------------------------------------------------------------------
 // The console trigger
 // ---------------------------------------------------------------------------
+
+#[test]
+fn the_console_can_carry_more_than_one_command() {
+    // The console is not only the way into the loader: `vcom hold` and
+    // `vcom release` are the way to the rail's measurement window, and the
+    // owner types all of them on the same line.
+    let mut hold = TriggerMatcher::for_command(b"vcom hold");
+    let mut release = TriggerMatcher::for_command(b"vcom release");
+    let mut loader = TriggerMatcher::new();
+
+    // The owner's line: the hold. Neither of the other two matches it.
+    let mut hold_hit = false;
+    let mut release_hit = false;
+    let mut loader_hit = false;
+    for byte in b"vcom hold\n" {
+        hold_hit |= hold.push(*byte);
+        release_hit |= release.push(*byte);
+        loader_hit |= loader.push(*byte);
+    }
+    assert!(hold_hit, "the hold matched its own word");
+    assert!(!release_hit, "the release did not match the hold's word");
+    assert!(!loader_hit, "the loader did not match the hold's word");
+
+    // And the release, on the same console.
+    let mut release = TriggerMatcher::for_command(b"vcom release");
+    let mut hit = false;
+    for byte in b"vcom release\n" {
+        hit |= release.push(*byte);
+    }
+    assert!(hit, "the release matched its own word");
+
+    // The words are **whole** words: a longer one does not match.
+    let mut matcher = TriggerMatcher::for_command(b"vcom hold");
+    let mut hit = false;
+    for byte in b"vcom holder\n" {
+        hit |= matcher.push(*byte);
+    }
+    assert!(!hit, "a word with a suffix does not match");
+}
 
 #[test]
 fn the_trigger_is_the_line_the_owner_types() {

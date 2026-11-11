@@ -5,22 +5,35 @@ the honest boundary between what has been built and what has been *proven*.
 
 ---
 
-## 1. Nothing has run on the physical device
+## 1. What has run on the physical device, and what has not
 
-The teXet TB-176FL has **not executed any of our code**. The device itself *was*
-inspected — the owner disassembled it on 2026-11-03 and the teardown photographs
-settled the SoC, NAND, DRAM size, Wi-Fi part and board identity
-(`research/device/TEARDOWN-EVIDENCE.md`) — and it has since answered over USB
-twice: as a Rockchip **LOADER** device, from which its own flash was read
-(`rkflashtool`), and as a **recovery adbd**, which opens a ~10–20 second shell
-window (`scripts/adb-snapshot.py`). macOS has no Rockchip USB driver, so
-nothing has been *deployed* to it, and the mission forbids writing to the
-flash. Consequently:
+*Updated 2026-11-11:* this section used to say that **nothing** of ours had
+run on the book. That stopped being true on 2026-11-10, and the difference
+matters, so the boundary is now drawn where it actually is.
+
+**Our kernel runs on the book.** The fifth, sixth, seventh and eighth images
+were written to the `boot` partition, each read back byte-for-byte, and each
+**booted on the device**: the eighth image's trace is archived in
+`research/boot/live/our-kernel-boot8-20261111.txt` and ends with
+`TB176FL_BOOT_OK` — the boot milestones all green (`STACK_READY`,
+`BSS_READY`, `EXCEPTIONS_READY`, `MMIO_READY`, `MEMORY_READY`,
+`DISPLAY_PROBE`, `UI_READY`), the console alive, the power key armed, the
+reader holding a book, and the compositor planning a full refresh of the
+whole panel.
+
+**What has *not* run on the device is the part that needs the rail.** The
+E-Ink path executes — the EBC is programmed, the waveform container is
+parsed, the codes are built — but the **panel has never been driven**:
+`panel: moved=0/480000`, because the VCOM rail did not come up
+(`E-291`, `docs/MISSION-STATE.md` §44). The device's own flash was read
+through the Rockchip **LOADER** route (`rkflashtool`), and the factory
+userland answered through a recovery **adbd** shell window
+(`scripts/adb-snapshot.py`).
 
 | Claim | Actual status |
 |---|---|
-| "The kernel boots" | **QEMU-verified only** — on QEMU's `realview-pb-a8` (ARM Cortex-A8). It has not executed on teXet silicon. |
-| "The E-Ink driver works" | There is **no bare-metal E-Ink driver running on hardware**. MISSION-002 (2026-10-31) recovered the factory kernel's EBC driver — ABI, modes, registers, waveform container — and built the verified-only `texet-platform-rk29` HAL with a simulation backend; see `research/eink/EPD-ABI-AND-MODES.md`. What does not exist yet is the driver *execution* on teXet silicon. |
+| "The kernel boots" | **True on the device** — images 5–8 booted on the book (2026-11-10/11), and on QEMU's `realview-pb-a8` (ARM Cortex-A8). |
+| "The E-Ink driver works" | The driver **runs** on the device and programs the EBC, but **the panel has never been driven**: the VCOM rail does not come up (`E-291`), so no waveform was ever sent to the glass. The register map is the factory's own (`research/eink/EPD-ABI-AND-MODES.md`). |
 | "Touch works" | No touch **driver** — the controller's part number is unknown (`Q-006`). Everything *above* it exists: the hit test and the navigation rules are the model's (`texet-ui-model`), the reader application applies them, and the console asks the same model, so the device's answer to a touch is one answer. |
 | "Wi-Fi works" | No network driver. The controller was identified but no bare-metal driver exists. |
 | "Storage works" | No NAND **driver** (`Q-002`). The storage *layer* exists (`crates/ram-fs`) and the reader reads from it; see §10.1. |
@@ -120,6 +133,33 @@ is **not** a physical simulation. Its timings
 (`full_refresh_ms = 1200`, `partial_refresh_ms = 180`, `fast_refresh_ms = 90`)
 are placeholders with the right order of magnitude for this panel class, not
 measurements. Do not quote them as panel characteristics.
+
+*Updated 2026-11-11:* the measurement that would replace those placeholders
+was **blocked on the kernel's own clock**, and the reason was measured, not
+guessed: the kernel's delay was a **calibrated spin** (the factory's "13
+iterations per microsecond", times a safety factor of 16), and on this CPU
+that spin was **~208× too long** — on the eighth image's boot a **40 ms**
+pause took **8.3 s**, and the bring-up spent ~72 s of a 100 s boot in spin
+loops. A refresh duration measured then would have been a measurement of our
+own calibration error.
+
+*Updated 2026-11-11 (later, `E-295`):* **the clock exists now**, and the
+block is gone. The kernel measures the board's **timer 3** against the
+console's bit rate (`research/boot/CLOCK.md`), the delays go through it, and
+the refresh's duration is measured **between the `GO` word and the frame-done
+bit** — the interval the driver was already waiting out, which is the
+panel's own work. The console prints `refresh=<ms> ms` and
+`per-phase=<ms> ms over <n> phases`; without a clock it prints
+`refresh=unmeasured`, because a zero would be a claim and an absence is not.
+
+**What is still missing is the number, not the mechanism:** the book has
+been hung in `EXCEPTION_HALT` since 2026-11-11 03:00, so the price of a
+phase has never been read off the glass. Until it is, the simulator's
+duration is the policy's placeholder — and every tool says so in words
+(`estimated time : 180 ms (a placeholder, not a measurement — …)`). The
+measured price lives in one place
+(`texet_platform_rk29::waveform::measured_phase()`) with its provenance
+beside it, and it is `None` until the panel is measured.
 
 *Updated 2026-11-04:* the **per-mode phase counts are no longer
 `BLOCKED_HARDWARE`** — they were read out of the recovered OEM waveform

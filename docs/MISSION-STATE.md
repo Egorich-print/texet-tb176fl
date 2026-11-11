@@ -3708,3 +3708,198 @@ run without an MMU (`research/boot/SRAM-STUB-ANALYSIS.md`).
 
 The rail's voltage still needs the owner's multimeter, and the panel image is
 still gated on that measurement — the kernel refuses to build one without it.
+
+## 45. The stub, byte by byte; the reader's face; the rail's hold (2026-11-11, 04:20–06:40)
+
+§44 ended with the book hung and the hand-over unexplained. Three pieces of
+work closed that gap while the book waits for its owner's hands.
+
+### 45.1 The stub is a library, and the fix is exact
+
+The factory's CPU-SRAM blob is **not one routine**: it is **25 functions** — a
+CRU clock-gate helper at block offset `0x0000`, a DDR3 timing calculator, the
+DDR controller's configuration, the UART's `putchar`, the PMU and GRF helpers
+— and the reset routine the factory enters at `0x1013_1760` is one of them
+(`research/boot/SRAM-STUB-ANALYSIS.md`).
+
+That changes the fix from "work around a defect" to "translate an address
+space". The factory wrote the stub for a kernel **with** the MMU on, and its
+iomap is **affine with equal window sizes** — so every literal that names a
+device window can be replaced by that window's **physical** base, and every
+address the code forms is preserved, negative offsets included (the low 28
+bits do not move).
+
+**74 four-byte words** are translated: 67 in the code block's literal pool and
+7 in the data block's device-base table. **One word is left alone on purpose**
+— the literal at `0x1894` (`0xFEF031CC`) is not an address but the *addend*
+of the pair `0xFEF031CC + 0x11230000 = 0x101331CC`, which is what the code
+dereferences.
+
+The check that matters: the patched blob's **decoded instruction stream is
+byte-identical** to the factory's. Only the pool and the table moved.
+
+**The alternative does not exist.** The stub clears `SCTLR.M` itself and never
+sets it again, so any MMU mapping made before the call is destroyed by the
+call. The literal translation is the **only** change that works.
+
+### 45.2 The failure was not the defect it was assumed to be
+
+The observed `pc=0xc025c106` is **2 mod 4** — not a legal ARM instruction
+address — and it is **above** `0x1000_0000`, so the handler printed **no**
+`insn=` line. Every address the stub could fault at is below `0x1000_0000`
+and would have been printed. **⇒ the CPU was not executing the factory's
+bytes at all.**
+
+Three candidates, and the kernel now removes one of them: the copy was stale,
+the CPU ran a **stale I-cache line** at the reset vector (`0x0000_0000` — and
+the I-cache is **on**: the board's own `sctlr = 0x00c50078` says `M = 0`,
+`C = 0`, **`I = 1`**; the module's comment said `I = 0` and was wrong), or the
+mask ROM's entry is what runs after the reset. **⇒ the kernel now invalidates
+the whole I-cache** (`ICIALLU`, `dsb sy`, `isb sy`) before the jump, prints
+`sp`, reads `DFAR` **unconditionally** (the stub clears `SCTLR.V` itself, so a
+fault inside it would otherwise print nothing at all), and reads the faulting
+instruction only from a **mapped** range.
+
+**And a second, independent defect is fixed with it.** The stub's entry
+function sets or clears one clock-gate bit and then **polls** the gate's
+status until it reaches the wanted state — and the bit and the state are
+whatever `r0` and `r1` happen to hold. A gate that never reaches the wanted
+state would spin **for ever, with no output**: the factory's own values are
+`UNKNOWN`, so the kernel now **chooses** them — a bit that is already in the
+wanted state, which changes nothing and lets the poll end at once.
+
+### 45.3 The rail can now be held up for a person
+
+The probe holds the rail for **30 seconds**. That is enough for a meter that
+is already on the pads and not enough for one that is not — and the owner's
+meter is not on the pads.
+
+**⇒ the console carries two more commands:** `vcom hold` brings the rail up,
+programs the VOM code and **keeps** the rail up, with a heartbeat every few
+seconds; `vcom release` takes it down. The panel is **not** touched: the rail
+is a measurement surface, and the glass is not excited (`E-252`). The console
+matcher was generalised so it can watch several commands at once, and the
+bytes are read **once** and fed to all of them.
+
+### 45.4 The factory's reader: the face, the sizes, the margins
+
+The update image carries the whole Android userland: the RKAF container names
+`Image/system.img` at file offset `0x1053E40`, and that payload is an **ext3**
+filesystem whose root *is* `/system`. So the fonts, the reader and its layout
+were read **offline** — nothing was executed (`research/simulator/FACTORY-READER-RESOURCES.md`).
+
+* **29 fonts**, 12 TrueType `glyf` and 17 OpenType `CFF`, and **not one
+  embedded bitmap strike** — every face is an outline, so every face can
+  express grey;
+* the device's default text handler is **ALReader**, and its anti-alias
+  preference defaults to **`"true"`** — so **the factory's text was grey too**
+  (`E-288`'s reader-side half, now settled);
+* the layout: text **29 px**, margins **32 px**, inter-line **18**, default
+  face `Serif`, the line height the font's own `descent − ascent + leading`,
+  and the page indicator `"%d/%d"`.
+
+**⇒ what the simulator can now do:** render a page the way the *device* does,
+not the way a preview does. The numbers are in
+`research/simulator/factory-reader-resources.json` (machine-readable), and
+the carved `system.img` stays out of git.
+
+---
+
+## 46. The kernel gets a time base, and the refresh becomes a measurement (2026-11-11, 06:40–09:30)
+
+### 46.1 What was wrong
+
+Every delay in the kernel was a spin calibrated with the **factory's**
+`LOOPS_PER_USEC 13` — a constant that belongs to the factory's own loop
+body, on a CPU clock nobody had ever measured. On this board a nominal
+**40 ms** pause took **8.3 s** (`E-292`), and roughly three quarters of a
+100-second boot was spin loops. Two things were broken by that, and both
+belonged to the simulator:
+
+* the durations the tools print were placeholders, and a *measurement* was
+  impossible — the console's own timestamps would have measured our own
+  miscalibration;
+* the boot was so slow that a visit to the book produced one capture per
+  session.
+
+### 46.2 The clock
+
+The kernel now has a time base of its own (`firmware/kernel/src/clock.rs`,
+`crates/platform-rk29/src/clock.rs`, `research/boot/CLOCK.md`):
+
+* the **counter** is the board's **timer 3** (physical `0x2004_8000`),
+  free-running, behind the CRU gate id 69 (`CLKGATE2_CON` bit 5, active
+  low) — the very timer the factory uses as its own clocksource, so its rate
+  is the CRU's and not the CPU's. The CPU's **cycle counter** is the
+  fallback;
+* the **rate is measured, never assumed**: the counter is timed against the
+  **console's bit rate** (115200 8N1 ⇒ exactly ten bit times per byte),
+  which needs no assumption about the CPU at all;
+* the **premise is stated**: the console's "transmitter ready" bit must mean
+  *the shift register is empty*. If it means "the holding register has
+  room", the burst does not block and the measurement **fails loudly**
+  (`rate=UNKNOWN`) instead of returning a wrong number;
+* the boot milestone that said `TimerReady: pending` now says `clock=up` —
+  or `clock=down:the nominal spin remains`, which is the honest state of a
+  build whose measurement failed.
+
+**⇒ the delays go through it.** `vcom_hw::BoardDelay` is one line:
+`crate::clock::sleep_ms(ms)`. The spin remains as the fallback for a build
+with no clock.
+
+### 46.3 The refresh's own duration
+
+The EBC's frame is **started** by the driver (the `GO` word at `REG 0x00`)
+and **finished** by the panel (the frame-done bit at `REG 0x3C`) — and the
+driver already *waited* for that bit. So the interval between the two is
+the panel's own work, and the kernel now measures it: `display::TimedHal`
+times exactly that wait, and the console prints
+
+```text
+panel: hw=mmio mode=3 … frame=done refresh=1234 ms … per-phase=22 ms over 54 phases
+```
+
+**Without a clock the report says `refresh=unmeasured`** — never a zero,
+because a zero is a claim and an absence is not.
+
+**⇒ the simulator's cost model is now a model.** The scheduler's duration
+was a constant (1200 / 180 / 90 ms — the same 180 ms whether the plan was 10
+phases or 119). With a **measured** price per phase it becomes the phase
+count times that price, and the price is applied **only** when the phase
+count is the panel's own: the measured price belongs to *that* table, and
+multiplying it by the structural estimate would compare two different
+things. The price lives in one place
+(`texet_platform_rk29::waveform::measured_phase()`) with its provenance
+beside it, and it is **`None` until the panel is measured** — every tool
+says so in words (`E-295`).
+
+### 46.4 What is still missing, and what the next visit must produce
+
+**Nothing here has been read off the board**: the book has been hung in
+`EXCEPTION_HALT` since 2026-11-11 03:00, so the clock's rate, the premise
+and the refresh's duration are all still `UNKNOWN`.
+
+**⇒ the tenth image** (`~/backups/2026-11-11-board10-clock-probe`, sha256
+`d3c6d9ea…8c70`, 736 sectors, the **probe** variant — the glass is not
+touched) carries: the ninth image's pull-up fix, this clock, the refresh
+measurement, the patched SRAM stub and the I-cache invalidate before the
+hand-over jump (`E-293`).
+
+**⇒ the visit** (`docs/flashing/DEVICE-SESSION.md`) is now:
+
+1. the owner's power cycle (the book is hung; it needs a human);
+2. the write of the tenth image;
+3. `vcom hold` — the rail up and **held**, for the owner's multimeter
+   (`H-014`);
+4. the multimeter's reading, and then the **eleventh** image — the panel
+   variant, built with `TEXET_VCOM_MV=<measured>` — which drives the glass
+   and prints the refresh's duration;
+5. the clock's own numbers, which the console prints before anything else.
+
+**⇒ the ghosting photo is not in this chain, and that is deliberate:** a
+partial refresh has to carry the page's **previous** tone — the differential
+drive is *not* implemented (`firmware/drivers/src/lanes.rs` refuses rather
+than guesses), and the lane semantics for a differential update are an open
+research question (`E-281`, `E-143`). A full refresh **cleans** the glass,
+so a photo taken after one shows no residual to measure. The residual image
+therefore waits for the differential path, not for the camera.

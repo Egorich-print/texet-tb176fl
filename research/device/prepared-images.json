@@ -214,6 +214,47 @@
         ],
         "built_at": "2026-11-11T00:15:34Z"
       }
+    },
+    {
+      "id": "board10-clock-probe",
+      "title": "the tenth image — the kernel's own clock, the refresh's measured duration, and the loader's stub with its addresses made physical",
+      "why": "the ninth image was never written; this one adds the pull-up fix, the measured time base (the delays were 208x too long, E-292), the refresh's own duration measured between the GO word and the frame-done bit (E-295), the patched SRAM stub (E-293) and the I-cache invalidate before the jump",
+      "variant": "probe",
+      "status": "prepared",
+      "status_note": "built and verified, not written — the book is in EXCEPTION_HALT and needs the owner's power cycle",
+      "written": null,
+      "archive": "~/backups/2026-11-11-board10-clock-probe",
+      "record": "docs/MISSION-STATE.md §46",
+      "stamp": {
+        "schema": 1,
+        "kind": "build",
+        "variant": "probe",
+        "features": "rk2918,ebc-window,atag-block,panel-hw,vcom-probe",
+        "vcom": {
+          "mv": null,
+          "code": null,
+          "measured": null,
+          "state": "not programmed — this image does not drive the panel's rail"
+        },
+        "source": {
+          "commit": "fb365fbdb7c08f444763a238ffa2e7fcb0959887",
+          "branch": "feature/seventh-image",
+          "state": "the tree the build ran in"
+        },
+        "files": [
+          {
+            "name": "our-boot.bin",
+            "bytes": 376832,
+            "sha256": "d3c6d9eaeb3c1429d014568e15c569663cf28638dd84f18926c39fc37acb8c70"
+          },
+          {
+            "name": "tb176fl-kernel.bin",
+            "bytes": 360120,
+            "sha256": "92400c260b48ad60f22bc37a3de1faa39724e43ef151ae1ca4a662cf4da9ba4a"
+          }
+        ],
+        "built_at": "2026-11-11T01:48:08Z"
+      }
     }
   ]
 }

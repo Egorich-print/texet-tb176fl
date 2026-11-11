@@ -2,9 +2,11 @@
 
 **For:** an AI model picking this project up in a different application, with no
 prior context.
-**Written:** 2026-10-31 · **updated 2026-11-04** (hardware bring-up session:
-the E-Ink waveform is decoded, and the two USB routes into the book are
-documented below).
+**Written:** 2026-10-31 · **updated 2026-11-11** (the simulator's own numbers
+are being harvested from the book in **one session**: the rail's voltage, the
+refresh's real duration and the glass's residual image — see
+`docs/flashing/DEVICE-SESSION.md`, which is the runbook for that session, and
+§7b for where the project stands right now).
 **Repository:** `/Volumes/Netac_SSD/ai-workstation/Projects/texet-tb176fl`
 (external Netac SSD, macOS host; git repo, branch `main`, tag `v0.1.0`).
 
@@ -428,6 +430,49 @@ Things that cost real time and will cost you time again:
 bring-up: the two USB routes (Rockchip LOADER and the recovery adbd), the
 exact timings, what the collectors do on their own, how to read the result,
 and the failure modes we have already paid for. Everything is read-only.
+
+**`docs/flashing/DEVICE-SESSION.md` is the newer one** — the runbook for a
+*single* visit that takes everything the simulator needs out of the book: the
+power cycle, the write, the capture, the rail and the owner's multimeter, the
+panel image and the durations, and the glass's residual image. The owner's
+hands are needed for exactly two of those steps.
+
+## 7b. Where the project stands (2026-11-11)
+
+The book is at the owner's desk, and the last session ended with **the book
+hung**: the loader hand-over died in the factory's own SRAM reset routine
+(code written for the factory kernel, which runs **with** an MMU; ours runs
+without one), the board stopped enumerating, and the CPU is sitting in
+`EXCEPTION_HALT`. **One power cycle brings it back** — the recipe is in
+`docs/flashing/RECOVERY-PLAN.md` and in the session runbook.
+
+What is in the flash right now is the **eighth image** (the factory's own
+enable edge for the VCOM rail), and it is safe: it boots, it prints its trace,
+it drives nothing on the panel. The **tenth image** is built and waiting in
+`~/backups/2026-11-11-board10-clock-probe/` (sha256 `d3c6d9ea…8c70`, 736
+sectors, the **probe** variant — the glass is not touched): the ninth
+image's I²C pull-up, the kernel's **own clock**, the refresh's **measured
+duration**, the patched SRAM stub and the I-cache invalidate before the
+hand-over jump.
+
+The simulator's three missing numbers — the **rail's voltage** (the owner's
+multimeter), the **refresh's real duration** (measured on the board by the
+kernel's own clock, once the rail is up) and the **glass's residual image**
+(a photo) — are all on that session's list. Everything else the simulator
+needs is already in the tree.
+
+**⇒ the clock is built and wired in** (`research/boot/CLOCK.md`, `E-295`):
+the board's timer 3, measured against the console's bit rate, and the delays
+go through it — the ~208× spin defect is gone from the code. The refresh's
+duration is now measured on the board, between the `GO` word and the
+frame-done bit, and the simulator's cost model takes a **measured** price per
+phase when one exists (and says "a placeholder" when it does not).
+
+**⇒ the ghosting photo waits for the differential drive**, deliberately: a
+full refresh *cleans* the glass, so the residual can only be photographed
+after a **partial** refresh, and that path carries the page's previous tone
+— which the driver still refuses to guess (`firmware/drivers/src/lanes.rs`,
+`E-281`, `E-143`). That is a research step, and it needs no owner's hands.
 
 ## 8. What to do next — MISSION-002
 

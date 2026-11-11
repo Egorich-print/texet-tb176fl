@@ -854,6 +854,21 @@ pub struct SchedulerPolicy {
     pub partial_refresh_ms: u32,
     /// Rough fast-mono refresh time for the panel class.
     pub fast_refresh_ms: u32,
+    /// The **measured** cost of one phase, in milliseconds — `None` when the
+    /// panel has never been measured.
+    ///
+    /// This is what turns the refresh's duration from a **constant** into a
+    /// **cost model**: the estimate becomes the phase count times the price
+    /// of a phase. The price is measured on the board, between the `GO` word
+    /// and the frame-done bit (`E-295`).
+    ///
+    /// The three constants above are **placeholders** — the same 180 ms is
+    /// reported whether the plan is 10 phases or 119. When a measurement
+    /// exists, it wins, and it is applied **only** when the phase count is
+    /// the panel's own: the measured price is the price of one phase of
+    /// *that* table, and multiplying it by a structural phase count would
+    /// compare two different things.
+    pub measured_phase_ms: Option<u32>,
     /// Consecutive failed refreshes after which the panel is put into the
     /// **safe state** and must not be driven again.
     ///
@@ -880,6 +895,7 @@ impl Default for SchedulerPolicy {
             full_refresh_ms: 1_200,
             partial_refresh_ms: 180,
             fast_refresh_ms: 90,
+            measured_phase_ms: None,
             max_consecutive_failures: 3,
             available_waveforms: WaveformAvailability::ALL,
         }
@@ -1025,10 +1041,24 @@ impl RefreshScheduler {
             _ => region.area(),
         };
 
-        let estimated_ms = match mode {
-            RefreshMode::Full => self.policy.full_refresh_ms,
-            RefreshMode::Partial => self.policy.partial_refresh_ms,
-            RefreshMode::FastMono => self.policy.fast_refresh_ms,
+        // The refresh's own duration.
+        //
+        // With a **measured** price per phase, the estimate is the phase
+        // count times that price — a cost model instead of a constant
+        // placeholder (`E-295`). The measurement is applied only when the
+        // phase count is the panel's **own**: the measured price is the
+        // price of one phase of *that* table, so multiplying it by the
+        // structural estimate would compare two different things.
+        let phase_counts = panel.phase_counts();
+        let estimated_ms = match self.policy.measured_phase_ms {
+            Some(per_phase) if phase_counts != PhaseCounts::STRUCTURAL => {
+                u32::from(phase_counts.for_mode(mode)).saturating_mul(per_phase)
+            }
+            _ => match mode {
+                RefreshMode::Full => self.policy.full_refresh_ms,
+                RefreshMode::Partial => self.policy.partial_refresh_ms,
+                RefreshMode::FastMono => self.policy.fast_refresh_ms,
+            },
         };
 
         RefreshPlan {
@@ -1272,6 +1302,68 @@ mod tests {
                 "the Bayer tile must repeat every 8 pixels"
             );
         }
+    }
+
+    /// The refresh's duration: a **measured** price per phase turns the
+    /// placeholder into a cost model — and it is applied only when the phase
+    /// count is the panel's own.
+    ///
+    /// The measurement is the price of one phase of the board's own GC16
+    /// table (`E-295`), so multiplying it by the *structural* estimate would
+    /// compare two different things: the placeholder stays in that case.
+    #[test]
+    fn the_refresh_duration_is_the_phase_count_times_the_measured_phase() {
+        let dims = Dimensions::new(64, 64);
+        let mut panel = PanelState::new(dims);
+        let desired = {
+            let mut f = Frame::new(dims, PixelFormat::Gray4);
+            f.fill(Gray::BLACK);
+            f
+        };
+
+        // The board's own phase counts: the full refresh runs 54 phases at
+        // 22 °C (`E-280`).
+        let policy = SchedulerPolicy {
+            measured_phase_ms: Some(25),
+            ..SchedulerPolicy::default()
+        };
+        let scheduler = RefreshScheduler::new(policy);
+        panel.set_phase_counts(PhaseCounts {
+            full: 54,
+            partial: 54,
+            fast_mono: 10,
+        });
+        let plan = scheduler.plan(&panel, &desired, RefreshIntent::Full, 100);
+        assert_eq!(plan.mechanism.phases, 54);
+        assert_eq!(
+            plan.estimated_ms,
+            54 * 25,
+            "the duration must be the phase count times the measured price"
+        );
+
+        // The same measurement, but the phase count is the **structural**
+        // estimate: the placeholder stays, because the measurement is not
+        // about that table. A fresh panel carries the structural counts.
+        let structural = PanelState::new(dims);
+        let scheduler = RefreshScheduler::new(SchedulerPolicy {
+            measured_phase_ms: Some(25),
+            ..SchedulerPolicy::default()
+        });
+        let plan = scheduler.plan(&structural, &desired, RefreshIntent::Full, 100);
+        assert_eq!(
+            plan.estimated_ms,
+            SchedulerPolicy::default().full_refresh_ms,
+            "a structural phase count must not be priced with a measured phase"
+        );
+
+        // And with no measurement at all, the placeholder is what is
+        // reported.
+        let scheduler = RefreshScheduler::new(SchedulerPolicy::default());
+        let plan = scheduler.plan(&panel, &desired, RefreshIntent::Full, 100);
+        assert_eq!(
+            plan.estimated_ms,
+            SchedulerPolicy::default().full_refresh_ms
+        );
     }
 
     /// A mode whose waveform the panel does not have must not be driven: the

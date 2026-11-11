@@ -64,6 +64,10 @@
 //!   pin ranges, the two-bit function field, and the fact that function 0 is
 //!   GPIO — which is what the registers hold after a reset, so the kernel
 //!   drives its GPIOs without ever writing the mux.
+//! * [`clock`] — the board's **time base**: the RK29's timers, their
+//!   register map, the CRU's clock gates and the *nominal* rates the
+//!   factory's own boot log prints. The rate the kernel actually runs on is
+//!   **measured**, in the kernel, against the console.
 //! * [`mmio`] — the single module allowed to touch raw pointers.
 //! * [`backend`] — simulator and MMIO implementations of [`ebc::EbcHal`].
 //! * [`bringup`] — the panel's own power-up: the EBC's bus clock, the bus
@@ -86,6 +90,11 @@ extern crate std;
 pub mod backend;
 pub mod board;
 pub mod bringup;
+// The timer's control and count registers are device registers: the
+// factory's own driver puts a `dsb sy` between its writes to them, and
+// this module does the same.
+#[allow(unsafe_code)]
+pub mod clock;
 pub mod dspram;
 pub mod ebc;
 pub mod handover;

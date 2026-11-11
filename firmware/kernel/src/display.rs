@@ -149,6 +149,13 @@ pub struct HwReport {
     pub table: texet_platform_rk29::waveform::TableFingerprint,
     /// Whether the EBC reported the frame done.
     pub frame_done: bool,
+    /// How long the frame took, in nanoseconds — **measured on the board**,
+    /// between the `GO` word and the frame-done bit.
+    ///
+    /// This is the **refresh duration** — the number the simulator's timings
+    /// are still a placeholder for. `None` when the kernel had no clock to
+    /// measure with, and `None` on the host path, where no panel was driven.
+    pub refresh_ns: Option<u64>,
     /// What went wrong, if anything.
     pub message: Option<String>,
 }
@@ -175,6 +182,19 @@ impl HwReport {
         } else {
             " frame=NO-DONE"
         });
+        // The refresh's own duration, measured on the board. It is printed in
+        // **milliseconds** with the per-phase figure beside it — the panel's
+        // phases are the board's own count (`E-280`), so the ratio is the
+        // duration of one phase, which is the number the simulator's cost
+        // model needs and could not have until now.
+        match self.refresh_ns {
+            Some(ns) => {
+                text.push_str(" refresh=");
+                text.push_str(&(ns / 1_000_000).to_string());
+                text.push_str(" ms");
+            }
+            None => text.push_str(" refresh=unmeasured"),
+        }
         if let Some(message) = &self.message {
             text.push_str(" error=");
             text.push_str(message);
@@ -218,6 +238,15 @@ pub trait HalView {
 
     /// Whether this HAL writes to the hardware.
     fn is_hardware(&self) -> bool;
+
+    /// How long the panel's frame took, in nanoseconds — `None` when nothing
+    /// was measured.
+    ///
+    /// The default is `None`: a HAL that does not measure says so rather than
+    /// claiming a duration of zero.
+    fn frame_duration_ns(&self) -> Option<u64> {
+        None
+    }
 }
 
 impl HalView for RecordingHal {
@@ -237,6 +266,116 @@ impl HalView for MmioBackend {
 
     fn is_hardware(&self) -> bool {
         true
+    }
+}
+
+/// Where a measurement takes its time from.
+///
+/// The seam exists so that the measurement can be **tested** without a
+/// board: the production source is the kernel's own clock, and a test
+/// source is a counter that advances by a known step.
+pub trait TimeSource: core::fmt::Debug {
+    /// The nanoseconds since the clock was created — **0** when there is no
+    /// clock at all, which is the honest answer and not a guess.
+    fn now_ns(&mut self) -> u64;
+}
+
+/// The kernel's own clock ([`crate::clock`]).
+#[derive(Debug, Default)]
+pub struct GlobalClock;
+
+impl TimeSource for GlobalClock {
+    fn now_ns(&mut self) -> u64 {
+        crate::clock::now_ns()
+    }
+}
+
+/// A HAL that **measures** the refresh.
+///
+/// The EBC's frame is *started* by the driver — the `GO` word at `REG 0x00`
+/// — and *finished* by the panel itself: the controller raises its
+/// interrupt when the last phase is done, and the driver waits for exactly
+/// that bit. The interval between the two is the **refresh duration**: the
+/// one number the simulator's timings are still a placeholder for
+/// (`docs/KNOWN-LIMITATIONS.md` §4, `E-295`).
+///
+/// The wrapper times the **wait** and nothing else, so what it measures is
+/// the panel's own work rather than the driver's: the drive codes were
+/// already staged before the wait starts.
+///
+/// **Without a clock** the measurement is `None`, not zero. A zero would read
+/// as "the frame took no time" — a claim; `None` says the kernel had no
+/// time base to measure with.
+#[derive(Debug)]
+pub struct TimedHal<H, T = GlobalClock> {
+    inner: H,
+    time: T,
+    elapsed_ns: Option<u64>,
+}
+
+impl<H> TimedHal<H, GlobalClock> {
+    /// Wraps a HAL and times it with the kernel's own clock.
+    pub fn new(inner: H) -> Self {
+        TimedHal {
+            inner,
+            time: GlobalClock,
+            elapsed_ns: None,
+        }
+    }
+}
+
+impl<H, T: TimeSource> TimedHal<H, T> {
+    /// Wraps a HAL and times it with a **given** source of time.
+    pub fn with_time(inner: H, time: T) -> Self {
+        TimedHal {
+            inner,
+            time,
+            elapsed_ns: None,
+        }
+    }
+
+    /// The measured duration of the frame, in nanoseconds.
+    pub fn elapsed_ns(&self) -> Option<u64> {
+        self.elapsed_ns
+    }
+}
+
+impl<H: EbcHal, T: TimeSource> EbcHal for TimedHal<H, T> {
+    type Error = H::Error;
+
+    fn write_reg(&mut self, offset: u16, value: u32) -> Result<(), Self::Error> {
+        self.inner.write_reg(offset, value)
+    }
+
+    fn read_reg(&mut self, offset: u16) -> Result<u32, Self::Error> {
+        self.inner.read_reg(offset)
+    }
+
+    fn wait_irq(&mut self) -> Result<u32, Self::Error> {
+        let before = self.time.now_ns();
+        let result = self.inner.wait_irq();
+        let after = self.time.now_ns();
+        // Both readings are zero when **no clock is installed** — that is
+        // "no measurement", not "no time". A clock that is up has been
+        // running since the boot, so a real reading is never zero here.
+        if before != 0 || after != 0 {
+            self.elapsed_ns = Some(after.saturating_sub(before));
+        }
+        result
+    }
+}
+
+impl<H: HalView, T> HalView for TimedHal<H, T> {
+    fn trace(&self) -> &[(u16, u32)] {
+        self.inner.trace()
+    }
+
+    fn is_hardware(&self) -> bool {
+        self.inner.is_hardware()
+    }
+
+    fn frame_duration_ns(&self) -> Option<u64> {
+        self.elapsed_ns
     }
 }
 
@@ -565,6 +704,7 @@ where
                 staged_bytes: 0,
                 table: Default::default(),
                 frame_done: false,
+                refresh_ns: None,
                 message: Some(String::from("the refresh mode has no vendor mode id")),
             }),
         );
@@ -595,6 +735,7 @@ where
                     staged_bytes: 0,
                     table: Default::default(),
                     frame_done: false,
+                    refresh_ns: None,
                     message: Some(String::from(message)),
                 }),
             );
@@ -615,6 +756,11 @@ where
     let irq_status = regs::IRQ_FRAME_DONE;
 
     // What the hardware reported — only when the panel was really driven.
+    //
+    // The **duration** is the frame's own: the wait for the frame-done bit,
+    // measured by the kernel's clock (`TimedHal`). It is `None` when the
+    // kernel had no time base — never a zero.
+    let refresh_ns = compositor.backend().hal().frame_duration_ns();
     let hw = if drive_kind == PanelDrive::Mmio {
         Some(HwReport {
             mode_id,
@@ -622,6 +768,7 @@ where
             staged_bytes: staged * 64,
             table,
             frame_done: driven.is_ok(),
+            refresh_ns,
             message: driven.err().map(|error| format!("{error:?}")),
         })
     } else {
@@ -965,5 +1112,146 @@ mod tests {
         let whole_page: u32 = 64;
         assert_eq!((whole_page << 9) | 0x28, 0x8028);
         assert_eq!(((whole_page - 1) << 2) | 1, 0xFD);
+    }
+
+    // --- the refresh's own duration -----------------------------------------
+
+    /// A source of time that advances by a fixed step on every reading.
+    ///
+    /// It stands in for the kernel's clock, which cannot be installed on the
+    /// host: the board's counter is MMIO and the measurement needs the real
+    /// console.
+    #[derive(Debug)]
+    struct SteppingClock {
+        now: u64,
+        step: u64,
+    }
+
+    impl TimeSource for SteppingClock {
+        fn now_ns(&mut self) -> u64 {
+            let now = self.now;
+            self.now = self.now.saturating_add(self.step);
+            now
+        }
+    }
+
+    /// A HAL that claims to be the hardware.
+    ///
+    /// The host has no EBC, so the board-only report (`hw`) is never produced
+    /// there — and with it the one field that carries the measured duration.
+    /// This stand-in says it is the hardware so that the whole path, from the
+    /// wait to the report, can be checked on the host.
+    #[derive(Debug)]
+    struct HardwareHal {
+        inner: RecordingHal,
+    }
+
+    impl EbcHal for HardwareHal {
+        type Error = core::convert::Infallible;
+
+        fn write_reg(&mut self, offset: u16, value: u32) -> Result<(), Self::Error> {
+            self.inner.write_reg(offset, value)
+        }
+
+        fn read_reg(&mut self, offset: u16) -> Result<u32, Self::Error> {
+            self.inner.read_reg(offset)
+        }
+
+        fn wait_irq(&mut self) -> Result<u32, Self::Error> {
+            self.inner.wait_irq()
+        }
+    }
+
+    impl HalView for HardwareHal {
+        fn trace(&self) -> &[(u16, u32)] {
+            self.inner.writes()
+        }
+
+        fn is_hardware(&self) -> bool {
+            true
+        }
+    }
+
+    /// The duration that is measured is the **wait for the frame-done bit** —
+    /// the panel's own work, not the driver's.
+    #[test]
+    fn the_refresh_duration_is_the_wait_for_the_frame_done_bit() {
+        let clock = SteppingClock {
+            now: 1_000_000,
+            step: 250_000,
+        };
+        let mut hal = TimedHal::with_time(RecordingHal::new(), clock);
+        assert_eq!(
+            hal.elapsed_ns(),
+            None,
+            "nothing is measured before the wait"
+        );
+        let status = hal.wait_irq().expect("the frame completes");
+        assert_eq!(status, texet_platform_rk29::regs::IRQ_FRAME_DONE);
+        assert_eq!(hal.elapsed_ns(), Some(250_000));
+        assert_eq!(hal.frame_duration_ns(), Some(250_000));
+    }
+
+    /// **Without a clock there is no measurement** — and a zero would be a
+    /// claim ("the frame took no time"), not an absence.
+    #[test]
+    fn without_a_clock_there_is_no_measurement() {
+        let clock = SteppingClock { now: 0, step: 0 };
+        let mut hal = TimedHal::with_time(RecordingHal::new(), clock);
+        hal.wait_irq().expect("the frame completes");
+        assert_eq!(hal.frame_duration_ns(), None);
+    }
+
+    /// The whole path: the drive measures the wait and the report carries it.
+    ///
+    /// This is the number the simulator's timings are still a placeholder for
+    /// (`E-295`) — on the board it is measured between the `GO` word and the
+    /// frame-done bit.
+    #[test]
+    fn the_driven_frame_reports_its_own_duration() {
+        let (app, _) = reader::build(panel_geometry()).expect("the reader must build");
+        let counts = vendor_phase_counts(22);
+        let phases = usize::from(counts.full.max(1));
+        let clock = SteppingClock {
+            now: 5_000_000,
+            step: 1_000_000,
+        };
+        let hal = TimedHal::with_time(
+            HardwareHal {
+                inner: RecordingHal::new(),
+            },
+            clock,
+        );
+        let probe = drive_panel_core(
+            hal,
+            Source::Synthetic(SyntheticWaveform::new(phases)),
+            &app,
+            22,
+            phases,
+            HostPreparation { temperature_c: 22 },
+        );
+        let report = probe.hw.expect("the hardware report is there");
+        assert_eq!(
+            report.refresh_ns,
+            Some(1_000_000),
+            "the frame's own duration is not in the report"
+        );
+        assert!(report.describe().contains("refresh=1 ms"));
+    }
+
+    /// The report says **unmeasured** when nothing was measured — it never
+    /// quotes a duration it does not have.
+    #[test]
+    fn the_report_says_unmeasured_when_nothing_was_measured() {
+        let report = HwReport {
+            mode_id: 3,
+            staged_chunks: 54,
+            staged_bytes: 3456,
+            table: Default::default(),
+            frame_done: true,
+            refresh_ns: None,
+            message: None,
+        };
+        assert!(report.describe().contains("refresh=unmeasured"));
     }
 }

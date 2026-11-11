@@ -292,6 +292,21 @@ pub fn vendor_phase_counts(temp_c: i32) -> texet_eink_core::PhaseCounts {
     }
 }
 
+/// The **measured** cost of one phase of the panel's GC16 waveform, in
+/// milliseconds, and where that measurement came from.
+///
+/// This is what turns the refresh's duration from a placeholder into a cost
+/// model: the estimate becomes the phase count times the price of a phase.
+/// The price is measured **on the board**, between the `GO` word and the
+/// frame-done bit (`E-295`).
+///
+/// It is `None` until the panel has been driven with a clock — and while it
+/// is, every duration this crate's callers print is the policy's placeholder,
+/// and says so.
+pub fn measured_phase() -> (Option<u32>, &'static str) {
+    texet_platform_rk29::waveform::measured_phase()
+}
+
 /// The phase count a mode's **own family** runs at the nominal temperature.
 ///
 /// This is the reference the residue's temperature refinement is measured

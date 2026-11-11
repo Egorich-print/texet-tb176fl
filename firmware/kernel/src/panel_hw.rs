@@ -73,7 +73,7 @@ use texet_platform_rk29::regs;
 use texet_platform_rk29::waveform::WaveformBlob;
 use texet_reader_app::ReaderApp;
 
-use crate::display::{self, HwReport, PanelDrive, PanelProbe, PreFrame, Source};
+use crate::display::{self, HwReport, PanelDrive, PanelProbe, PreFrame, Source, TimedHal};
 use crate::vcom_hw::{self, DriveError, PowerPath, VcomHw};
 
 /// Drives one frame on the real hardware.
@@ -101,7 +101,11 @@ pub fn drive(
     let mut window = unsafe { MmioWindow::new(regs::EBC_BASE) };
     // SAFETY: as above, and the EBC's bus clock is opened by the preparation
     // below before a single register is written.
-    let hal = unsafe { MmioBackend::new(regs::EBC_BASE) };
+    //
+    // The HAL is **wrapped**: the wrapper times the wait for the frame-done
+    // bit, which is the panel's own refresh duration — the number the
+    // simulator's timings are still a placeholder for (`E-295`).
+    let hal = TimedHal::new(unsafe { MmioBackend::new(regs::EBC_BASE) });
 
     // The VCOM rail: the controller behind `i2c-1` (physical `0x2005_4000`)
     // and the rail's own two pins on GPIO port 6.
@@ -171,7 +175,10 @@ struct BoardPreparation<'a> {
     /// The EBC's register block, whose offset `0x1000` is the aperture.
     window: &'a mut MmioWindow,
     /// The EBC's own registers, taken by the frame when it is driven.
-    hal: Option<MmioBackend>,
+    ///
+    /// The wrapper is what **measures** the refresh: it times the wait for
+    /// the frame-done bit with the kernel's clock.
+    hal: Option<TimedHal<MmioBackend>>,
     /// The board's own container, when the loader staged one.
     blob: Option<&'a WaveformBlob>,
     /// The reader — what the frame is drawn from.
@@ -322,6 +329,7 @@ fn failed(message: &str, real_waveform: bool) -> PanelProbe {
             staged_bytes: 0,
             table: Default::default(),
             frame_done: false,
+            refresh_ns: None,
             message: Some(String::from(message)),
         }),
     }

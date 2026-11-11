@@ -1,0 +1,248 @@
+# The device session — one visit, everything the simulator needs
+
+**What this document is for.** The simulator is missing three numbers, and all
+three can only come from the book itself:
+
+| the number | what it is | who has to produce it |
+|---|---|---|
+| the **rail's voltage** | what the TPS65185 actually puts on VCOM | the book + a multimeter |
+| the **refresh's duration** | how long a full / partial / fast pass really takes | the book, measured through the console |
+| the **residual image** | what the glass keeps after a refresh | the book + a camera |
+
+Everything the book can give is taken **in one pass**, so the next question
+about the panel does not need the device to come back. This is the order, and
+the only two things in it that need the owner's hands are the **power cycle**
+and the **multimeter**.
+
+## The three rules that shape the session
+
+1. **Nothing is driven on the panel before the voltage is measured.** The
+   kernel refuses to build a panel image without a *measured* voltage
+   (`firmware/kernel/src/vcom_hw.rs`), and that refusal is the project's own
+   safety rail — an E-Ink panel driven at the wrong VCOM is not recoverable
+   by re-flashing.
+2. **The flash is only written from a prepared image**, with its stamp, after
+   a backup, with the preflight and with a read-back
+   (`research/device/prepared-images.json`, `scripts/board-write-preflight.py`,
+   `scripts/boot-readback-verify.py`).
+3. **The owner's hands are used twice.** Everything else — the write, the
+   capture, the analysis — is the agent's.
+
+## 0. Before the owner's hands touch the book (the agent)
+
+* The image is **built** (`scripts/build-board-image.sh` — the only way to
+  build a board image), **stamped** and **registered** in the manifest
+  (`scripts/prepared-images.py`).
+* The gate is green (`bash scripts/gate.sh`): rc 0, no skips.
+* The backup of the `boot` partition is taken **before** the write
+  (`scripts/nand-partition-backup.py`), and its SHA-256 is recorded.
+
+## 1. The power cycle (the owner's hands)
+
+**When it is needed:** the book is in `EXCEPTION_HALT` — the CPU is stopped,
+the console is silent and the board does not enumerate over USB. Nothing from
+the outside can reach it in that state: there is no USB gadget in our kernel
+and the exception handler does not watch the power key.
+
+**The recipe** (the same one the relay would do, `docs/flashing/RECOVERY-PLAN.md`):
+
+| step | action | why |
+|---|---|---|
+| 1 | **hold** the power key ~15 s | the factory's "hold to power off" — a forced off |
+| 2 | **release** ~3 s | the board's rail has to drop |
+| 3 | **press** ~1 s | power on |
+
+The book comes up on **whatever image is in the flash** — the eighth image at
+the time of writing, which boots, prints its trace and drives nothing on the
+panel.
+
+**⇒ the image to write is the tenth** (`~/backups/2026-11-11-board10-clock-probe`,
+sha256 `d3c6d9ea…8c70`, 736 sectors, the **probe** variant): the ninth
+image's pull-up fix, the kernel's **own clock** (`E-295`), the refresh's
+measured duration, the patched SRAM stub and the I-cache invalidate before
+the hand-over jump (`E-293`). The glass is **not** touched by it.
+
+## 2. The write (the agent, autonomous)
+
+The board has to reach the Rockchip loader first. Our kernel does that by
+itself: the console line `reboot loader` is the trigger
+(`scripts/uart-send.py` → `firmware/kernel/src/loader_reboot.rs`), so the
+book does not have to be unplugged by hand.
+
+```sh
+# 1. the trigger
+python3 scripts/uart-send.py --listen 8 "reboot loader"
+
+# 2. the board is now a Rockchip device
+rkflashtool v
+
+# 3. the backup (before anything is written)
+python3 scripts/nand-partition-backup.py --offset-sector 0x8000 \
+    --size-sectors 704 --out "$HOME/backups/<date>-nand-boot-write-<slug>"
+
+# 4. the preflight — it refuses a stale stamp and names the voltage
+python3 scripts/board-write-preflight.py --image <image> --backup <backup> \
+    --expect-sha256 <sha256>
+
+# 5. the write (the owner-gated verb; the owner's approval comes first)
+rkflashtool w boot < <image>
+
+# 6. the read-back, byte for byte
+rkflashtool r 0x8000 704 > /tmp/tb176/boot-readback.bin
+python3 scripts/boot-readback-verify.py --image <image> \
+    --readback /tmp/tb176/boot-readback.bin
+
+# 7. the board runs the new image
+bash scripts/loader-reset.sh
+```
+
+## 3. The capture (the agent)
+
+The console writes the boot journal **at the end** of the boot, so the
+capture has to be **long enough** to contain it — 240 s is the project's
+working figure:
+
+```sh
+nohup python3 scripts/uart-capture.py --out /tmp/tb176/boot.log --duration 240 &
+```
+
+What the capture must carry:
+
+* `TB176FL_BOOT_OK` — the kernel's own verdict that it reached the UI;
+* `clock: source=… rate=… Hz` — the **clock's own** measurement of the
+  board's timer against the console's bit rate, and the check line under it
+  (`research/boot/CLOCK.md` §7). This line is the answer to "is the time base
+  real?", and it is the first thing the kernel says after the handover — if
+  it says `rate=UNKNOWN`, the premise failed and the delays are still the
+  nominal spin;
+* `vcom-probe: …` — the rail's verdict, and the register report if it failed
+  (`vcom: gpio6 …`, `vcom: grf …`, `vcom: ext …`);
+* `panel: drive start`, `panel: frame start`, `panel: frame done` — the
+  markers the durations are measured from
+  (`scripts/refresh-timing.py`);
+* `panel: hw=mmio … refresh=<ms> ms … per-phase=<ms> ms over <n> phases` —
+  the refresh's **own** duration, measured **on the board** between the `GO`
+  word and the frame-done bit (`E-295`). This is the number the simulator
+  wants; the host's timestamps (`scripts/refresh-timing.py`) are the
+  cross-check, not the source.
+
+## 4. The rail, and the owner's multimeter
+
+The rail comes up in the **probe** image and is **held** while the probe
+runs. For the measurement the rail has to stay up while the probes are on the
+pads, so the console command `vcom hold` brings the rail up and **keeps** it
+up (nothing is sent to the panel — the rail and the panel are separate
+circuits, and the panel is not driven).
+
+```sh
+python3 scripts/uart-send.py "vcom hold"
+# → the console prints:
+#   vcom: rail up (ENABLE 0x20 → 0xAF)
+#   vcom: chip id=0x65
+#   vcom: code=470 (4700 mV, UNCONFIRMED) — rail up, measure now
+#   vcom: holding the rail — measure VCOM against GND; 'vcom release' takes it down
+#   vcom: ... still up (~3 s)
+```
+
+The rail is programmed at **the image's own voltage** — the project's default
+(4700 mV) until a measurement exists — and the console says so on the line:
+`UNCONFIRMED` is the word that must become `MEASURED` once the meter has read
+it. The **panel is not touched**: the rail is a measurement surface, and the
+glass is not excited (`E-252`).
+
+When the owner is done:
+
+```sh
+python3 scripts/uart-send.py "vcom release"
+```
+
+**The owner's hands, once:** the multimeter's probes on **VCOM** and **GND**,
+and the number read off. That number is the session's most valuable output:
+it is the one fact that turns "4700 mV, the project's own default" into a
+measurement.
+
+**Where the number goes:** into the next image's build, as
+`TEXET_VCOM_MV=<mv> TEXET_VCOM_MEASURED=<date>` — and into the stamp, where
+the stamp says `measured: true`. The gate refuses a panel image whose
+voltage is not measured.
+
+## 5. The panel image and the durations (the agent)
+
+With the voltage measured, the **panel** variant is built and written (the
+same steps as §2), and the capture of §3 now carries a real refresh.
+
+**⇒ the duration comes from the board, not from the host's timestamps.** The
+kernel measures the wait for the frame-done bit with its own clock and
+prints it:
+
+```text
+panel: hw=mmio mode=3 … frame=done refresh=1234 ms … per-phase=22 ms over 54 phases
+```
+
+`per-phase` is the price of **one phase of the board's own GC16 table** —
+the number the simulator's cost model needs. It goes into
+`texet_platform_rk29::waveform::measured_phase()` **together with its
+provenance** (the image, the capture, the temperature), because a number
+without where it came from is a guess.
+
+The host's own timestamps remain a useful **cross-check** — they bracket the
+same interval from the outside, and they include the driver's work, so the
+two differ by exactly that part:
+
+```sh
+python3 scripts/refresh-timing.py /tmp/tb176/boot.log --json /tmp/tb176/timings.json
+```
+
+**⇒ until the number exists, the simulator says so.** The policy's
+`full_refresh_ms` / `partial_refresh_ms` / `fast_refresh_ms` are still
+placeholders, and every tool prints them as such:
+`estimated time : 180 ms (a placeholder, not a measurement — …)`.
+
+## 6. The glass — and why the photo waits (the owner's camera, later)
+
+The residual image is the glass's own memory: a photo of the screen after a
+known sequence of refreshes is the measurement, and the simulator's residue
+model is checked against it.
+
+**⇒ but a full refresh *cleans* the glass, so a photo after one shows no
+residual to measure.** The residual is what a **partial** refresh leaves —
+and a partial refresh has to carry the page's **previous** tone, because the
+table's balance is what makes a differential update differential
+(`E-281`). **That path is not implemented**: the driver **refuses** rather
+than guesses (`firmware/drivers/src/lanes.rs`), and the lane semantics for a
+differential update are still an open research question (`E-143`).
+
+**⇒ so the photo is not in this session's chain, and that is deliberate.**
+The session ends at §5; the ghosting measurement waits for the differential
+drive — a *research* step, not a device step, and one that needs no owner's
+hands. The camera is needed then, and the sequence of refreshes will be
+written down with it, so that the photo has a defined history.
+
+## What each step produces
+
+| step | the artifact | where it lands |
+|---|---|---|
+| 1 | the book answers again | — |
+| 2 | the image in the flash, read back | `research/device/prepared-images.json`, the manifest's status `written` |
+| 3 | the console log | `research/boot/live/our-kernel-boot<n>-<date>.txt` |
+| 4 | the voltage | the next image's stamp (`measured: true`), `E-292`… |
+| 5 | the durations | `waveform::measured_phase()` (with its provenance) → the simulator's policy (`SchedulerPolicy`), the companion — `E-295` |
+| 6 | the photo | **deferred**: it needs the differential drive first (§6) — the simulator's residue model, checked against the glass |
+
+## When something goes wrong
+
+* **The book does not enumerate after the trigger** — the hand-over failed.
+  The console's last lines say where: `EXCEPTION slot=… pc=… dfar=…` is the
+  diagnosis, and the board needs another power cycle (§1). The failure is in
+  `research/boot/LOADER-HANDOVER-FAILURE.md` and `research/boot/SRAM-STUB-ANALYSIS.md`.
+* **The write is refused by the preflight** — the stamp does not describe the
+  file about to be written, or the image is a panel image without a measured
+  voltage. That refusal is the project's rail; the fix is a new build, never
+  an override.
+* **The rail does not come up** — the capture says what the board's registers
+  held (`vcom: gpio6 …`, `vcom: grf …`, `vcom: ext …`); those lines are the
+  diagnosis, and the next image is built from them.
+* **The book is not at hand** — steps 2, 3 and 5 need the book; step 0 does
+  not, and neither does the whole of the offline work (the simulator, the
+  compiler, the analysis). Nothing in this document requires the book to be
+  *present* — only steps 1, 4 and 6 require hands on it.

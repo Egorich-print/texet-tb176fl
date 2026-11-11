@@ -81,6 +81,7 @@ extern crate alloc;
 extern crate std;
 
 pub mod bootinfo;
+pub mod clock;
 pub mod display;
 pub mod heap;
 pub mod loader_reboot;

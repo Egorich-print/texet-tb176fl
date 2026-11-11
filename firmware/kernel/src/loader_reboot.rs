@@ -86,19 +86,36 @@
 //!
 //! # The bytes we copy
 //!
-//! The stub is the factory kernel's **own** bytes, copied verbatim. They come
-//! from `research/device/rkflashtool/kernel-from-device.bin`:
+//! The stub is the factory kernel's **own** bytes, with one change: **74
+//! four-byte words translated** from the factory's **virtual** device
+//! windows to their **physical** addresses, because the factory wrote this
+//! stub for a kernel that runs **with** the MMU on and this kernel runs
+//! **without** one (`E-293`). The translation is exact — the factory's iomap
+//! is affine with equal window sizes — and the decoded **instruction stream
+//! is byte-identical** to the factory's: only the literal pool and the
+//! data block's device table change.
 //!
-//! | part | factory file offset | length | sha256 |
+//! The factory's own ranges come from
+//! `research/device/rkflashtool/kernel-from-device.bin`:
+//!
+//! | part | factory file offset | length | sha256 of the **factory's** bytes |
 //! |---|---|---|---|
 //! | the code block | `0x515000` | `0x2600` | `c0561b6f45eed5855a20fa68d958189c933685cb3faf35605bd0f52215e8f4b0` |
 //! | the data block | `0x517600` | `0x228` | `ebee32b079fb02c2fe6c20b78a0a6dd0730200309c5dcd3c273355e83fefccb0` |
 //!
+//! and what is committed here — the patched bytes — is
+//!
+//! | part | sha256 of the **committed** bytes |
+//! |---|---|
+//! | the code block | `295bef5e7c81e945f8d04416fd65db5679b80778000942e84283895f114ded9d` |
+//! | the data block | `c2f625bbbe7a52938002b1283fcd8ec74809ea114432338102a2b76a6fb253b3` |
+//!
 //! They are committed as `firmware/kernel/data/factory_sram_stub.bin` and
 //! embedded with `include_bytes!` — a core macro, no dependency and **no
 //! generator step**, so a clean checkout builds. The full provenance (source
-//! file, offsets, hashes, how to re-derive the binary) is in
-//! `firmware/kernel/data/factory_sram_stub.provenance.md`.
+//! file, offsets, hashes, the patch and how to re-derive the binary) is in
+//! `firmware/kernel/data/factory_sram_stub.provenance.md`, and the analysis
+//! that justifies the patch is in `research/boot/SRAM-STUB-ANALYSIS.md`.
 //!
 //! **Licence.** The factory kernel is GPL and this firmware is GPLv3
 //! (`docs/LICENSE-DECISION.md`, ADR-0013), so the copy is licence-compatible.
@@ -201,20 +218,20 @@ pub fn sram_data_block() -> &'static [u8] {
 
 /// The sha256 of the factory's **code block**, as copied.
 ///
-/// `c0561b6f45eed5855a20fa68d958189c933685cb3faf35605bd0f52215e8f4b0` —
-/// the sha256 of factory file `0x515000 .. 0x517600` of
-/// `research/device/rkflashtool/kernel-from-device.bin`. The host test
-/// recomputes it over the bytes this module embeds.
+/// `295bef5e7c81e945f8d04416fd65db5679b80778000942e84283895f114ded9d` —
+/// the sha256 of the **patched** code block (the factory's file
+/// `0x515000 .. 0x517600` with its 67 virtual literals translated). The host
+/// test recomputes it over the bytes this module embeds.
 pub const SRAM_CODE_SHA256: &str =
-    "c0561b6f45eed5855a20fa68d958189c933685cb3faf35605bd0f52215e8f4b0";
+    "295bef5e7c81e945f8d04416fd65db5679b80778000942e84283895f114ded9d";
 
-/// The sha256 of the factory's **data block**, as copied.
+/// The sha256 of the **data block**, as copied.
 ///
-/// `ebee32b079fb02c2fe6c20b78a0a6dd0730200309c5dcd3c273355e83fefccb0` —
-/// the sha256 of factory file `0x517600 .. 0x517828` of
-/// `research/device/rkflashtool/kernel-from-device.bin`.
+/// `c2f625bbbe7a52938002b1283fcd8ec74809ea114432338102a2b76a6fb253b3` —
+/// the sha256 of the factory's file `0x517600 .. 0x517828` with the seven
+/// device-base words of its table translated.
 pub const SRAM_DATA_SHA256: &str =
-    "ebee32b079fb02c2fe6c20b78a0a6dd0730200309c5dcd3c273355e83fefccb0";
+    "c2f625bbbe7a52938002b1283fcd8ec74809ea114432338102a2b76a6fb253b3";
 
 // ---------------------------------------------------------------------------
 // The addresses
@@ -574,21 +591,35 @@ impl Bus for MmioBus {
 /// byte after it may not be a letter, a digit or an underscore.
 /// `VERIFIED` that the console is the way in; the token itself is this
 /// module's choice.
-pub const UART_TRIGGER: &[u8; 13] = b"reboot loader";
+pub const UART_TRIGGER: &[u8] = b"reboot loader";
 
-/// Matches [`UART_TRIGGER`] in a byte stream.
+/// The longest command the console's matcher accepts.
 ///
-/// The matcher keeps the last [`UART_TRIGGER`] bytes and compares them, so
-/// it costs no allocation and can be fed one byte at a time.
+/// The window is this long, so a command longer than it can never be
+/// matched — the matcher would slide the word out of the window before the
+/// confirming byte arrives.
+pub const MAX_COMMAND_LEN: usize = 24;
+
+/// Matches one command in a byte stream.
 ///
-/// The trigger must be a **whole word**: the byte that follows it may not be
+/// The matcher keeps the last [`MAX_COMMAND_LEN`] bytes and compares the tail
+/// of them with its command, so it costs no allocation and can be fed one
+/// byte at a time.
+///
+/// The command must be a **whole word**: the byte that follows it may not be
 /// a word character (a letter, a digit or an underscore). `reboot loader`
 /// matches; `reboot loaderx` does not. The byte that confirms the match is
 /// the one *after* the word — the console's newline, usually — so a caller
 /// that feeds a whole line at once gets its answer when the line ends.
+///
+/// The matcher is **not** bound to the loader's command: [`for_command`]
+/// makes one for any word, which is how the console carries more than one
+/// command (`vcom hold`, `vcom release`).
 #[derive(Debug)]
 pub struct TriggerMatcher {
-    window: [u8; UART_TRIGGER.len()],
+    /// The word this matcher looks for.
+    command: &'static [u8],
+    window: [u8; MAX_COMMAND_LEN],
     filled: usize,
     /// Whether the window currently holds the trigger and is waiting for the
     /// byte that confirms it.
@@ -601,13 +632,28 @@ fn is_word_byte(byte: u8) -> bool {
 }
 
 impl TriggerMatcher {
-    /// A matcher that has seen nothing yet.
+    /// A matcher for the **loader's** command that has seen nothing yet.
     pub const fn new() -> Self {
+        Self::for_command(UART_TRIGGER)
+    }
+
+    /// A matcher for any command, which has seen nothing yet.
+    ///
+    /// The command is stored as it is given, so it has to be **lower case**
+    /// — the matcher lower-cases every byte it reads, and a command with an
+    /// upper-case letter would never match.
+    pub const fn for_command(command: &'static [u8]) -> Self {
         TriggerMatcher {
-            window: [0; UART_TRIGGER.len()],
+            command,
+            window: [0; MAX_COMMAND_LEN],
             filled: 0,
             candidate: false,
         }
+    }
+
+    /// The command this matcher watches.
+    pub const fn command(&self) -> &'static [u8] {
+        self.command
     }
 
     /// Feeds one byte; `true` when the trigger has just been confirmed.
@@ -620,13 +666,22 @@ impl TriggerMatcher {
         let confirmed = self.candidate && !is_word_byte(byte);
 
         self.window.rotate_left(1);
-        self.window[UART_TRIGGER.len() - 1] = byte.to_ascii_lowercase();
-        if self.filled < UART_TRIGGER.len() {
+        self.window[MAX_COMMAND_LEN - 1] = byte.to_ascii_lowercase();
+        if self.filled < MAX_COMMAND_LEN {
             self.filled += 1;
         }
-        self.candidate = self.filled == UART_TRIGGER.len() && self.window == *UART_TRIGGER;
+        self.candidate = self.holds_command();
 
         confirmed
+    }
+
+    /// Whether the window's tail is the command.
+    fn holds_command(&self) -> bool {
+        let len = self.command.len();
+        if len == 0 || len > MAX_COMMAND_LEN || self.filled < len {
+            return false;
+        }
+        self.window[MAX_COMMAND_LEN - len..] == self.command[..]
     }
 
     /// Feeds a slice; `true` when the trigger has been matched in it.
@@ -659,7 +714,7 @@ impl TriggerMatcher {
 
     /// Forgets everything seen so far.
     pub fn clear(&mut self) {
-        self.window = [0; UART_TRIGGER.len()];
+        self.window = [0; MAX_COMMAND_LEN];
         self.filled = 0;
         self.candidate = false;
     }
@@ -698,6 +753,50 @@ pub fn poll_uart_trigger(uart: &mut impl Uart, matcher: &mut TriggerMatcher) -> 
         }
     }
     false
+}
+
+/// What the console's bytes asked for.
+///
+/// The console carries **one line at a time**, and each line is one command.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ConsoleCommand {
+    /// `reboot loader` — hand the board over to the Rockchip loader.
+    Loader,
+    /// `vcom hold` — bring the VCOM rail up and **keep** it up.
+    VcomHold,
+    /// `vcom release` — take the rail back down.
+    VcomRelease,
+}
+
+/// Reads the console once and reports **which** command arrived.
+///
+/// The bytes are read **once** and fed to every matcher, so a line can
+/// never be split between two of them: each matcher sees the whole stream,
+/// and the first one to confirm a word wins.
+///
+/// The matchers are the caller's — the loader's, the VCOM's hold and the
+/// VCOM's release — so the console's state lives in one place and the
+/// command's *handler* can go on using the same matchers (the hold needs to
+/// watch for the release **while** it holds).
+pub fn poll_console_command(
+    uart: &mut impl Uart,
+    loader: &mut TriggerMatcher,
+    vcom_hold: &mut TriggerMatcher,
+    vcom_release: &mut TriggerMatcher,
+) -> Option<ConsoleCommand> {
+    for _ in 0..UART_POLL_LIMIT {
+        let byte = uart.read_byte()?;
+        if loader.push(byte) {
+            return Some(ConsoleCommand::Loader);
+        }
+        if vcom_hold.push(byte) {
+            return Some(ConsoleCommand::VcomHold);
+        }
+        if vcom_release.push(byte) {
+            return Some(ConsoleCommand::VcomRelease);
+        }
+    }
+    None
 }
 
 /// Whether the command line asks for the loader.
@@ -1569,7 +1668,16 @@ pub fn factory_block_head() -> [u32; DIAGNOSTIC_WORDS] {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Handover {
     /// Everything checked out: the board may be handed over.
-    Ready,
+    ///
+    /// The two values are what the stub's **entry function** gets in `r0`
+    /// and `r1` — see [`choose_gate_control`].
+    Ready {
+        /// The clock-gate **bit** the entry function touches (`r0`).
+        gate_bit: u32,
+        /// The **state** it puts that gate into (`r1`): `0` closes it, any
+        /// other value opens it.
+        gate_state: u32,
+    },
     /// The measurement says the jump target does not hold the factory's
     /// block, so the hand-over is **refused** and the board stays in this
     /// kernel. Executing unverified bytes would hang the board with no
@@ -1577,6 +1685,46 @@ pub enum Handover {
     /// that is alive with a message on the console is worth more than one
     /// that is silent. The owner's power cycle recovers it either way.
     Refused,
+}
+
+/// The clock-gate **control** register — physical `0x2000_4010`.
+///
+/// The stub's entry function (block offset `0x0000`) sets or clears **one
+/// bit** of this register and then polls the **status** register at
+/// `0x2000_401C` until that bit reads the wanted state. `VERIFIED` — the
+/// disassembly, `research/boot/SRAM-STUB-ANALYSIS.md` §2.2.
+pub const CLOCK_GATE_CONTROL_ADDRESS: u32 = CRU_CLOCK_GATE_BASE + 0x10;
+
+/// The clock-gate **status** register — physical `0x2000_401C`.
+pub const CLOCK_GATE_STATUS_ADDRESS: u32 = CRU_CLOCK_GATE_BASE + 0x1C;
+
+/// Chooses the bit and the state the stub's entry function gets.
+///
+/// The entry function's behaviour depends on the register state at the
+/// moment the reset routine reaches its `mov pc, #0`: `r0` is a **bit index**
+/// in the clock-gate control register and `r1` is the **wanted state** —
+/// `0` closes that gate, any other value opens it. The factory's own values
+/// are `UNKNOWN` (`E-293`).
+///
+/// The choice here is the one that **changes nothing**: a bit that is
+/// already set is set again, and if every bit is clear then a clear bit is
+/// cleared again. The register therefore ends the hand-over exactly as it
+/// was, whatever the polarity of the bit means.
+///
+/// More important than the state is the **poll**: the entry function waits
+/// for the gate's *status* to reach the wanted state, and a gate that never
+/// gets there would spin **for ever**, with no output — the exact failure
+/// this whole exercise exists to remove. A bit that is already in the wanted
+/// state is one whose status is already there, so the poll ends at once.
+pub fn choose_gate_control(control: u32) -> (u32, u32) {
+    // A set bit is set again — no change.
+    for bit in 0..32 {
+        if control & (1 << bit) != 0 {
+            return (bit, 0);
+        }
+    }
+    // Every bit is clear: clear one of them again — no change.
+    (0, 1)
 }
 
 /// Writes the boot reason — the "reboot into the loader" marker.
@@ -1754,7 +1902,26 @@ pub fn prepare_loader_entry(bus: &mut impl Bus) -> Handover {
         ));
     }
 
-    Handover::Ready
+    // 9. The registers the stub's **entry function** reads when the reset
+    //    routine reaches its `mov pc, #0`.
+    //
+    //    The entry function (block offset `0x0000`) sets or clears one bit of
+    //    the clock-gate control register and then **polls** the status
+    //    register until that bit reads the wanted state. The bit index is
+    //    `r0` and the state is `r1` — and the factory's own values are
+    //    `UNKNOWN` (`E-293`), so this module chooses them: a bit that is
+    //    already in the wanted state, which changes nothing and lets the
+    //    poll end at once.
+    let control = bus.read32(CLOCK_GATE_CONTROL_ADDRESS);
+    let (gate_bit, gate_state) = choose_gate_control(control);
+    print_on_console(format_args!(
+        "loader-reboot: the stub's gate: bit {gate_bit} -> state {gate_state} (control 0x{control:08x})"
+    ));
+
+    Handover::Ready {
+        gate_bit,
+        gate_state,
+    }
 }
 
 /// Puts the book into the Rockchip **LOADER** mode.
@@ -1776,7 +1943,10 @@ pub fn prepare_loader_entry(bus: &mut impl Bus) -> Handover {
 /// this call runs.
 pub fn enter_loader_mode(bus: &mut impl Bus) -> ! {
     match prepare_loader_entry(bus) {
-        Handover::Ready => jump_to_sram_reset_routine(),
+        Handover::Ready {
+            gate_bit,
+            gate_state,
+        } => jump_to_sram_reset_routine(gate_bit, gate_state),
         Handover::Refused => refuse_to_hand_over(),
     }
 }
@@ -1843,19 +2013,27 @@ pub fn disable_interrupts() {
 ///
 /// The last instruction jumps to the reset vector at address zero — which is
 /// where this module has just put the factory's block.
-pub fn jump_to_sram_reset_routine() -> ! {
+///
+/// `gate_bit` and `gate_state` are what the stub's **entry function** — the
+/// code at block offset `0x0000`, which the reset routine reaches with its
+/// final `mov pc, #0` — reads in `r0` and `r1`. They are chosen by
+/// [`choose_gate_control`], and the choice is printed on the console before
+/// the jump.
+pub fn jump_to_sram_reset_routine(gate_bit: u32, gate_state: u32) -> ! {
     #[cfg(target_arch = "arm")]
     {
         // The stub was written through the SRAM's **low** alias and is
         // executed through its **high** one. If the data cache were on and
         // write-back, the copy could still be dirty in the cache when the
         // CPU fetches the jump target, and a fetch that missed the cache
-        // would read memory that does not have the block yet. This kernel
-        // runs with the caches **off** (it never writes SCTLR, so the reset
-        // value stands: `M = 0`, `C = 0`, `I = 0`), and every store
+        // would read memory that does not have the block yet.
+        //
+        // This kernel's own state is `sctlr = 0x00c50078` (the board's own
+        // boot print): `M = 0` (no MMU), `C = 0` (**the data cache is off**)
+        // and `I = 1` (**the instruction cache is ON**). Every store
         // therefore goes straight to memory — but the loader may have left
-        // caches on before it jumped to us, so the SCTLR is checked and the
-        // data cache is cleaned when it is.
+        // the caches on before it jumped to us, so the SCTLR is checked and
+        // the data cache is cleaned when it is.
         //
         // This is **this module's own** second clean. The factory cleans
         // once, **before** the copy (`rk29_sram_init`, factory file
@@ -1866,6 +2044,57 @@ pub fn jump_to_sram_reset_routine() -> ! {
         // left behind, so the copy is cleaned again here, right before the
         // CPU fetches it.
         flush_data_cache();
+
+        // The **instruction** cache is the other half of the job, and it is
+        // the half that was missing. The stub is fetched through the SRAM's
+        // high alias, and the CPU's reset vector — physical `0x0000_0000` —
+        // is the address it fetches from after the SoC reset. A **stale
+        // I-cache line** for that address would be used instead of the bytes
+        // this module has just written: the CPU would execute code that is
+        // not there, and the fault would be at an address nothing can
+        // explain. That is the shape of the 2026-11-11 failure
+        // (`pc=0xc025c106` — misaligned, above the SRAM, in no instruction
+        // of the factory's block).
+        //
+        // The stub invalidates the I-cache itself (`mcr p15, 0, r3, c7, c5,
+        // 6` at block offset `0x1794`) — but only **if it runs**, and the
+        // question of whether it ran is exactly what is open. Invalidating
+        // here removes the possibility: four instructions, and the fetch
+        // that follows cannot be a stale line.
+        //
+        // SAFETY: `mcr` only writes CP15; it touches no memory and cannot
+        // fault. `dsb`/`isb` are barriers.
+        unsafe {
+            core::arch::asm!(
+                "mcr p15, 0, {0}, c7, c5, 6",
+                in(reg) 0u32,
+                options(nostack, preserves_flags),
+            );
+            core::arch::asm!("dsb sy", options(nostack, preserves_flags));
+            core::arch::asm!("isb sy", options(nostack, preserves_flags));
+        }
+
+        // The stub's entry function reads `r0` (a clock-gate **bit index**)
+        // and `r1` (the **wanted state**) — see [`choose_gate_control`].
+        // They are set here, deterministically, because the compiler leaves
+        // them undefined and the factory's own values are `UNKNOWN`.
+        //
+        // The two values go into `r0` and `r1` as **explicit** register
+        // operands: the compiler places them there itself, which is the only
+        // way to be sure that the second value does not land in the first
+        // register. The `dsb` is the barrier the branch that follows wants
+        // anyway.
+        //
+        // SAFETY: `dsb` is a barrier — it touches no memory and cannot
+        // fault; the explicit operands only place values in registers.
+        unsafe {
+            core::arch::asm!(
+                "dsb sy",
+                in("r0") gate_bit,
+                in("r1") gate_state,
+                options(nostack, preserves_flags),
+            );
+        }
 
         let target = SRAM_RESET_ROUTINE_ADDRESS;
         // SAFETY: the routine never returns — its last instruction is
@@ -1881,6 +2110,7 @@ pub fn jump_to_sram_reset_routine() -> ! {
     {
         // The host has no SRAM-resident routine to jump to. The tests call
         // the sequence and look at the writes.
+        let _ = (gate_bit, gate_state);
         panic!("the SRAM-resident reset routine only exists on the board");
     }
 }

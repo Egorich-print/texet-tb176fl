@@ -52,6 +52,7 @@ use texet_kernel::uart::Pl011Uart;
 #[cfg(feature = "rk2918")]
 use texet_kernel::uart::Rk2918Uart;
 use texet_kernel::uart::UartWriter;
+use texet_kernel::vcom_hw;
 
 // --- The EBC window: where the loader leaves the waveform ------------------
 
@@ -293,11 +294,17 @@ pub unsafe extern "C" fn exception_entry(frame: *const u32, slot: u32) -> ! {
     let _ = write_hex(&mut w, pc);
     let _ = w.write_str(" cpsr=0x");
     let _ = write_hex(&mut w, cpsr);
+    // The **stack pointer** — the frame's own address. It says where the CPU
+    // was when it aborted, and it is the one word that tells a real frame
+    // from a stale one.
+    let _ = w.write_str(" sp=0x");
+    let _ = write_hex(&mut w, frame as u32);
     // The opcode at the faulting address is the single most useful fact in a
     // bring-up failure: it names the instruction the CPU refused. The read is
-    // guarded by a range check because a faulting PC is not necessarily a
-    // readable address.
-    if pc < 0x1000_0000 {
+    // guarded by a **readable-range** check — not by "is it below 1 GiB" —
+    // because a faulting PC is not necessarily a readable address, and
+    // reading an unmapped one would fault again, inside the handler.
+    if is_readable(pc) {
         let insn = unsafe { core::ptr::read_volatile(pc as *const u32) };
         let _ = w.write_str(" insn=0x");
         let _ = write_hex(&mut w, insn);
@@ -309,37 +316,66 @@ pub unsafe extern "C" fn exception_entry(frame: *const u32, slot: u32) -> ! {
     // 2026-11-11 failure was exactly that: a stub that reads through the
     // factory's **virtual** addresses, which this MMU-less kernel does not
     // have (`E-291`).
-    if let Some(address) = data_fault_address() {
-        let _ = w.write_str(" dfar=0x");
-        let _ = write_hex(&mut w, address);
-    }
-    let _ = w.write_str("\n");
+    //
+    // ⚠ It is read **unconditionally**. The ARM ARM makes `DFAR` defined
+    // only while `SCTLR.V` is set — and the factory's reset routine **clears
+    // that bit itself** (block offset `0x1774`), so a fault *inside* the
+    // stub would print nothing at all if the read were gated on `V`
+    // (`E-293`). The value is therefore printed with the bit that says
+    // whether it may be trusted.
+    let (dfar, vectored) = data_fault_address();
+    let _ = w.write_str(" dfar=0x");
+    let _ = write_hex(&mut w, dfar);
+    let _ = w.write_str(if vectored {
+        " (v=1)\n"
+    } else {
+        " (v=0 — undefined)\n"
+    });
     let _ = w.write_str("EXCEPTION_HALT\n");
     halt()
 }
 
+/// Whether an address can be **read** without faulting.
+///
+/// The windows this firmware actually has mapped: the DRAM (the board's own
+/// `System RAM 0x60000000-0x6BDFFFFF`, `E-181`), the always-on CPU SRAM
+/// through both of its aliases, and the peripheral block. Everything else is
+/// unmapped, and reading it inside the exception handler would fault again —
+/// inside the handler, with no way out.
+fn is_readable(address: u32) -> bool {
+    const DRAM: (u32, u32) = (0x6000_0000, 0x6BE0_0000);
+    const SRAM_LOW: (u32, u32) = (0x0000_0000, 0x0000_4000);
+    const SRAM_HIGH: (u32, u32) = (0x1013_0000, 0x1013_4000);
+    const PERIPHERALS: (u32, u32) = (0x2000_0000, 0x200A_0000);
+    [DRAM, SRAM_LOW, SRAM_HIGH, PERIPHERALS]
+        .iter()
+        .any(|&(base, end)| address >= base && address < end)
+}
+
 /// The address that faulted, read out of CP15's `DFAR`.
 ///
-/// `None` when the fault is not a data abort, or when the CPU does not let
-/// the register be read (`SCTLR.V` clear).
-fn data_fault_address() -> Option<u32> {
+/// The second value says whether the first may be **trusted**: it is
+/// `SCTLR.V`, the "vectored aborts" bit, and the ARM ARM defines `DFAR`
+/// only while it is set.
+///
+/// The read happens **either way**. The factory's reset routine clears that
+/// bit itself (block offset `0x1774`), so a fault inside the stub would
+/// otherwise leave the one register that says *which* address was touched
+/// unread — and that is exactly the question the loader hand-over's failure
+/// turns on (`E-293`).
+fn data_fault_address() -> (u32, bool) {
     #[cfg(target_arch = "arm")]
     // SAFETY: `mrc` only reads CP15; it touches no memory and cannot fault.
     unsafe {
         let sctlr: u32;
         core::arch::asm!("mrc p15, 0, {0}, c1, c0, 0", out(reg) sctlr);
-        // SCTLR.V — the "vectored aborts" bit — is what makes the fault
-        // registers readable.
-        if sctlr & (1 << 13) == 0 {
-            return None;
-        }
         let dfar: u32;
         core::arch::asm!("mrc p15, 0, {0}, c7, c14, 0", out(reg) dfar);
-        Some(dfar)
+        (dfar, sctlr & (1 << 13) != 0)
     }
     #[cfg(not(target_arch = "arm"))]
     {
-        None
+        (0, false)
     }
 }
 
@@ -461,10 +497,35 @@ pub extern "C" fn rust_boot_main(r0: u32, r1: u32, r2: u32) -> ! {
     //    reaching this point proves the mapping works.
     boot.mark(Milestone::MmioReady, Some("uart=ok"));
 
-    // 8. Timer: the QEMU platform's generic timer is not wired up yet, so the
-    //    milestone records that the tick source is pending rather than
-    //    claiming a working timer.
-    boot.mark(Milestone::TimerReady, Some("pending"));
+    // 8. The clock: the kernel's **own** time base.
+    //
+    // Until now the kernel had **no** tick source, and every delay was a
+    // spin loop calibrated with the *factory's* `LOOPS_PER_USEC 13` — a
+    // number that belongs to the factory's own loop body, on a CPU clock
+    // nobody ever measured. On this board a nominal **40 ms** pause took
+    // **8.3 s**: the delay was ~208× too long (`E-292`), and it ate the boot
+    // (~72 s of a 100 s boot was spin loops).
+    //
+    // The clock is **measured on the board**: a counter (the board's timer 3,
+    // the CPU's cycle counter where there is no timer) is timed against the
+    // **console's** bit rate — the only reference on this board that needs no
+    // assumption about the CPU (`research/boot/CLOCK.md`). The bring-up
+    // prints its own line: the measured rate, the measurement's jitter, and
+    // the deviation from the factory's nominal rate for the same clock.
+    //
+    // With the clock up, two things change for the rest of the boot: the
+    // delays mean what they say (`vcom_hw`'s `BoardDelay`), and the refresh's
+    // **own duration** becomes measurable on the device — which is the one
+    // number the simulator's timings are still a placeholder for.
+    let clock_report = texet_kernel::clock::bring_up(&mut console);
+    boot.mark(
+        Milestone::TimerReady,
+        Some(if clock_report.is_up() {
+            "clock=up"
+        } else {
+            "clock=down:the nominal spin remains"
+        }),
+    );
 
     // The handover: what the bootloader told us.
     //
@@ -580,6 +641,23 @@ pub extern "C" fn rust_boot_main(r0: u32, r1: u32, r2: u32) -> ! {
             } else {
                 " waveform=synthetic"
             });
+            // The refresh's own duration, and **what one phase of it costs**.
+            //
+            // The duration is measured on the board (between the `GO` word
+            // and the frame-done bit); the phase count is the board's own
+            // (`E-280`), so the ratio is the duration of a single phase —
+            // the number the simulator's cost model needs and could not have
+            // while the kernel had no clock (`E-295`).
+            if let Some(report) = &panel.hw
+                && let Some(ns) = report.refresh_ns
+            {
+                let phases = u64::from(panel.phases.max(1));
+                let _ = w.write_str(" per-phase=");
+                let _ = write_dec(&mut w, (ns / phases / 1_000_000) as u32);
+                let _ = w.write_str(" ms over ");
+                let _ = write_dec(&mut w, panel.phases);
+                let _ = w.write_str(" phases");
+            }
             let _ = w.write_str("\n");
         } else {
             let _ = w.write_str("panel: ");
@@ -710,7 +788,14 @@ pub extern "C" fn rust_boot_main(r0: u32, r1: u32, r2: u32) -> ! {
 /// the QEMU model, and a read of an unmapped address is a data abort. The
 /// console trigger is unchanged either way.
 fn watch_for_loader_command(console: &mut Console) -> ! {
-    let mut matcher = loader_reboot::TriggerMatcher::new();
+    let mut loader_matcher = loader_reboot::TriggerMatcher::new();
+    // The console carries **three** commands, and the bytes are read once
+    // and fed to all three matchers — a line can never be split between two
+    // of them.
+    let mut vcom_hold_matcher =
+        loader_reboot::TriggerMatcher::for_command(vcom_hw::VCOM_HOLD_COMMAND);
+    let mut vcom_release_matcher =
+        loader_reboot::TriggerMatcher::for_command(vcom_hw::VCOM_RELEASE_COMMAND);
     // The power key's trigger. Its state machine is pure, so it exists in
     // every build; only the *sampling* of the GPIO is board-only.
     #[cfg(all(feature = "rk2918", not(feature = "qemu")))]
@@ -722,8 +807,20 @@ fn watch_for_loader_command(console: &mut Console) -> ! {
     // fires.
     let mut bus = unsafe { loader_reboot::MmioBus::new() };
     loop {
-        if loader_reboot::poll_uart_trigger(console, &mut matcher) {
-            hand_over_to_loader(console, &mut bus);
+        match loader_reboot::poll_console_command(
+            console,
+            &mut loader_matcher,
+            &mut vcom_hold_matcher,
+            &mut vcom_release_matcher,
+        ) {
+            Some(loader_reboot::ConsoleCommand::Loader) => hand_over_to_loader(console, &mut bus),
+            Some(loader_reboot::ConsoleCommand::VcomHold) => hold_the_rail(console),
+            Some(loader_reboot::ConsoleCommand::VcomRelease) => {
+                // Nothing is held: the hold takes the rail down itself.
+                let mut w = UartWriter::new(&mut *console);
+                let _ = w.write_str("vcom: nothing is held — the rail is down\n");
+            }
+            None => {}
         }
         // The power key: the second way into the loader.
         #[cfg(all(feature = "rk2918", not(feature = "qemu")))]
@@ -740,6 +837,41 @@ fn watch_for_loader_command(console: &mut Console) -> ! {
             }
         }
     }
+}
+
+/// Brings the **VCOM rail** up and holds it, until the owner says stop.
+///
+/// The command is `vcom hold`; `vcom release` takes the rail back down.
+/// The point is the **measurement**: the rail has to be up while the
+/// owner's multimeter is on the pad, and the probe's own 30-second window is
+/// not long enough for a person to get the probes on it.
+///
+/// The **panel is never touched** — the rail is a measurement surface, and
+/// the glass is not excited (`E-252`).
+#[cfg(all(feature = "rk2918", not(feature = "qemu")))]
+fn hold_the_rail(console: &mut Console) {
+    // SAFETY: the board build. The I²C1 controller (`0x2005_4000`), GPIO
+    // port 6 (`0x2003_E000`), GPIO port 1 (`0x2008_0000`) and the GRF
+    // (`0x2000_8000`) are mapped in this firmware's address space (this
+    // kernel runs without an MMU), and the rail's own sequence touches
+    // nothing else.
+    let mut rail = match unsafe { vcom_hw::VcomHw::board(vcom_hw::I2C_SOURCE_HZ_DEFAULT) } {
+        Ok(rail) => rail,
+        Err(error) => {
+            let mut w = UartWriter::new(&mut *console);
+            let _ = writeln!(w, "vcom: FAILED: the rail could not be built: {error:?}");
+            return;
+        }
+    };
+    let mut delay = vcom_hw::BoardDelay;
+    let _ = vcom_hw::vcom_hold(&mut rail, &mut delay, console, vcom_hw::VCOM_MV);
+}
+
+/// The rail's command, in a build that has no rail.
+#[cfg(not(all(feature = "rk2918", not(feature = "qemu"))))]
+fn hold_the_rail(console: &mut Console) {
+    let mut w = UartWriter::new(&mut *console);
+    let _ = w.write_str("vcom: this build has no rail — the board build only\n");
 }
 
 /// Prints the banner and hands the board over to the Rockchip loader.

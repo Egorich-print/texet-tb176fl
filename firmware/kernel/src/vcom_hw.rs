@@ -125,6 +125,8 @@
 //!   *pending* (`Milestone::TimerReady`), so the delay below is a calibrated
 //!   spin and not a clock read — see [`BoardDelay`].
 
+use core::fmt::Write;
+
 #[cfg(feature = "panel-hw")]
 use texet_platform_rk29::backend;
 use texet_platform_rk29::bringup;
@@ -133,6 +135,9 @@ use texet_platform_rk29::iomux;
 use texet_platform_rk29::mmio::MmioWindow;
 use texet_platform_rk29::touch::I2cHal;
 use texet_platform_rk29::vcom::{self, BusGpioError, Delay, Gpio, Tps65185, VcomError, VcomRail};
+
+use crate::loader_reboot::{TriggerMatcher, UART_POLL_LIMIT};
+use crate::uart::{Uart, UartWriter};
 
 /// The controller's **source** rate — the rate of the `"i2c"` clock.
 ///
@@ -548,16 +553,21 @@ impl Gpio for RailGpio {
 
 /// The millisecond delay the rail's own sequences need.
 ///
-/// The kernel has **no tick source yet** — the boot trace records the timer
-/// as *pending* (`Milestone::TimerReady`) — so this is the same **calibrated
-/// spin** the reboot path already uses (`firmware/kernel/src/loader_reboot.rs`):
-/// a plain decrement loop at the factory's own calibration of 13 iterations
-/// per microsecond, multiplied by [`DELAY_SAFETY_FACTOR`].
+/// The delay goes through the kernel's **own clock** ([`crate::clock`]) — the
+/// time base that is measured on the board against the console's bit rate.
 ///
-/// `INFERRED` in its duration: the constant is `VERIFIED`, but this SoC's
-/// clock was never measured, so the real wait is around the nominal one and
-/// not exactly it. Nothing in the rail's correctness rests on this delay
-/// alone — the chip's `INT_STATUS1` bit is what says the VCOM settled.
+/// What it replaces, and why it had to be replaced: the delay used to be a
+/// **calibrated spin** at the factory's own `LOOPS_PER_USEC 13` — a constant
+/// that belongs to the factory's loop body, on a CPU clock nobody ever
+/// measured. On this board a nominal **40 ms** pause took **8.3 s**: the
+/// delay was ~208× too long (`E-292`). Nothing in the rail's correctness
+/// rests on the duration alone — the chip's `INT_STATUS1` bit is what says
+/// the VCOM settled — but a delay that is 208× too long is a delay the
+/// simulator cannot reason about, and it ate the boot.
+///
+/// With **no clock installed** (the host build, or a board whose bring-up
+/// failed) the call falls back to the same nominal spin, and the milestone
+/// says so: `clock=down`.
 #[derive(Debug, Default)]
 pub struct BoardDelay;
 
@@ -565,9 +575,8 @@ impl Delay for BoardDelay {
     type Error = VcomHwError;
 
     fn sleep_ms(&mut self, ms: u32) -> Result<(), Self::Error> {
-        for _ in 0..spin_iterations(ms) {
-            core::hint::spin_loop();
-        }
+        // The kernel's clock when it is up; the nominal spin when it is not.
+        crate::clock::sleep_ms(ms as u64);
         Ok(())
     }
 }
@@ -815,6 +824,30 @@ pub const PROBE_HOLD_MS: u32 = 30_000;
 /// hang.
 pub const PROBE_HOLD_STEP_MS: u32 = 5_000;
 
+/// The console command that asks the kernel to **hold the rail up**.
+///
+/// The probe's window is 30 seconds, which is enough for a meter that is
+/// already on the pads and not enough for one that is not. The hold has no
+/// window: the rail stays up until the owner says `vcom release`.
+pub const VCOM_HOLD_COMMAND: &[u8] = b"vcom hold";
+
+/// The console command that takes the rail back down.
+pub const VCOM_RELEASE_COMMAND: &[u8] = b"vcom release";
+
+/// How long the hold waits between two looks at the console.
+///
+/// The hold's job is to **wait for a person**, so the tick is short: the
+/// release is seen within one tick. The tick is the same calibrated spin as
+/// every other delay in this kernel, so its real length is only *around* the
+/// nominal one (see [`BoardDelay`]).
+pub const VCOM_HOLD_TICK_MS: u32 = 10;
+
+/// How many ticks pass between two heartbeats.
+///
+/// The heartbeat is what tells the owner the console is still alive and the
+/// rail is still up — a silent console looks like a hang.
+pub const VCOM_HOLD_HEARTBEAT_TICKS: u32 = 300;
+
 /// The **VCOM probe**: the rail up, the VCOM programmed and **read back**,
 /// the rail held up for a measurement window, the rail down.
 ///
@@ -857,90 +890,16 @@ where
     D: Delay<Error = R::Error>,
     W: core::fmt::Write,
 {
-    // 1. The rail up — the factory's own order. This also probes the chip,
-    //    so the chip id is known only after it.
-    if let Err(error) = rail.power_on() {
-        let _ = writeln!(
-            out,
-            "vcom-probe: FAILED: the rail did not come up: {error:?}"
-        );
-        // The bus's own state: the pads' functions and the controller's
-        // registers. A timeout here means either "the controller's clock is
-        // off" or "the controller ran and the chip refused" — and these
-        // numbers say which (`E-278`).
-        report_bus(rail, out);
-        bring_rail_down(rail, out);
-        return Err(error);
-    }
-    let _ = writeln!(out, "vcom-probe: rail up (ENABLE 0x20 → 0xAF)");
-    if let Some(id) = rail.chip_id() {
-        let _ = writeln!(out, "vcom-probe: chip id=0x{id:02X}");
-    }
+    // 1-4. The rail up, the code, the read-back and the measurement line —
+    // the head that the probe and the hold share.
+    let _ = rail_up(rail, out, vcom_mv, "vcom-probe: ")?;
 
-    // 2. The VCOM code — the project's own **unconfirmed** default.
-    if let Err(error) = rail.program_vcom(vcom_level(vcom_mv)) {
-        let _ = writeln!(
-            out,
-            "vcom-probe: FAILED: the VCOM was not programmed: {error:?}"
-        );
-        bring_rail_down(rail, out);
-        return Err(error);
-    }
-
-    // 3. The read-back — what the chip really holds. The code is VCOM1 plus
-    //    bit 8 of VCOM2; bit 6 of VCOM2 is the factory's own update bit
-    //    (file `0x1A44B4`), whose meaning is datasheet-side and `UNKNOWN`.
-    let (vcom1, vcom2) = match rail.read_vcom_registers() {
-        Ok(registers) => registers,
-        Err(error) => {
-            let _ = writeln!(
-                out,
-                "vcom-probe: FAILED: the chip did not answer the read-back: {error:?}"
-            );
-            bring_rail_down(rail, out);
-            return Err(error);
-        }
-    };
-    let echoed = (u16::from(vcom2 & 0x01) << 8) | u16::from(vcom1);
-    let _ = writeln!(
-        out,
-        "vcom-probe: chip echoed vcom1=0x{vcom1:02X} vcom2=0x{vcom2:02X} → code={echoed}"
-    );
-    let written = vcom_code(vcom_mv);
-    if echoed != written {
-        let _ = writeln!(
-            out,
-            "vcom-probe: WARNING: the chip holds code {echoed}, not the {written} that was written — the I2C write did not take"
-        );
-    }
-
-    // 4. The measurement window. The code is in units of 10 mV (the
-    //    factory's own arithmetic), and the line says whether the voltage
-    //    is a **measured** one or the project's own unconfirmed default.
-    //    A chip that holds another code is **not** at the voltage this
-    //    image was built with — the write did not take — so no measurement
-    //    is claimed for it.
-    //
-    // ⚠ The line is written **here** and not in a helper of its own, on
-    //    purpose: the probe image's bytes are the **approved fifth
-    //    image's** bytes (`E-272`), and a helper function changes the
-    //    compiled code by twenty bytes even where the branch folds away.
-    match VCOM_MEASUREMENT {
-        Some(measurement) if echoed == written => {
-            let _ = writeln!(
-                out,
-                "vcom-probe: code={echoed} ({} mV, MEASURED {measurement}) — rail up, measure now",
-                echoed * 10
-            );
-        }
-        _ => {
-            let _ = writeln!(
-                out,
-                "vcom-probe: code={echoed} ({} mV, UNCONFIRMED) — rail up, measure now",
-                echoed * 10
-            );
-        }
-    }
+    // 5. The measurement window. The code is in units of 10 mV (the
+    //    factory's own arithmetic), and the line above says whether the
+    //    voltage is a **measured** one or the project's own unconfirmed
+    //    default. A chip that holds another code is **not** at the voltage
+    //    this image was built with — the write did not take — so no
+    //    measurement is claimed for it.
     let _ = writeln!(
         out,
         "vcom-probe: holding the rail up ~{} s (a calibrated spin: the window is approximate — INFERRED)",
@@ -957,7 +916,7 @@ where
         left = left.saturating_sub(PROBE_HOLD_STEP_MS);
     }
 
-    // 5. The rail down — the factory's order.
+    // 6. The rail down — the factory's order.
     if let Err(error) = rail.power_off() {
         let _ = writeln!(
             out,
@@ -966,6 +925,183 @@ where
         return Err(error);
     }
     let _ = writeln!(out, "vcom-probe: rail down");
+    Ok(())
+}
+
+/// Brings the rail up, programs the VCOM, reads it back, and says so.
+///
+/// The shared head of [`vcom_probe`] and [`vcom_hold`]: the two commands do
+/// exactly this, and only the **window** differs — the probe's is 30
+/// seconds, the hold's is until the owner says stop.
+///
+/// `prefix` is the word the lines start with (`vcom-probe: ` or `vcom: `),
+/// so the two commands read alike and never share a line.
+///
+/// The measurement line is written **here**, in one place, on purpose: it
+/// is the line that says which voltage the rail carries and whether that
+/// voltage is a **measurement** or the project's own default — and it must
+/// not exist twice, because two copies are two chances to disagree.
+fn rail_up<R, W>(rail: &mut R, out: &mut W, vcom_mv: u16, prefix: &str) -> Result<u16, R::Error>
+where
+    R: ProbeRail,
+    R::Error: core::fmt::Debug,
+    W: core::fmt::Write,
+{
+    // 1. The rail up — the factory's own order. This also probes the chip,
+    //    so the chip id is known only after it.
+    if let Err(error) = rail.power_on() {
+        let _ = writeln!(out, "{prefix}FAILED: the rail did not come up: {error:?}");
+        // The bus's own state: the pads' functions and the controller's
+        // registers. A timeout here means either "the controller's clock is
+        // off" or "the controller ran and the chip refused" — and these
+        // numbers say which (`E-278`).
+        report_bus(rail, out);
+        bring_rail_down(rail, out);
+        return Err(error);
+    }
+    let _ = writeln!(out, "{prefix}rail up (ENABLE 0x20 → 0xAF)");
+    if let Some(id) = rail.chip_id() {
+        let _ = writeln!(out, "{prefix}chip id=0x{id:02X}");
+    }
+
+    // 2. The VCOM code — the project's own **unconfirmed** default.
+    if let Err(error) = rail.program_vcom(vcom_level(vcom_mv)) {
+        let _ = writeln!(
+            out,
+            "{prefix}FAILED: the VCOM was not programmed: {error:?}"
+        );
+        bring_rail_down(rail, out);
+        return Err(error);
+    }
+
+    // 3. The read-back — what the chip really holds. The code is VCOM1 plus
+    //    bit 8 of VCOM2; bit 6 of VCOM2 is the factory's own update bit
+    //    (file `0x1A44B4`), whose meaning is datasheet-side and `UNKNOWN`.
+    let (vcom1, vcom2) = match rail.read_vcom_registers() {
+        Ok(registers) => registers,
+        Err(error) => {
+            let _ = writeln!(
+                out,
+                "{prefix}FAILED: the chip did not answer the read-back: {error:?}"
+            );
+            bring_rail_down(rail, out);
+            return Err(error);
+        }
+    };
+    let echoed = (u16::from(vcom2 & 0x01) << 8) | u16::from(vcom1);
+    let _ = writeln!(
+        out,
+        "{prefix}chip echoed vcom1=0x{vcom1:02X} vcom2=0x{vcom2:02X} → code={echoed}"
+    );
+    let written = vcom_code(vcom_mv);
+    if echoed != written {
+        let _ = writeln!(
+            out,
+            "{prefix}WARNING: the chip holds code {echoed}, not the {written} that was written — the I2C write did not take"
+        );
+    }
+
+    // 4. The measurement line — the voltage the rail carries, and whether
+    //    that voltage is a measurement or the project's own default.
+    match VCOM_MEASUREMENT {
+        Some(measurement) if echoed == written => {
+            let _ = writeln!(
+                out,
+                "{prefix}code={echoed} ({} mV, MEASURED {measurement}) — rail up, measure now",
+                echoed * 10
+            );
+        }
+        _ => {
+            let _ = writeln!(
+                out,
+                "{prefix}code={echoed} ({} mV, UNCONFIRMED) — rail up, measure now",
+                echoed * 10
+            );
+        }
+    }
+    Ok(echoed)
+}
+
+/// **Holds the rail up** until the owner says stop.
+///
+/// The probe's window is 30 seconds — enough for a meter that is already on
+/// the pads, not enough for one that is not. The hold has **no window**: the
+/// rail stays up, the console says so every few seconds, and the owner's
+/// `vcom release` takes it down.
+///
+/// The **panel is never touched** — the same rule as the probe's: the rail
+/// is a measurement surface, and the glass is not excited.
+///
+/// The console is passed in as the **UART itself**, not as a writer: the
+/// hold has to *read* it (to see the release) while it writes to it, and one
+/// object can only be borrowed one way at a time.
+pub fn vcom_hold<R, D, U>(
+    rail: &mut R,
+    delay: &mut D,
+    uart: &mut U,
+    vcom_mv: u16,
+) -> Result<(), R::Error>
+where
+    R: ProbeRail,
+    R::Error: core::fmt::Debug,
+    D: Delay<Error = R::Error>,
+    U: Uart,
+{
+    // The same head as the probe: the rail up, the code, the read-back and
+    // the line that names the voltage.
+    rail_up(rail, &mut UartWriter::new(&mut *uart), vcom_mv, "vcom: ")?;
+
+    {
+        let mut out = UartWriter::new(&mut *uart);
+        let _ = writeln!(
+            out,
+            "vcom: holding the rail — measure VCOM against GND; 'vcom release' takes it down"
+        );
+    }
+
+    // The release watcher. The matcher is the console's own: the same word
+    // the outer loop watches for, matched the same way.
+    let mut release = TriggerMatcher::for_command(VCOM_RELEASE_COMMAND);
+    let mut beats = 0u32;
+    let mut elapsed = 0u32;
+    loop {
+        // The release? The bytes are read **here**, between the writes, so
+        // the console is only ever borrowed one way at a time.
+        let mut released = false;
+        for _ in 0..UART_POLL_LIMIT {
+            let Some(byte) = uart.read_byte() else {
+                break;
+            };
+            if release.push(byte) {
+                released = true;
+                break;
+            }
+        }
+        if released {
+            break;
+        }
+        if let Err(error) = delay.sleep_ms(VCOM_HOLD_TICK_MS) {
+            let mut out = UartWriter::new(&mut *uart);
+            let _ = writeln!(out, "vcom: FAILED: the hold failed: {error:?}");
+            bring_rail_down(rail, &mut out);
+            return Err(error);
+        }
+        elapsed = elapsed.saturating_add(VCOM_HOLD_TICK_MS);
+        beats = beats.wrapping_add(1);
+        if beats.is_multiple_of(VCOM_HOLD_HEARTBEAT_TICKS) {
+            let mut out = UartWriter::new(&mut *uart);
+            let _ = writeln!(out, "vcom: ... still up (~{} s)", elapsed / 1000);
+        }
+    }
+
+    // The rail down — the factory's order.
+    if let Err(error) = rail.power_off() {
+        let mut out = UartWriter::new(&mut *uart);
+        let _ = writeln!(out, "vcom: FAILED: the rail did not go down: {error:?}");
+        return Err(error);
+    }
+    let mut out = UartWriter::new(&mut *uart);
+    let _ = writeln!(out, "vcom: rail down");
     Ok(())
 }
 

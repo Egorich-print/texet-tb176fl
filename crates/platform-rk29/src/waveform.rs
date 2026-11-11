@@ -251,6 +251,38 @@ pub fn compositor_phase_counts(temp_c: i32) -> VendorPhaseCounts {
     }
 }
 
+// ---------------------------------------------------------------------------
+// The measured cost of a phase
+// ---------------------------------------------------------------------------
+
+/// The **measured** cost of one phase of this board's GC16 waveform, in
+/// milliseconds — `None` until the panel has been measured.
+///
+/// This is the number the simulator's timings were missing: the phase count
+/// was the board's own (`E-280`), but the *duration* of a phase was a
+/// placeholder, because the kernel had no time base to measure it with. The
+/// kernel has one now ([`crate::clock`]), and the measurement is taken on the
+/// board between the `GO` word and the frame-done bit (`E-295`).
+///
+/// ⚠ **It is `None` until the panel is driven with a clock.** When it is
+/// `None`, every duration the simulator prints is the policy's placeholder —
+/// and says so.
+///
+/// When the measurement arrives, **this constant and
+/// [`MEASURED_PHASE_PROVENANCE`] change together**, and the provenance names
+/// the image, the capture and the temperature the number came from. A number
+/// without its provenance is a guess.
+pub const MEASURED_PHASE_MS: Option<u32> = None;
+
+/// Where [`MEASURED_PHASE_MS`] came from — or why there is none.
+pub const MEASURED_PHASE_PROVENANCE: &str =
+    "not measured: the panel has never been driven with a clock on the board (E-295)";
+
+/// The measured cost of one phase, and where it came from.
+pub fn measured_phase() -> (Option<u32>, &'static str) {
+    (MEASURED_PHASE_MS, MEASURED_PHASE_PROVENANCE)
+}
+
 /// The shape of one mode's waveform table on this board.
 ///
 /// The table is `phases × 64` bytes: sixteen grey levels, each with a u32 of

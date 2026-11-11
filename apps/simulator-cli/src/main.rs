@@ -324,8 +324,18 @@ fn main() -> ExitCode {
 
     // Run the real compositor + scheduler against the simulated panel so the
     // refresh decision is measured rather than asserted.
+    //
+    // The scheduler's policy carries the **measured** price of a phase when
+    // the panel has been measured, and the project's own placeholders when it
+    // has not. The line below says which of the two the duration it prints
+    // is — a number without that is a guess.
+    let (measured_phase_ms, provenance) = texet_eink_simulator::measured_phase();
+    let policy = texet_eink_core::SchedulerPolicy {
+        measured_phase_ms,
+        ..texet_eink_core::SchedulerPolicy::default()
+    };
     let panel = SimulatedPanel::new(dims);
-    let mut compositor = Compositor::new(panel, dims, PixelFormat::Gray4);
+    let mut compositor = Compositor::with_policy(panel, dims, PixelFormat::Gray4, policy);
     // Plan against the panel's *real* phase counts: the vendor waveform
     // carries them, and they change with the panel temperature.
     {
@@ -352,8 +362,15 @@ fn main() -> ExitCode {
     println!("changed pixels : {}", plan.changed_pixels);
     println!("driven pixels  : {}", plan.driven_pixels);
     println!(
-        "estimated time : {} ms (model — a placeholder, not a measurement)",
-        plan.estimated_ms
+        "estimated time : {} ms ({})",
+        plan.estimated_ms,
+        match measured_phase_ms {
+            Some(per_phase) => format!(
+                "measured on the board — {} phases x {per_phase} ms per phase; {provenance}",
+                plan.mechanism.phases
+            ),
+            None => format!("a placeholder, not a measurement — {provenance}"),
+        }
     );
     println!(
         "phases         : {} (the board's own vendor waveform, at {} °C)",
