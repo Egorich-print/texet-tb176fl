@@ -4784,3 +4784,44 @@ the film's own property and still needs the photograph
 prediction to be tested against.
 
 ⇒ **evidence:** `E-307`.
+
+---
+
+## 56. The model moves the pixels the board says it moves (2026-11-11, 17:45–18:05)
+
+The board printed its own numbers when it drove the calibration pattern
+(`E-299`):
+
+```text
+panel: residue: stage=base        mode=full       moved=480000/480000 changed=324800
+panel: residue: stage=fast        mode=fast_mono  moved=26600/480000  changed=26600
+panel: residue: stage=full        mode=full       moved=480000/480000 changed=138600
+panel: residue: stage=differential mode=partial    moved=112000/480000 changed=112000
+```
+
+**⇒ the simulator reproduces all four exactly.** The same pattern, the same
+stage order, the same modes — and the model counts **480 000 / 26 600 /
+480 000 / 112 000**, pixel for pixel the device's own report. The check runs
+in the gate, so it cannot rot.
+
+**⇒ and the three counts are shapes, not coincidences.** The **full** refresh
+moves *every* pixel, because it carries the opposite extreme of every target
+(`E-282`). The **fast monochrome** pass moves exactly the clean ladder's
+**black** and **white** patches — two patches of 140 × 95 px = **26 600** —
+because its waveform is a two-level one (`E-280`). The **differential** pass
+moves exactly the **residual** ladder — sixteen patches of 100 × 70 px =
+**112 000** — and nothing else, because the clean ladder is already at its
+target and the diagonal balances out (`E-282`).
+
+**⇒ what this proves.** The model's **movement criterion** — *which* pixels a
+refresh moves and *how many* — now agrees with the **device**, on the
+device's own picture, with no hardware in the loop. The check before this
+one was one level down (the driver's staged bytes against the counting
+function); this one is the whole model against the device.
+
+**⇒ what it does not prove.** The **residue** — how much of the old tone
+survives — is a different number and still needs the photograph; so does the
+tone that lands and the duration. The movement criterion is the one thing
+that could be checked offline, and it is checked.
+
+⇒ **evidence:** `E-308`.

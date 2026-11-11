@@ -111,6 +111,16 @@
 //! that seeds the panel without driving a refresh should say so with
 //! [`SimulatedPanel::seed`].
 //!
+//! **⇒ and this part is checked against the device.** The board printed its
+//! own counts when it drove the calibration pattern — `moved=480000/480000`
+//! for the full refresh, `moved=26600/480000` for the fast monochrome pass,
+//! `moved=112000/480000` for the differential one (`E-299`) — and the model,
+//! driven through the same pattern, reproduces all three **exactly**
+//! (`E-308`). The criterion that says *which* pixels a refresh moves is
+//! therefore the model's part that is verified against the device; the
+//! residue — *how much* of the old tone survives — is the part that still
+//! waits for a photograph.
+//!
 //! # What the model does **not** do
 //!
 //! * it does not apply the vendor's **phase table** to the frame — the real
@@ -972,6 +982,80 @@ mod tests {
         // A partial refresh moves the tone only part way towards black.
         let t = panel.tone(Point::new(5, 5)).unwrap();
         assert!(t.0 > 0 && t.0 < 15, "expected residue, got {:?}", t);
+    }
+
+    /// **The simulator moves the pixels the board says it moves.**
+    ///
+    /// The board printed its own numbers when it drove the calibration
+    /// pattern (`E-299`) — the very picture this test draws:
+    ///
+    /// ```text
+    /// panel: residue: stage=base        mode=full       moved=480000/480000 changed=324800
+    /// panel: residue: stage=fast        mode=fast_mono  moved=26600/480000  changed=26600
+    /// panel: residue: stage=full        mode=full       moved=480000/480000 changed=138600
+    /// panel: residue: stage=differential mode=partial    moved=112000/480000 changed=112000
+    /// ```
+    ///
+    /// ⇒ the model and the device agree on **how much of the picture a
+    /// refresh moves**, and the agreement is checked here — on the board's
+    /// own numbers, without the board.
+    ///
+    /// The three counts are not a coincidence, and the test says so:
+    ///
+    /// * the **full** refresh moves **every** pixel, because it carries the
+    ///   opposite extreme of every target (`E-282`);
+    /// * the **fast monochrome** pass moves only the clean ladder's **black**
+    ///   and **white** patches — two patches of 140 × 95 pixels — because its
+    ///   waveform is a two-level one (`E-280`, `E-282`);
+    /// * the **differential** pass moves only the **residual** ladder —
+    ///   sixteen patches of 100 × 70 pixels — because the clean ladder is
+    ///   already at its target and the diagonal balances out.
+    #[test]
+    fn the_simulator_moves_what_the_board_says_it_moved() {
+        use texet_eink_core::WaveformProfile;
+        use texet_eink_core::pattern::Calibration;
+
+        let dims = Dimensions::new(600, 800);
+        let pattern = Calibration::new(dims);
+        let mut panel = SimulatedPanel::new(dims);
+
+        // The board's own console lines: the stage, the mode, the pixels it
+        // moved and the pixels that changed.
+        let board = [
+            ("base", RefreshMode::Full, 480_000u64, 324_800u64),
+            ("fast", RefreshMode::FastMono, 26_600, 26_600),
+            ("full", RefreshMode::Full, 480_000, 138_600),
+            ("differential", RefreshMode::Partial, 112_000, 112_000),
+        ];
+
+        for (name, mode, moved, changed) in board {
+            let stage = pattern.stage(name).expect("the stage is in the pattern");
+            assert_eq!(stage.expect, mode, "stage {name}: the mode the board used");
+            let mut frame = blank_frame(dims, PixelFormat::Gray4);
+            pattern.draw(stage, &mut frame);
+            let plan = RefreshPlan {
+                mode,
+                waveform: match mode {
+                    RefreshMode::Full => WaveformProfile::Full,
+                    RefreshMode::Partial => WaveformProfile::Partial,
+                    RefreshMode::FastMono => WaveformProfile::Fast,
+                },
+                mechanism: MechanismProfile::for_refresh_mode(mode),
+                region: dims.bounds(),
+                changed_pixels: changed,
+                driven_pixels: dims.area(),
+                estimated_ms: 0,
+                escalated_to_full: false,
+                update_possible: true,
+            };
+            panel.refresh(&frame, &plan).expect("the refresh runs");
+            let record = panel.history.last().expect("the refresh is recorded");
+            assert_eq!(
+                record.moved_pixels, moved,
+                "stage {name}: the model moved {} pixels, the board moved {moved}",
+                record.moved_pixels
+            );
+        }
     }
 
     /// The ghosting model now runs on the panel's **real** phase counts: the

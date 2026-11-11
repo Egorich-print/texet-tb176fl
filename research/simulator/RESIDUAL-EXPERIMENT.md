@@ -219,6 +219,15 @@ ladder** — the clean ladder was not moved, which is the whole point.
 `per-phase=<ms> ms over <n> phases`, `E-295`), so one visit produces the
 residues **and** the durations.
 
+**⇒ and the simulator already reproduces those three counts.** Driven through
+the same pattern, the same stage order and the same modes, the model counts
+**480 000 / 26 600 / 480 000 / 112 000** — the device's own numbers, pixel
+for pixel (`E-308`; the test runs in the gate). So the picture the camera
+will see is the picture the **model** predicts, and the one thing that could
+be checked without the glass **is** checked: *which* pixels each refresh
+moves. What is left for the photographs is the other number — how much of
+the old tone survives — and §4b says how the photograph tests even that.
+
 ---
 
 ## 4. How the photograph is read
