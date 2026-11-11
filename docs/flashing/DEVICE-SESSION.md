@@ -165,6 +165,14 @@ itself is the only step the script does not do: a script never carries the
 destructive verb (`AGENTS.md`, rule 19.1). The extraction has its own test
 (`SELF_TEST=1`, in the gate).
 
+**⇒ the image to write is prepared and waiting.** `board11-bootstate-probe`
+— sha256 `8dedf2a7495bc11f72d60673440d8969824212d8b1f3c6bd81211bb3af8aad7f`,
+393 216 B, 768 sectors, archive `~/backups/2026-11-11-board11-bootstate-probe`
+(`E-315`). It is the probe that establishes the board's **state** before the
+chip is asked — the order the factory uses (`E-309`, `E-310`) — and the
+write preflight has already passed every line of it. The manifest says
+`prepared`, so the write still needs the owner's approval of that hash.
+
 ## 3. The capture (the agent)
 
 The console writes the boot journal **at the end** of the boot, so the

@@ -1,301 +1,341 @@
 {
-  "schema": 1,
-  "status_vocabulary": [
-    "prepared",
-    "approved",
-    "written",
-    "superseded"
-  ],
-  "images": [
-    {
-      "id": "board5-linkbase",
-      "title": "the fifth image — the link base the loader could actually boot",
-      "why": "the fourth write went in perfectly and the board said nothing: the image was linked with the QEMU script, so its stack pointer pointed outside DRAM (E-266)",
-      "variant": "probe",
-      "status": "written",
-      "status_note": "read back byte-for-byte",
-      "written": "2026-11-10",
-      "archive": "~/backups/2026-11-10-board5-linkbase-fix",
-      "record": "docs/MISSION-STATE.md §29",
-      "stamp": {
-        "schema": 1,
-        "kind": "record",
-        "variant": "probe",
-        "features": "",
-        "vcom": {
-          "mv": 4700,
-          "code": 470,
-          "measured": null,
-          "state": "UNCONFIRMED — the project's own default, not a measured voltage"
-        },
-        "source": {
-          "commit": "72cb36a",
-          "branch": "feature/seventh-image",
-          "state": "the project's record"
-        },
-        "files": [
-          {
-            "name": "our-boot.bin",
-            "bytes": 360448,
-            "sha256": "b632d4a8e02b2d8c7b9f6846067afab14ec7e42c528ee7b39c1975ca114837c3"
-          },
-          {
-            "name": "tb176fl-kernel.bin",
-            "bytes": 328208,
-            "sha256": "514411c162494c83b22ce6e8b457d20fb02cc0dd691002e4f03023b9fdd87c29"
-          }
-        ],
-        "recorded_at": "2026-11-10T22:29:46Z",
-        "note": "docs/MISSION-STATE.md §29 — the fifth image, the link-base fix; the tree it was built from was committed as 72cb36a minutes after the build"
-      }
+ "schema": 1,
+ "status_vocabulary": [
+  "prepared",
+  "approved",
+  "written",
+  "superseded"
+ ],
+ "images": [
+  {
+   "id": "board5-linkbase",
+   "title": "the fifth image — the link base the loader could actually boot",
+   "why": "the fourth write went in perfectly and the board said nothing: the image was linked with the QEMU script, so its stack pointer pointed outside DRAM (E-266)",
+   "variant": "probe",
+   "status": "written",
+   "status_note": "read back byte-for-byte",
+   "written": "2026-11-10",
+   "archive": "~/backups/2026-11-10-board5-linkbase-fix",
+   "record": "docs/MISSION-STATE.md §29",
+   "stamp": {
+    "schema": 1,
+    "kind": "record",
+    "variant": "probe",
+    "features": "",
+    "vcom": {
+     "mv": 4700,
+     "code": 470,
+     "measured": null,
+     "state": "UNCONFIRMED — the project's own default, not a measured voltage"
     },
-    {
-      "id": "board6-i2c-fix",
-      "title": "the sixth image — the I²C pads muxed by our own code",
-      "why": "the first transaction on the VCOM rail timed out; this image muxes the pads itself and prints the controller’s own registers",
-      "variant": "probe",
-      "status": "written",
-      "status_note": "written 2026-11-10; it booted and the pads were muxed, but the transaction still timed out",
-      "written": "2026-11-10",
-      "archive": "~/backups/2026-11-10-board6-i2c-fix",
-      "record": "docs/MISSION-STATE.md §33.4",
-      "stamp": {
-        "schema": 1,
-        "kind": "record",
-        "variant": "probe",
-        "features": "",
-        "vcom": {
-          "mv": 4700,
-          "code": 470,
-          "measured": null,
-          "state": "UNCONFIRMED — the project's own default, not a measured voltage"
-        },
-        "source": {
-          "commit": "cd9aa83",
-          "branch": "feature/seventh-image",
-          "state": "the project's record"
-        },
-        "files": [
-          {
-            "name": "our-boot.bin",
-            "bytes": 360448,
-            "sha256": "fb6594a18ce5f2cbe8150e384fdffcf7f3b236f1f5cc081162fc2befaf775d44"
-          },
-          {
-            "name": "tb176fl-kernel.bin",
-            "bytes": 333112,
-            "sha256": "4c9846af81318739d380fa5d357b86f57216eb87249bf33e7d5a5ba5feb80905"
-          }
-        ],
-        "recorded_at": "2026-11-10T22:29:46Z",
-        "note": "docs/MISSION-STATE.md §33.4 and §34 — the sixth image: the pads were muxed, but the driver waited for the wrong I2C event bit, so the first transaction timed out"
-      }
+    "source": {
+     "commit": "72cb36a",
+     "branch": "feature/seventh-image",
+     "state": "the project's record"
     },
-    {
-      "id": "board7-i2c-event",
-      "title": "the seventh image — the I²C wait for the right event bit",
-      "why": "the driver waited for a received byte after every written byte; the controller raises the other bit, so the first write hung",
-      "variant": "probe",
-      "status": "written",
-      "status_note": "written 2026-11-11 02:28, read back byte-for-byte; it booted and its report is what named the rail as the thing that did not come up",
-      "written": "2026-11-11",
-      "archive": "~/backups/2026-11-10-board7-i2c-event",
-      "record": "docs/MISSION-STATE.md §34.4, §44",
-      "stamp": {
-        "schema": 1,
-        "kind": "record",
-        "variant": "probe",
-        "features": "",
-        "vcom": {
-          "mv": 4700,
-          "code": 470,
-          "measured": null,
-          "state": "UNCONFIRMED — the project's own default, not a measured voltage"
-        },
-        "source": {
-          "commit": "3512ef6",
-          "branch": "feature/seventh-image",
-          "state": "the project's record"
-        },
-        "files": [
-          {
-            "name": "our-boot.bin",
-            "bytes": 360448,
-            "sha256": "6b6377c5e0974ae73fa05f1819b69d5dbba8675685cff5e53cba9bc5d9cf01fa"
-          },
-          {
-            "name": "tb176fl-kernel.bin",
-            "bytes": 336632,
-            "sha256": "7f65f23aae3c7a998f0a2cf6f4666065e7306ade7c0df8dc6325d8f6c05addda"
-          }
-        ],
-        "recorded_at": "2026-11-10T22:29:46Z",
-        "note": "docs/MISSION-STATE.md §34.4 — the seventh image, the I2C wait fix; the tree it was built from was committed as 3512ef6 after the build"
-      }
+    "files": [
+     {
+      "name": "our-boot.bin",
+      "bytes": 360448,
+      "sha256": "b632d4a8e02b2d8c7b9f6846067afab14ec7e42c528ee7b39c1975ca114837c3"
+     },
+     {
+      "name": "tb176fl-kernel.bin",
+      "bytes": 328208,
+      "sha256": "514411c162494c83b22ce6e8b457d20fb02cc0dd691002e4f03023b9fdd87c29"
+     }
+    ],
+    "recorded_at": "2026-11-10T22:29:46Z",
+    "note": "docs/MISSION-STATE.md §29 — the fifth image, the link-base fix; the tree it was built from was committed as 72cb36a minutes after the build"
+   }
+  },
+  {
+   "id": "board6-i2c-fix",
+   "title": "the sixth image — the I²C pads muxed by our own code",
+   "why": "the first transaction on the VCOM rail timed out; this image muxes the pads itself and prints the controller’s own registers",
+   "variant": "probe",
+   "status": "written",
+   "status_note": "written 2026-11-10; it booted and the pads were muxed, but the transaction still timed out",
+   "written": "2026-11-10",
+   "archive": "~/backups/2026-11-10-board6-i2c-fix",
+   "record": "docs/MISSION-STATE.md §33.4",
+   "stamp": {
+    "schema": 1,
+    "kind": "record",
+    "variant": "probe",
+    "features": "",
+    "vcom": {
+     "mv": 4700,
+     "code": 470,
+     "measured": null,
+     "state": "UNCONFIRMED — the project's own default, not a measured voltage"
     },
-    {
-      "id": "board8-power-edge",
-      "title": "the eighth image — the factory's own enable edge for the rail",
-      "why": "the factory's probe takes the enable line LOW before it takes it HIGH — that edge is the chip's power-on; our port started with HIGH, and the rail never came up",
-      "variant": "probe",
-      "status": "written",
-      "status_note": "written 2026-11-11 03:00, read back byte-for-byte; it booted, the edge was given, and the rail still did not come up",
-      "written": "2026-11-11",
-      "archive": "~/backups/2026-11-11-board8-power-edge",
-      "record": "docs/MISSION-STATE.md §44",
-      "stamp": {
-        "schema": 1,
-        "kind": "build",
-        "variant": "probe",
-        "features": "rk2918,ebc-window,atag-block,panel-hw,vcom-probe",
-        "vcom": {
-          "mv": null,
-          "code": null,
-          "measured": null,
-          "state": "not programmed — this image does not drive the panel's rail"
-        },
-        "source": {
-          "commit": "5a6caf3c50fd04c895fcfde42f3c8bb07bc40dac",
-          "branch": "feature/seventh-image",
-          "state": "the tree the build ran in"
-        },
-        "files": [
-          {
-            "name": "our-boot.bin",
-            "bytes": 360448,
-            "sha256": "c9d2a8c6e2549ed2550782287c9aff32f489a7bcaaa889bb499abcbf62b3fe4d"
-          },
-          {
-            "name": "tb176fl-kernel.bin",
-            "bytes": 338512,
-            "sha256": "41ea09e9fe5973d86c51ae1675787dcfa89ed034a58e41bee20cfb2503818851"
-          }
-        ],
-        "built_at": "2026-11-10T23:58:59Z"
-      }
+    "source": {
+     "commit": "cd9aa83",
+     "branch": "feature/seventh-image",
+     "state": "the project's record"
     },
-    {
-      "id": "board9-pull-fix",
-      "title": "the ninth image — the I²C pads pulled up, and the faulting address printed",
-      "why": "the eighth image's report said the pads were muxed but not pulled up (GPIO1_PULL = 0x00000020, bits 6 and 7 clear); this image pulls them up before the probe and reads the pads' live levels before and after",
-      "variant": "probe",
-      "status": "superseded",
-      "status_note": "never written — the board was in EXCEPTION_HALT after the loader hand-over and waited for a power cycle; superseded by the tenth image (board10-clock-probe, then board10b-clock-probe), which probes the clock and the chip's own held VCOM code instead",
-      "written": null,
-      "archive": "/Users/egorich/backups/2026-11-11-board9-pull-fix",
-      "record": "docs/MISSION-STATE.md §44",
-      "stamp": {
-        "schema": 1,
-        "kind": "build",
-        "variant": "probe",
-        "features": "rk2918,ebc-window,atag-block,panel-hw,vcom-probe",
-        "vcom": {
-          "mv": null,
-          "code": null,
-          "measured": null,
-          "state": "not programmed — this image does not drive the panel's rail"
-        },
-        "source": {
-          "commit": "5a6caf3c50fd04c895fcfde42f3c8bb07bc40dac",
-          "branch": "feature/seventh-image",
-          "state": "the tree the build ran in"
-        },
-        "files": [
-          {
-            "name": "our-boot.bin",
-            "bytes": 360448,
-            "sha256": "c83af9adaa70ea4f5096e9b7db1f7a3c0e2d250bb22d058e6b88541f8e194670"
-          },
-          {
-            "name": "tb176fl-kernel.bin",
-            "bytes": 337744,
-            "sha256": "6817ab71baa659aa9a4a03ce5a073c38e614d963e9dbe5083babc556b6894d90"
-          }
-        ],
-        "built_at": "2026-11-11T00:15:34Z"
-      }
+    "files": [
+     {
+      "name": "our-boot.bin",
+      "bytes": 360448,
+      "sha256": "fb6594a18ce5f2cbe8150e384fdffcf7f3b236f1f5cc081162fc2befaf775d44"
+     },
+     {
+      "name": "tb176fl-kernel.bin",
+      "bytes": 333112,
+      "sha256": "4c9846af81318739d380fa5d357b86f57216eb87249bf33e7d5a5ba5feb80905"
+     }
+    ],
+    "recorded_at": "2026-11-10T22:29:46Z",
+    "note": "docs/MISSION-STATE.md §33.4 and §34 — the sixth image: the pads were muxed, but the driver waited for the wrong I2C event bit, so the first transaction timed out"
+   }
+  },
+  {
+   "id": "board7-i2c-event",
+   "title": "the seventh image — the I²C wait for the right event bit",
+   "why": "the driver waited for a received byte after every written byte; the controller raises the other bit, so the first write hung",
+   "variant": "probe",
+   "status": "written",
+   "status_note": "written 2026-11-11 02:28, read back byte-for-byte; it booted and its report is what named the rail as the thing that did not come up",
+   "written": "2026-11-11",
+   "archive": "~/backups/2026-11-10-board7-i2c-event",
+   "record": "docs/MISSION-STATE.md §34.4, §44",
+   "stamp": {
+    "schema": 1,
+    "kind": "record",
+    "variant": "probe",
+    "features": "",
+    "vcom": {
+     "mv": 4700,
+     "code": 470,
+     "measured": null,
+     "state": "UNCONFIRMED — the project's own default, not a measured voltage"
     },
-    {
-      "id": "board10-clock-probe",
-      "title": "the tenth image — the kernel's own clock, the refresh's measured duration, the chip's own last VCOM, and the loader's stub with its addresses made physical",
-      "why": "the ninth image was never written; this one adds the pull-up fix, the measured time base (the delays were 208x too long, E-292), the refresh's own duration measured between the GO word and the frame-done bit (E-295), the chip's VCOM read BEFORE the kernel writes its own (E-296), the patched SRAM stub and the I-cache invalidate before the jump (E-293)",
-      "variant": "probe",
-      "status": "superseded",
-      "status_note": "never written — superseded by board10b-clock-probe on 2026-11-11: this build's VCOM candidate (4700 mV) is outside the panel's own range (300 … 2500 mV, E-304), so the probe would have measured a voltage the glass cannot take",
-      "written": null,
-      "archive": "~/backups/2026-11-11-board10-clock-probe",
-      "record": "docs/MISSION-STATE.md §46",
-      "stamp": {
-        "schema": 1,
-        "kind": "build",
-        "variant": "probe",
-        "features": "rk2918,ebc-window,atag-block,panel-hw,vcom-probe",
-        "vcom": {
-          "mv": null,
-          "code": null,
-          "measured": null,
-          "state": "not programmed — this image does not drive the panel's rail"
-        },
-        "source": {
-          "commit": "848814279bd786b048fb9ebbadc5df5e7af3801c",
-          "branch": "feature/seventh-image",
-          "state": "the tree the build ran in"
-        },
-        "files": [
-          {
-            "name": "our-boot.bin",
-            "bytes": 393216,
-            "sha256": "4bbdeb92d4bbd92103b15a66527559de71b08ccb73419d92c2f6397152302265"
-          },
-          {
-            "name": "tb176fl-kernel.bin",
-            "bytes": 360648,
-            "sha256": "406d8e0f28ffdbd9a8a785bdcc1709b2f0f581390242ab27f8577c7df717fc9b"
-          }
-        ],
-        "built_at": "2026-11-11T02:13:43Z"
-      }
+    "source": {
+     "commit": "3512ef6",
+     "branch": "feature/seventh-image",
+     "state": "the project's record"
     },
-    {
-      "id": "board10b-clock-probe",
-      "title": "the tenth image, rebuilt — the kernel's own clock, the refresh's measured duration, the chip's own last VCOM, and the loader's stub with its addresses made physical",
-      "why": "the same image as the tenth, with the VCOM candidate corrected: the panel's own range is 300 … 2500 mV (E Ink's ED060 datasheet §6.2, E-304) and the old candidate (4700 mV) was outside it, so the old probe would have measured a voltage the glass cannot take; this one holds the rail at the chip's own code when that code is inside the band, and at 1500 mV otherwise",
-      "variant": "probe",
-      "status": "written",
-      "status_note": "written 2026-11-11 on the owner's approval of this hash (4e47e83f…c05c0); the read-back matched the kernel's own pages byte for byte (0 differences from 0x4000), and the empty padding page before the kernel came back partly programmed — the loader does not read it (E-307)",
-      "written": "2026-11-11",
-      "archive": "/Users/egorich/backups/2026-11-11-board10b-clock-probe",
-      "record": "docs/MISSION-STATE.md §46, §52, §54",
-      "stamp": {
-        "schema": 1,
-        "kind": "build",
-        "variant": "probe",
-        "features": "rk2918,ebc-window,atag-block,panel-hw,vcom-probe",
-        "vcom": {
-          "mv": null,
-          "code": null,
-          "measured": null,
-          "state": "not the panel's bias — this image holds the rail up for a measurement and never touches the glass"
-        },
-        "source": {
-          "commit": "a2e65514db0986336a0c60b778d1ff65c194eac7",
-          "branch": "feature/seventh-image",
-          "state": "the tree the build ran in"
-        },
-        "files": [
-          {
-            "name": "our-boot.bin",
-            "bytes": 393216,
-            "sha256": "4e47e83f22e2bf650f25622ec87b8efd5afb54b2fe53b5517db25b1675bc05c0"
-          },
-          {
-            "name": "tb176fl-kernel.bin",
-            "bytes": 364000,
-            "sha256": "80b0b41bf4fe1492ffa9e61c067e0b4e50b727605d68be4b7f1a7f911c247e36"
-          }
-        ],
-        "built_at": "2026-11-11T12:20:20Z"
-      }
-    }
-  ]
+    "files": [
+     {
+      "name": "our-boot.bin",
+      "bytes": 360448,
+      "sha256": "6b6377c5e0974ae73fa05f1819b69d5dbba8675685cff5e53cba9bc5d9cf01fa"
+     },
+     {
+      "name": "tb176fl-kernel.bin",
+      "bytes": 336632,
+      "sha256": "7f65f23aae3c7a998f0a2cf6f4666065e7306ade7c0df8dc6325d8f6c05addda"
+     }
+    ],
+    "recorded_at": "2026-11-10T22:29:46Z",
+    "note": "docs/MISSION-STATE.md §34.4 — the seventh image, the I2C wait fix; the tree it was built from was committed as 3512ef6 after the build"
+   }
+  },
+  {
+   "id": "board8-power-edge",
+   "title": "the eighth image — the factory's own enable edge for the rail",
+   "why": "the factory's probe takes the enable line LOW before it takes it HIGH — that edge is the chip's power-on; our port started with HIGH, and the rail never came up",
+   "variant": "probe",
+   "status": "written",
+   "status_note": "written 2026-11-11 03:00, read back byte-for-byte; it booted, the edge was given, and the rail still did not come up",
+   "written": "2026-11-11",
+   "archive": "~/backups/2026-11-11-board8-power-edge",
+   "record": "docs/MISSION-STATE.md §44",
+   "stamp": {
+    "schema": 1,
+    "kind": "build",
+    "variant": "probe",
+    "features": "rk2918,ebc-window,atag-block,panel-hw,vcom-probe",
+    "vcom": {
+     "mv": null,
+     "code": null,
+     "measured": null,
+     "state": "not programmed — this image does not drive the panel's rail"
+    },
+    "source": {
+     "commit": "5a6caf3c50fd04c895fcfde42f3c8bb07bc40dac",
+     "branch": "feature/seventh-image",
+     "state": "the tree the build ran in"
+    },
+    "files": [
+     {
+      "name": "our-boot.bin",
+      "bytes": 360448,
+      "sha256": "c9d2a8c6e2549ed2550782287c9aff32f489a7bcaaa889bb499abcbf62b3fe4d"
+     },
+     {
+      "name": "tb176fl-kernel.bin",
+      "bytes": 338512,
+      "sha256": "41ea09e9fe5973d86c51ae1675787dcfa89ed034a58e41bee20cfb2503818851"
+     }
+    ],
+    "built_at": "2026-11-10T23:58:59Z"
+   }
+  },
+  {
+   "id": "board9-pull-fix",
+   "title": "the ninth image — the I²C pads pulled up, and the faulting address printed",
+   "why": "the eighth image's report said the pads were muxed but not pulled up (GPIO1_PULL = 0x00000020, bits 6 and 7 clear); this image pulls them up before the probe and reads the pads' live levels before and after",
+   "variant": "probe",
+   "status": "superseded",
+   "status_note": "never written — the board was in EXCEPTION_HALT after the loader hand-over and waited for a power cycle; superseded by the tenth image (board10-clock-probe, then board10b-clock-probe), which probes the clock and the chip's own held VCOM code instead",
+   "written": null,
+   "archive": "/Users/egorich/backups/2026-11-11-board9-pull-fix",
+   "record": "docs/MISSION-STATE.md §44",
+   "stamp": {
+    "schema": 1,
+    "kind": "build",
+    "variant": "probe",
+    "features": "rk2918,ebc-window,atag-block,panel-hw,vcom-probe",
+    "vcom": {
+     "mv": null,
+     "code": null,
+     "measured": null,
+     "state": "not programmed — this image does not drive the panel's rail"
+    },
+    "source": {
+     "commit": "5a6caf3c50fd04c895fcfde42f3c8bb07bc40dac",
+     "branch": "feature/seventh-image",
+     "state": "the tree the build ran in"
+    },
+    "files": [
+     {
+      "name": "our-boot.bin",
+      "bytes": 360448,
+      "sha256": "c83af9adaa70ea4f5096e9b7db1f7a3c0e2d250bb22d058e6b88541f8e194670"
+     },
+     {
+      "name": "tb176fl-kernel.bin",
+      "bytes": 337744,
+      "sha256": "6817ab71baa659aa9a4a03ce5a073c38e614d963e9dbe5083babc556b6894d90"
+     }
+    ],
+    "built_at": "2026-11-11T00:15:34Z"
+   }
+  },
+  {
+   "id": "board10-clock-probe",
+   "title": "the tenth image — the kernel's own clock, the refresh's measured duration, the chip's own last VCOM, and the loader's stub with its addresses made physical",
+   "why": "the ninth image was never written; this one adds the pull-up fix, the measured time base (the delays were 208x too long, E-292), the refresh's own duration measured between the GO word and the frame-done bit (E-295), the chip's VCOM read BEFORE the kernel writes its own (E-296), the patched SRAM stub and the I-cache invalidate before the jump (E-293)",
+   "variant": "probe",
+   "status": "superseded",
+   "status_note": "never written — superseded by board10b-clock-probe on 2026-11-11: this build's VCOM candidate (4700 mV) is outside the panel's own range (300 … 2500 mV, E-304), so the probe would have measured a voltage the glass cannot take",
+   "written": null,
+   "archive": "~/backups/2026-11-11-board10-clock-probe",
+   "record": "docs/MISSION-STATE.md §46",
+   "stamp": {
+    "schema": 1,
+    "kind": "build",
+    "variant": "probe",
+    "features": "rk2918,ebc-window,atag-block,panel-hw,vcom-probe",
+    "vcom": {
+     "mv": null,
+     "code": null,
+     "measured": null,
+     "state": "not programmed — this image does not drive the panel's rail"
+    },
+    "source": {
+     "commit": "848814279bd786b048fb9ebbadc5df5e7af3801c",
+     "branch": "feature/seventh-image",
+     "state": "the tree the build ran in"
+    },
+    "files": [
+     {
+      "name": "our-boot.bin",
+      "bytes": 393216,
+      "sha256": "4bbdeb92d4bbd92103b15a66527559de71b08ccb73419d92c2f6397152302265"
+     },
+     {
+      "name": "tb176fl-kernel.bin",
+      "bytes": 360648,
+      "sha256": "406d8e0f28ffdbd9a8a785bdcc1709b2f0f581390242ab27f8577c7df717fc9b"
+     }
+    ],
+    "built_at": "2026-11-11T02:13:43Z"
+   }
+  },
+  {
+   "id": "board10b-clock-probe",
+   "title": "the tenth image, rebuilt — the kernel's own clock, the refresh's measured duration, the chip's own last VCOM, and the loader's stub with its addresses made physical",
+   "why": "the same image as the tenth, with the VCOM candidate corrected: the panel's own range is 300 … 2500 mV (E Ink's ED060 datasheet §6.2, E-304) and the old candidate (4700 mV) was outside it, so the old probe would have measured a voltage the glass cannot take; this one holds the rail at the chip's own code when that code is inside the band, and at 1500 mV otherwise",
+   "variant": "probe",
+   "status": "written",
+   "status_note": "written 2026-11-11 on the owner's approval of this hash (4e47e83f…c05c0); the read-back matched the kernel's own pages byte for byte (0 differences from 0x4000), and the empty padding page before the kernel came back partly programmed — the loader does not read it (E-307)",
+   "written": "2026-11-11",
+   "archive": "/Users/egorich/backups/2026-11-11-board10b-clock-probe",
+   "record": "docs/MISSION-STATE.md §46, §52, §54",
+   "stamp": {
+    "schema": 1,
+    "kind": "build",
+    "variant": "probe",
+    "features": "rk2918,ebc-window,atag-block,panel-hw,vcom-probe",
+    "vcom": {
+     "mv": null,
+     "code": null,
+     "measured": null,
+     "state": "not the panel's bias — this image holds the rail up for a measurement and never touches the glass"
+    },
+    "source": {
+     "commit": "a2e65514db0986336a0c60b778d1ff65c194eac7",
+     "branch": "feature/seventh-image",
+     "state": "the tree the build ran in"
+    },
+    "files": [
+     {
+      "name": "our-boot.bin",
+      "bytes": 393216,
+      "sha256": "4e47e83f22e2bf650f25622ec87b8efd5afb54b2fe53b5517db25b1675bc05c0"
+     },
+     {
+      "name": "tb176fl-kernel.bin",
+      "bytes": 364000,
+      "sha256": "80b0b41bf4fe1492ffa9e61c067e0b4e50b727605d68be4b7f1a7f911c247e36"
+     }
+    ],
+    "built_at": "2026-11-11T12:20:20Z"
+   }
+  },
+  {
+   "id": "board11-bootstate-probe",
+   "title": "the eleventh image — the probe with the board's **state**, so the chip is asked the way the factory asks it",
+   "why": "the tenth image was built before the rail's silence was found: the probe asked the chip while the board was not in the state the factory's chip was in — the panel's power (GPIO 186 low) and the EBC's bus mux (GRF[0xC0]) are raised by the factory *before* the chip answers (E-309). This image establishes that state as a **step of the sequence**, immediately before the chip is addressed for the first time, and the order is host-tested (E-310) — so the next visit asks the question the board can answer",
+   "variant": "probe",
+   "status": "prepared",
+   "status_note": "built 2026-11-11 from the tree at fac1bae; the write preflight passes every line (sha, the loader's rules, the layout — stack 0x61470958 inside System RAM, the stamp, the rollback's coverage); **not yet written** — the write needs the owner's approval of this hash",
+   "archive": "~/backups/2026-11-11-board11-bootstate-probe",
+   "record": "docs/MISSION-STATE.md §62",
+   "stamp": {
+    "schema": 1,
+    "kind": "build",
+    "variant": "probe",
+    "features": "rk2918,ebc-window,atag-block,panel-hw,vcom-probe",
+    "vcom": {
+     "mv": null,
+     "code": null,
+     "measured": null,
+     "state": "not the panel's bias — this image holds the rail up for a measurement and never touches the glass"
+    },
+    "source": {
+     "commit": "fac1bae9e3f61661989cadd2b9f12e12b402fc86",
+     "branch": "feature/seventh-image",
+     "state": "the tree the build ran in"
+    },
+    "files": [
+     {
+      "name": "our-boot.bin",
+      "bytes": 393216,
+      "sha256": "8dedf2a7495bc11f72d60673440d8969824212d8b1f3c6bd81211bb3af8aad7f"
+     },
+     {
+      "name": "tb176fl-kernel.bin",
+      "bytes": 362832,
+      "sha256": "2270e515f981066e085adf03d78a24bbb974871366ea87b7e6b19529826c2734"
+     }
+    ],
+    "built_at": "2026-11-11T18:13:44Z"
+   }
+  }
+ ]
 }

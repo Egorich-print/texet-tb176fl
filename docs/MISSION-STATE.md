@@ -5171,3 +5171,58 @@ chunk.** Everything else — the price of a phase, the crc, the counts — hangs
 off the line, and the line is the thing the board printed.
 
 ⇒ **evidence:** `E-314`.
+
+---
+
+## 62. The probe image with the board's state — built, checked, waiting (2026-11-11, offline)
+
+The image **on the board** is the tenth's second build (`4e47e83f…c05c0`),
+and it was built from `a2e6551` — **fourteen commits before** the tree that
+found the rail's silence. So the board is carrying a probe that asks the
+chip while the board is *not* in the state the factory's chip was in
+(`E-309`), and the fix for that (`E-309`, `E-310`) has never been on
+silicon.
+
+⇒ that is a fact about **this** visit's first step, and it can be closed
+offline. The **probe image with the board's state** is built:
+
+| | |
+|---|---|
+| id | `board11-bootstate-probe` (manifest: `prepared`) |
+| sha256 | `8dedf2a7495bc11f72d60673440d8969824212d8b1f3c6bd81211bb3af8aad7f` |
+| size | 393 216 B, 768 sectors (0x8000 … 0x82ff) |
+| source | `fac1bae` (`feature/seventh-image`), built at this repository's path |
+| features | `rk2918,ebc-window,atag-block,panel-hw,vcom-probe` |
+| variant | `probe` — the glass is never touched; the rail is held up for a measurement |
+| archive | `~/backups/2026-11-11-board11-bootstate-probe` |
+
+⇒ **and the write preflight passes every line of it** — the sha, the
+loader's own rules (magic, addresses, page size, SHA-1), the **layout**
+(`stack=0x61470958`, inside System RAM — a *board* address, the check that
+the fourth write failed), the stamp, and the rollback's coverage of the
+768 sectors. The stamp's source is the tree the build ran in, so the image
+is bound to **this** commit and **this** path (`E-271`) — which is why the
+archived file is the thing to write, not a rebuild.
+
+⇒ **what it changes on the board.** The probe establishes the board's state
+as a **step of the sequence**, immediately before the chip is addressed for
+the first time: the panel's power (GPIO 186 low) and the EBC's bus mux
+(`GRF[0xC0]`) are raised first — the order the factory uses, measured in
+`E-309` — and only then does the chip get its first question. So the next
+visit asks the question the board can answer, instead of asking a chip
+that is not in its own state.
+
+⇒ **what it does not change.** The **voltage** is still not measured — the
+probe's whole job is to measure it, so it carries the project's own
+unconfirmed default and never touches the glass. The **panel** image is
+still a *different* image, built later from the measured voltage
+(`TEXET_VCOM_MV=<measured> TEXET_VCOM_MEASURED=<date> BOARD_VARIANT=panel`),
+because the voltage is a **build-time** constant.
+
+⇒ **⇒ the first step of the visit is now a decision, not a build.** The
+image exists, its hash is known, the preflight has passed it, and the
+manifest says `prepared` — **not** `written`, because writing the flash
+needs the owner's approval of this hash, and that approval is the owner's
+to give.
+
+⇒ **evidence:** `E-315`.

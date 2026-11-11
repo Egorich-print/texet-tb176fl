@@ -67,8 +67,12 @@ The rail's silence was the **head** of the chain: nothing downstream of it
 could start (`E-309`). With the boot state in place, the chain is four steps,
 and each one is prepared:
 
-1. **the probe image** (variant `probe`) — built by `scripts/build-board-image.sh`,
-   **written only after the owner approves its SHA-256**;
+1. **the probe image** (variant `probe`) — **prepared and waiting**:
+   `board11-bootstate-probe`, sha256 `8dedf2a7…aad7f`, 768 sectors, built
+   from `fac1bae`; the write preflight passes every line of it (the layout
+   check included: `stack=0x61470958`, a board address) and the manifest
+   says `prepared`. **Written only after the owner approves its SHA-256**
+   (`E-315`);
 2. **`vcom hold`** — the rail comes up and stays up; the owner reads the
    **rail's** voltage with the multimeter (against GND, the panel's VCOM pin);
 3. the measured voltage → `TEXET_VCOM_MV=<measured> TEXET_VCOM_MEASURED=<date>
@@ -144,6 +148,7 @@ So that the next agent does not walk these again:
 | `E-308` | the model **moves the pixels the board says it moves** — the three counts agree exactly, so the one thing that could be checked without the glass **is** checked | `E-308` |
 | `E-309` | the rail's silence was **the board's state**, not the driver: the factory powers the panel (GPIO 186 low, 0.563 s) and raises the EBC's bus mux (`GRF[0xC0]`, 0.895 s) **before** the chip answers (1.105 s); the probe asked a chip that was not in that state | `E-309` |
 | `E-314` | the **reader** was losing the number: the console's lines are longer than the adapter's 40-byte chunks, and the panel's price (`per-phase=`) sits at the **end** of a ~140-character line — so it appears **zero** times in the raw log (measured on the board's own capture). Every reader now rebuilds the lines first (`scripts/capture_lines.py`), and the rehearsal asserts the defect so a reader cannot quietly go back to `grep` | `E-314` |
+| `E-315` | the **probe image with the board's state** is prepared and waiting (`board11-bootstate-probe`, sha256 `8dedf2a7…aad7f`) — the image on the board predates the fix by fourteen commits, and the preflight has already passed this one. **Do not rebuild it**: the hash is bound to the path and the commit | `E-315` |
 | — | the **measurement's whole path is one command** (`scripts/fill-panel-measurements.py`), and the console port is **found, not remembered** (`scripts/console_lines.py`) | — |
 | — | **the order the probe was missing is now host-tested**: the board's power state is a **step of the sequence** (`vcom_hw::BoardState`), not a side effect of building the rail — so "the state before the chip" is a fact the host checks, and not a fact the next visit to the book finds out | this session |
 
