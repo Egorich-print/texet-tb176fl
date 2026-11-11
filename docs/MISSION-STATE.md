@@ -5019,3 +5019,155 @@ as a decision and not as an oversight.
 
 ⇒ **evidence:** `E-309` (the cause), and this session's inventory and order
 test; the numbers themselves stay `BLOCKED_HARDWARE` until the rail answers.
+
+---
+
+## 59. The tools that read the board's numbers now read them right — and prove it (2026-11-11, offline)
+
+Two gaps in the chain the next visit walks, both closed without the book.
+
+### The price of a phase
+
+The board prints `per-phase=<N> ms over <P> phases` — and the figure is
+**integer** arithmetic (`write_dec((ns / phases / 1_000_000) as u32)`), so it
+is rounded **down**: 635 ms over 54 phases is 11.76 ms, and the board prints
+`11`. The same line carries `refresh=<N> ms` — the drive's own duration,
+measured between the `GO` word and the frame-done bit.
+
+⇒ **the tool was ignoring that line.** `scripts/refresh-timing.py` computed
+only the **host's** bracket — the same quantity measured from outside, and
+systematically the longer of the two, because the console's own marker lines
+sit inside it. It now reads the **board's** measurement when the capture
+carries it, falls back to the host's bracket when the board could not
+measure (`refresh=unmeasured`), and **names the source** in its JSON
+(`source: board` / `host`) — so the provenance of the number is a fact the
+tool states, not a judgement a person makes. The number it records is the
+board's `refresh` over the phase count: the fraction the board's own integer
+figure rounds away.
+
+⇒ **and every frame, not only the first.** The panel image drives **five**
+frames, and the fast monochrome stage reads the **two-level** row (ten
+phases) — and the phase counts of two waveform families are not comparable
+(`E-193`). The tool now reports each frame's own duration, phase count and
+price, so a difference between the families shows in the same capture. The
+model would need a **second** number only if the measurement says so.
+
+⇒ **the rehearsal:** `--self-test` builds a capture with a known answer, in
+both of the tool's modes, and the gate runs it. The tool was also run against
+the **real** capture of the last visit — where it correctly refused to
+invent a frame the probe image never drove.
+
+### The last guard before the flash
+
+`scripts/board-write-preflight.py` is the last thing between a wrong image
+and the board's flash, and it had **no test of its own** — so nothing proved
+that its most important check still had teeth.
+
+⇒ it does: the **layout** check reads the stack pointer out of the reset
+trampoline's literal pool and refuses it unless it is inside the board's
+System RAM. That is the defect the fourth write died of (`E-266`): the
+image was linked for the QEMU model, every absolute address `0x6000_0000`
+too low, the stack pointer outside DRAM, and the board said nothing, for
+ever.
+
+⇒ **the test builds that image and watches the preflight refuse it**
+(`scripts/tests/test-write-preflight.py`, in the gate) — and proves the rails
+around it: the approved sha256, the stamp's freshness (`E-271`) and the
+rollback's coverage of the write. **⇒ a check that has never been seen to
+fire is not a check**, and this one now fires in the gate every time.
+
+⇒ and the **real** image of the last visit passes every line: the loader's
+rules, the layout (`stack=0x61470de8`), the stamp and the rollback
+(`4e47e83f…c05c0`).
+
+⇒ **evidence:** `E-311` (the price of a phase), `E-312` (the preflight's
+teeth).
+
+---
+
+## 60. The rails that protect the glass are rehearsed too (2026-11-11, offline)
+
+The panel's **VCOM** is the one number in this project that can hurt the
+hardware: put a bias the glass cannot take on it and the panel is damaged.
+The refusal therefore lives in **two** places — the **build script** (the
+early, readable one, before anything is built) and the **kernel** (a
+compile-time guard) — and until now only one of their refusals was ever
+exercised: the "no measured voltage" case.
+
+⇒ **the rest were not.** Nothing checked that a panel image with
+**4700 mV** is refused — the number that is inside the *chip's* range and
+outside the **panel's**, which is exactly what a meter on the rail produces
+(`E-304`: E Ink's ED060 states VCOM as −2.5 … −0.3 V, i.e. 300 … 2500 mV).
+Nothing checked the **10 mV step** (the chip's code is the voltage in units
+of 10 mV, so 1505 mV is not a voltage that can be programmed), nothing
+checked **zero**, nothing checked the chip's own range (10 … 5110 mV), and
+nothing checked that a voltage without its measurement — and a measurement
+without its voltage — are refused in **both** layers.
+
+⇒ they are now all exercised, in **both** layers, on every gate run
+(`scripts/tests/test-vcom-rails.py`): the script's refusals are instant (it
+refuses before it builds), and the kernel's are caught by `cargo check` in
+the const evaluation — so the whole rehearsal costs about a second. And the
+**probe** image — whose whole job is to measure the voltage — still builds
+with no voltage at all, which is the one case that must not be refused.
+
+⇒ **⇒ a rail that has never been seen to fire is not a rail.** The fourth
+write taught the project what an unchecked rail costs; these are the rails
+that stand between the next build and the glass.
+
+⇒ **evidence:** `E-313`.
+
+---
+
+## 61. The console's lines are longer than its chunks — and the reader lost the number (2026-11-11, offline)
+
+The capture is written in **chunks**: `scripts/uart-capture.py` reads the
+console in ~40 bytes at a time and writes one log line per chunk — the
+time, the bytes in hex, and the chunk's ASCII. The console's own **lines**
+are longer than that: the board's panel report is ~140 characters, and the
+number the visit exists to measure — `per-phase=11 ms over 54 phases` — sits
+at its **end**.
+
+⇒ the word falls across a chunk boundary, and the log's searchable text (the
+ASCII column) is cut exactly there. **Measured on the board's own capture**
+(`boot-console-10b.log`, 9 714 413 B, 65 613 chunks): `grep -c 'per-phase='`
+→ **0**; `grep -cE 'panel: .*refresh='` → **0**; only `refresh=` alone
+matches (once). The bytes are there, whole — the log simply cannot be
+searched for them.
+
+⇒ **the reader that searched the raw log would have reported the price as
+absent, while the board had printed it.** That is the worst kind of missing
+number: a plausible one.
+
+⇒ **the fix is structural, not a patch.** `scripts/capture_lines.py` rebuilds
+the console's lines out of the chunks, and **every** reader goes through it:
+`scripts/session-report.py` (new — reads the board's numbers and prints each
+with its line), `scripts/decode-uart-capture.py` (rewritten — whole lines
+instead of one truncated ASCII column per chunk), `scripts/refresh-timing.py`
+(already), and `scripts/session-after-write.sh` (its `grep` is gone; the run
+script calls the report).
+
+⇒ **and the rehearsal asserts the defect.** Every synthetic capture is now
+written the way the adapter writes it — 40-byte chunks — and the tests assert
+that the price is in the **bytes** and **absent from the raw text**. A reader
+that quietly went back to `grep` would fail the rehearsal instead of passing
+it. On the real capture the new reader reports the verdict `TB176FL_BOOT_OK`,
+the rail's verdict `vcom-probe: FAILED: the rail did not come up:
+Bus(Timeout)` and the panel's line with `refresh=unmeasured` — the probe
+image never drove the panel, so the price is honestly **absent** rather than
+lost.
+
+⇒ **and the new reader found two more defects of its own.** The verdict
+pattern `TB176FL_BOOT_OK|EXCEPTION|HALT` matched the **milestone**
+`EXCEPTIONS_READY` — so the board's verdict was read as a milestone; and the
+rail's pattern `vcom-probe:|vcom: chip` matched the chip's **code** line
+first, so the item labelled *the rail's verdict* never showed a verdict at
+all. Both are now whole tokens (`TB176FL_BOOT_OK|EXCEPTION_HALT|
+KERNEL_PANIC_HALT`, and `vcom-probe:`), and the rehearsal carries the
+milestone so the first cannot come back.
+
+⇒ **⇒ the lesson, stated once: a reader must read the *line*, not the
+chunk.** Everything else — the price of a phase, the crc, the counts — hangs
+off the line, and the line is the thing the board printed.
+
+⇒ **evidence:** `E-314`.

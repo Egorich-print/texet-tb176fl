@@ -252,6 +252,25 @@ step "boot image container (loader rules)" python3 scripts/tests/test-boot-image
 # must still reject a flipped byte, a half-written page and a short read.
 step "boot read-back rule (empty pages)" python3 scripts/tests/test-boot-readback.py
 
+# The write preflight's own test — the **last guard** before a byte of
+# flash. Its most important check is the layout one: the kernel's stack
+# pointer has to be a **board** address, and the fourth write's image (every
+# absolute address `0x6000_0000` too low, linked for the QEMU model) would
+# have hung the board in silence (`E-266`). A check that has never been seen
+# to fire is not a check, so the test builds that image and asks the
+# preflight about it: it must refuse.
+step "write preflight (the fourth write's image)" python3 scripts/tests/test-write-preflight.py
+
+# The voltage's rails — the project's own guard against a **wrong bias on the
+# glass**. The panel's VCOM is the one number that can hurt the hardware, and
+# the refusal lives in **two** places: the build script (the early, readable
+# one) and the kernel (a compile-time guard). Both are rehearsed here — no
+# voltage at all, a voltage outside the **panel's** range (inside the chip's
+# — the case a meter on the rail produces), a voltage that is not a whole
+# number of 10 mV steps, zero, and outside the chip's own range — and the
+# probe image, whose whole job is to measure it, still builds.
+step "voltage rails (a panel image with a wrong bias)" python3 scripts/tests/test-vcom-rails.py
+
 # The board's own linker script — the RAM boot's first deliverable. It must
 # place the vector table at the handover address (E-023) inside the board's
 # System RAM (E-029d), and it must not have disturbed the QEMU script.
@@ -293,10 +312,31 @@ step "waveform balance (a synthetic table)" python3 scripts/waveform-balance.py 
 # copies of the real files.
 step "panel measurement filling (on copies)" python3 scripts/fill-panel-measurements.py --self-test
 
+# The console's **lines** are longer than the adapter's **chunks**, so a
+# search over the raw log finds a number only when it happens to fall inside
+# one chunk — and the panel's own price (`per-phase=`) sits at the **end** of
+# a ~140-character line. On the board's real capture of 2026-11-11 that
+# string appears **zero** times in the raw log, while the number is there,
+# whole. Every reader of a capture therefore rebuilds the lines first
+# (`scripts/capture_lines.py`), and every reader is rehearsed on a capture
+# written the way the adapter writes it.
+step "console report (a capture the adapter wrote)" python3 scripts/session-report.py --self-test
+
+step "console decoder (a synthetic capture)" python3 scripts/decode-uart-capture.py --self-test
+
 # The session driver's own test: the extraction of the numbers the board
 # prints is the step where a transcription error would poison the model, so
-# it is checked against a synthetic log carrying the board's line shapes.
+# it is checked against a capture in the **adapter's own format** — and the
+# **production path** is what runs, not a lookalike.
 step "session driver (a synthetic boot log)" env SELF_TEST=1 bash scripts/session-after-write.sh --image /dev/null
+
+# The refresh timing tool's own test: it is what turns the board's console
+# capture into the **price of a phase** — the number the simulator's cost
+# model is waiting for. A tool that reads the capture wrong would put a
+# plausible-looking number into the model, and nothing else would notice.
+# The test builds a capture with a **known** answer, in both of the tool's
+# modes: a board that measured the drive, and a board that could not.
+step "refresh timing (a synthetic capture)" python3 scripts/refresh-timing.py --self-test
 
 # The hardware-test suite (section 20.5): a test that has not run on the
 # device must say so, and must not claim a result without evidence.

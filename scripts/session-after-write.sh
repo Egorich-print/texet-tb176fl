@@ -44,35 +44,58 @@ while [ $# -gt 0 ]; do
 done
 
 # The extraction is the part where a transcription error would poison the
-# numbers, so it is testable on its own: a synthetic log carries the line
-# shapes the board prints, and every one of them must be found.
+# numbers, so it is testable on its own — and the test uses a capture in the
+# **adapter's own format**: the console's lines split into 40-byte chunks, as
+# they are on the board.
+#
+# That detail is the test. The panel's report line is ~140 characters, and
+# the word `per-phase=` falls **across** a chunk boundary — so no chunk holds
+# it whole, and a synthetic log with one line per line would never show the
+# defect this guards against: a search over the raw log finds a number only
+# when it happens to fall inside one chunk. On the board's real capture of
+# 2026-11-11 that string appears **zero** times in the raw log, while the
+# number is there, whole.
+#
+# So the test runs the **production path**: the same report tool the visit
+# uses, on the same kind of capture the visit produces.
 self_test() {
     local fake
-    fake="$(mktemp -t tb176fl-selftest.XXXXXX)"
-    cat > "$fake" <<'LOG'
-[   2.193] TB176FL_BOOT_OK
-[  25.422] clock: source=timer3 ref=uart115200 rate=18000000 Hz (+/-42 ppm spread over 128 bytes)
-[  25.430] [05] TIMER_READY clock=up
-[ 120.556] vcom: chip held code=150 (1500 mV) before this kernel wrote anything
-[ 120.600] vcom-probe: FAILED: the rail did not come up: Bus(Timeout)
-[ 170.789] panel: hw=mmio mode=3 frame=done refresh=1234 ms per-phase=22 ms over 54 phases
-[ 170.800] panel: residue: PHOTO A — the glass shows the fast stage; photograph it now
-LOG
+    local out
     local missing=0
     local check
-    for check in 'TB176FL_BOOT_OK' 'clock: source=' 'TIMER_READY' 'chip held code=' \
-                 'vcom-probe:' 'refresh=' 'per-phase=' 'PHOTO [ABC]'; do
-        if ! grep -qE "$check" "$fake"; then
-            echo "    MISSING in the synthetic log: $check" >&2
+
+    # The tool's own rehearsal: the format, the split, and the defect.
+    if ! python3 "$ROOT/scripts/session-report.py" --self-test; then
+        echo "session-after-write: the report tool's self-test FAILED" >&2
+        return 1
+    fi
+
+    fake="$(mktemp -t tb176fl-selftest.XXXXXX)"
+    if ! python3 "$ROOT/scripts/session-report.py" --write-synthetic "$fake" > /dev/null; then
+        echo "session-after-write: the synthetic capture could not be written" >&2
+        rm -f "$fake"
+        return 1
+    fi
+    if ! out="$(python3 "$ROOT/scripts/session-report.py" "$fake")"; then
+        echo "session-after-write: the synthetic capture could not be read" >&2
+        rm -f "$fake"
+        return 1
+    fi
+    rm -f "$fake"
+
+    for check in 'TB176FL_BOOT_OK' '18000000 Hz' 'TIMER_READY' '150 (1500 mV)' \
+                 'vcom-probe:' '635 ms' '11 ms over 54 phases' \
+                 'PHOTO A' 'PHOTO B'; do
+        if ! grep -qF -- "$check" <<< "$out"; then
+            echo "    MISSING in the synthetic capture's report: $check" >&2
             missing=1
         fi
     done
-    rm -f "$fake"
     if [ "$missing" -ne 0 ]; then
         echo "session-after-write: the self-test FAILED" >&2
         return 1
     fi
-    echo "    the synthetic log carries every line the extraction looks for"
+    echo "    the report reads every number out of a capture the adapter wrote"
     return 0
 }
 
@@ -125,28 +148,18 @@ if [ ! -s "$LOG" ]; then
     exit 1
 fi
 
-show() {
-    local what="$1"; shift
-    local line
-    line="$(grep -m1 -E "$1" "$LOG" || true)"
-    if [ -n "$line" ]; then
-        printf '    %-22s %s\n' "$what:" "$line"
-    else
-        printf '    %-22s (absent from the capture)\n' "$what:"
-    fi
+# The numbers the visit needs, read out of the capture's **rebuilt lines**.
+#
+# The reader is `scripts/session-report.py`, not a `grep` over the log: the
+# capture's lines are longer than the adapter's chunks, so a search over the
+# raw log finds a number only when it happens to fall inside one chunk — and
+# the panel's own price (`per-phase=`) is at the **end** of a ~140-character
+# line. On the board's real capture of 2026-11-11 that string appears zero
+# times in the raw log, while the number is there, whole.
+python3 "$ROOT/scripts/session-report.py" "$LOG" || {
+    echo "session-after-write: the capture carries no console lines" >&2
+    exit 1
 }
-
-# The lines the visit needs, each with the line it was read from.  They are
-# read **after** the capture — the board has to have said them first — and
-# the helper that reads them has to be defined before it is called.
-show "the boot's verdict"      'TB176FL_BOOT_OK|EXCEPTION|HALT'
-show "the clock's own rate"    'clock: source='
-show "the clock's milestone"   'TIMER_READY'
-show "the chip's held code"    'chip held code='
-show "the rail's verdict"      'vcom-probe:|vcom: chip'
-show "the refresh's duration"  'panel: .*refresh='
-show "the phase price"         'per-phase='
-show "the photo cues"          'PHOTO [ABC]'
 
 if [ "$WANT_PLAN" -eq 1 ]; then
     echo

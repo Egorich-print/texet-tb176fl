@@ -47,9 +47,17 @@ are listed here — with what each one takes:
 | what | state | what it takes | evidence |
 |---|---|---|---|
 | the panel's **own timings** (VCOM, borders, drive levels) | `VERIFIED` for the VCOM band; the rest `UNKNOWN` | the datasheet + the board's own table | `E-304`, `E-209` |
-| the touch's **report rate** | `UNKNOWN` (the resolution is measured: 800×600 landscape) | the device | `E-185` |
-| the **battery's capacity in mAh** | `UNKNOWN` (the voltage and the charge are measured) | the device | `E-192` |
-| the **frontlight's** PWM levels | `UNKNOWN` | the device | — |
+| the touch's **report rate** | `UNKNOWN` (the resolution is measured: 800×600 landscape) | a **factory** session — the Android side, not ours | `E-185` |
+| the **battery's capacity in mAh** | `UNKNOWN` (the voltage and the charge are measured) | a **factory** session | `E-192` |
+| the **frontlight's** PWM levels | `UNKNOWN` | a **factory** session | — |
+
+⇒ **and these three are not this visit's.** They were read through the
+factory's own Android (`/sys/class/power_supply`, the touch's
+`ABS_MT_*` maxima) — and our image **replaces** the operating system, so
+there is no `/sys` and no Android to ask during the probe or the panel
+session. They are listed here so that nobody goes looking for them in the
+wrong session: they need the **factory** image running, which is a
+different thing and a different risk.
 
 ---
 
@@ -85,6 +93,44 @@ checked — and the gate runs it. The filling of the record is one command
 rehearsed on a scratch tree with placeholder numbers: every wrong state is
 refused.
 
+⇒ **and so is the reading of the capture.** The tool that turns the board's
+console capture into the **price of a phase**
+(`scripts/refresh-timing.py`) has its own rehearsal: a synthetic capture
+with a known answer, in **both** of its modes — a board that measured the
+drive (`refresh=… ms … per-phase=… ms over … phases`) and a board that could
+not (`refresh=unmeasured`). The tool reads the **board's own** number when
+the capture carries it, falls back to the **host's** bracket when it does
+not, and **names the source** in its JSON (`source: board` / `host`) — so the
+provenance of the number is a fact the tool states, not a judgement the
+person makes. (The board's own per-phase figure is integer milliseconds and
+therefore rounded down; the tool divides the board's `refresh` by the phase
+count and keeps the fraction.) The gate runs the rehearsal, and the tool was
+checked against the **real** capture of the last visit — where it correctly
+refused to invent a frame the probe image never drove.
+
+⇒ **and the rail's last guard is rehearsed too.** The write's **preflight**
+(`scripts/board-write-preflight.py`) is the last thing between a wrong image
+and the flash, and its most important check is the **layout** one: the
+kernel's stack pointer has to be a *board* address — because the fourth
+write put an image linked for the QEMU model into the flash (every absolute
+address `0x6000_0000` too low) and the board said nothing, for ever
+(`E-266`). Its own test builds **that** image and asks the preflight about
+it: it must refuse. It also proves the rails around it — the approved
+sha256, the stamp's freshness (`E-271`) and the rollback's coverage. The
+preflight was run against the **real** image of the last visit
+(`4e47e83f…c05c0`) and passed every line.
+
+⇒ **and the rails that protect the glass are rehearsed too.** The panel's
+VCOM is the one number that can hurt the hardware, and the refusal lives in
+**two** places: the build script (the early, readable one) and the kernel (a
+compile-time guard). Both are now exercised on every gate run
+(`scripts/tests/test-vcom-rails.py`): a panel image with **no measured**
+voltage, with a voltage **outside the panel's** range (4700 mV — inside the
+chip's, outside the glass's: the case a meter on the rail produces), with a
+voltage that is not a whole number of **10 mV steps**, with **zero**, and
+outside the **chip's** range — every one refused, with the reason. And the
+**probe** image, whose whole job is to measure the voltage, still builds.
+
 ---
 
 ## 3. What is closed offline already — the inventory's own history
@@ -97,6 +143,7 @@ So that the next agent does not walk these again:
 | `E-307` | the board's **own table** says how hard it pushes each of the sixteen pairs (2 … 21 pulses) → the photograph became a **test** of the model, not only a source for it | `E-307` |
 | `E-308` | the model **moves the pixels the board says it moves** — the three counts agree exactly, so the one thing that could be checked without the glass **is** checked | `E-308` |
 | `E-309` | the rail's silence was **the board's state**, not the driver: the factory powers the panel (GPIO 186 low, 0.563 s) and raises the EBC's bus mux (`GRF[0xC0]`, 0.895 s) **before** the chip answers (1.105 s); the probe asked a chip that was not in that state | `E-309` |
+| `E-314` | the **reader** was losing the number: the console's lines are longer than the adapter's 40-byte chunks, and the panel's price (`per-phase=`) sits at the **end** of a ~140-character line — so it appears **zero** times in the raw log (measured on the board's own capture). Every reader now rebuilds the lines first (`scripts/capture_lines.py`), and the rehearsal asserts the defect so a reader cannot quietly go back to `grep` | `E-314` |
 | — | the **measurement's whole path is one command** (`scripts/fill-panel-measurements.py`), and the console port is **found, not remembered** (`scripts/console_lines.py`) | — |
 | — | **the order the probe was missing is now host-tested**: the board's power state is a **step of the sequence** (`vcom_hw::BoardState`), not a side effect of building the rail — so "the state before the chip" is a fact the host checks, and not a fact the next visit to the book finds out | this session |
 
@@ -120,6 +167,7 @@ waiting to be filled.
 | the **frontlight** | the device has one (`/sys/class/leds/lcd-backlight/brightness`); its PWM levels are `UNKNOWN`, and the simulator models reflected state only | — |
 | the **battery check** before a refresh | the vendor driver checks it through the SoC's ADC (`rk29_adc_ebc_battery_check`); the scheduler has the **input** (`battery_ok`), the simulator does not fake an ADC | `E-184` |
 | the **age half of the ghosting escalation** (`max_residual_age_ms`) | it is **inert everywhere** — nothing ticks the compositor's clock, neither the host tools nor the kernel (`Compositor::tick` has no caller). It *could* be made live: the kernel has a clock now (`E-295`) and `crate::clock::now_ns()` exists. It is **not** made live, because the threshold (30 s) is unmeasured and switching it on would make the device start doing full refreshes on a guess. **Recorded, not activated** | `E-295`, `SchedulerPolicy` |
+| the **price of a phase** is one number | the panel applies every waveform at its **declared rate** (85 Hz, `E-306`), so the two families' phases should cost the same — and the timing tool reports **every frame's own price**, so a difference between the GC16 row and the two-level row would be visible in the capture. The model would need a **second** number only if the measurement says so; until then it would be a number nobody has | `E-306`, `E-193` |
 | `max_partials_before_full` (12) and `partial_update_pixel_threshold` (120 000) | unmeasured. The first becomes derivable once the residues are (it is the accumulated ghost's tolerance); the second is a **project policy** — the device's own reader picks its mode by *intent*, not by diff size | `SchedulerPolicy` |
 
 ---

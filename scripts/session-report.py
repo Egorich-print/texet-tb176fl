@@ -1,0 +1,334 @@
+#!/usr/bin/env python3
+"""What the board said — read out of a console capture, line by line.
+
+Why this tool exists
+--------------------
+
+The capture's **lines** are longer than the adapter's **chunks** (about 40
+bytes), so a search over the raw log finds a pattern only when it happens
+to fall inside one chunk. The panel's own report line is ~140 characters
+with `per-phase=` at its **end** — and in the board's real capture of
+2026-11-11 (`boot-console-10b.log`, 65 613 chunks) that string appears
+**zero** times in the raw log, while the number it carries is there, whole,
+in the bytes.
+
+⇒ the lines are rebuilt first (`scripts/capture_lines.py`), and only then
+searched. **A number the board printed is a number this tool finds.**
+
+What it prints
+--------------
+
+The numbers a visit exists to get — the clock's own rate, the chip's held
+VCOM code, the rail's verdict, the refresh's duration and the price of one
+phase — each with the line it was read from. A number that is **absent** is
+printed as absent: the tool never invents a reading, and it never prints a
+number whose line it could not find.
+
+Usage
+-----
+
+    scripts/session-report.py <capture.log>
+    scripts/session-report.py --write-synthetic <capture.log>
+    scripts/session-report.py --self-test
+
+Exit codes
+----------
+
+    0  the capture was read (items may still be absent — that is reported)
+    1  the capture carries no console lines at all
+    2  usage error
+"""
+
+from __future__ import annotations
+
+import argparse
+import re
+import sys
+import tempfile
+from dataclasses import dataclass
+from pathlib import Path
+
+from capture_lines import parse_capture, read_lines, render_capture
+
+# The board's lines this report reads. Each item is a **search** (which line
+# carries the reading) and, where the line says more than the number does, a
+# **value** (which part of it is the number).
+#
+# The value pattern is tried on the same line; if it does not match, the
+# whole line is printed — a reader that cannot find the number still gets
+# the sentence it came from, rather than nothing.
+@dataclass(frozen=True)
+class Item:
+    label: str
+    search: str
+    value: str | None = None
+    every: bool = False
+
+
+ITEMS = [
+    # The verdict is a **whole token**: `EXCEPTIONS_READY` is a milestone
+    # that carries the word "EXCEPTION" inside it, and a pattern loose
+    # enough to match it would report a milestone as the board's verdict.
+    Item("the board's verdict", r"TB176FL_BOOT_OK|EXCEPTION_HALT|KERNEL_PANIC_HALT"),
+    Item(
+        "the clock's own rate",
+        r"clock: source=",
+        r"rate=(?P<v>[0-9]+ Hz.*)",
+    ),
+    Item("the clock's milestone", r"TIMER_READY"),
+    Item(
+        "the chip's held code",
+        r"chip held code=",
+        r"code=(?P<v>[0-9]+ \([^)]*\))",
+    ),
+    Item("the rail's verdict", r"vcom-probe:"),
+    Item(
+        "the refresh's duration",
+        r"panel: .*refresh=",
+        r"refresh=(?P<v>[0-9]+ ms)",
+    ),
+    Item(
+        "the phase price",
+        r"per-phase=",
+        r"per-phase=(?P<v>[0-9]+ ms over [0-9]+ phases)",
+    ),
+    Item("the photo cues", r"PHOTO [ABC]", every=True),
+]
+
+# The panel's own report line — the source of the two numbers above it.
+PANEL_LINE = re.compile(r"panel: .*refresh=")
+
+
+def collect(lines: list[tuple[float, str]]) -> dict:
+    """What the capture carries — one entry per item."""
+    found: dict = {}
+    for item in ITEMS:
+        if item.every:
+            found[item.label] = [
+                (seconds, text)
+                for seconds, text in lines
+                if re.search(item.search, text)
+            ]
+            continue
+        for seconds, text in lines:
+            if not re.search(item.search, text):
+                continue
+            value = None
+            if item.value:
+                match = re.search(item.value, text)
+                if match:
+                    value = match.group("v")
+            found[item.label] = (seconds, text, value)
+            break
+    return found
+
+
+def report(path: Path) -> int:
+    """Print what the capture says."""
+    if not path.is_file():
+        print(f"session-report: {path} does not exist", file=sys.stderr)
+        return 1
+
+    lines = read_lines(path)
+    if not lines:
+        size = path.stat().st_size
+        print("session-report: the capture carries NO console lines.", file=sys.stderr)
+        if size:
+            print(
+                f"    the file is {size} bytes, so the adapter wrote something — "
+                "but no line of it is a capture chunk.",
+                file=sys.stderr,
+            )
+            print(
+                "    was it captured with `--no-timestamps`? Such a capture "
+                "has no time prefix and this reader needs one.",
+                file=sys.stderr,
+            )
+        else:
+            print("    the file is empty: the adapter wrote nothing at all.",
+                  file=sys.stderr)
+        return 1
+
+    found = collect(lines)
+
+    for item in ITEMS:
+        entry = found.get(item.label)
+        if item.every:
+            if entry:
+                print(f"    {item.label}:")
+                for seconds, text in entry:
+                    print(f"      [{seconds:9.3f}s] {text}")
+            else:
+                print(f"    {item.label:<24} (absent from the capture)")
+            continue
+        if entry is None:
+            print(f"    {item.label:<24} (absent from the capture)")
+            continue
+        seconds, text, value = entry
+        shown = value if value else text
+        print(f"    {item.label:<24} {shown}")
+
+    # The panel's report line, once, whole: it carries the crc, the waveform
+    # and the counts that the two numbers above were read out of.
+    for seconds, text in lines:
+        if PANEL_LINE.search(text):
+            print()
+            print("    the line the panel's numbers came from:")
+            print(f"      [{seconds:9.3f}s] {text}")
+            break
+
+    return 0
+
+
+# The board's own line shapes — the shapes a visit must be able to read.
+SYNTHETIC_LINES = [
+    # The milestone that carries "EXCEPTION" inside it comes **before** the
+    # verdict, as it does on the board — so a pattern loose enough to match
+    # it would report a milestone as the board's verdict.
+    (2.190, "[03] EXCEPTIONS_READY vectors=16,vbar=set"),
+    (2.193, "TB176FL_BOOT_OK"),
+    (
+        25.422,
+        "clock: source=timer3 ref=uart115200 rate=18000000 Hz "
+        "(+/-42 ppm spread over 128 bytes)",
+    ),
+    (25.430, "[05] TIMER_READY clock=up"),
+    (
+        120.556,
+        "vcom: chip held code=150 (1500 mV) before this kernel wrote anything",
+    ),
+    (120.600, "vcom-probe: FAILED: the rail did not come up: Bus(Timeout)"),
+    (
+        170.789,
+        "panel: hw=mmio mode=3 chunks=54 bytes=3456 nz=3456 crc=0x12345678 "
+        "frame=done refresh=635 ms waveform=container per-phase=11 ms over 54 phases",
+    ),
+    (
+        170.800,
+        "panel: residue: PHOTO A — the glass shows the fast stage; photograph it now",
+    ),
+    (
+        171.200,
+        "panel: residue: PHOTO B — the glass shows the slow stage; photograph it now",
+    ),
+]
+
+
+def write_synthetic(path: Path) -> None:
+    """Write a synthetic capture in the **adapter's own format**."""
+    path.write_text(render_capture(SYNTHETIC_LINES), encoding="utf-8")
+
+
+def self_test() -> int:
+    """The tool's own rehearsal — a capture with a **known** answer.
+
+    The capture is written the way the adapter writes it (40-byte chunks),
+    so the panel's report line is spread over four of them and its tail —
+    where `per-phase=` lives — falls into the last one.
+
+    Two things are asserted, and the second is the point:
+
+    * the **rebuilt** lines carry every number;
+    * the **raw** log does **not** — `per-phase=` appears in it zero times.
+
+    A reader that quietly went back to searching the raw log would pass the
+    first assertion and fail the second — so the second is the one that
+    keeps the defect from coming back.
+    """
+    failures: list[str] = []
+
+    def check(name: str, got: object, expected: object) -> None:
+        if got != expected:
+            failures.append(f"{name}: got {got!r}, expected {expected!r}")
+
+    with tempfile.TemporaryDirectory() as folder:
+        capture = Path(folder) / "synthetic.log"
+        write_synthetic(capture)
+        raw = capture.read_text(encoding="utf-8")
+
+        # The defect, asserted. The number is in the log — as **bytes**, hexed
+        # — but the log's *searchable* text does not carry it: the adapter's
+        # chunk boundary falls between `per-phase` and `=`, so no chunk holds
+        # the whole word, and a search over the raw log finds nothing.
+        carried = b"".join(data for _, data in parse_capture(capture))
+        price = "per-phase=11 ms over 54 phases"
+        check(f"the raw log does not carry {price!r}", price in raw, False)
+        check("the bytes carry the price", price.encode("utf-8") in carried, True)
+
+        lines = read_lines(capture)
+        found = collect(lines)
+
+        check(
+            "the board's verdict",
+            found["the board's verdict"][1],
+            "TB176FL_BOOT_OK",
+        )
+        check(
+            "the clock's rate",
+            found["the clock's own rate"][2],
+            "18000000 Hz (+/-42 ppm spread over 128 bytes)",
+        )
+        check(
+            "the chip's code",
+            found["the chip's held code"][2],
+            "150 (1500 mV)",
+        )
+        check("the refresh's duration", found["the refresh's duration"][2], "635 ms")
+        check(
+            "the phase price",
+            found["the phase price"][2],
+            "11 ms over 54 phases",
+        )
+        check("the rail's verdict is a line", "Bus(Timeout)" in found["the rail's verdict"][1], True)
+        check("the photo cues", len(found["the photo cues"]), 2)
+        check("the panel's line is whole", "per-phase=11 ms over 54 phases" in found["the refresh's duration"][1], True)
+
+    if failures:
+        print("session-report: the self-test FAILED", file=sys.stderr)
+        for failure in failures:
+            print(f"    {failure}", file=sys.stderr)
+        return 1
+
+    print("session-report: self-test passed")
+    print("    every number the board prints is found in the rebuilt lines")
+    print("    and the raw log does NOT carry the price — that is the defect")
+    print("    this tool exists to keep fixed")
+    return 0
+
+
+def main(argv: list[str]) -> int:
+    parser = argparse.ArgumentParser(
+        prog="session-report.py",
+        description="Read the numbers a board printed out of a console capture.",
+    )
+    parser.add_argument("capture", type=Path, nargs="?", help="the capture log")
+    parser.add_argument(
+        "--write-synthetic",
+        type=Path,
+        metavar="PATH",
+        help="write a synthetic capture in the adapter's own format and stop",
+    )
+    parser.add_argument(
+        "--self-test",
+        action="store_true",
+        help="rehearse the tool on a synthetic capture with a known answer",
+    )
+    args = parser.parse_args(argv)
+
+    if args.self_test:
+        return self_test()
+
+    if args.write_synthetic is not None:
+        args.write_synthetic.parent.mkdir(parents=True, exist_ok=True)
+        write_synthetic(args.write_synthetic)
+        print(f"session-report: synthetic capture -> {args.write_synthetic}")
+        return 0
+
+    if args.capture is None:
+        parser.error("a capture is needed (or --self-test)")
+
+    return report(args.capture)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main(sys.argv[1:]))

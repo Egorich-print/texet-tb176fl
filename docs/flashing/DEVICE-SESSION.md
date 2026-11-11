@@ -145,6 +145,16 @@ python3 scripts/boot-readback-verify.py --image <image> \
 bash scripts/loader-reset.sh
 ```
 
+**⇒ the preflight has teeth, and the gate proves it.** Its most important
+check is the **layout** one — the kernel's stack pointer has to be a **board**
+address — because the fourth write put an image linked for the QEMU model
+into the flash (every absolute address `0x6000_0000` too low) and the board
+said nothing, for ever (`E-266`). The test builds **that** image and asks the
+preflight about it: it must refuse. It proves the rails around it too — the
+approved sha256, the stamp's freshness (`E-271`) and the rollback's coverage
+(`python3 scripts/tests/test-write-preflight.py`, in the gate). A check that
+has never been seen to fire is not a check.
+
 **⇒ everything after the write is one command**
 (`scripts/session-after-write.sh --image <image> --plan`): the read-back and
 its byte-for-byte verification, the capture and the reset that boots the new
@@ -184,6 +194,16 @@ What the capture must carry:
   word and the frame-done bit (`E-295`). This is the number the simulator
   wants; the host's timestamps (`scripts/refresh-timing.py`) are the
   cross-check, not the source.
+
+**⇒ read the capture with `scripts/session-report.py`, not with `grep`.**
+The capture's **lines** are longer than the adapter's **chunks** (~40
+bytes), so a search over the raw log finds a pattern only when it happens to
+fall inside one chunk — and the panel's own price (`per-phase=…`) sits at the
+**end** of a ~140-character line, so the word falls across a chunk boundary.
+On the board's real capture of 2026-11-11 that string appears **zero** times
+in the raw log, while the number is there, whole. `scripts/capture_lines.py`
+rebuilds the lines and `scripts/session-report.py` reads the numbers out of
+them (`E-314`); `scripts/session-after-write.sh` calls the latter.
 
 ## 4. The rail, and the owner's multimeter
 
@@ -269,6 +289,16 @@ the build refuses anything that is not a whole number of those steps (with
 the reason on the line). The rounding is 5 mV at worst — a tenth of a
 percent of the rail — and it is the chip's own resolution, not ours.
 
+**⇒ and every one of those refusals is rehearsed.** The rails live in two
+places — the **build script** (early, readable, before anything is built)
+and the **kernel** (a compile-time guard) — and both are exercised on every
+gate run (`python3 scripts/tests/test-vcom-rails.py`): no measured voltage
+at all, a voltage **outside the panel's** range (4700 mV — inside the chip's
+range, outside the glass's: the case a meter on the rail produces), a
+voltage that is not a whole number of 10 mV steps, zero, and outside the
+chip's own range. Every one is refused, with the reason; and the **probe**
+image — whose whole job is to measure the voltage — still builds.
+
 **Where the number goes:** into the next image's build, as
 `TEXET_VCOM_MV=<mv> TEXET_VCOM_MEASURED=<date>` — and into the stamp, where
 the stamp says `measured: true`. The gate refuses a panel image whose
@@ -331,6 +361,19 @@ quantity — systematically a little longer, because the console's two marker
 lines sit inside its bracket, and to within the capture's own resolution
 (the tool prints it). ⇒ **the visit cannot end without a number either way**,
 and the provenance says which source it was.
+
+**⇒ and the tool now makes that choice, and says which it made.**
+`scripts/refresh-timing.py` reads the **board's** measurement when the
+capture carries it (`refresh=… ms … per-phase=… ms over … phases`) and falls
+back to the **host's** bracket when it does not; its JSON names the one it
+used in `source` (`board` / `host`), and that word goes into the provenance.
+One detail worth knowing: the board's own `per-phase` figure is **integer
+milliseconds**, so it is rounded **down** (635 ms over 54 phases is 11.76 ms,
+and the board prints `11`) — the tool therefore divides the board's
+`refresh` by the phase count and keeps the fraction. ⇒ the number in the
+record is the **more precise** of the two, and the tool's own rehearsal
+(`python3 scripts/refresh-timing.py --self-test`, in the gate) checks both
+branches against a capture with a known answer.
 
 **⇒ until the number exists, the simulator says so — and it has something
 better than a placeholder to say.** The panel's own datasheet states its
@@ -496,7 +539,7 @@ changes anything on this board.
 |---|---|---|
 | 1 | the book answers again | — |
 | 2 | the image in the flash, read back | `research/device/prepared-images.json`, the manifest's status `written` |
-| 3 | the console log | `research/boot/live/our-kernel-boot<n>-<date>.txt` |
+| 3 | the console log | `research/boot/live/our-kernel-boot<n>-<date>.txt` — read with `scripts/session-report.py` (`E-314`) |
 | 4 | the voltage | the next image's stamp (`measured: true`), `E-292`… |
 | 5 | the durations | `waveform::measured_phase()` (with its provenance) → the simulator's policy (`SchedulerPolicy`), the companion — `E-295` |
 | 6 | the three photos | `texet_eink_simulator::MEASURED_RESIDUE_PARTIAL`, `MEASURED_RESIDUE_FULL` and `MEASURED_RESIDUE_FAST_MONO` (each with its provenance) — the simulator's residue model, checked against the glass (`E-298`, `E-299`) |
