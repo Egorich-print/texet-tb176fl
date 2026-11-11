@@ -324,6 +324,12 @@ step "console report (a capture the adapter wrote)" python3 scripts/session-repo
 
 step "console decoder (a synthetic capture)" python3 scripts/decode-uart-capture.py --self-test
 
+# The meter's reading → the voltage the next image carries. The arithmetic is
+# where a slip is invisible — the **sign** (the rail is negative), the chip's
+# **10 mV step**, and the **panel's** own band — and a wrong voltage does not
+# merely mis-state a measurement: it is compiled into the glass's driver.
+step "the meter's reading (the voltage an image carries)" python3 scripts/vcom-from-meter.py --self-test
+
 # The session driver's own test: the extraction of the numbers the board
 # prints is the step where a transcription error would poison the model, so
 # it is checked against a capture in the **adapter's own format** — and the

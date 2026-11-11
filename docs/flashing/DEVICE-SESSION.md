@@ -305,6 +305,21 @@ and the number read off — **the magnitude**, in millivolts. That number is
 the session's most valuable output: it is the one fact that turns "1500 mV,
 the project's own default" into a measurement.
 
+**⇒ and the reading becomes the next image's voltage by one command.**
+The arithmetic is where a slip is invisible — the **sign** (the rail is
+negative), the chip's **10 mV step**, and the **panel's** band — so it is
+done by the tool, not by hand:
+
+```sh
+scripts/vcom-from-meter.py -1.487 --date 2026-11-12
+# → the magnitude      1487 mV -> 1490 mV (code 149), rounded to the chip's step (+3 mV)
+# → and the exact command line to run:
+#   TEXET_VCOM_MV=1490 TEXET_VCOM_MEASURED="2026-11-12" BOARD_VARIANT=panel \
+#     bash scripts/build-board-image.sh
+```
+
+A reading outside the panel's band is **refused**, with the reason.
+
 **⇒ and the number has to be inside the panel's band.** The chip's amplifier
 reaches 5110 mV; the glass takes 300 … 2500 mV. A reading outside that band
 is a true reading of the rail and **not** a voltage this panel may be driven

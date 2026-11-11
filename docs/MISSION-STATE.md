@@ -5465,3 +5465,43 @@ rail's voltage, the price of a phase, and the three residues.
 
 ⇒ **evidence:** `E-315` (the image), `E-317` and `E-318` (what the rebuilt
 kernel adds), `E-271` (an approval is bound to a hash).
+
+---
+
+## 69. The meter's reading becomes the image's voltage by one command (2026-11-11, offline)
+
+The visit's most valuable output is a number read off a multimeter, and that
+number then goes into a **build-time constant** of the next image. So a
+transcription error there does not merely mis-state a measurement — it
+**compiles a wrong voltage into the glass's driver**.
+
+⇒ **three ways to get it wrong, and all three are silent.**
+
+* the **sign**: the rail is **negative** (E Ink's ED060: VCOM −2.5 … −0.3 V),
+  so the meter reads about **−1.50 V** while the chip programs the
+  **magnitude**;
+* the **step**: the chip's code is the voltage in units of **10 mV**, so
+  −1.487 V is code **149**, i.e. `1490 mV`;
+* the **band**: the chip's amplifier reaches 5110 mV; the **glass** takes
+  **300 … 2500 mV** (`E-304`).
+
+⇒ **the arithmetic is now done by a tool, not by hand**
+(`scripts/vcom-from-meter.py`): it takes the reading as it is read (`-1.487`,
+`-1.487 V`, `-1487 mV`, a Unicode minus, a comma's decimal point), prints
+**what it understood**, applies the sign, rounds to the chip's step **and
+says the rounding**, checks the chip's range and the panel's band, and prints
+the **exact command line** to run. A reading outside the panel's band is
+**refused**, with the same reason the build script and the kernel give.
+
+⇒ **and it is rehearsed**, on every gate run: the sign (a positive reading is
+flagged as reversed probes — the magnitude is the same either way), the step
+(the rounding is reported, never silent), the band (250 mV and 2600 mV are
+refused), the chip's range (3000 mV is refused) and zero (refused — the rail
+is not up, or the probes are on the wrong pads).
+
+⇒ **⇒ the visit's most valuable number reaches the image through one
+command.** The runbook says so, and the rehearsal is in the gate — so the
+arithmetic cannot be done wrong by hand at the visit, by accident, in a
+hurry.
+
+⇒ **evidence:** `E-319`.
