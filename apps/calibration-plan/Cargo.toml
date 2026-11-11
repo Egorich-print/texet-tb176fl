@@ -15,3 +15,7 @@ description = "Dumps the E-Ink calibration pattern's plan as JSON, for reading t
 [dependencies]
 texet-common = { workspace = true, features = ["std"] }
 texet-eink-core = { workspace = true, features = ["std"] }
+# The **model's** own prediction for every measured patch, so that the
+# photograph of the glass is a test of the model and not only a source for
+# it (`E-307`).
+texet-eink-simulator = { workspace = true, features = ["std"] }

@@ -126,6 +126,15 @@ MAX_CALIBRATION_RMS = 3.0
 RESIDUE_MIN = -0.2
 RESIDUE_MAX = 1.2
 
+# How far the **model's** prediction may be from the photograph, in grey
+# levels, before the two disagree.
+#
+# The tolerance is the photograph's own noise: the tone is read through the
+# calibration curve, and that curve's RMS is how well the photograph can
+# say anything at all. One level is the floor — below that, the two numbers
+# are the same number.
+PREDICTION_TOLERANCE_FLOOR = 1.0
+
 # The photograph is downscaled to this longest side before it is analysed —
 # a phone's 12 MP picture is far more pixels than the 600x800 panel needs,
 # and the pure-Python PNG decoder is the slow part.
@@ -814,6 +823,13 @@ def analyse(rows: list[bytes], width: int, height: int, plan: dict,
         else:
             residue = (tone - target) / (old - target)
         included = distance >= MIN_DISTANCE
+        # What the **model** expects the glass to show here, and what the
+        # board's own table pushes this pair for. The plan carries both
+        # (`E-307`); an older plan carries neither, and then there is
+        # nothing to compare.
+        predicted = measurement.get("predicted_tone")
+        predicted = None if predicted is None else float(predicted)
+        pulses = measurement.get("drive_pulses")
         results.append({
             "patch": index,
             "role": patch.get("role", "?"),
@@ -824,6 +840,14 @@ def analyse(rows: list[bytes], width: int, height: int, plan: dict,
             "tone": round(tone, 4),
             "residue": None if residue is None else round(residue, 5),
             "included": included,
+            "drive_pulses": pulses,
+            "predicted_tone": None if predicted is None else round(predicted, 4),
+            "predicted_residue": None
+            if predicted is None or residue is None
+            else round((predicted - target) / (old - target), 5),
+            "difference": None
+            if predicted is None
+            else round(tone - predicted, 4),
         })
         if residue is not None and not (RESIDUE_MIN <= residue <= RESIDUE_MAX):
             reasons.append(f"patch {index}: the residue {residue:.3f} is "
@@ -845,6 +869,32 @@ def analyse(rows: list[bytes], width: int, height: int, plan: dict,
                         f"{mean_residue:.2f}) — that is what a photograph of "
                         "the wrong stage, or one taken before the drive, "
                         "looks like; check which photograph this is")
+    # --- the model's own prediction ------------------------------------------
+    #
+    # The photograph is not only a **source** for the simulator's numbers — it
+    # is a **test** of them. The plan carries what the model expects each
+    # patch to show (`E-307`), and the two are compared here: the tolerance is
+    # the photograph's own noise, because that is how well the photograph can
+    # say anything at all.
+    compared = [item for item in included if item["difference"] is not None]
+    tolerance = PREDICTION_TOLERANCE_FLOOR
+    if rms is not None:
+        tolerance = max(tolerance, rms)
+    model_agreeing = None
+    model_rms = None
+    if compared:
+        differences = [item["difference"] for item in compared]
+        model_agreeing = sum(1 for value in differences if abs(value) <= tolerance)
+        model_rms = (sum(value * value for value in differences)
+                     / len(differences)) ** 0.5
+        if model_agreeing < len(compared):
+            warnings.append(
+                f"the model and the photograph disagree on "
+                f"{len(compared) - model_agreeing} of {len(compared)} patches "
+                f"(more than {tolerance:.2f} grey levels apart) — the residue "
+                "is not the same for every pair, and the simulator's constant "
+                "does not describe this panel")
+
     summary = {
         "measured": len(results),
         "included": len(included),
@@ -855,6 +905,10 @@ def analyse(rows: list[bytes], width: int, height: int, plan: dict,
         "calibration_rms_grey": None if rms is None else round(rms, 4),
         "calibration_points": len(reference_points),
         "inversions": inversions,
+        "model_compared": len(compared),
+        "model_agreeing": model_agreeing,
+        "model_tolerance_grey": round(tolerance, 4),
+        "model_rms_grey": None if model_rms is None else round(model_rms, 4),
     }
 
     verdict = "not-trustworthy" if reasons else "trustworthy"
@@ -964,6 +1018,23 @@ def print_report(result: dict, stream=sys.stderr) -> None:
           f"{summary['max_residue']}", file=stream)
     print(f"calibration RMS     : {summary['calibration_rms_grey']} grey levels",
           file=stream)
+    if summary["model_compared"]:
+        print("", file=stream)
+        print("--- the model against the photograph ---", file=stream)
+        print("  patch   pulses   model   photo   difference", file=stream)
+        for item in result["measurements"]:
+            if item["difference"] is None:
+                continue
+            pulses = item["drive_pulses"]
+            pulses_text = "n/a" if pulses is None else f"{int(pulses):5d}"
+            print(f"  {item['patch']:5d}   {pulses_text}  "
+                  f"{item['predicted_tone']:6.2f}  {item['tone']:6.2f}  "
+                  f"{item['difference']:+9.2f}", file=stream)
+        print(f"the model agrees with the photograph on "
+              f"{summary['model_agreeing']} of {summary['model_compared']} "
+              f"patches (within {summary['model_tolerance_grey']} grey levels), "
+              f"the RMS of the difference is "
+              f"{summary['model_rms_grey']} grey levels", file=stream)
     print("", file=stream)
     if result["verdict"] == "trustworthy":
         print("verdict             : TRUSTWORTHY", file=stream)
@@ -990,8 +1061,13 @@ class Lcg:
         return (self.state >> 8) / 8388608.0 - 1.0
 
 
-def synthetic_plan() -> dict:
-    """The plan the self-test draws: the same geometry as the real pattern."""
+def synthetic_plan(residue: float | None = None) -> dict:
+    """The plan the self-test draws: the same geometry as the real pattern.
+
+    `residue` is the residue the **model** predicts for the measured patches
+    — the prediction the photograph is checked against. `None` leaves it out,
+    and then the tool has nothing to compare the measurement with.
+    """
     patches = []
     index = 0
     for row in range(4):
@@ -1009,7 +1085,13 @@ def synthetic_plan() -> dict:
     tones = list(range(16)) + list(range(16))
     measure = []
     for step in range(16):
-        measure.append({"patch": 16 + step, "old": 15 - step, "target": step})
+        old = 15 - step
+        target = step
+        entry = {"patch": 16 + step, "old": old, "target": target}
+        if residue is not None:
+            entry["predicted_tone"] = target + (old - target) * residue
+            entry["drive_pulses"] = 21 - abs(15 - 2 * step)
+        measure.append(entry)
     return {
         "schema": "texet.calibration-plan/1",
         "panel": {"width": 600, "height": 800},
@@ -1147,7 +1229,7 @@ def self_test() -> int:
 
     with tempfile.TemporaryDirectory(prefix="residue-self-test-") as temporary:
         workdir = Path(temporary)
-        plan = synthetic_plan()
+        plan = synthetic_plan(residue)
         stage = find_stage(plan, "differential")
         photo = workdir / "glass.png"
         render_synthetic_photo(plan, stage, residue, photo)
@@ -1201,6 +1283,26 @@ def self_test() -> int:
         else:
             print(f"  the screen was found automatically at x={crop['x']} "
                   f"y={crop['y']} w={crop['w']} h={crop['h']}", file=sys.stderr)
+
+        # --- the model against the photograph --------------------------------
+        #
+        # The plan carries the model's prediction, and the photograph carries
+        # the measurement. They must agree — that is what makes the photograph
+        # a **test** of the model and not only a source for it.
+        compared = result["summary"]["model_compared"]
+        agreeing = result["summary"]["model_agreeing"]
+        if compared == 0:
+            failures.append("the model was never compared with the photograph")
+        elif agreeing != compared:
+            failures.append(f"the model agrees with the photograph on "
+                            f"{agreeing} of {compared} patches — it should "
+                            f"agree on all of them, the photograph was drawn "
+                            f"with the model's own prediction")
+        else:
+            print(f"  the model agrees with the photograph on {agreeing} of "
+                  f"{compared} patches (the RMS of the difference is "
+                  f"{result['summary']['model_rms_grey']} grey levels)",
+                  file=sys.stderr)
 
         # --- the sips path, when the machine has it ------------------------
         if sips_available():

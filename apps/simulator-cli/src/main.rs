@@ -28,7 +28,9 @@ use texet_eink_compositor::{Compositor, PanelBackend};
 use texet_eink_core::{Frame, PixelFormat, RefreshIntent, RefreshMode};
 use texet_eink_raster::font;
 use texet_eink_raster::{draw_page, frame_to_ascii};
-use texet_eink_simulator::{GhostingModel, SimulatedPanel, measured_residue, vendor_phase_counts};
+use texet_eink_simulator::{
+    GhostingModel, SimulatedPanel, drive_length_range, measured_residue, vendor_phase_counts,
+};
 use texet_text_layout::DocumentRenderer;
 use texet_text_layout::settings::{ReaderSettings, TextSize};
 
@@ -426,6 +428,16 @@ fn main() -> ExitCode {
             None => format!("the project's own calibration, not a measurement — {provenance}"),
         };
         println!("{mode:?} residue : {residue:.4} ({kind})");
+        // The **drive** the board's own table gives each pair of that mode:
+        // how short and how long the push is. It is the context the residue
+        // is read in — the model's one constant per mode stands against a
+        // drive whose length differs across the pairs it pushes (`E-307`).
+        if let Some((shortest, longest)) = drive_length_range(mode) {
+            println!(
+                "{mode:?} drive   : {shortest}…{longest} pulses — the board's own \
+                 table (E-307), the length of the push, not its amplitude"
+            );
+        }
     }
 
     // What the refresh costs **in memory** on the device: the EBC's

@@ -4686,3 +4686,101 @@ duration is still the source of truth — the prediction only fills the gap
 until it arrives.
 
 ⇒ **evidence:** `E-306`.
+
+---
+
+## 54. The image goes in, and the console stays silent (2026-11-11, 15:58–17:05)
+
+The book came back at **15:58**. The watch took the boot partition's backup
+first (`~/backups/2026-11-11-nand-boot-write-board10b/sector8000-300-part.bin`,
+393 216 B, sha256 `2ecfaf07…f30`) and the preflight checked the image's hash
+against the approved one. The owner approved the write of
+`4e47e83f…c05c0`; `rkflashtool w boot` answered **"Done!"**.
+
+**⇒ the read-back was clean where it counts.** The kernel's own pages — from
+`0x4000` on — matched **byte for byte**, 0 differences. The empty padding
+page *before* the kernel came back **partly programmed** (3168 B of zeros and
+928 erased ones): the loader does not program an all-zero page, and it never
+reads that one either. So the rule was **corrected** rather than the write
+rejected: an empty page may come back erased, zero **or** partly programmed —
+a NOTE — and what still has teeth is that every page the image *carries* is
+on the device byte for byte. A half-written **content** page still fails.
+
+**⇒ and the board left the loader.** `rkflashtool b` (RESETDEVICE — no flash
+byte) returned 0, and `rkflashtool v` then said *"cannot open device"*: the
+loader is not answering any more, so **our** kernel is what runs. Image №10b
+is on the glass's board.
+
+**⇒ but the boot's console was lost.** The capture had to be running *before*
+the reset, and it never started: `uart-capture.py` held the port
+`/dev/cu.wchusbserial10` while the adapter is `/dev/cu.wchusbserial110` —
+macOS numbers the CH341A's node by the order the adapters appeared in. The
+port is now **found** on every run (the highest-numbered node), and
+`session-after-write.sh` reads its eight lines *after* the capture, not
+before.
+
+**⇒ and the relay cannot bring the console back by itself.** The gesture ran
+— 15 s of hold, 3 s of gap, 1 s of press, DTR driven by the adapter — and
+the console stayed **silent** for the whole 240 s capture. Either the relay is
+not wired across the book's power button yet, or the board's kernel says
+nothing on that line. The three numbers the boot console carries (the
+clock's own rate, the chip's held VCOM code, the rail's verdict) therefore
+need **the owner's hands**: a relay wired to the button, or a press. Nothing
+else on the table can reach the board — it is not in the loader, and there is
+no USB gadget in our kernel.
+
+**⇒ the manifest says what happened.** Image №10b is **written** (2026-11-11,
+on the owner's approval of that hash; the read-back matched byte for byte),
+and image №9 — built, never written — is **superseded**.
+
+⇒ **evidence:** `E-307` (the next section), and the tooling commit `b9bcca9`.
+
+---
+
+## 55. The board's own table says how *long* it pushes each pair — and the photograph becomes a test (2026-11-11, 17:05–17:45)
+
+The residual experiment reads **sixteen** patches, and the simulator's
+residue model is **one constant per mode**. That is a shape the board's own
+table can be asked about — and the answer is that the sixteen pairs are
+pushed with anything from **two** pulses to **twenty-one**.
+
+**⇒ the measurement.** The tables are indexed by `(target grey, the tone the
+driver carries)` (`E-281`), and every phase holds a two-bit drive code per
+pair: `0` — no drive, `1` and `2` — the two polarities (`3` never appears in
+the rows this board drives). The **balance** of a pair is the number of `1`s
+minus the number of `2`s over the whole waveform. Counted on this board's own
+container (`E-209`) with the project's own decoder, at the nominal band
+(22 °C — band 7: 54 phases for the `0xD1` row, 10 for the `0x111` row).
+
+**⇒ it reproduces what was already pinned, and the reproduction has teeth.**
+The **zero** cells are exactly the 28 pairs the mask calls "still" — the
+diagonal plus the greys this waveform cannot tell apart (`{4,5} {6,7}
+{8,9,10} {12,13}`); the **sign** of every pair the waveform *does* move
+follows `target − carried`; the matrix is **antisymmetric**; and the fast row
+drives **exactly two** pairs, nine pulses each. Four tests over the pinned
+table, and the table is re-measured from the artefact whenever it is present.
+
+**⇒ what it adds.** The masks said *which* pairs a refresh moves; the balance
+says **how long** each one is pushed. So a residue that comes back different
+from patch to patch is a statement about the panel read against a number that
+is **not** a constant — and a residue that comes back the same is a statement
+about the panel's linearity. Either way the photograph now says something the
+model can be **wrong** about.
+
+**⇒ and the photograph became a test.** The plan the photograph is read
+against now carries, per measured patch, the tone the driver **carries**, the
+**drive length** and the **model's own predicted tone**; and the photo reader
+compares the measurement with the prediction and says how many patches agree
+(the tolerance is the photograph's own noise). ⇒ the photograph is no longer
+only a source for the simulator's numbers — it is a **falsifiable test** of
+them, and a disagreement says out loud that the residue is not one constant
+for this panel.
+
+**⇒ the limit is named.** The balance counts the **codes**; the amplitude of
+a pulse is not in the two-bit code (`E-282`'s own limit). Read the number as
+the drive's **length**, not as its strength. The **absolute** residue is still
+the film's own property and still needs the photograph
+(`BLOCKED_HARDWARE`) — what changed is that the photograph now arrives with a
+prediction to be tested against.
+
+⇒ **evidence:** `E-307`.

@@ -469,6 +469,96 @@ fn mono(tone: Gray) -> Gray {
     if tone.0 < 8 { Gray::BLACK } else { Gray::WHITE }
 }
 
+/// The tone the **driver carries** for a pixel in a refresh of `mode`.
+///
+/// The device cannot read the glass back, so what the driver carries is the
+/// tone it last wrote — and the **mode** decides what it carries:
+///
+/// * the **full** refresh carries the **opposite extreme** of the target: a
+///   refresh that carried the page's own tone could not move a pixel that
+///   did not change, and so could never clean it (`E-282`);
+/// * the **partial** refresh carries the tone the pixel is in now — that is
+///   what makes the update differential (`E-281`, `E-298`);
+/// * the **fast monochrome** pass carries the mono tone, because its
+///   waveform is a two-level one (`E-280`).
+///
+/// The simulator drives the same policy ([`SimulatedPanel::refresh`]), so
+/// this function and the model cannot drift apart.
+pub fn carried_tone(mode: RefreshMode, target: Gray, current: Gray) -> Gray {
+    match mode {
+        RefreshMode::Full => Gray(strongest_lane(target.0)),
+        RefreshMode::Partial => current,
+        RefreshMode::FastMono => mono(current),
+    }
+}
+
+/// The **drive length** the board's own table gives a pair, in pulses.
+///
+/// The number is the imbalance of the two polarities over the mode's whole
+/// waveform (`E-307`): how many more pulses push the pixel towards the
+/// target than away from it. **Zero** means the waveform does not move that
+/// pixel at all — it keeps its tone, ghost included (`E-282`).
+///
+/// The residual measurement reads sixteen patches, and the board's own table
+/// pushes those sixteen pairs with anything from two pulses to twenty-one —
+/// so this number is what says whether a residue that differs from patch to
+/// patch means something.
+///
+/// `None` when the mode has no table on this board.
+pub fn drive_pulses(mode: RefreshMode, target: Gray, carried: Gray) -> Option<i32> {
+    let mode_id = vendor_mode_id(mode)?;
+    texet_platform_rk29::waveform::drive_pulses(mode_id, target.0, carried.0)
+}
+
+/// The **range of drive lengths** the board's own table gives the pairs a
+/// mode drives, in pulses.
+///
+/// The shortest and the longest imbalance among the pairs the waveform moves
+/// (`E-307`): how short and how long the board's own drive is. It is the
+/// context the residue is read in — a residue that differs between two pairs
+/// of the same mode is read against this range, and a mode whose range is
+/// empty moves nothing at all.
+///
+/// `None` when the mode has no table on this board.
+pub fn drive_length_range(mode: RefreshMode) -> Option<(i32, i32)> {
+    let mode_id = vendor_mode_id(mode)?;
+    let matrix = texet_platform_rk29::waveform::board_balance(mode_id)?;
+    let mut shortest: Option<i32> = None;
+    let mut longest: Option<i32> = None;
+    for row in matrix.iter() {
+        for cell in row.iter() {
+            let length = i32::from(*cell).abs();
+            if length == 0 {
+                continue;
+            }
+            shortest = Some(match shortest {
+                Some(value) => value.min(length),
+                None => length,
+            });
+            longest = Some(match longest {
+                Some(value) => value.max(length),
+                None => length,
+            });
+        }
+    }
+    Some((shortest?, longest?))
+}
+
+/// What the **model** expects the glass to show after a refresh in `mode`.
+///
+/// The model's own answer for a pixel that was at `current` and is asked for
+/// `target` — the number a photograph of the glass is read against, so the
+/// photograph is a **test** of the model and not only a source for it.
+///
+/// ⚠ **It is a prediction, not a measurement.** The residue it uses is the
+/// project's calibration until the photograph of this glass exists
+/// ([`MEASURED_RESIDUE_PARTIAL`] and its two siblings); the photograph is
+/// what replaces it, and then this function's answer changes with it.
+pub fn predicted_tone(mode: RefreshMode, current: Gray, target: Gray) -> Gray {
+    let residue = GhostingModel::default().residue_for_mode(mode);
+    mix_tone(current, target, residue)
+}
+
 /// What a refresh costs **in memory** on the device.
 ///
 /// These three buffers are the ones the kernel allocates **before** it

@@ -25,9 +25,10 @@
 //!     --stage differential --photo /tmp/glass.png
 //! ```
 
-use texet_common::Dimensions;
+use texet_common::{Dimensions, Gray};
 use texet_eink_core::pattern::{Calibration, Role};
 use texet_eink_core::{RefreshIntent, RefreshMode};
+use texet_eink_simulator::{carried_tone, drive_pulses, predicted_tone};
 
 fn main() {
     // The panel's own geometry: 600×800, portrait (`E-209`).
@@ -120,15 +121,37 @@ fn main() {
         }
         out.push_str("],\n");
         // What the stage measures: the patch, the tone it was in, and the tone
-        // it was asked for.
+        // it was asked for — and what the **model** expects the glass to show
+        // afterwards, so the photograph is a **test** of the model and not
+        // only a source for it (`E-307`).
         out.push_str("\t\t\t\"measure\": [");
         for (index, measurement) in stage.measures().iter().enumerate() {
             if index > 0 {
                 out.push(',');
             }
+            let old = Gray::new(measurement.old);
+            let target = Gray::new(measurement.target);
+            // The tone the driver carries for that pixel — the full refresh
+            // carries the opposite extreme of the target, the differential
+            // one the tone the pixel is in now (`E-282`, `E-298`).
+            let carried = carried_tone(stage.expect, target, old);
+            // How long the board's own table pushes that pair (`E-307`).
+            let pulses = drive_pulses(stage.expect, target, carried);
+            let pulses = match pulses {
+                Some(value) => value.to_string(),
+                None => "null".to_string(),
+            };
+            // What the model expects the glass to show.
+            let predicted = predicted_tone(stage.expect, old, target);
             out.push_str(&format!(
-                "{{\"patch\":{},\"old\":{},\"target\":{}}}",
-                measurement.patch, measurement.old, measurement.target
+                "{{\"patch\":{},\"old\":{},\"target\":{},\"carried\":{},\
+                 \"drive_pulses\":{},\"predicted_tone\":{}}}",
+                measurement.patch,
+                measurement.old,
+                measurement.target,
+                carried.0,
+                pulses,
+                predicted.0
             ));
         }
         out.push_str("]\n");

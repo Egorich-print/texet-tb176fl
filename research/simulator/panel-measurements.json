@@ -46,7 +46,7 @@
         "artefact": "the photograph of the glass after the differential stage",
         "path": null,
         "sha256": null,
-        "reads": "`scripts/residue-from-photo.py --stage differential` -> `summary.mean_residue`"
+        "reads": "`scripts/residue-from-photo.py --stage differential` -> `summary.mean_residue` — and `measurements[].residue` for every patch, which the reader now compares with the model's own prediction (`summary.model_agreeing` of `summary.model_compared`, E-307): the photograph is a **test** of the model, not only a source for it"
       },
       "evidence": "E-298",
       "note": "the residual a differential (partial) refresh leaves: the fraction of the old tone that survived the drive. It is the number the simulator's `mix_tone` uses, and the one the mission is waiting for."
@@ -60,7 +60,7 @@
         "artefact": "the photograph of the glass after the full stage",
         "path": null,
         "sha256": null,
-        "reads": "`scripts/residue-from-photo.py --stage full` -> `summary.mean_residue`"
+        "reads": "`scripts/residue-from-photo.py --stage full` -> `summary.mean_residue` — and `measurements[].residue` for every patch, compared with the model's own prediction (E-307)"
       },
       "evidence": "E-299",
       "note": "what a full refresh leaves behind. It is the dirtiest-looking number and the smallest one: the full refresh is the only drive that cleans the glass."
@@ -74,7 +74,7 @@
         "artefact": "the photograph of the glass after the fast monochrome stage",
         "path": null,
         "sha256": null,
-        "reads": "`scripts/residue-from-photo.py --stage fast` -> `summary.mean_residue`"
+        "reads": "`scripts/residue-from-photo.py --stage fast` -> `summary.mean_residue` — and `measurements[].residue` for every patch, compared with the model's own prediction (E-307)"
       },
       "evidence": "E-299",
       "note": "the fast monochrome pass is a two-level drive (E-280, E-282): it moves black out of white and white out of black and nothing else, so it cannot clean the panel and cannot show grey. Two patches carry the measurement."

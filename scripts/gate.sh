@@ -281,6 +281,12 @@ step "panel measurements agree with the constants" python3 scripts/check-panel-m
 # else would notice.
 step "residue reader (a synthetic photograph)" python3 scripts/residue-from-photo.py --self-test
 
+# The waveform balance tool's own test: the drive length it prints is what
+# the residual measurement is read against, so a tool that counts the codes
+# wrong would put a wrong context into the comparison. The test builds a
+# table whose balance is known by construction.
+step "waveform balance (a synthetic table)" python3 scripts/waveform-balance.py --self-test
+
 # The session driver's own test: the extraction of the numbers the board
 # prints is the step where a transcription error would poison the model, so
 # it is checked against a synthetic log carrying the board's line shapes.

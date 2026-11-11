@@ -278,6 +278,47 @@ names the evidence and the artefact's hash. So the number and its source
 cannot drift apart — which is the one way a "measurement" quietly becomes a
 guess.
 
+## 4b. The photograph is also a **test** (2026-11-11)
+
+The residue model is **one constant per mode** — `0.10` for the partial, and
+so on — and the measurement reads **sixteen** patches. Those two facts only
+agree if the residue really is the same for every pair.
+
+**⇒ the board's own table says the sixteen pairs are not the same.** The
+drive of a `(target, carried)` pair is a sequence of two-bit codes, and its
+**balance** — the pulses towards the target minus the pulses away from it —
+is the drive's *length*. Across the sixteen pairs this experiment measures
+(the anti-diagonal `(15 − L → L)`) the board's own table pushes with anything
+from **two** pulses to **twenty-one** (`E-307`). The balance counts the
+*codes*; the amplitude of a pulse is not in the code (`E-282`'s limit) — but
+the length is the panel's own number, and it differs by tenfold.
+
+**⇒ so the plan now carries the model's prediction, and the reader compares.**
+`cargo run -p calibration-plan` prints, per measured patch: the tone the
+driver **carries**, the **drive length** in pulses, and the **tone the model
+expects** the glass to show. `scripts/residue-from-photo.py` compares the
+measurement with that prediction and says how many patches agree — the
+tolerance being the photograph's own noise (its calibration RMS, at least one
+grey level):
+
+```text
+--- the model against the photograph ---
+  patch   pulses   model   photo   difference
+     16       21   2.00    2.05      +0.05
+     …
+the model agrees with the photograph on 14 of 14 patches (within 1.0 grey
+levels), the RMS of the difference is 0.0419 grey levels
+```
+
+**⇒ what a disagreement means.** If the residues come back *different* from
+patch to patch, the simulator's constant is wrong for this panel, and the
+measurement says which pairs differ — the table says how hard each of them is
+pushed, so the model can be given a per-pair residue instead of a scalar. If
+they come back the *same*, the constant is right, and the photograph says so
+about sixteen pairs rather than one.
+
+⇒ **evidence:** `E-307`.
+
 ---
 
 ## 4a. The one thing the second frame depends on

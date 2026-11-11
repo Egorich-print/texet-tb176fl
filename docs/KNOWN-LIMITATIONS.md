@@ -294,6 +294,19 @@ balance counts codes, and a waveform whose effect lives in the amplitudes is
 invisible to it (`E-282`). The photograph measures the *outcome*, which is
 why it is the measurement and the balance is not.
 
+*Updated 2026-11-11 (`E-307`):* the balance is now a **number per pair**, not
+a bit — the drive's **length** in pulses, pinned for the three modes the
+compositor drives and re-measured from the artefact whenever it is present.
+Across the **sixteen pairs the residual experiment measures** the board's own
+table pushes with anything from **two** pulses to **twenty-one**, so the
+simulator's **one constant per mode** stands against a drive whose length
+differs tenfold. ⇒ the photograph is now a **test** of the model, not only a
+source for it: the plan carries the model's predicted tone for every
+measured patch, the reader compares, and a disagreement says out loud that the
+residue is **not** one constant for this panel — the table then says how hard
+each pair was pushed, and the model can be given a per-pair residue. What
+stays unknown is the same as before: the codes' meaning and the amplitudes.
+
 *Updated 2026-11-04:* the **per-mode phase counts are no longer
 `BLOCKED_HARDWARE`** — they were read out of the recovered OEM waveform
 blob, which decodes completely: path 1 runs 101…75 phases, paths 2 and 3

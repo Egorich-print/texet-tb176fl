@@ -788,6 +788,144 @@ pub fn board_still_pairs(mode_id: u8) -> Option<[u16; 16]> {
         .map(|(_, pairs)| *pairs)
 }
 
+/// The **balance** of the three modes the compositor drives, at the nominal
+/// band (22 °C — band 7, 54 phases for the `0xD1` row and 10 for the
+/// `0x111` row).
+///
+/// One row per **target** grey; each row the imbalance per **carried** tone:
+/// how many more drive pulses push the pixel towards the target than away
+/// from it, over the whole waveform. The sign is positive when the target is
+/// the lighter one, negative when it is the darker one, and **zero** when the
+/// waveform does not move that pixel at all — which is the same fact
+/// [`BOARD_STILL_PAIRS`] carries, but as a number instead of a bit.
+///
+/// Why the number matters. The two boolean masks say *which* pairs a refresh
+/// moves; the balance says **how hard**. The residual measurement reads
+/// sixteen patches, and the board's own table pushes those sixteen pairs
+/// with anything from **two** pulses to **twenty-one** (`E-307`) — so a
+/// residue that comes back different from patch to patch is a statement about
+/// the panel, not about the model's constant.
+///
+/// ⚠ **The balance counts the codes; the amplitude of a pulse is not in the
+/// two-bit code.** A pair with a large balance is pushed *longer*, not
+/// necessarily *harder*, and the panel's response to a longer push is the
+/// panel's own business (`E-282`'s named limit). Read the number as *the
+/// drive's length*, not as *the drive's strength*.
+///
+/// The vendor container is third-party and not committed, so the facts are
+/// pinned here; the test `the_balance_we_pinned_is_the_containers_own`
+/// re-measures them whenever the artefact is present.
+pub const BOARD_BALANCE: [(u8, [[i8; 16]; 16]); 3] = [
+    // EPD_FULL_GL16 — the 0xD1 row: 54 phases at 22 C.
+    (
+        3,
+        [
+            [
+                0, -3, -4, -6, -8, -8, -9, -9, -11, -11, -11, -15, -18, -18, -19, -21,
+            ],
+            [
+                3, 0, -1, -3, -5, -5, -6, -6, -8, -8, -8, -12, -15, -15, -16, -18,
+            ],
+            [
+                4, 1, 0, -2, -4, -4, -5, -5, -7, -7, -7, -11, -14, -14, -15, -17,
+            ],
+            [
+                6, 3, 2, 0, -2, -2, -3, -3, -5, -5, -5, -9, -12, -12, -13, -15,
+            ],
+            [8, 5, 4, 2, 0, 0, -1, -1, -3, -3, -3, -7, -10, -10, -11, -13],
+            [8, 5, 4, 2, 0, 0, -1, -1, -3, -3, -3, -7, -10, -10, -11, -13],
+            [9, 6, 5, 3, 1, 1, 0, 0, -2, -2, -2, -6, -9, -9, -10, -12],
+            [9, 6, 5, 3, 1, 1, 0, 0, -2, -2, -2, -6, -9, -9, -10, -12],
+            [11, 8, 7, 5, 3, 3, 2, 2, 0, 0, 0, -4, -7, -7, -8, -10],
+            [11, 8, 7, 5, 3, 3, 2, 2, 0, 0, 0, -4, -7, -7, -8, -10],
+            [11, 8, 7, 5, 3, 3, 2, 2, 0, 0, 0, -4, -7, -7, -8, -10],
+            [15, 12, 11, 9, 7, 7, 6, 6, 4, 4, 4, 0, -3, -3, -4, -6],
+            [18, 15, 14, 12, 10, 10, 9, 9, 7, 7, 7, 3, 0, 0, -1, -3],
+            [18, 15, 14, 12, 10, 10, 9, 9, 7, 7, 7, 3, 0, 0, -1, -3],
+            [19, 16, 15, 13, 11, 11, 10, 10, 8, 8, 8, 4, 1, 1, 0, -2],
+            [21, 18, 17, 15, 13, 13, 12, 12, 10, 10, 10, 6, 3, 3, 2, 0],
+        ],
+    ),
+    // EPD_PART_GC16 — the **same** 0xD1 row: nothing at the controller tells
+    // the two apart but what the driver carries (E-298).
+    (
+        7,
+        [
+            [
+                0, -3, -4, -6, -8, -8, -9, -9, -11, -11, -11, -15, -18, -18, -19, -21,
+            ],
+            [
+                3, 0, -1, -3, -5, -5, -6, -6, -8, -8, -8, -12, -15, -15, -16, -18,
+            ],
+            [
+                4, 1, 0, -2, -4, -4, -5, -5, -7, -7, -7, -11, -14, -14, -15, -17,
+            ],
+            [
+                6, 3, 2, 0, -2, -2, -3, -3, -5, -5, -5, -9, -12, -12, -13, -15,
+            ],
+            [8, 5, 4, 2, 0, 0, -1, -1, -3, -3, -3, -7, -10, -10, -11, -13],
+            [8, 5, 4, 2, 0, 0, -1, -1, -3, -3, -3, -7, -10, -10, -11, -13],
+            [9, 6, 5, 3, 1, 1, 0, 0, -2, -2, -2, -6, -9, -9, -10, -12],
+            [9, 6, 5, 3, 1, 1, 0, 0, -2, -2, -2, -6, -9, -9, -10, -12],
+            [11, 8, 7, 5, 3, 3, 2, 2, 0, 0, 0, -4, -7, -7, -8, -10],
+            [11, 8, 7, 5, 3, 3, 2, 2, 0, 0, 0, -4, -7, -7, -8, -10],
+            [11, 8, 7, 5, 3, 3, 2, 2, 0, 0, 0, -4, -7, -7, -8, -10],
+            [15, 12, 11, 9, 7, 7, 6, 6, 4, 4, 4, 0, -3, -3, -4, -6],
+            [18, 15, 14, 12, 10, 10, 9, 9, 7, 7, 7, 3, 0, 0, -1, -3],
+            [18, 15, 14, 12, 10, 10, 9, 9, 7, 7, 7, 3, 0, 0, -1, -3],
+            [19, 16, 15, 13, 11, 11, 10, 10, 8, 8, 8, 4, 1, 1, 0, -2],
+            [21, 18, 17, 15, 13, 13, 12, 12, 10, 10, 10, 6, 3, 3, 2, 0],
+        ],
+    ),
+    // EPD_A2 — the default row: the two-level waveform. Nine of its ten phases
+    // push one way; only the two binary flips are driven at all (E-280).
+    (
+        12,
+        [
+            [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, -9],
+            [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+            [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+            [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+            [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+            [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+            [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+            [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+            [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+            [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+            [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+            [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+            [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+            [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+            [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+            [9, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+        ],
+    ),
+];
+
+/// The balance of a mode's table on this board, at the nominal band.
+pub fn board_balance(mode_id: u8) -> Option<[[i8; 16]; 16]> {
+    BOARD_BALANCE
+        .iter()
+        .find(|(id, _)| *id == mode_id)
+        .map(|(_, matrix)| *matrix)
+}
+
+/// The **drive length** of one `(target, carried)` pair, in pulses.
+///
+/// The positive side pushes the pixel towards the lighter end of the scale,
+/// the negative side towards the darker one, and **zero** means the waveform
+/// does not move that pixel at all — it keeps its tone, ghost included
+/// (`E-282`).
+///
+/// `None` when the mode has no table on this board.
+pub fn drive_pulses(mode_id: u8, target: u8, carried: u8) -> Option<i32> {
+    let matrix = board_balance(mode_id)?;
+    if target > 15 || carried > 15 {
+        return None;
+    }
+    Some(i32::from(matrix[target as usize][carried as usize]))
+}
+
 /// Whether a mode's waveform actually **moves** a pixel.
 ///
 /// `target` is the grey the page asks for, `current` the tone the driver
@@ -2090,6 +2228,37 @@ mod tests {
         still
     }
 
+    /// The **signed** balance of a table — the drive length per pair, with
+    /// the sign of the direction the drive pushes.
+    ///
+    /// The same counting as [`balance_of`], but the difference instead of the
+    /// equality: a positive balance pushes towards the lighter end of the
+    /// scale, a negative one towards the darker one.
+    fn signed_balance_of(table: &[u8]) -> [[i8; 16]; 16] {
+        let mut out = [[0i8; 16]; 16];
+        for (grey, row) in out.iter_mut().enumerate() {
+            for (lane, cell) in row.iter_mut().enumerate() {
+                let mut one = 0i32;
+                let mut two = 0i32;
+                for block in table.chunks(64) {
+                    let word = u32::from_le_bytes([
+                        block[grey * 4],
+                        block[grey * 4 + 1],
+                        block[grey * 4 + 2],
+                        block[grey * 4 + 3],
+                    ]);
+                    match (word >> (2 * lane)) & 3 {
+                        1 => one += 1,
+                        2 => two += 1,
+                        _ => {}
+                    }
+                }
+                *cell = (one - two) as i8;
+            }
+        }
+        out
+    }
+
     /// **The board's own table for the default row is a two-level waveform.**
     ///
     /// It is pinned in this file (`BOARD_MODE2_TABLE`), so the fact does not
@@ -2192,6 +2361,96 @@ mod tests {
             };
             assert_eq!(still, balance_of(table), "mode {mode}: balance");
         }
+    }
+
+    /// The **balance** the project pins must be the container's own.
+    ///
+    /// The masks say which pairs a refresh does not move; the balance says
+    /// how long the drive is for every pair. Both are read out of the same
+    /// bytes, so a drift in either shows up here.
+    #[test]
+    fn the_balance_we_pinned_is_the_containers_own() {
+        let Some(blob) = board_blob() else {
+            eprintln!("skipped: the vendor waveform artefact is not present");
+            return;
+        };
+        let parsed = WaveformBlob::parse(&blob).expect("the board's container parses");
+        for (mode, pinned) in BOARD_BALANCE {
+            let Some(table) = parsed.phase_table(mode, 22) else {
+                panic!("mode {mode}: the container has no table at 22 C");
+            };
+            assert_eq!(
+                pinned,
+                signed_balance_of(table),
+                "mode {mode}: the balance we pinned is not the container's"
+            );
+        }
+    }
+
+    /// The pinned balance must agree with the pinned masks — and with itself.
+    ///
+    /// Three properties, all of them the container's own:
+    ///
+    /// * the **zero** cells are exactly the pairs the mask calls "still" —
+    ///   the two statements are the same fact, one as a number and one as a
+    ///   bit, and they must not drift apart;
+    /// * the **sign** of every pair the waveform *does* move follows
+    ///   `target − carried`: a drive pushes the pixel towards the tone it is
+    ///   asked for. The pairs it does not move balance out — that is the
+    ///   diagonal, plus the greys this waveform cannot tell apart;
+    /// * the matrix is **antisymmetric**: the drive for (a → b) is the mirror
+    ///   of the drive for (b → a).
+    #[test]
+    fn the_pinned_balance_agrees_with_the_pinned_masks() {
+        for (mode, matrix) in BOARD_BALANCE {
+            let still = board_still_pairs(mode).expect("the mode has a mask");
+            for (target, row) in matrix.iter().enumerate() {
+                for (carried, cell) in row.iter().enumerate() {
+                    let value = i32::from(*cell);
+                    assert_eq!(
+                        value == 0,
+                        still[target] & (1 << carried) != 0,
+                        "mode {mode}: target {target}, carried {carried} — the \
+                         balance and the mask disagree about whether the \
+                         waveform moves the pixel"
+                    );
+                    if value != 0 {
+                        assert_eq!(
+                            value.signum(),
+                            (target as i32 - carried as i32).signum(),
+                            "mode {mode}: target {target}, carried {carried} — \
+                             the sign does not follow the target"
+                        );
+                    }
+                    assert_eq!(
+                        value,
+                        -i32::from(matrix[carried][target]),
+                        "mode {mode}: target {target}, carried {carried} — the \
+                         matrix is not antisymmetric"
+                    );
+                }
+            }
+        }
+    }
+
+    /// The fast monochrome pass drives **two** pairs and no others.
+    ///
+    /// Its waveform is the two-level one (`E-280`): black out of white and
+    /// white out of black, with nine of the ten phases pushing one way. The
+    /// balance says the same thing as a number — every other pair is zero,
+    /// and the two that are driven are driven by nine pulses.
+    #[test]
+    fn the_fast_pass_drives_two_pairs_and_nine_pulses_each() {
+        let matrix = board_balance(12).expect("the fast pass has a table");
+        let mut driven = Vec::new();
+        for (target, row) in matrix.iter().enumerate() {
+            for (carried, cell) in row.iter().enumerate() {
+                if *cell != 0 {
+                    driven.push((target, carried, *cell));
+                }
+            }
+        }
+        assert_eq!(driven, vec![(0, 15, -9), (15, 0, 9)]);
     }
 
     /// The simulator's movement criterion must agree with **the bytes the
