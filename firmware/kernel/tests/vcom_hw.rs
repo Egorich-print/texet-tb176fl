@@ -72,6 +72,16 @@ struct RecordingRail {
     chip_id: Option<u8>,
     /// The chip's VCOM registers, as the read-back finds them.
     echoed: (u8, u8),
+    /// The chip's VCOM registers **before** this kernel wrote anything.
+    ///
+    /// The real chip keeps its registers across a power cycle of the SoC, so
+    /// what is in them is the factory's last programmed voltage — or the
+    /// chip's own reset default. The default here is that reset default:
+    /// nothing programmed, so nothing to read.
+    before: (u8, u8),
+    /// Whether the VCOM has been programmed yet — what tells the two reads
+    /// apart.
+    programmed: bool,
     /// Whether the rail's power-on is the step that fails.
     power_on_fails: bool,
 }
@@ -86,6 +96,9 @@ impl RecordingRail {
             // 4700 mV: VCOM1 = 0xD6 and VCOM2 = bit 8 plus the factory's
             // own update bit.
             echoed: (0xD6, 0x41),
+            // Before anything is written, the chip holds its reset default.
+            before: (0x00, 0x00),
+            programmed: false,
             power_on_fails: false,
         }
     }
@@ -109,6 +122,7 @@ impl VcomRail for RecordingRail {
 
     fn program_vcom(&mut self, level: i32) -> Result<(), Self::Error> {
         self.log.borrow_mut().push(Step::VcomProgrammed(level));
+        self.programmed = true;
         Ok(())
     }
 }
@@ -120,10 +134,17 @@ impl ProbeRail for RecordingRail {
     }
 
     fn read_vcom_registers(&mut self) -> Result<(u8, u8), Self::Error> {
+        // Before the write, the chip still holds what it held before this
+        // kernel touched it; after it, what was written.
+        let registers = if self.programmed {
+            self.echoed
+        } else {
+            self.before
+        };
         self.log
             .borrow_mut()
-            .push(Step::VcomReadback(self.echoed.0, self.echoed.1));
-        Ok(self.echoed)
+            .push(Step::VcomReadback(registers.0, registers.1));
+        Ok(registers)
     }
 
     /// The bus's own state, as the failure report carries it.
@@ -394,6 +415,10 @@ fn the_probe_reads_the_chip_back_and_holds_the_rail_up() {
         log.borrow().clone(),
         vec![
             Step::RailUp,
+            // The chip is read **before** this kernel writes anything: what
+            // it holds is the factory's last programmed voltage, or its own
+            // reset default.
+            Step::VcomReadback(0x00, 0x00),
             Step::VcomProgrammed(vcom_level(VCOM_MV_DEFAULT)),
             Step::VcomReadback(0xD6, 0x41),
             Step::RailDown,
@@ -413,6 +438,7 @@ fn the_probe_reads_the_chip_back_and_holds_the_rail_up() {
         format!(
             "vcom-probe: rail up (ENABLE 0x20 → 0xAF)\n\
 vcom-probe: chip id=0x1A\n\
+vcom-probe: chip held code=0 (0 mV) before this kernel wrote anything\n\
 vcom-probe: chip echoed vcom1=0xD6 vcom2=0x41 → code=470\n\
 {voltage_line}\
 vcom-probe: holding the rail up ~30 s (a calibrated spin: the window is approximate — INFERRED)\n\
@@ -788,6 +814,52 @@ impl Uart for ScriptedConsole {
             Some(self.to_read.remove(0))
         }
     }
+}
+
+/// What the chip held **before** this kernel wrote anything is a fact about
+/// the device — and the closest thing to the factory's voltage that can be
+/// read without a meter.
+///
+/// The console says what it is: the register says what the chip was *told*,
+/// not what it puts out (`E-252`), and a code that was already there may be
+/// the factory's voltage or a leftover of an earlier run.
+#[test]
+fn the_chip_says_what_it_held_before_the_kernel_wrote_anything() {
+    let log: Log = Rc::new(RefCell::new(Vec::new()));
+    let mut rail = RecordingRail::new(Rc::clone(&log));
+    // The chip already holds the code this kernel is about to write: the
+    // factory programmed this voltage.
+    rail.before = (0xD6, 0x41);
+    let mut delay = FakeDelay::default();
+    let mut out = String::new();
+
+    vcom_probe(&mut rail, &mut delay, &mut out, VCOM_MV_DEFAULT).expect("the probe runs");
+
+    assert!(
+        out.contains("chip held code=470 (4700 mV) before this kernel wrote anything"),
+        "the console must say what the chip held: {out}"
+    );
+    assert!(
+        out.contains("NOTE: the chip already held code 470 before this kernel wrote it"),
+        "the console must say that the code was already there: {out}"
+    );
+
+    // And the other way round: a chip that holds something else says so, and
+    // the line does NOT claim it is the factory's voltage.
+    let log: Log = Rc::new(RefCell::new(Vec::new()));
+    let mut rail = RecordingRail::new(Rc::clone(&log));
+    rail.before = (0x10, 0x00);
+    let mut delay = FakeDelay::default();
+    let mut out = String::new();
+    vcom_probe(&mut rail, &mut delay, &mut out, VCOM_MV_DEFAULT).expect("the probe runs");
+    assert!(
+        out.contains("chip held code=16 (160 mV) before this kernel wrote anything"),
+        "the console must say what the chip held: {out}"
+    );
+    assert!(
+        !out.contains("NOTE: the chip already held code"),
+        "a chip that held another code must not be reported as the factory's: {out}"
+    );
 }
 
 #[test]

@@ -139,6 +139,7 @@ python3 scripts/uart-send.py "vcom hold"
 # → the console prints:
 #   vcom: rail up (ENABLE 0x20 → 0xAF)
 #   vcom: chip id=0x65
+#   vcom: chip held code=470 (4700 mV) before this kernel wrote anything
 #   vcom: code=470 (4700 mV, UNCONFIRMED) — rail up, measure now
 #   vcom: holding the rail — measure VCOM against GND; 'vcom release' takes it down
 #   vcom: ... still up (~3 s)
@@ -149,6 +150,14 @@ The rail is programmed at **the image's own voltage** — the project's default
 `UNCONFIRMED` is the word that must become `MEASURED` once the meter has read
 it. The **panel is not touched**: the rail is a measurement surface, and the
 glass is not excited (`E-252`).
+
+**⇒ one more line, and it is worth reading carefully.** Before the kernel
+writes its own code, it reads the chip's VCOM registers — they survive a
+power cycle of the SoC, so they hold **the last voltage this unit was told to
+use**, which is either the factory's or a leftover of an earlier run of our
+own image (`E-296`). It says what the chip was **told**, not what it puts out:
+**the meter still decides.** But a code that is already there and equals the
+candidate is a strong hint, and it costs one I²C read.
 
 When the owner is done:
 

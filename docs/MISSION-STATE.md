@@ -3903,3 +3903,62 @@ than guesses), and the lane semantics for a differential update are an open
 research question (`E-281`, `E-143`). A full refresh **cleans** the glass,
 so a photo taken after one shows no residual to measure. The residual image
 therefore waits for the differential path, not for the camera.
+
+---
+
+## 47. What E Ink publishes, and what it settles (2026-11-11, 09:30–10:20)
+
+The panel is an E Ink **AMEPD** module, and E Ink publishes *something* about
+the family — the `ED060SCE`/`ED060SCM`/`ED060SCT` datasheets and the
+waveform-file specification `800-1101 Rev01`. Both were read and are
+recorded in `research/eink/EINK-PUBLIC-SPEC.md` (`E-296`).
+
+### 47.1 The VCOM: proved absent from our container, and still per-lot
+
+The obvious hope was that the panel's voltage would be somewhere in the
+artefacts we already hold. **It is not, and that is now a fact rather than an
+absence.** The waveform container names the panel `ED060SCET1_B`; the RK2906
+OEM packet beside it names a **different** panel (`ED060XC5_CTC`) and differs
+in the size word, the header word and the version string — but the **two
+words right after the panel code are byte-identical in both**. A per-panel
+voltage would have to differ.
+
+**⇒ E Ink's own model says where it is:** the panel carries its **own VCOM in
+its flash** (an SPI EEPROM on the FPC) and the waveform file carries only an
+*offset* to it (*"User should set the Vcom to VCOM stored in the module flash
+plus the VCOM_OFFSET"*, `800-1101 Rev01`). The ED060 family's datasheet says
+the same in one line — *"Vcom is recommended to be set in the range of the
+**assigned** value ± 0.1 V"*. The value is assigned per lot and published
+nowhere.
+
+**⇒ the device can still tell us one thing.** The TPS65185 keeps its
+registers across a power cycle of the SoC — it is on the battery's rail — so
+what is in its VCOM registers is **the last voltage this unit was told to
+use**, and the factory programs it in exactly one place (the OEM's
+user-space ioctl, `E-264`). **⇒ the kernel now reads those registers
+*before* it writes its own code** and prints them:
+
+```text
+vcom: chip held code=470 (4700 mV) before this kernel wrote anything
+```
+
+It says what it is: what the chip was **told**, not what it puts out — the
+meter still decides (`H-014`) — and a code that was already there may be the
+factory's voltage *or* a leftover of an earlier run of our own image.
+
+### 47.2 E Ink's own table of modes, times and ghosting
+
+At 25 °C and 85 Hz, `800-1101 Rev01` gives: **INIT** 2000 ms, **DU** 260 ms,
+**GC16** 450 ms (*very low* ghosting — the reference full update), **GL16**
+450 ms (*medium*), **GLR16/GLD16** 450 ms (*low*), **A2** 120 ms (*medium* —
+fast page flipping), **DU4** 290 ms (*medium*).
+
+**⇒ for the simulator:** a **vendor's typical duration per mode** to set the
+measured per-phase price against (only the *ratio* transfers — the phase
+counts differ between waveform families, `E-193`), and **E Ink's own ordinal
+ghosting scale**, which is the closest public thing to the residual the
+model approximates. Neither is a specification for this glass.
+
+**⇒ and the white flash is specified, not a bug:** *"It is also recommended to
+use a white image after a sequence of A2 updates"*, followed by a GC16 — the
+same escalation the scheduler already performs by count.

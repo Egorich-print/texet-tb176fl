@@ -120,6 +120,31 @@ this panel class (`Full`, `Partial`, `FastMono`, and the
 `Full`/`Partial`/`Fast` waveform profiles). Those names describe intent, not
 a confirmed teXet capability.
 
+*Updated 2026-11-11 (`E-296`):* what E Ink **publishes** about this family
+was collected in `research/eink/EINK-PUBLIC-SPEC.md`, and it settles two
+things and sharpens a third:
+
+* **the geometry and the rails** are corroborated against the ED060 family's
+  own datasheets — 600×800, 16 grey levels, `VNEG` −15 V, `VGG` +22 V, 0…50 °C;
+* **the VCOM is per-lot and it is not in our container** — *proved*, not
+  assumed: the two words after the panel code are byte-identical in this
+  board's container and in a **different** panel's container, so they are
+  constants of the format, not a voltage. E Ink's own model puts the value
+  in the panel's own flash (an SPI EEPROM on the FPC) and the datasheet says
+  only *"the **assigned** value ± 0.1 V"*;
+* **the vendor's own table of update modes** — INIT 2000 ms, DU 260 ms,
+  GC16 450 ms (*very low* ghosting), GL16 450 ms (*medium*), A2 120 ms
+  (*medium*) — is a **cross-check** for the simulator's cost model, and
+  E Ink's ordinal ghosting scale is the closest public thing to the residual
+  the model approximates. It is **not** a specification for this glass.
+
+⇒ and the device can now tell us one thing the container cannot: the
+TPS65185 keeps its registers across a power cycle, so **the last voltage
+this unit was told to use** is readable — the kernel reads it *before* it
+writes its own code and prints it (`chip held code=… before this kernel
+wrote anything`). It says what the chip was **told**, not what it puts out:
+the meter still decides.
+
 ---
 
 ## 4. The ghosting model is artificial

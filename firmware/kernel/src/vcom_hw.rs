@@ -964,7 +964,39 @@ where
         let _ = writeln!(out, "{prefix}chip id=0x{id:02X}");
     }
 
-    // 2. The VCOM code — the project's own **unconfirmed** default.
+    // 2. **What the chip held BEFORE this kernel wrote anything.**
+    //
+    // The TPS65185 keeps its registers across a power cycle of the SoC — it
+    // sits on the battery's rail — so what is in the VCOM registers now is
+    // either the **factory's** last programmed voltage or the chip's own
+    // reset default. The factory programs it in exactly one place, from the
+    // OEM's user-space ioctl (`E-264`), so a non-zero code here means
+    // somebody programmed this unit.
+    //
+    // ⚠ **It is not a measurement of the rail.** The register says what the
+    // chip was *told*, not what it puts out — the meter still decides
+    // (`E-252`). It is the closest thing to the factory's voltage that can
+    // be read without a meter, and it is printed as what it is.
+    let before = match rail.read_vcom_registers() {
+        Ok((vcom1, vcom2)) => {
+            let code = (u16::from(vcom2 & 0x01) << 8) | u16::from(vcom1);
+            let _ = writeln!(
+                out,
+                "{prefix}chip held code={code} ({} mV) before this kernel wrote anything",
+                code * 10
+            );
+            Some(code)
+        }
+        Err(error) => {
+            let _ = writeln!(
+                out,
+                "{prefix}the chip's own VCOM registers did not answer: {error:?}"
+            );
+            None
+        }
+    };
+
+    // 3. The VCOM code — the project's own **unconfirmed** default.
     if let Err(error) = rail.program_vcom(vcom_level(vcom_mv)) {
         let _ = writeln!(
             out,
@@ -974,7 +1006,7 @@ where
         return Err(error);
     }
 
-    // 3. The read-back — what the chip really holds. The code is VCOM1 plus
+    // 4. The read-back — what the chip really holds. The code is VCOM1 plus
     //    bit 8 of VCOM2; bit 6 of VCOM2 is the factory's own update bit
     //    (file `0x1A44B4`), whose meaning is datasheet-side and `UNKNOWN`.
     let (vcom1, vcom2) = match rail.read_vcom_registers() {
@@ -1000,8 +1032,20 @@ where
             "{prefix}WARNING: the chip holds code {echoed}, not the {written} that was written — the I2C write did not take"
         );
     }
+    // The chip already held the code this kernel wrote: either the factory
+    // programmed **this** voltage, or a previous run of this very kernel
+    // did. The line says which of the two it cannot tell.
+    if let Some(before) = before
+        && before == written
+    {
+        let _ = writeln!(
+            out,
+            "{prefix}NOTE: the chip already held code {before} before this kernel wrote it — \
+             that is the factory's last programmed voltage, or a leftover of an earlier run"
+        );
+    }
 
-    // 4. The measurement line — the voltage the rail carries, and whether
+    // 5. The measurement line — the voltage the rail carries, and whether
     //    that voltage is a measurement or the project's own default.
     match VCOM_MEASUREMENT {
         Some(measurement) if echoed == written => {
