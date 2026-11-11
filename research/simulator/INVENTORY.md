@@ -74,7 +74,12 @@ and each one is prepared:
    that hash on 2026-11-11** — the manifest says `approved`. (The eleventh
    image's approval was for its own bytes and did not carry over: `E-271`,
    `E-322`.) The write waits for the book, which is disconnected (`E-315`,
-   `E-317`, `E-318`);
+   `E-317`, `E-318`). ⇒ **and a thirteenth image stands beside it**:
+   `board13-sclladder`, sha256 `8603a9ad…c3e0`, built from the tree at
+   `0e9cc70` — the **same probe** plus the **speed ladder** (`E-325`), so a
+   wrong guess about the bus's speed cannot cost the visit. Its preflight
+   passes every line; it waits for the owner's approval of its own hash
+   (`E-271`), and the twelfth image stays approved meanwhile;
 2. **`vcom hold`** — the rail comes up and stays up; the owner reads the
    **rail's** voltage with the multimeter, on the board's **silkscreened
    `VCOM` pad** with the **`GND` pad beside it** (the right edge of the main

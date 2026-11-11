@@ -434,6 +434,46 @@
     "sha256": "6e32288191565126dd6f423e4a9e6a24cb1153164d84f5bb00eeac98c8c887d9",
     "scope": "the write of this file into the boot partition - 768 sectors at 0x8000. The approval is bound to this hash: a rebuild hashes differently and needs a new approval (E-271). It supersedes the approval of board11b's hash (ed3a918a...5639), whose bytes the kernel's bus-speed change replaced (E-322)."
    }
+  },
+  {
+   "id": "board13-sclladder",
+   "title": "the thirteenth image — the same probe, and a bus that is asked at four speeds until the chip answers",
+   "why": "the twelfth image's probe, unchanged in what it measures, with one addition: the chip answers at ONE bus speed, and the speed is computed from the tree's rate - which is only measured now (E-322) - so a wrong guess about it would cost the owner a whole visit, and the rail's voltage is the one number the simulator cannot do without (E-261). The probe now walks a short ladder (100 kHz, the factory's own 400 kHz, 200 kHz, 50 kHz), resetting the controller before each attempt because a timed-out transfer leaves it busy, and prints the rate that answered. The policy is host-tested, and the divider arithmetic was re-checked against the factory's own code, instruction by instruction (E-325)",
+   "variant": "probe",
+   "status": "prepared",
+   "status_note": "built 2026-11-12 from the tree at 0e9cc70; the write preflight passes every line (the sha, the loader's own rules, the layout - stack 0x61472138 inside System RAM - the stamp, the rollback's coverage). **Awaiting the owner's approval of its hash** - the approval is bound to the hash (E-271). The twelfth image (6e322881...87d9) stays approved meanwhile: it is the same probe without the ladder, so it is the fallback if the owner prefers the already-approved bytes",
+   "archive": "~/backups/2026-11-12-board13-sclladder",
+   "record": "docs/MISSION-STATE.md §75",
+   "stamp": {
+    "schema": 1,
+    "kind": "build",
+    "variant": "probe",
+    "features": "rk2918,ebc-window,atag-block,panel-hw,vcom-probe",
+    "vcom": {
+     "mv": 1500,
+     "code": 150,
+     "measured": null,
+     "state": "UNCONFIRMED — the project's own default, not a measured voltage"
+    },
+    "source": {
+     "commit": "0e9cc701c94c99169ab0190886bd255472ca0d63",
+     "branch": "feature/seventh-image",
+     "state": "the tree the build ran in"
+    },
+    "files": [
+     {
+      "name": "our-boot.bin",
+      "bytes": 393216,
+      "sha256": "8603a9adfb308c1c3a3e1bf08a2ad074e2b0415ceaec4360f5de497ca990c3e0"
+     },
+     {
+      "name": "tb176fl-kernel.bin",
+      "bytes": 368944,
+      "sha256": "a431d675bdc7af144d922de06d0e398ecfdf0a7bd7f49b428543a0f04d5a156b"
+     }
+    ],
+    "built_at": "2026-11-11T21:42:55Z"
+   }
   }
  ]
 }

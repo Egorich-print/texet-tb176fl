@@ -5808,6 +5808,17 @@ but **never writes them to the chip** ⇒ the chip runs on its own defaults, our
 probe included. That narrows `E-309` §5.4, which had listed them as "the next
 thing to write".
 
+⇒ **and the thirteenth image is prepared and waiting.** `board13-sclladder` —
+sha256 `8603a9adfb308c1c3a3e1bf08a2ad074e2b0415ceaec4360f5de497ca990c3e0`,
+393 216 B, 768 sectors, archive `~/backups/2026-11-12-board13-sclladder`, built
+from the tree at `0e9cc70`. It is the **same probe** as the twelfth image, and
+one addition: the chip is asked at **four bus speeds** until it answers. The
+write preflight passes every line of it (the layout check included:
+`stack=0x61472138`, inside System RAM). ⇒ **it needs the owner's approval of
+its own hash** (`E-271`), and the twelfth image (`6e322881…87d9`) stays
+approved meanwhile — write whichever is approved, and if both are, the
+thirteenth.
+
 ⇒ **evidence:** `E-324`, `E-325`; `research/hardware/ACT8931-POWER-RECIPE.md`;
 `tools/kernel-recover/act8931_rails.py`; `docs/flashing/DEVICE-SESSION.md` §4;
 `docs/hardware/POWER-TREE.md`.

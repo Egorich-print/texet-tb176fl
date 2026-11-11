@@ -183,8 +183,21 @@ the divider's source is the tree's **measured** rate and the target is
 success path as well as on the failure path. The write preflight has already
 passed every line of it.
 
-**⇒ and the owner has approved that hash** (2026-11-11), so this step is
-**not** a question to ask again — the manifest says `approved`, with the
+**⇒ and a thirteenth image is prepared beside it.** `board13-sclladder` —
+sha256 `8603a9adfb308c1c3a3e1bf08a2ad074e2b0415ceaec4360f5de497ca990c3e0`,
+393 216 B, 768 sectors, archive `~/backups/2026-11-12-board13-sclladder`, built
+from the tree at `0e9cc70` (`E-325`). It is the **same probe** — the board's
+state, the measured clock, the 100 kHz target — and one addition: the chip is
+asked at **four bus speeds** until it answers, and the console prints the rate
+that answered. ⇒ a wrong guess about the bus's speed cannot cost the visit,
+and the rate that answers becomes a fact about this board. The write preflight
+passes every line of it as well. ⇒ **it needs the owner's approval of its own
+hash** (an approval is bound to a hash, `E-271`), and the twelfth image stays
+approved meanwhile — write whichever the owner has approved, and if both are
+approved, the thirteenth.
+
+**⇒ and the owner has approved the twelfth image's hash** (2026-11-11), so this
+step is **not** a question to ask again — the manifest says `approved`, with the
 approval recorded against the hash. The eleventh image (`ed3a918a…5639`)
 **was** approved too, and so was the one before it (`8dedf2a7…aad7f`): each
 time the kernel changed, the bytes changed, and an approval is bound to a
