@@ -874,12 +874,24 @@ pub struct SchedulerPolicy {
     pub max_residual_age_ms: u64,
     /// Above this number of changed pixels a partial update stops paying off.
     pub partial_update_pixel_threshold: u64,
-    /// Rough full-panel refresh time for the panel class.
+    /// The **anchor** of the placeholder duration: one full-panel refresh,
+    /// in milliseconds.
+    ///
+    /// Every other mode's estimate is this one **shaped by the phase counts
+    /// the plan actually runs** — and that is not a detail. On this board the
+    /// full and the partial refresh read the **same** waveform row (`0xD1`,
+    /// 54 phases at 22 °C, `E-280`, `E-298`), so they cost the **same**, and
+    /// the fast monochrome pass runs **ten** phases of the same price. The
+    /// three placeholders this replaced — 1200, 180 and 90 — said that a
+    /// partial refresh is six times faster than a full one: true of E Ink
+    /// panels in general, and **false of this board**, where nothing at the
+    /// controller distinguishes the two and only what the driver carries
+    /// does.
+    ///
+    /// ⚠ **It is a placeholder, not a measurement.** The price of one phase
+    /// is what the board has to say ([`measured_phase_ms`]), and that number
+    /// does not exist yet.
     pub full_refresh_ms: u32,
-    /// Rough partial refresh time for the panel class.
-    pub partial_refresh_ms: u32,
-    /// Rough fast-mono refresh time for the panel class.
-    pub fast_refresh_ms: u32,
     /// The **measured** cost of one phase, in milliseconds — `None` when the
     /// panel has never been measured.
     ///
@@ -888,12 +900,12 @@ pub struct SchedulerPolicy {
     /// of a phase. The price is measured on the board, between the `GO` word
     /// and the frame-done bit (`E-295`).
     ///
-    /// The three constants above are **placeholders** — the same 180 ms is
-    /// reported whether the plan is 10 phases or 119. When a measurement
-    /// exists, it wins, and it is applied **only** when the phase count is
-    /// the panel's own: the measured price is the price of one phase of
-    /// *that* table, and multiplying it by a structural phase count would
-    /// compare two different things.
+    /// Until it exists, the estimate is [`full_refresh_ms`] shaped by the
+    /// same phase counts — the shape is the board's, the absolute is a
+    /// placeholder. When a measurement exists it wins, and it is applied
+    /// **only** when the phase count is the panel's own: the measured price
+    /// is the price of one phase of *that* table, and multiplying it by a
+    /// structural phase count would compare two different things.
     pub measured_phase_ms: Option<u32>,
     /// Consecutive failed refreshes after which the panel is put into the
     /// **safe state** and must not be driven again.
@@ -919,8 +931,6 @@ impl Default for SchedulerPolicy {
             max_residual_age_ms: 30_000,
             partial_update_pixel_threshold: 120_000,
             full_refresh_ms: 1_200,
-            partial_refresh_ms: 180,
-            fast_refresh_ms: 90,
             measured_phase_ms: None,
             max_consecutive_failures: 3,
             available_waveforms: WaveformAvailability::ALL,
@@ -1075,16 +1085,22 @@ impl RefreshScheduler {
         // phase count is the panel's **own**: the measured price is the
         // price of one phase of *that* table, so multiplying it by the
         // structural estimate would compare two different things.
+        //
+        // Without a measurement the placeholder is used — but **shaped by the
+        // same phase counts**, so the *relation* between the modes is the
+        // board's and not a guess: on this board the full and the partial
+        // refresh read the same waveform row and cost the same, and the fast
+        // monochrome pass costs its ten phases (`E-280`, `E-298`).
         let phase_counts = panel.phase_counts();
         let estimated_ms = match self.policy.measured_phase_ms {
             Some(per_phase) if phase_counts != PhaseCounts::STRUCTURAL => {
                 u32::from(phase_counts.for_mode(mode)).saturating_mul(per_phase)
             }
-            _ => match mode {
-                RefreshMode::Full => self.policy.full_refresh_ms,
-                RefreshMode::Partial => self.policy.partial_refresh_ms,
-                RefreshMode::FastMono => self.policy.fast_refresh_ms,
-            },
+            _ => {
+                let full_phases = u64::from(phase_counts.full.max(1));
+                let phases = u64::from(phase_counts.for_mode(mode));
+                (u64::from(self.policy.full_refresh_ms) * phases / full_phases) as u32
+            }
         };
 
         RefreshPlan {
@@ -1390,6 +1406,60 @@ mod tests {
             plan.estimated_ms,
             SchedulerPolicy::default().full_refresh_ms
         );
+    }
+
+    /// The placeholder's **shape** is the panel's own, even before the price
+    /// of a phase is measured.
+    ///
+    /// The placeholders this replaced were three separate numbers (1200,
+    /// 180, 90) that said a partial refresh is six times faster than a full
+    /// one. On this board that is false: the full and the partial refresh
+    /// read the **same** waveform row (`0xD1`, 54 phases at 22 °C), so they
+    /// run the same number of phases and cost the same; the fast monochrome
+    /// pass reads the default row and runs **ten** phases (`E-280`,
+    /// `E-298`).
+    #[test]
+    fn the_placeholder_follows_the_panels_own_phase_counts() {
+        let dims = Dimensions::new(64, 64);
+        let mut panel = PanelState::new(dims);
+        let desired = {
+            let mut f = Frame::new(dims, PixelFormat::Gray4);
+            f.fill(Gray::BLACK);
+            f
+        };
+        panel.set_phase_counts(PhaseCounts {
+            full: 54,
+            partial: 54,
+            fast_mono: 10,
+        });
+        let anchor = SchedulerPolicy::default().full_refresh_ms;
+        let scheduler = RefreshScheduler::new(SchedulerPolicy::default());
+
+        let full = scheduler.plan(&panel, &desired, RefreshIntent::Full, 100);
+        assert_eq!(full.mode, RefreshMode::Full);
+        assert_eq!(full.estimated_ms, anchor, "the full refresh is the anchor");
+
+        let partial = scheduler.plan(&panel, &desired, RefreshIntent::Fast, 100);
+        assert_eq!(partial.mode, RefreshMode::Partial);
+        assert_eq!(
+            partial.estimated_ms, anchor,
+            "the partial refresh reads the same waveform row on this board, \
+             so it costs the same"
+        );
+
+        let fast = scheduler.plan(&panel, &desired, RefreshIntent::Interactive, 100);
+        assert_eq!(fast.mode, RefreshMode::FastMono);
+        assert_eq!(
+            fast.estimated_ms,
+            anchor * 10 / 54,
+            "the fast pass runs ten of the same phases"
+        );
+
+        // And the structural counts keep the anchor exact: a panel whose
+        // phase counts are unknown is priced as one full refresh.
+        let structural = PanelState::new(dims);
+        let plan = scheduler.plan(&structural, &desired, RefreshIntent::Full, 100);
+        assert_eq!(plan.estimated_ms, anchor);
     }
 
     /// A mode whose waveform the panel does not have must not be driven: the

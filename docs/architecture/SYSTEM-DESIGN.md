@@ -226,10 +226,12 @@ File: `crates/eink-simulator/src/lib.rs`, `GhostingModel`.
 The simulator models residual image with three hand-tuned coefficients:
 `partial_residue`, `fast_residue`, `full_residue`. These govern how much of
 the previous frame bleeds into a partial or fast refresh; a full refresh
-clears the residue. Values and timing (`full_refresh_ms = 1200`,
-`partial_refresh_ms = 180`, `fast_refresh_ms = 90`) are placeholders in the
-order of magnitude for this panel class — they are **not** measurements of
-the teXet panel (`docs/KNOWN-LIMITATIONS.md`, §4). The simulator also
+clears the residue. The timing is one placeholder (`full_refresh_ms = 1200`),
+**shaped by the phase counts the plan actually runs** — on this board the full
+and the partial refresh read the same waveform row, so they cost the same,
+and the fast monochrome pass costs its ten phases (`E-303`). The absolute is
+of the order of magnitude for this panel class — it is **not** a measurement
+of the teXet panel (`docs/KNOWN-LIMITATIONS.md`, §4). The simulator also
 exports `to_pgm` / `to_ascii` for inspection and `blank_frame`.
 
 ## 9. Two document models

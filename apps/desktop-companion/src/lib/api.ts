@@ -557,7 +557,10 @@ const MOCK_REFRESH: RefreshReport = {
 	moved_pixels: 12700,
 	ghost_pixels: 12700,
 	session_refreshes: 1,
-	estimated_ms: 180,
+	// The placeholder, shaped by the panel's own phase counts: a partial
+	// refresh reads the same 54-phase row as a full one on this board, so it
+	// costs the same (`E-303`).
+	estimated_ms: 1200,
 	timing_measured: false,
 	residue: [
 		{

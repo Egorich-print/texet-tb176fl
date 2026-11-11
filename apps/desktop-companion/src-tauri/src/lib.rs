@@ -213,9 +213,10 @@ pub struct RefreshReport {
     pub estimated_ms: u32,
     /// Whether the duration is a **measurement** or the model's placeholder.
     ///
-    /// The number alone does not say: 180 ms is what the policy guesses and
-    /// what a measured panel might also cost. The flag is what the console
-    /// shows next to it (`E-295`).
+    /// The number alone does not say: the placeholder is what the policy
+    /// guesses — a full refresh's worth, shaped by the panel's own phase
+    /// counts — and what a measured panel might also cost. The flag is what
+    /// the console shows next to it (`E-295`, `E-303`).
     pub timing_measured: bool,
     /// The **residue** each refresh mode leaves behind — the fraction of the
     /// old tone that survives the drive — and whether it is a **measurement**

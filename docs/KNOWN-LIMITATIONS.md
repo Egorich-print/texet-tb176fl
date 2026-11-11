@@ -186,10 +186,20 @@ phase-count curve, `residue = floor + span / phases`, derived from the
 recovered waveform structure (phases × 16 grey levels) and calibrated on
 the two points the old hand-tuned model carried. It exists so the scheduler
 can be exercised — ghosting accumulates, a full refresh clears it — and it
-is **not** a physical simulation. Its timings
-(`full_refresh_ms = 1200`, `partial_refresh_ms = 180`, `fast_refresh_ms = 90`)
-are placeholders with the right order of magnitude for this panel class, not
-measurements. Do not quote them as panel characteristics.
+is **not** a physical simulation. Its timing
+(`full_refresh_ms = 1200`) is a placeholder, not a measurement: do not quote
+it as a panel characteristic.
+
+*Updated 2026-11-11 (`E-303`):* the placeholder used to be **three** numbers
+— 1200, 180 and 90 — which said a partial refresh is six times faster than a
+full one. That is true of E Ink panels in general and **false of this board**:
+the full and the partial refresh read the **same** waveform row (`0xD1`, 54
+phases at 22 °C, `E-280`, `E-298`), so they run the same number of phases and
+cost the same; the fast monochrome pass reads the default row and runs **ten**
+phases. **⇒ the estimate is now one anchor shaped by the phase counts the
+plan actually runs**, so the *relation* between the modes is the board's own
+even before the price of a phase is measured. The absolute number is still a
+placeholder — and says so.
 
 *Updated 2026-11-11:* the measurement that would replace those placeholders
 was **blocked on the kernel's own clock**, and the reason was measured, not

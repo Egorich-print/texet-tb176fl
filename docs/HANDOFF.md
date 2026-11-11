@@ -554,6 +554,34 @@ gate) checks the Rust constants against it, so a number and its provenance
 cannot drift apart. The gate also runs the photograph reader's own test
 against a **synthetic** photograph with a known residue.
 
+⇒ **and the book's way back is shorter than it was.** The eighth image died
+*inside* the factory's SRAM stub — but only **after** it had written the
+loader's boot mode (`GRF + 0xDC = 6`, "boot from USB") and the boot reason
+(`0x1888AAFF`), both in the always-on domain (`E-302`). **⇒ after the
+owner's power cycle, try `rkflashtool v` FIRST and the console second**: the
+board may come up in the loader by itself. With the **battery disconnected**
+the loader's recovery pin floats low and it takes RockUsb (`E-250`, `E-251`)
+— the path that worked on 2026-11-09. The eighth image is not a dead end
+even then (it boots and answers the console), but *its* hand-over is the
+broken one, and the fix is in the tenth image, which is not in the flash yet.
+
+⇒ **and the relay can do the cycle itself** — `scripts/relay-power-cycle.py`
+(`--probe`, `--dry-run`, `--wait-usb`). **Before wiring it**, read this:
+**macOS asserts DTR and RTS when the port is opened** (`E-301`), so with the
+relay on DTR *every console capture would hold the power button down* — and
+the factory's "hold to power off" is ~15 s. Every script that opens the
+console port now releases the two lines right after the open
+(`scripts/console_lines.py`); the console's data path is TX and RX and does
+not need them. The relay's script runs **alone**: the line belongs to the
+adapter, not to a file descriptor.
+
+⇒ **and the simulator's durations now have the board's shape.** The three
+placeholders (1200 / 180 / 90) said a partial refresh is six times faster
+than a full one; on this board the two read the **same** waveform row
+(`0xD1`, 54 phases at 22 °C) and cost the **same**, and the fast monochrome
+pass runs ten phases (`E-303`). The estimate is one anchor shaped by the
+plan's own phase counts — the absolute is still a placeholder and says so.
+
 ## 8. What to do next — MISSION-002
 
 > **Read this before the list below.** The plan below is the *original*

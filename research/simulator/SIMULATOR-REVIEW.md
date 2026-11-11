@@ -171,11 +171,18 @@ against the real teXet panel."*; the CLI labels the cost `(model)`
 3. **The PGM is panel-space.** A user comparing `tb176fl-sim --pgm` with what the
    book shows through fb0 sees a 90° difference, with nothing in the output to
    say so.
-4. **`estimated time` is a constant**, not a function of phases, region or
+4. **~~`estimated time` is a constant**, not a function of phases, region or
    temperature: `full_refresh_ms: 1200`, `partial_refresh_ms: 180`,
    `fast_refresh_ms: 90` (`crates/eink-core/src/lib.rs:871-873`), returned
    verbatim (`:1019-1023`). The same 180 ms is reported whether the plan is 10
-   phases or 119.
+   phases or 119. — **Fixed 2026-11-11 (`E-303`):** the estimate is now the
+   plan's own phase count times the price of a phase, and the *placeholder*
+   that stands in for that price is **one** anchor shaped by the same counts
+   (`full_refresh_ms × phases(mode) / phases(full)`). The two constants that
+   were numbers nobody derived are gone; the golden corpus was re-blessed
+   (`estimated_ms=222` for the fast pass, which is `10/54` of the full). The
+   *absolute* is still a placeholder — the board's price of a phase has not
+   been measured yet — and every tool says so.
 5. **The waveform is always assumed present.** `WaveformAvailability::ALL` is the
    default (`crates/eink-core/src/lib.rs:599-603`, `:875`) — *"the *model* panel …
    has all three by construction"*. The CLI will happily plan a FastMono refresh
@@ -213,7 +220,7 @@ constants, identical for every region size, temperature and phase count.
 
 | Hard-coded value | Where | Status |
 |---|---|---|
-| `full_refresh_ms: 1200`, `partial_refresh_ms: 180`, `fast_refresh_ms: 90` | `crates/eink-core/src/lib.rs:871-873` | placeholders (documented) — should be phase count × a measured per-phase time |
+| `full_refresh_ms: 1200` (one anchor, shaped by the plan's own phase counts) | `crates/eink-core/src/lib.rs` (`SchedulerPolicy`) | placeholder (documented) — the *shape* is the board's (`E-303`), the absolute is still a typed-in number and wants to be phase count × a measured per-phase time |
 | `max_partials_before_full: 12` | `crates/eink-core/src/lib.rs:868` | unmeasured — should come from the panel's ghosting tolerance |
 | `max_residual_age_ms: 30_000` | `crates/eink-core/src/lib.rs:869` | **dead in the CLI**: `Compositor::tick` (`crates/eink-compositor/src/lib.rs:241-243`) is never called, so `clock_ms` stays 0, `residual_age` stays 0, and the age escalation (`crates/eink-core/src/lib.rs:951-954`) can never fire |
 | `partial_update_pixel_threshold: 120_000` | `crates/eink-core/src/lib.rs:870` | 25 % of a 480 000-pixel panel; unmeasured |

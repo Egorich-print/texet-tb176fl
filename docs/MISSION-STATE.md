@@ -4351,3 +4351,25 @@ wiring), the **meter** for the rail's voltage (`H-014` — the one number that
 turns "4700 mV, the project's own default" into a measurement), and the
 camera for the three photographs. The write itself is the owner's approval
 and then the agent's hands.
+
+### 51.3 The simulator's durations had the wrong shape
+
+The offline work was not only the tools: the **model** carried three
+constants — 1200, 180 and 90 — and they were the generic E Ink numbers, where
+a partial pass is cheap and a full one is expensive. On **this** board that
+is false, and the board's own container says so: the full refresh (mode 3)
+and the partial one (mode 7) read the **same waveform row** (`0xD1`, 54
+phases at 22 °C) and write the same DSP control word — same row, same phase
+count, **same frame duration**; the fast monochrome pass reads the default
+row and runs **ten** phases (`E-282`, `E-298`).
+
+⇒ the estimate is now **one anchor shaped by the phase counts the plan
+actually runs** (`full_refresh_ms × phases(mode) / phases(full)`), so the
+*relation* between the modes is the board's own even before the price of a
+phase is measured: a partial refresh costs what a full one costs here, and
+the fast pass costs `10/54` of it. The absolute stays a placeholder — and
+says so in words, as before. The two constants that were numbers nobody
+derived are gone: they were used nowhere else in the workspace, and the
+**measured** path already produced the right shape (`phases × price`), so the
+placeholder and the measurement now agree on the relation and differ only in
+the absolute (`E-303`).

@@ -227,9 +227,12 @@ python3 scripts/refresh-timing.py /tmp/tb176/boot.log --json /tmp/tb176/timings.
 ```
 
 **⇒ until the number exists, the simulator says so.** The policy's
-`full_refresh_ms` / `partial_refresh_ms` / `fast_refresh_ms` are still
-placeholders, and every tool prints them as such:
-`estimated time : 180 ms (a placeholder, not a measurement — …)`.
+`full_refresh_ms` is still a placeholder — and every tool prints it as such:
+`estimated time : 1200 ms (a placeholder, not a measurement — …)`. The
+*relation* between the modes is already the board's: the estimate is shaped by
+the phase counts the plan actually runs, so a partial refresh costs what a
+full one costs on this board and the fast monochrome pass costs its ten
+phases (`E-303`).
 
 ## 6. The glass — and the photographs (the owner's camera, three times)
 

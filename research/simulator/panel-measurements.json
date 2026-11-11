@@ -28,7 +28,7 @@
         "reads": "the line `panel: ... per-phase=<N> ms over <P> phases`"
       },
       "evidence": "E-295",
-      "note": "the price of one phase, measured on the board between the `GO` word and the frame-done bit. Until it is read, every duration the simulator prints is the policy's placeholder, and says so."
+      "note": "the price of one phase, measured on the board between the `GO` word and the frame-done bit. Until it is read, every duration the simulator prints is the policy's placeholder — shaped by the board's own phase counts, so the relation between the modes is the board's and only the absolute is a guess (E-303) — and every tool says so in words."
     },
     "residue_partial": {
       "value": null,
