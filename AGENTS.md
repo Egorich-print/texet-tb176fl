@@ -51,6 +51,16 @@ MIT` (see `docs/LICENSE-DECISION.md`).
   `scripts/board-write-preflight.py` checks the file about to be written.
   Do not link a board image by hand, and do not reuse the release ELF from
   the default target directory — the QEMU smoke test overwrites it.
+- **A console capture is read as *lines*, never as a raw log.** The adapter's
+  reads are ~40 bytes, so a console **line** spans several chunks — the
+  board's own panel report is ~140 characters, and its price (`per-phase=`)
+  sits at the **end** — and the log's searchable text is cut at every
+  boundary. On the board's own capture that string appears **zero** times in
+  the raw log, while the number is there, whole (`E-314`). Rebuild the lines
+  first (`scripts/capture_lines.py`) and read those
+  (`scripts/session-report.py`). Never `grep` a capture log for a number the
+  board printed: a lost number that reads as *absent* is worse than a
+  loud one.
 
 ## CI gate
 
