@@ -287,6 +287,12 @@ step "residue reader (a synthetic photograph)" python3 scripts/residue-from-phot
 # table whose balance is known by construction.
 step "waveform balance (a synthetic table)" python3 scripts/waveform-balance.py --self-test
 
+# The filling of a panel measurement, rehearsed: the record's entry and the
+# Rust constant with its provenance are the two rewrites a measurement needs,
+# and a half-written one is worse than none — so the filling is exercised on
+# copies of the real files.
+step "panel measurement filling (on copies)" python3 scripts/fill-panel-measurements.py --self-test
+
 # The session driver's own test: the extraction of the numbers the board
 # prints is the step where a transcription error would poison the model, so
 # it is checked against a synthetic log carrying the board's line shapes.

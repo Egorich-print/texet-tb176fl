@@ -15,6 +15,7 @@
     "residue_fast_mono": "photograph A (the fast stage), then the same tool with `--stage fast`.",
     "note": "the photographs must be flatly and evenly lit, and the crop must be right — the tool refuses to give a clean number otherwise (scripts/residue-from-photo.py).",
     "mechanics": [
+      "**the whole path is one command**: `scripts/fill-panel-measurements.py --id <residue_partial|residue_full|residue_fast_mono|phase_ms> --reading <the reader's json>` — it fills the entry, patches the Rust constant and its provenance, and runs the checker. The steps below are what that command does.",
       "1. fill this file's entry: `value`, `confidence` VERIFIED, `measured_on` (the date), `source.sha256` (the artefact's SHA-256), `source.path` (where it is on the disk), `source.reads` (what was read off it).",
       "2. set the Rust constant the entry names in `consumer` to the same number: `texet_platform_rk29::waveform::MEASURED_PHASE_MS`, `texet_eink_simulator::MEASURED_RESIDUE_PARTIAL`, `..._FULL`, `..._FAST_MONO`.",
       "3. rewrite that constant's provenance string so that it (a) cites the evidence ID **this entry names** — E-295 for the phase, E-298 for the partial, E-299 for the full and the fast monochrome — and (b) carries the **first 16 hex characters** of the artefact's SHA-256. A number without a source is a guess, and the checker says so.",
