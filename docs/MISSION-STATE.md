@@ -5664,12 +5664,13 @@ loader left ticks at **74 856 240 Hz** — the board's own measurement
 | layout | `stack=0x61470fa8` (inside System RAM) |
 | archive | `~/backups/2026-11-11-board12-busspeed` |
 | preflight | **every line PASS** (sha, the loader's own rules, the layout, the stamp, the rollback's coverage) |
-| status | **`prepared`** — waiting for the owner's approval of **this** hash |
+| status | **`approved`** — the owner approved this hash on 2026-11-11 |
 
 ⇒ **the eleventh image is `superseded`**, not rejected: it was right about
 the board's state and wrong about the bus's speed, and the tree no longer
 produces its bytes. The owner's approval of `ed3a918a…5639` was for those
-bytes and does not carry over.
+bytes and did not carry over — the approval of `6e322881…87d9` was asked for
+again and given on 2026-11-11.
 
 ⇒ **⇒ what the visit gains.** The probe now asks the chip at **94 kHz** —
 a speed the TPS65185 answers at in any case — and the console says which

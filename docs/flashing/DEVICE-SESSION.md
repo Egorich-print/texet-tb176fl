@@ -183,12 +183,13 @@ the divider's source is the tree's **measured** rate and the target is
 success path as well as on the failure path. The write preflight has already
 passed every line of it.
 
-**⇒ and the owner has to approve that hash.** The eleventh image
-(`ed3a918a…5639`) **was** approved, and so was the one before it
-(`8dedf2a7…aad7f`): each time the kernel changed, the bytes changed, and an
-approval is bound to a hash (`E-271`) — so the new hash is asked for again.
-The manifest says `prepared` until it is given. What the write waits for is
-the book itself.
+**⇒ and the owner has approved that hash** (2026-11-11), so this step is
+**not** a question to ask again — the manifest says `approved`, with the
+approval recorded against the hash. The eleventh image (`ed3a918a…5639`)
+**was** approved too, and so was the one before it (`8dedf2a7…aad7f`): each
+time the kernel changed, the bytes changed, and an approval is bound to a
+hash (`E-271`) — so the new hash was asked for again and given. What the
+write still waits for is the book itself.
 
 ## 3. The capture (the agent)
 

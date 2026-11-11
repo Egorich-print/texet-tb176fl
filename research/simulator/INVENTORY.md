@@ -67,13 +67,14 @@ The rail's silence was the **head** of the chain: nothing downstream of it
 could start (`E-309`). With the boot state in place, the chain is four steps,
 and each one is prepared:
 
-1. **the probe image** (variant `probe`) — **prepared and waiting**:
+1. **the probe image** (variant `probe`) — **prepared, approved and waiting**:
    `board12-busspeed`, sha256 `6e322881…87d9`, 768 sectors, built from
    `5fb91e3`; the write preflight passes every line of it (the layout check
-   included: `stack=0x61470fa8`, a board address). It is **waiting for the
-   owner's approval of that hash** — the eleventh image's approval was for
-   its own bytes and does not carry over (`E-271`, `E-322`). The write waits
-   for the book, which is disconnected (`E-315`, `E-317`, `E-318`);
+   included: `stack=0x61470fa8`, a board address) and **the owner approved
+   that hash on 2026-11-11** — the manifest says `approved`. (The eleventh
+   image's approval was for its own bytes and did not carry over: `E-271`,
+   `E-322`.) The write waits for the book, which is disconnected (`E-315`,
+   `E-317`, `E-318`);
 2. **`vcom hold`** — the rail comes up and stays up; the owner reads the
    **rail's** voltage with the multimeter, on the board's **silkscreened
    `VCOM` pad** with the **`GND` pad beside it** (the right edge of the main

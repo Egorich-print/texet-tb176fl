@@ -394,8 +394,8 @@
    "title": "the twelfth image — the probe with the board's state, and a bus that runs at a speed the chip can answer at",
    "why": "the same probe as board11 and board11b (the board's state is established before the chip is asked, the order the factory uses - E-309, E-310), with the one thing the failed probe's own capture was already saying: the bus ran at 748 562 Hz, because the divider was computed from the factory's NOMINAL 36 MHz while the tree the loader left ticks at 74 856 240 Hz - measured on the board (E-322). The divider's source is now the tree's MEASURED rate, the target is 100 kHz (standard mode) instead of the board's 400 kHz - so the bus lands at 94 kHz whatever the source is within a factor of four - and the probe names the source it used and whether it is measured or the nominal, on the success path as well as the failure path",
    "variant": "probe",
-   "status": "prepared",
-   "status_note": "built 2026-11-11 from the tree at 5fb91e3; the write preflight passes every line (the sha, the loader's own rules, the layout - stack 0x61470fa8 inside System RAM - the stamp, the rollback's coverage). **Waiting for the owner's approval of this hash**: the approval of board11b's hash does not carry over - the tree changed, so the bytes did (E-271). The write waits for the book to be reconnected, and the multimeter is to be found by then.",
+   "status": "approved",
+   "status_note": "built 2026-11-11 from the tree at 5fb91e3; the write preflight passes every line (the sha, the loader's own rules, the layout - stack 0x61470fa8 inside System RAM - the stamp, the rollback's coverage). **Approved by the owner on 2026-11-11 for this hash**; the approval is bound to it, so a rebuild needs a new one (E-271). The write waits for the book to be reconnected, and the multimeter is to be found by then.",
    "archive": "~/backups/2026-11-11-board12-busspeed",
    "record": "docs/MISSION-STATE.md §73",
    "stamp": {
@@ -427,6 +427,12 @@
      }
     ],
     "built_at": "2026-11-11T20:29:37Z"
+   },
+   "approval": {
+    "date": "2026-11-11",
+    "by": "the owner",
+    "sha256": "6e32288191565126dd6f423e4a9e6a24cb1153164d84f5bb00eeac98c8c887d9",
+    "scope": "the write of this file into the boot partition - 768 sectors at 0x8000. The approval is bound to this hash: a rebuild hashes differently and needs a new approval (E-271). It supersedes the approval of board11b's hash (ed3a918a...5639), whose bytes the kernel's bus-speed change replaced (E-322)."
    }
   }
  ]
