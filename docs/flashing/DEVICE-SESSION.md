@@ -79,8 +79,11 @@ up, but the chip may be fed from another net entirely).
 brings the rail up for a measurement and **never touches the glass**. The
 reading does not need the book to enumerate over USB, and it does not need a
 write: the book is already running the image that answers the question. ⇒
-**power the book on** (the recipe is §1), **put the meter on the pad**, and
-**read the number**.
+**power the book on** (the recipe is §1) and **wait for the boot** — the
+kernel's trace and its probe take **about 35 seconds**, and the probe's
+power edge (GPIO 217 low → high) is part of that boot, so the rail's state
+the meter has to see exists **after** it, not before. Then **put the meter on
+the pad** and **read the number**. The console is not needed for any of it.
 
 **The pads.** The marked photo is the same teardown photo with the pads
 circled (`research/device/teardown/markings/pads-measurement-annotated.jpg`):
