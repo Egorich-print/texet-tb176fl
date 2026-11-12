@@ -1,0 +1,67 @@
+
+Loader DDR Init Version 2.06
+size=256MB
+OUT
+BUILD=====21748361
+F:32 1061 2 1 24
+GetRemapTbl flag = 0
+OK! 21828698
+unsigned!
+SecureBootEn = 0
+Boot ver: 2013-03-08#2.37
+wav_addr = 6be00000
+OtpBlk 7fe 7ff
+OtpBlk 7fe 7ff
+wav = 9714
+start_linux=====21908067
+ 21952345 Starting kernel...@0x60408000
+
+TB176FL-HANDOVER r0=0x00000000 r1=0x00000b71 r2=0x60000800
+vbar=0x60408000 cpacr=0x00f00000 sctlr=0x00c50078 fpexc=0x40000000
+                  clock: source=timer3 ref=uart115200 rate=74837520 Hz (+/-22629 ppm spread over 16 bytes) nominal=36000000 Hz dev=1078820 ppm
+clock: check sleep(100 ms) elapsed=100.287930 ms error=2879 ppm
+bootinfo: ram_base=0x60000000 ram_size=0x0be00000 source=fallback reason=no-mem atag_addr=0x60000800 cmdline=console=ttyS1,115200n8n androidboot.console=ttyS1 init=/init initrd=0x62000000,0x030000 mtdparts=rk29xxnand:0x00002000@0x00002000(misc),0x00004000@0x00004000(kernel),0x00008000@0x00008000(boot),0x00008000@0x00010000(recovery),0x00078000@0x00018000(backup),0x0003a000@0x00090000(cache),0x00100000@0x000ca000(userdata),0x00002000@0x001ca000(kpanic),0x00080000@0x001cc000(system),-@0x0024c000(user) bootver=2013-03-08#2.37 firmware_ver=1.0.1
+panel: drive start
+vcom-probe: no answer at 93546 Hz
+vcom-probe: no answer at 374187 Hz
+vcom-probe: no answer at 187093 Hz
+vcom-probe: no answer at 46773 Hz
+vcom-probe: no answer at any speed
+vcom-probe: FAILED: the rail did not come up: Bus(Timeout)
+vcom: pads sda=1 scl=1
+vcom: pads0 sda=1 scl=1
+vcom: gpio6 dr=0x02022000 dd=0x07022400
+vcom: grf g1l=0x00005280 pull=0x00000020
+vcom: ext g1=0xfe7f205f (was 0xfe7f20df) pull was 0x00000020
+vcom: en=0x65 b6run d=divider
+vcom: i2c1 scl=46773 Hz div=0x25
+vcom: i2c1 src=74837520 Hz measured
+vcom: st=0x01 b0busy b1nack
+vcom: ev=0x00 b0tx b1rx b7err
+vcom: cmd=0x00 5addr 4data 6stop
+vcom: ctrl=0x0c b2on b3dir b4stop
+vcom-probe: rail down
+panel: hw=mmio mode=0 chunks=0 bytes=0 nz=0 crc=0x00000000 frame=NO-DONE refresh=unmeasured error=the VCOM rail failed: Bus(Timeout) waveform=container
+panel: geometry=600x800 words=0 irq=0x00000000 img=BAD codes=0/0ph win=0x00000000
+panel: moved=0/480000
+panel: residue: the experiment is over — the glass keeps the nothing stage
+panel: residue: patches=0
+--- tb176fl boot trace ---
+heap used: 5019005 bytes
+reader: books=1 bytes=2574 pages=3 page=0 toc=4 hits=3 ink=68733
+display: mode=Full phases=54 region=600x800+0+0 changed=68733 measured=true
+[00] BOOT_ENTER board:tb176fl-rk2906
+[01] STACK_READY sp=__stack_top
+[02] BSS_READY bss+data=ok
+[03] EXCEPTIONS_READY vectors=16,vbar=set
+[04] MMIO_READY uart=ok
+[05] TIMER_READY clock=up
+[06] MEMORY_READY heap=16M,alloc=ok
+[07] STORAGE_PROBE ram-fs=ok,nand=absent
+[08] DISPLAY_PROBE plan=measured
+[09] INPUT_PROBE skipped:no-touch-driver
+[10] NETWORK_PROBE skipped
+[11] UI_READY boot-complete
+TB176FL_BOOT_OK
+clock: source=timer3 ref=uart115200 rate=74837520 Hz (+/-22629 ppm spread over 16 bytes) nominal=36000000 Hz dev=1078820 ppm
+power-key: armed (gpio199=gpio6_a7, level 0x2003e050)

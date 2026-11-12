@@ -380,6 +380,13 @@ step "the documentation's paths exist" python3 scripts/check-doc-links.py
 # numbers live; this check keeps the Rust constants and the record in step.
 step "panel measurements agree with the constants" python3 scripts/check-panel-measurements.py
 
+# The framebuffer reader's own test: the board's display surface was measured
+# off the live board (E-353) — 800x600, two frames, the portrait UI turned a
+# quarter — and the tool that reads such a dump has to come back with that
+# geometry. A reader that measures the pitch or the frame height wrong would
+# put a wrong surface into the model's picture of the board.
+step "framebuffer geometry reader (a synthetic frame)" python3 scripts/fb0-geometry.py --self-test
+
 # The photograph reader's own test: a synthetic photograph with a **known**
 # residue must come back with that residue. The tool is what turns a
 # photograph of the glass into the simulator's numbers, so a tool that reads

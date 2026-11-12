@@ -7464,3 +7464,83 @@ to take.
 `scripts/board-write-preflight.py` (`--self-test`, `--verify-written`);
 `scripts/check-mission-rules.sh`; `docs/flashing/FACTORY-RESTORE.md` ·
 **Evidence:** `E-352`.
+
+## 103. Our own kernel is on the board — and the VCOM probe's answer is a hung transaction (2026-11-12, 19:30–21:10)
+
+**The frame, off the live board.** The factory stack was still running, and
+its console is a root shell, so `/dev/graphics/fb0` was read **off the board**
+and pulled over the UART — **3 840 000 bytes**, exactly 800×1200×32, with the
+length taken from `dd` and the boundary counted **from** the marker, never
+from the echo of the command. Its geometry is now **measured**, not assumed
+(`E-353`): the row pitch is **3200 bytes** (the autocorrelation's minimum sits
+exactly there), the buffer holds **two frames of 800×600** (the ink profile
+repeats at 600 rows, cosine 0.9974 against 0.9491 for the runner-up), the
+format is **RGBA8888**, and the frame carries the **600×800 portrait UI turned
+a quarter** — the owner's own photograph of the library screen
+(`research/device/panel/photo1-library-screen.jpg`) is portrait 600×800 with
+the toolbar «Книги / Блокнот / Фото / Браузер / Все / Опции», and in the
+buffer that toolbar is the **right-hand column**: turn the frame clockwise and
+the factory reader's own screen comes back. **⇒ the board's display surface
+is landscape 800×600 and double-buffered, while the EBC is programmed portrait
+600×800** — two different questions, and the project had only asked the
+second one. The reader for such a dump is `scripts/fb0-geometry.py`, and its
+self-test is a gate stage.
+
+**The write — the agent's own, under the standing authorisation.** The
+book went into loader mode **by itself**: `reboot bootloader` on the factory
+console (`scripts/uart-send.py 'reboot bootloader'`), and the loader
+enumerated (`Start RockUsb…`, `Detected RK2918…`). The partition was read
+back **live** first — 16 MiB, sha256 `a36f4f98…`, **identical** to the
+read-back of the factory restore, so the board had not changed since. The
+fifteenth image (`board15-vcom-probe`, `BOARD_VARIANT=probe`, 409 600 B,
+sha256 `104baff3…`, built from `4cda5a9`) passed the loader's own nine rules
+and the board's link-base check; the register carries it, with the **agent's**
+approval under the standing authorisation of 2026-11-12, bound to that hash.
+The preflight passed on every line; the verb `w` was run **by hand**, never
+from a script (rule 19.1). The read-back of the same 800 sectors: **every
+byte the image carries is on the device** (100 pages checked — 96 with
+content, 3 empty and erased, 1 empty and zero, 0 partially written), the
+loader's own digest over the board's bytes `f83e6d71…` is the one the
+container stores, and all of the loader's rules accept it.
+
+**The boot is ours.** `TB176FL-HANDOVER r0=0x00000000 r1=0x00000b71
+r2=0x60000800`, the vectors/FPU line, the clock's own measurement
+(74 837 520 Hz, 2 879 ppm over 100 ms), the bootinfo block, **all twelve
+milestones and `TB176FL_BOOT_OK`** — and the two lines that say the product
+runs: `reader: books=1 bytes=2574 pages=3 page=0 toc=4 hits=3 ink=68733` and
+`display: mode=Full phases=54 region=600x800+0+0 changed=68733 measured=true`.
+
+**The probe's verdict — and it is narrower than before.** The chip does not
+answer: the ladder (93 546 / 374 187 / 187 093 / 46 773 Hz) got no answer at
+any speed. The controller's own registers say the **phase never ended**:
+`st=0x01` — **busy, and NACK clear** (bit 1 is *not* set) — with `ev=0x00` (no
+tx-done, no rx-done, no error), `cmd=0x00`, `ctrl=0x0c`. That is the project's
+own older reading of the very same value (`E-309`: *"the address phase started
+and never ended, because the clock never rose"*), and the code says so too
+(`STATUS_BUSY = 0x1`, `STATUS_NACK = 0x2`). ⇒ **the chip did not refuse — the
+transaction hung.** The pads are muxed to function **1** on both pins (the
+factory's own value, and the same before our mux), the pull register reads
+`0x20`, and the rail's two pins are on port 6. ⇒ **`E-309` is still open, but
+it has changed shape**: the bus was asked and the answer was silence *inside* a
+transaction. The controller, the pads and the address are all confirmed; **the
+chip does not answer**. The decisive next experiment is a **scan of the four
+controllers** for `0x68` — the bus that carries the TPS65185 has never been
+proved by an answer, only by a table — **plus a wait**: the factory's own chip
+answered at **1.105 s** after the boot, while this probe asks **50 ms** after
+the chip's power-on edge, and the chip's own power-on time has never been
+measured.
+
+**⇒ what is `VERIFIED`, and what is not.** `VERIFIED`: the frame's geometry
+and format, the write and its read-back, the loader's own digest, and the
+boot of **our own kernel** with the reader and the display plan. **`UNKNOWN`:
+the VCOM voltage** — the probe never reached the chip, so the chip's held
+code is still unread and the owner's meter is still the authority — and the
+artefacts in the frame (coloured ghosts, diagonal streaks), whose cause is
+not established. **The glass was never touched**: the probe brought the rail
+down and the panel was never powered.
+
+**Record:** `research/device/prepared-images.json` (`board15-vcom-probe`);
+`research/boot/live/uart-20261112-boot15.log` and
+`research/boot/live/our-kernel-boot15-20261112.txt`; `scripts/fb0-geometry.py`;
+`~/backups/2026-11-12-nand-boot-before-our-probe/`;
+`~/backups/2026-11-12-fb0/` · **Evidence:** `E-353`, `E-354`.

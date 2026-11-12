@@ -561,5 +561,51 @@
       "sha256": "759b4e5eec3447e98b9745d276796e2f5d65976bddd563ed450dfc490015656f",
       "scope": "the write of this file into the boot partition - 4096 sectors at 0x8000, the factory's own first 2 MiB. The approval is the agent's own, under the standing authorisation of 2026-11-12 (the owner lifted the owner-gate: «делай сам автоматически»), and it is bound to this hash: a rebuild hashes differently and needs a new approval (E-271)"
     }
+  },
+  {
+    "id": "board15-vcom-probe",
+    "title": "the fifteenth image — the VCOM probe, rebuilt on today's tree",
+    "why": "the chip's held VCOM code has never been read on this board: every earlier probe stopped before it (the I2C bus never answered, the rail never came up). This build carries the fixes of the fourteenth image (the handler that reads the frame it was given, E-333) on the tree that holds the factory restore, and it is the image that reads the chip's own registers before it writes its own - so it can say what voltage this unit was told to use - and then holds the rail up for the owner's meter without touching the glass",
+    "variant": "probe",
+    "status": "written",
+    "status_note": "written 2026-11-12 by the agent, under the standing authorisation of 2026-11-12 (the owner lifted the owner-gate, E-352); the read-back matched the loader's own digest over the board's bytes and all of the loader's rules, and the board then booted OUR OWN kernel - the VCOM probe failed on the I2C bus (the transaction hung at every speed of the ladder: the chip never answered, and the controller never recorded a NACK), so the voltage is still not measured",
+    "written": "2026-11-12",
+    "archive": "/Users/egorich/backups/2026-11-12-nand-boot-before-our-probe",
+    "record": "docs/MISSION-STATE.md §103",
+    "stamp_kind": "build",
+    "container": "our-boot.bin",
+    "features": "rk2918,ebc-window,atag-block,panel-hw,vcom-probe",
+    "vcom": {
+      "mv": 1500,
+      "code": 150,
+      "measured": null,
+      "state": "UNCONFIRMED — the project's own default, not a measured voltage"
+    },
+    "source": {
+      "commit": "4cda5a9248fa08b0009b762bd3f8a98fd63d4a65",
+      "branch": "feature/seventh-image",
+      "state": "the tree the build ran in"
+    },
+    "files": [
+      {
+        "name": "our-boot.bin",
+        "bytes": 409600,
+        "sha256": "104baff3f7ad66386f7d26d5e69de6c3cd1bf446ca4019d9643e1617f100d177",
+        "present": true
+      },
+      {
+        "name": "tb176fl-kernel.bin",
+        "bytes": 388608,
+        "sha256": "72ed70f3cfdfb4e2d79bc632880df97d21c7a4a6878cf552e61f591c6a3f83e8",
+        "present": true
+      }
+    ],
+    "archive_present": true,
+    "approval": {
+      "date": "2026-11-12",
+      "by": "the agent",
+      "sha256": "104baff3f7ad66386f7d26d5e69de6c3cd1bf446ca4019d9643e1617f100d177",
+      "scope": "the write of this file into the boot partition - 800 sectors at 0x8000, our own VCOM probe. The approval is the agent's own, under the standing authorisation of 2026-11-12 (the owner lifted the owner-gate, E-352), and it is bound to this hash: a rebuild hashes differently and needs a new approval (E-271). The probe never touches the glass: it brings the VCOM rail up, reads the chip's own held code, holds the rail for a measurement and takes it down"
+    }
   }
 ]
