@@ -183,7 +183,8 @@ fn print_usage() {
          [--width W] [--height H] [--intent fast|interactive|quality|full] \
          [--temp C] [--search TEXT]\n\n     The format is taken from the file's extension when \
          --format is not given.\n     The margin is our reader's own (24 px; the factory's \
-         reader uses 32 px) unless --margin says otherwise."
+         reader uses 32 px) unless --margin says otherwise.\n     --page counts from **zero**: --page 0 is the first page, and a \
+         number past the end is held at the last page."
     );
 }
 

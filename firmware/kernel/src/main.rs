@@ -340,12 +340,7 @@ pub unsafe extern "C" fn exception_entry(frame: *const u32, slot: u32) -> ! {
     let extended_cpsr = unsafe { core::ptr::read_volatile(frame.add(EXTENDED_CPSR)) };
 
     let (pc, cpsr, layout) = {
-        let reading = texet_kernel::frame::read(
-            basic_pc,
-            basic_cpsr,
-            extended_pc,
-            extended_cpsr,
-        );
+        let reading = texet_kernel::frame::read(basic_pc, basic_cpsr, extended_pc, extended_cpsr);
         (reading.pc, reading.cpsr, reading.layout.name())
     };
 
