@@ -1,0 +1,13 @@
+loader-reboot: entering the Rockchip loader (USB boot) ...
+loader-reboot: sram [before the copy]: 0x101331cc = 0x1888aaff (the high alias)
+loader-reboot: sram [before the copy]: 0x000031cc = 0x1888aaff (the low alias)
+loader-reboot: sram [before the copy]: 0x00000000 = e59ff018 e59ff018 e59ff018 e59ff018 e59ff018 b9205f80 e59ff018 e59ff018
+loader-reboot: sram [before the copy]: 0x10130000 = e59ff018 e59ff018 e59ff018 e59ff018 e59ff018 b9205f80 e59ff018 e59ff018
+loader-reboot: sram: the factory's stub installed: 0x2600 bytes -> 0x00000000, 0x228 bytes -> 0x00003000
+loader-reboot: sram [after the copy]: 0x101331cc = 0x1888aaff (the high alias)
+loader-reboot: sram [after the copy]: 0x000031cc = 0x1888aaff (the low alias)
+loader-reboot: sram [after the copy]: 0x00000000 = e3510000 13a0c001 03a0c001 159f3040 059f303c 15132fef 05132fef 11c2201c
+loader-reboot: sram [after the copy]: 0x10130000 = e3510000 13a0c001 03a0c001 159f3040 059f303c 15132fef 05132fef 11c2201c
+loader-reboot: sram: entering the factory's reset routine at 0x10131760
+EXCEPTION slot=4 frame=ambiguous basic=971f9712/97229797 extended=f1bcc000/87979797
+EXCEPTION_HALT

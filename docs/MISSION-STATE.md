@@ -7544,3 +7544,63 @@ down and the panel was never powered.
 `research/boot/live/our-kernel-boot15-20261112.txt`; `scripts/fb0-geometry.py`;
 `~/backups/2026-11-12-nand-boot-before-our-probe/`;
 `~/backups/2026-11-12-fb0/` · **Evidence:** `E-353`, `E-354`.
+
+---
+
+## 104. The loader hand-over is still broken on the board — and the way into the loader is the owner's hand (2026-11-12, 21:40–22:10)
+
+**What was tried.** Our own kernel has a **hands-free** way into the Rockchip
+loader: the console word `reboot loader`
+(`firmware/kernel/src/loader_reboot.rs:594`), matched over the UART's receive
+path, hands the board over to the loader (USB-boot mode) exactly the way the
+factory kernel does. The fifteenth image's console was asked, and the
+hand-over **began correctly**:
+
+```text
+loader-reboot: entering the Rockchip loader (USB boot) ...
+loader-reboot: sram: the factory's stub installed: 0x2600 bytes -> 0x00000000, 0x228 bytes -> 0x00003000
+loader-reboot: sram [after the copy]: 0x101331cc = 0x1888aaff (the high alias)
+loader-reboot: sram [after the copy]: 0x000031cc = 0x1888aaff (the low alias)
+loader-reboot: sram: entering the factory's reset routine at 0x10131760
+EXCEPTION slot=4 frame=ambiguous basic=971f9712/97229797 extended=f1bcc000/87979797
+EXCEPTION_HALT
+```
+
+The **factory's own reset stub** was installed and **verified in both aliases** —
+the words at address zero changed from the boot-time filler (`e59ff018 …`) to
+the factory's own code (`e3510000 13a0c001 03a0c001 …`), and the boot reason
+reads `0x1888aaff` through the high alias (`0x101331cc`) and the low one
+(`0x000031cc`). Then the kernel **entered the factory's reset routine** at
+`0x10131760` — and took an exception there. The board stopped enumerating
+(`rkflashtool v` → *cannot open device*) and the console went silent.
+
+**⇒ the patched hand-over does not work on the board** (`E-355`). This is the
+same dead end as 2026-11-11 (`E-331`), with one difference that is worth
+keeping: the handler now **stops at the first fault** instead of spinning
+through 27 888 of them (`E-333`), so the failure is *one line* and a halt, and
+the frame is read as **ambiguous** — the handler refuses to name a PC it cannot
+stand behind. The **factory's** hand-over is the one that has never failed;
+ours is the one that does.
+
+**⇒ what this changes.** The route into the loader is therefore:
+
+* the **owner's hand** — power off, hold «в меню», plug the micro-USB into the
+  Mac directly, release (`research/device/BRING-UP-RUNBOOK.md` route A): the
+  board speaks the protocol `rkflashtool` understands; and
+* the **factory system's** own `reboot bootloader` — which is *hands-free*
+  again as soon as the factory's bytes are back on the board (`E-352`).
+
+**⇒ the plan that follows from it.** The factory's system has a **working I²C**
+— its own boot log says `papyrus: detected device with ID=65 (TPS65185r1p2)`,
+so the chip answers on `i2c-1` (`E-184`, `E-252`) — while our kernel's does
+not (`E-354`: the transaction hangs). So the VCOM **number** can be read with
+the factory's own stack: put the factory's 2 MiB back (the payload is already
+registered and approved — `factory-restore-boot-2mib`), and read the chip's
+**VCOM1 (`0x03`) and VCOM2 (`0x04`)** registers over the factory's `/dev/i2c-dev`
+— a **read**, with no write to the chip and no frame to the glass. The chip's
+held code is what this unit was told to use; the owner's meter stays the
+authority for the rail itself (`E-252`).
+
+**Record:** `research/boot/live/our-kernel-loader-reboot-20261112.txt`;
+`research/boot/LOADER-HANDOVER-FIX.md`; `research/boot/LOADER-HANDOVER-FAILURE.md`;
+`docs/flashing/RECOVERY-PLAN.md` · **Evidence:** `E-355`.
