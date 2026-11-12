@@ -69,6 +69,30 @@ def make_image() -> bytes:
     return b"".join(parts)
 
 
+def build_container(folder: pathlib.Path) -> bytes:
+    """A container the loader accepts, built by the project's own builder."""
+    kernel = b"\xd3\xf0\x21\xe3" + b"\x11" * 200_000
+    kernel_path = folder / "kernel.bin"
+    kernel_path.write_bytes(kernel)
+    container_path = folder / "container.bin"
+    done = subprocess.run(
+        [
+            sys.executable,
+            str(ROOT / "scripts" / "make-boot-image.py"),
+            "--kernel",
+            str(kernel_path),
+            "--out",
+            str(container_path),
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if done.returncode != 0:
+        raise SystemExit(f"the builder failed:\n{done.stdout}\n{done.stderr}")
+    return container_path.read_bytes()
+
+
 def main() -> int:
     print("==> boot read-back rule (empty pages)")
 
@@ -141,6 +165,48 @@ def main() -> int:
         digest = hashlib.sha256(bytes(expected)).hexdigest()
         code, out = run(image_path, None, "--expected-only")
         check("the expected hash is the one the plan quotes", digest in out, out)
+
+        # 5. the loader's own verdict on the bytes that are on the board.
+        #    The page-wise rule above answers "are these the bytes we meant to
+        #    write?"; this one answers "will the loader take them?" - and the
+        #    two are not the same question.
+        container = build_container(tmp_path)
+        container_file = tmp_path / "container-readback.bin"
+        container_file.write_bytes(container)
+        code, out = run(container_file, container_file, "--loader-digest")
+        check(
+            "a container the loader accepts passes the loader's own digest",
+            code == 0 and "the loader's own digest over the board's bytes" in out,
+            out,
+        )
+
+        # 6. the board holds our image - and the loader would still refuse it.
+        #    This is the case the page-wise rule cannot see: the image and the
+        #    board agree with each other, and the digest the container stores
+        #    does not match the container's own bytes.
+        broken = bytearray(container)
+        broken[0x240:0x254] = b"\x00" * 20
+        broken_path = tmp_path / "container-broken-id.bin"
+        broken_path.write_bytes(bytes(broken))
+        code, out = run(broken_path, broken_path, "--loader-digest")
+        check(
+            "an image whose own digest does not match its bytes is refused",
+            code == 1 and "SHA ERROR" in out,
+            out,
+        )
+
+        # 7. a read-back that stops at the end of the written range cannot
+        #    answer the loader's question - and must be refused, not quietly
+        #    checked over the part that happens to be there.
+        written_range = container[: 32 * 512]
+        written_path = tmp_path / "written-range-only.bin"
+        written_path.write_bytes(written_range)
+        code, out = run(written_path, written_path, "--loader-digest")
+        check(
+            "a read-back that does not hold the whole container is refused",
+            code == 1 and "whole container" in out,
+            out,
+        )
 
     if FAILURES:
         print(

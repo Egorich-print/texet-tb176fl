@@ -6790,3 +6790,74 @@ until the screen is photographed.
 
 **Record:** `docs/flashing/FACTORY-RESTORE.md` §7 ·
 **Evidence:** `E-340`.
+
+## 92. An audit found three claims that read like measurements and were not — each is now a rule (2026-11-12, offline)
+
+**The pending write was audited by an independent agent** (a verifier, read-only,
+seven numbered questions, every command listed). The load-bearing claims all
+held — the payload's identity and block alignment, the loader's rules on the
+factory's own image, `recovery` being a separate partition that only `boot` was
+ever written to — and the failure modes that matter degrade to *\"boots the
+factory reader from `recovery`\"*, not to a brick. **But three places read like
+a measurement and were not one.**
+
+**⇒ (a) the preflight answered the coverage question with silence.** Run
+without `--readback` it printed *\"all checks passed\"* having asked three of
+its four questions — and the fourth (*\"does the payload cover every sector
+where the board differs from the factory?\"*) is the one the write depends on.
+The rehearsal's \"board state\" was **synthesised** from image №14's bytes,
+while the board holds **board10b**: they differ in 723 of 768 sectors, and
+**no post-write read-back of the board exists in the archive at all**. ⇒
+`--readback` is now **required** — the preflight refuses to pass without the
+board's current bytes, its self-test proves the refusal, and the coverage
+question is **measured at the visit** rather than assumed offline.
+
+**⇒ (b) \"the device holds the image\" is not \"the loader will take it\".** The
+page-wise rule compares the board against the image we *meant* to write, so it
+cannot see a container whose own stored digest does not match its own bytes —
+the case that makes the loader print `SHA ERROR!` — and a read-back limited to
+the written range cannot see a write that reached beyond that range (this
+project's own writes have been measured to over-write 32 KiB, `E-238`). ⇒
+`scripts/boot-readback-verify.py --loader-digest` now carves the container out
+of the read-back, runs the **loader's own nine rules** on it and recomputes the
+**SHA-1 the loader computes** over the **board's bytes**, comparing it with the
+digest the container stores (`E-230`, `E-235`, the method of `E-256`); a
+read-back that does not hold the whole container is **refused**. The test proves
+all three: a good container passes, an image whose own digest does not match its
+bytes is refused, and a short read-back is refused.
+
+**⇒ (c) a reset that did not happen looked like one that did.**
+`scripts/loader-reset.sh` printed the code and exited 0 whatever it was, and
+`scripts/session-after-write.sh` ignored its status — so a failed reset
+produced a \"successful\" session describing the board's *previous* state. ⇒
+both now fail loudly.
+
+**⇒ and the safety net's own image was never checked.** The net is *\"a
+refused image degrades to `recovery`\"* (`E-233`), but `recovery` has never
+been read on this board, so whether **it** would pass the loader's SHA-1 is
+`UNKNOWN` — the net has never fired here. The visit now **reads `recovery` and
+asks the loader's own rules what it makes of it, before the write** (runbook
+§6 step 1c): the net is armed by a measurement, not by a hope.
+
+**⇒ (d) and the write range came from the repository's copy of the parameter
+block, unchecked against the board.** The repository carries that copy **and**
+a second, disagreeing table (`RKAF.json` — the SDK template's, not this
+board's). ⇒ `scripts/check-board-partitions.py` now reads the block **from the
+board** (`rkflashtool p`, the read-only verb), checks the block's **own CRC**
+(the Rockchip `rkcrc32` over its text — recomputing it on this board's own
+text gives `0x156A3AB8`, the value `E-228` recorded), and insists that the
+board's map puts `boot` and `recovery` where the repository says, and that
+the board's `KERNEL_IMG` and `initrd=` addresses are the ones the container
+uses. A disagreement is a **stop**, not a warning.
+
+**⇒ one correction to the audit's own reading**, recorded rather than argued
+with: the audit placed a 32 KiB over-write *inside the factory kernel*. It is
+not — the kernel ends at `0x51b828` and the ramdisk at `0x5bffff`, while the
+payload ends at `0x60000`, so an over-write past the written range lands in
+the partition's **empty space**, past the container. The **measurement** is
+still worth taking (and now is), but the consequence is smaller than it looked.
+
+**Record:** `scripts/factory-boot-preflight.py`;
+`scripts/boot-readback-verify.py`; `scripts/check-board-partitions.py`; `scripts/tests/test-boot-readback.py`;
+`scripts/loader-reset.sh`; `scripts/session-after-write.sh`;
+`docs/flashing/FACTORY-RESTORE.md` · **Evidence:** `E-341`.

@@ -311,6 +311,16 @@ step "factory boot image (the way back to the factory reader)" \
 step "factory boot images (the loader's own rules, on the factory's own image)" \
     python3 scripts/check-factory-boot-images.py --self-test
 
+# The board's **own** parameter block — where it says its partitions are, and
+# at which addresses it wants the kernel and the ramdisk. Every number the
+# write uses comes from the repository's copy of that block, and the
+# repository also carries a second, disagreeing table (the SDK template's),
+# so the block's own CRC is checked and the board's answer is compared with
+# the repository's. The block itself comes from the device, so only the
+# rules run here.
+step "board partitions (the board's own map, checked against the repository's)" \
+    python3 scripts/check-board-partitions.py --self-test
+
 # The voltage's rails — the project's own guard against a **wrong bias on the
 # glass**. The panel's VCOM is the one number that can hurt the hardware, and
 # the refusal lives in **two** places: the build script (the early, readable

@@ -31,6 +31,14 @@ echo "==> resetting the SoC (RESETDEVICE; no flash is written)"
 timeout 30 rkflashtool b
 rc=$?
 echo "==> rkflashtool b returned $rc"
+if [ "$rc" -ne 0 ]; then
+    # A reset that did not happen must not look like one that did. An audit
+    # of 2026-11-12 found this script printing the code and then exiting 0
+    # whatever it was - so a caller that trusted the exit code was told the
+    # board had been reset when it had not.
+    echo "==> the reset did NOT happen (rkflashtool b returned $rc)" >&2
+    exit "$rc"
+fi
 
 if [ "$WAIT" -eq 1 ]; then
     # The board re-enumerates as the loader within a few seconds; the USB

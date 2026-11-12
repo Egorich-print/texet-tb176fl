@@ -106,19 +106,31 @@ Nothing else changes: `system`, `userdata`, `user` (the books), `recovery`,
 factory Android will of course write to `userdata` and `cache` — that is the
 device doing its own ordinary work.
 
-**One thing to expect:** the library may come up **empty**. The reader's
-data lives in `userdata` (512 MiB), and we have never read that partition;
-the books are on the FAT partition `user`, where we have only a partial dump.
-The interface is what this route buys — the books are a separate question.
+**One thing to expect — and it is no longer the thing this section used to
+say.** The old wording was: *"the library may come up empty; the reader's data
+lives in `userdata`, and we have never read that partition"*. That was an
+inference, and it was **wrong**: a missing **dump** is not a missing
+**partition**. The factory's own `/init` mounts `mtd@userdata` at `/data`
+(read-write), and every write this project ever made named `boot` and
+nothing else — so `userdata` was never touched and holds whatever the device
+already had. The same is true of the FAT partition `user` (the books may be
+there: which of the two the reader uses is `UNKNOWN` — the reader's app is in
+`/system` and was not analysed). **⇒ nothing is lost by this write; the
+library is the device's own.** See §7.
 
 ## 5. The rehearsal (2026-11-12, offline)
 
 The whole chain, minus the device, was run on this machine:
 
 * the payload was cut from the factory's dump (24 blocks);
-* the board's current state was reconstructed from image №14's bytes over the
-  factory's tail — the project's own image in the first 768 sectors, the
-  factory's bytes from `0x60000` on;
+* **a synthetic board state** was built — the project's own image in the
+  first 768 sectors over the factory's tail. **It is a model, not the board:
+  the board's real bytes were never read back after the last write** (an
+  audit of 2026-11-12 confirmed that no post-write read-back of the board
+  exists in the archive). ⇒ the question *"does the payload cover every
+  sector where the board differs from the factory?"* **cannot be settled
+  offline** — it is **measured** at the visit, by the preflight against a
+  fresh read-back, and the preflight now **refuses to pass without one**;
 * `scripts/factory-boot-preflight.py` was run against both:
 
 ```
@@ -167,12 +179,35 @@ cd /Volumes/Netac_SSD/ai-workstation/Projects/texet-tb176fl
 #    and the first 2 MiB already show where the board differs from it.
 rkflashtool r 0x8000 11776 > /tmp/tb176/boot-now.bin
 
+# 1b. Ask the **board** where its partitions are. The parameter block can be
+#     read two ways, both read-only: `rkflashtool p` prints its **text**
+#     (the tool checks the CRC itself and refuses with "bad CRC!"), and
+#     `rkflashtool r 0 1` writes the **whole 16 KiB block** — the magic
+#     `PARM`, the length, the text and the CRC over it (the Rockchip
+#     `rkcrc32`, `E-228`). The second form lets the script check the CRC
+#     itself, so it is the one to take. The board's map must agree with the
+#     repository's about `boot` and `recovery`, and its KERNEL_IMG and
+#     initrd= addresses must be the ones the container uses.
+rkflashtool r 0 1 > /tmp/tb176/parameter-block.bin
+python3 scripts/check-board-partitions.py --block /tmp/tb176/parameter-block.bin
+
+# 1c. Read the **recovery** partition and ask the loader's own rules what it
+#     makes of it. The safety net (E-233) is "a refused image degrades to
+#     recovery" — and that net has never fired on this board, so its own
+#     image is UNKNOWN until it is read. 32768 sectors at 0x10000.
+rkflashtool r 0x10000 32768 > /tmp/tb176/recovery-now.bin
+python3 scripts/make-boot-image.py --verify /tmp/tb176/recovery-now.bin
+#     ⇒ the loader's SHA-1 must match the id the container stores. If it does
+#     not, say so and stop: the net is not armed.
+
 # 2. Back up what is on the board **now**, with its hash.
 python3 scripts/nand-partition-backup.py --offset-sector 0x8000 \
     --size-sectors 32768 --out ~/backups/2026-11-12-nand-boot-before-restore
 
 # 3. Preflight: the payload against the factory, the board's bytes against
-#    the factory, and the result against the loader's own rules.
+#    the factory, and the result against the loader's own rules. The
+#    read-back is **required** — without it the coverage question has no
+#    answer, and the preflight says so instead of passing.
 python3 scripts/factory-boot-preflight.py \
     --dump ~/backups/2026-11-09-images-and-captures/factory-dumps/part-boot.bin \
     --image ~/backups/2026-11-12-factory-restore/payload.bin \
@@ -182,16 +217,22 @@ python3 scripts/factory-boot-preflight.py \
 # 4. The write — the owner's verb, on the owner's command:
 rkflashtool w boot < ~/backups/2026-11-12-factory-restore/payload.bin
 
-# 5. Read it back and compare, byte for byte.
-rkflashtool r 0x8000 768 > /tmp/tb176/readback-factory-boot.bin
+# 5. Read the **whole** partition back, and ask the loader's own rules
+#    whether the bytes that are now on the board are ones it will take.
+#    The digest covers the kernel and the ramdisk, which reach past the
+#    written range — so a read-back of the written range alone cannot
+#    answer this. The partition's sha256 must be the factory dump's
+#    (05b4e7aa…4f64cee) or its erased-pages form (f88d06cc…d7c9ef).
+rkflashtool r 0x8000 32768 > /tmp/tb176/boot-whole.bin
 python3 scripts/boot-readback-verify.py \
     --image ~/backups/2026-11-12-factory-restore/payload.bin \
-    --readback /tmp/tb176/readback-factory-boot.bin
+    --readback /tmp/tb176/boot-whole.bin --loader-digest
+shasum -a 256 /tmp/tb176/boot-whole.bin
 
 # 6. Power cycle, and watch: the factory's own console, and the glass.
 bash scripts/session-after-write.sh \
     --image ~/backups/2026-11-12-factory-restore/payload.bin --sectors 768 \
-    --capture 300 --plan
+    --whole-partition --capture 300 --plan
 ```
 
 ### The rule that guards the write
@@ -220,7 +261,7 @@ the factory reader reads exactly that:
 |---|---|---|
 | its kernel and ramdisk | `boot` — the first `0x60000` B | **yes — this is the write** |
 | its applications | `/system` → `mtd@system` | no |
-| **its books** | `/data` → `mtd@userdata` | **no** |
+| **its library** | `/data` → `mtd@userdata` (the index and the settings); the **files** may be on the FAT `user` partition | **no** |
 | its cache | `/cache` → `mtd@cache` | no |
 | the panel's waveform | the NAND's OTP/SysData blocks `0x7FE`/`0x7FF` | no (`E-209`, `E-213`) |
 
@@ -228,17 +269,20 @@ The mounts are the factory's own, read out of its `/init` — the ramdisk
 inside the `boot` image, unpacked from the package:
 `mount ext3 mtd@system /system wait ro`, `mount ext3 mtd@userdata /data
 wait nosuid nodev noatime nodiratime`, `mount ext3 mtd@cache /cache wait …`,
-with `ANDROID_DATA=/data` (`init.rc`).
+with `ANDROID_DATA=/data` (`init.rc`). **Which** of `userdata` and the FAT
+`user` partition holds the books themselves is `UNKNOWN` — the reader's
+application is in `/system` and was not analysed — and it does not matter
+here: **both** are untouched.
 
 **⇒ the library is the device's, not the dump's.** The missing `userdata`
 dump on this machine is **not** a missing library: every write this project
 ever made went to `boot` — the records in `docs/flashing/` name
-`rkflashtool w boot` and nothing else — so whatever the device holds in
-`mtd@userdata` is still there, and the factory reader will mount it and show
-it. *(This corrects an earlier worry of 2026-11-12, that "the library may
-come empty because the `userdata` dump is missing": the dump was never
-needed. `CORROBORATED` — the factory's own mount table plus the recorded
-write targets.)*
+`rkflashtool w boot` and nothing else — so whatever the device holds is
+still there, and the factory reader will mount it and show it. *(This
+corrects an earlier worry of 2026-11-12, that "the library may come empty
+because the `userdata` dump is missing": the dump was never needed.
+`CORROBORATED` — the factory's own mount table plus the recorded write
+targets.)*
 
 **⇒ what to expect on the glass:** the factory's own interface — the library
 screen with the bottom bar «Книги / Блокнот / Фото», the same one

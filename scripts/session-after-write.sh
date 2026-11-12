@@ -7,7 +7,10 @@
 # it:
 #
 #   1. reads the `boot` partition back and verifies it **byte for byte**
-#      against the image that was written;
+#      against the image that was written — and, with `--whole-partition`,
+#      reads **all** of it and asks the **loader's own rules** whether the
+#      bytes on the board are ones the loader will take (the digest covers
+#      the kernel and the ramdisk, which reach past the written range);
 #   2. starts the console capture, resets the SoC, and waits for the board
 #      to boot the image that was just written;
 #   3. prints the **numbers** the board said — the clock's own measurement,
@@ -25,6 +28,7 @@
 # Usage:
 #   scripts/session-after-write.sh --image <our-boot.bin> [--sectors 768]
 #                                   [--capture 240] [--fill] [--plan]
+#                                   [--whole-partition]
 #
 set -uo pipefail
 
@@ -34,6 +38,7 @@ SECTORS=768
 CAPTURE_SECONDS=240
 WANT_PLAN=0
 WANT_FILL=0
+WHOLE_PARTITION=0
 OUT_DIR="${OUT_DIR:-/tmp/tb176}"
 
 while [ $# -gt 0 ]; do
@@ -43,6 +48,7 @@ while [ $# -gt 0 ]; do
         --capture) CAPTURE_SECONDS="$2"; shift 2 ;;
         --plan) WANT_PLAN=1; shift ;;
         --fill) WANT_FILL=1; shift ;;
+        --whole-partition) WHOLE_PARTITION=1; shift ;;
         *) echo "session-after-write: unknown argument '$1'" >&2; exit 2 ;;
     esac
 done
@@ -141,22 +147,47 @@ LOG="$OUT_DIR/after-write.log"
 READBACK="$OUT_DIR/boot-readback.bin"
 
 echo "==> 1. the read-back, byte for byte"
-timeout 300 rkflashtool r 0x8000 "$SECTORS" > "$READBACK"
+# The whole partition is read when asked for: the loader's own digest covers
+# the kernel and the ramdisk, which reach **past** the written range, and an
+# audit of 2026-11-12 showed that a read-back limited to the written range
+# cannot answer "will the loader take what is on the board?" - nor can it see
+# a write that reached beyond its own range.
+if [ "$WHOLE_PARTITION" -eq 1 ]; then
+    READ_SECTORS=32768
+else
+    READ_SECTORS="$SECTORS"
+fi
+timeout 300 rkflashtool r 0x8000 "$READ_SECTORS" > "$READBACK"
 if [ ! -s "$READBACK" ]; then
     echo "session-after-write: the read-back is empty — the board did not answer" >&2
     exit 1
 fi
-python3 "$ROOT/scripts/boot-readback-verify.py" --image "$IMAGE" --readback "$READBACK" || {
+VERIFY_ARGS=(--image "$IMAGE" --readback "$READBACK")
+if [ "$WHOLE_PARTITION" -eq 1 ]; then
+    VERIFY_ARGS+=(--loader-digest)
+fi
+python3 "$ROOT/scripts/boot-readback-verify.py" "${VERIFY_ARGS[@]}" || {
     echo "session-after-write: the read-back does NOT match the image" >&2
     exit 1
 }
+if [ "$WHOLE_PARTITION" -eq 1 ]; then
+    echo "    the whole partition's sha256 (compare it with the factory dump's):"
+    shasum -a 256 "$READBACK" | sed 's/^/      /'
+fi
 
 echo "==> 2. the capture, and the reset that boots the new image"
 nohup python3 "$ROOT/scripts/uart-capture.py" --out "$LOG" --duration "$CAPTURE_SECONDS" \
     > /dev/null 2>&1 &
 CAPTURE_PID=$!
 sleep 3
-bash "$ROOT/scripts/loader-reset.sh"
+# The reset must be **checked**: a reset that did not happen looks exactly
+# like a boot that never came - and the report below would then describe the
+# board's previous state. An audit of 2026-11-12 found the exit code of
+# `loader-reset.sh` ignored here, while that script itself always exited 0.
+if ! bash "$ROOT/scripts/loader-reset.sh"; then
+    echo "session-after-write: the reset did NOT happen - the board was not reset" >&2
+    exit 1
+fi
 
 echo "==> 3. waiting for the boot (${CAPTURE_SECONDS}s of capture)"
 wait "$CAPTURE_PID" 2>/dev/null

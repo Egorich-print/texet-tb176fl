@@ -44,8 +44,10 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import contextlib
 import hashlib
 import importlib.util
+import io
 import re
 import struct
 import subprocess
@@ -395,6 +397,31 @@ def self_test() -> int:
             return 1
         print("pass: the loader's rules catch a corrupted container")
 
+        # The **command** must refuse a run without the board's current bytes.
+        # A preflight that answers three of its four questions and then prints
+        # "all checks passed" is a claim that reads like a measurement and is
+        # not one - an audit of 2026-11-12 found exactly that shape here.
+        argv = sys.argv
+        sys.argv = [
+            "factory-boot-preflight.py",
+            "--dump",
+            str(container_path),
+            "--image",
+            str(container_path),
+        ]
+        captured = io.StringIO()
+        try:
+            with contextlib.redirect_stdout(captured):
+                code = main()
+        finally:
+            sys.argv = argv
+        if code == 0:
+            print("FAIL: the preflight passed without the board's current bytes")
+            return 1
+        for line in captured.getvalue().splitlines():
+            print(f"    (refused, as it must be: {line})")
+        print("pass: the preflight refuses to pass without the board's current bytes")
+
     print("\nall checks passed")
     return 0
 
@@ -416,6 +443,24 @@ def main() -> int:
     if not args.dump or not args.image:
         parser.print_help()
         return 2
+
+    if not args.readback:
+        # The coverage question - "does the payload cover every sector where
+        # the board differs from the factory?" - cannot be answered without
+        # the board's current bytes. An audit (2026-11-12) found that the
+        # preflight used to answer it with *silence* when no read-back was
+        # given: it printed "all checks passed" having asked three of its four
+        # questions. That is exactly the shape of a claim that reads like a
+        # measurement and is not one, so the read-back is now **required**.
+        print(
+            "FAIL: --readback is required: the payload has to be checked against "
+            "the board's CURRENT bytes (read the partition first: "
+            "`rkflashtool r 0x8000 11776 > boot-now.bin`). Without it the "
+            "question 'does the payload cover every sector where the board "
+            "differs from the factory?' has no answer - and that question is "
+            "the one the write depends on."
+        )
+        return 1
 
     dump_path = Path(args.dump).expanduser()
     image_path = Path(args.image).expanduser()

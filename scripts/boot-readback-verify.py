@@ -26,12 +26,26 @@ A partially written tail - the writer's documented short-read hazard
 (`research/boot/tools/RKFLASHTOOL-VERBS.md` §6.3) - is caught by the second
 rule, because the stale bytes of the previous block are not the image's.
 
+**The page-wise rule answers "are these the bytes we meant to write?".** It
+cannot answer "**will the loader take them?**" - and that second question is
+the one that decides whether the board boots. So `--loader-digest` adds it:
+the read-back is carved into a container and the **loader's own SHA-1** is
+recomputed **over the board's bytes** and compared with the digest the
+container stores in `id[0..20]` (`E-230`, `E-235`, and the method of
+`E-256`). That check needs the **whole container**, so the read-back has to
+cover the whole partition - a read-back that stops at the end of the written
+range is **refused** rather than quietly checked over a part of it.
+
 Usage:
     # before the write: record the hashes the read-back is expected to have
     python3 scripts/boot-readback-verify.py --image our-boot.bin --expected-only
 
     # after the read-back: the real check
     python3 scripts/boot-readback-verify.py --image our-boot.bin --readback boot-after.bin
+
+    # and, over the whole partition, the loader's own verdict on the board:
+    python3 scripts/boot-readback-verify.py --image our-boot.bin \
+        --readback boot-whole.bin --loader-digest
 
 The exit code is 0 only when the device holds the image.
 """
@@ -40,12 +54,15 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import importlib.util
+import math
 import pathlib
 import sys
 
 PAGE_SIZE = 4096
 EMPTY_PAGE_RULE = "E-238"
 EMPTY_PAGE_REFINE = "E-263"
+ROOT = pathlib.Path(__file__).resolve().parent.parent
 
 
 def sha256(data: bytes) -> str:
@@ -137,6 +154,89 @@ def verify(
     return bad, counts["data"] + counts["erased"] + counts["zero"], notes, counts
 
 
+def load_loader_rules() -> object:
+    """The repository's own copy of the loader's rules (E-230, E-231)."""
+    spec = importlib.util.spec_from_file_location(
+        "make_boot_image", ROOT / "scripts" / "make-boot-image.py"
+    )
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def container_extent(rules: object, blob: bytes) -> tuple[int, int]:
+    """How long the container in `blob` is, and where the kernel starts.
+
+    The loader's own layout: the header, then the kernel's pages, then the
+    ramdisk's pages (`E-230`).
+    """
+    fields = rules.read_container_header(blob)
+    page = fields["page_size"]
+    kernel_at = rules.align_up(rules.HEADER_SIZE, page)
+    ramdisk_at = kernel_at + rules.align_up(fields["kernel_size"], page)
+    extent = ramdisk_at + fields["ramdisk_size"]
+    return extent, kernel_at
+
+
+def check_loader_digest(blob: bytes, offset: int) -> tuple[bool, list[str]]:
+    """The loader's own verdict on the bytes that are on the board.
+
+    Returns (ok, lines). `ok` is False when the read-back cannot carry the
+    question - a container that is not there, or a read-back that stops
+    before the container ends.
+    """
+    rules = load_loader_rules()
+    lines: list[str] = []
+    body = blob[offset:]
+    if len(body) < rules.HEADER_SIZE:
+        return False, [
+            f"    FAIL: the read-back holds no container at offset {offset}"
+        ]
+    try:
+        fields = rules.read_container_header(body)
+    except Exception as error:  # the rules raise their own error type
+        return False, [f"    FAIL: the container's header cannot be read: {error}"]
+
+    extent, _ = container_extent(rules, body)
+    if len(body) < extent:
+        return False, [
+            f"    FAIL: the read-back does not hold the whole container "
+            f"({len(body)} B of {extent} B) - read the **whole partition**, "
+            f"not just the written range; the loader's digest covers the kernel "
+            f"and the ramdisk"
+        ]
+
+    container = body[:extent]
+    failures = [
+        f"    FAIL: the loader's rule fails — {name} — {detail}"
+        for name, ok, detail in rules.loader_check(container)
+        if not ok
+    ]
+
+    header = container[:0x241]
+    kernel = rules.extract_kernel(container)
+    ramdisk = rules.extract_ramdisk(container)
+    digest = rules.loader_digest(header, kernel, ramdisk)
+    stored = container[0x240:0x254]
+    if digest != stored:
+        failures.append(
+            f"    FAIL: the loader's own digest over the board's bytes is "
+            f"{digest.hex()}, not the {stored.hex()} the container stores - "
+            f"the loader would print 'SHA ERROR!' and refuse the image"
+        )
+    if failures:
+        return False, failures
+    lines.append(
+        f"    PASS: the loader's own digest over the board's bytes is "
+        f"{digest.hex()} - the same one the container stores"
+    )
+    lines.append(
+        f"    PASS: all {len(rules.loader_check(container))} of the loader's rules "
+        f"accept the container as the board holds it"
+    )
+    return True, lines
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(
         description="Compare a NAND read-back with the written image, modulo the "
@@ -157,6 +257,18 @@ def main() -> int:
     )
     parser.add_argument(
         "--max-ranges", type=int, default=10, help="how many ranges to list (default 10)"
+    )
+    parser.add_argument(
+        "--loader-digest",
+        action="store_true",
+        help="also recompute the loader's own SHA-1 over the read-back and run "
+        "its rules on the container as the board holds it",
+    )
+    parser.add_argument(
+        "--container-offset",
+        type=int,
+        default=0,
+        help="where the container starts inside the read-back (default 0)",
     )
     args = parser.parse_args()
 
@@ -226,7 +338,17 @@ def main() -> int:
         print(f"    FAIL: {bad} B of the image are not on the device")
         return 1
 
-    print(f"    PASS: the device holds the image ({ok_pages} pages checked)")
+    print(
+        f"    PASS: every byte the image carries is on the device "
+        f"({ok_pages} pages checked)"
+    )
+
+    if args.loader_digest:
+        ok, lines = check_loader_digest(actual_all, args.container_offset)
+        for line in lines:
+            print(line)
+        if not ok:
+            return 1
     return 0
 
 

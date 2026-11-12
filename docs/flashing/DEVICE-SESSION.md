@@ -14,6 +14,16 @@ about the panel does not need the device to come back. This is the order, and
 the only two things in it that need the owner's hands are the **power cycle**
 and the **multimeter**.
 
+> **There is a second road to the same visit — and it is the one that needs no
+> multimeter.** If the goal is *a picture on the glass* rather than *the
+> simulator's three numbers*, the way back to the **factory's own reader** is
+> a file on this machine: the board's own `boot` partition, read from it on
+> 2026-11-09 and kept since (`E-338`). Writing it back brings the factory's
+> interface up on the panel, and it is rehearsed, audited and re-checked by
+> the loader's own rules (`docs/flashing/FACTORY-RESTORE.md`, `E-339`,
+> `E-341`). The two roads share the same first step — the book has to
+> enumerate over USB — so the visit can do **one** of them, not both.
+
 ## The three rules that shape the session
 
 1. **Nothing is driven on the panel before the voltage is measured.** The
