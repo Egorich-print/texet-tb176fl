@@ -6758,3 +6758,35 @@ are git-ignored, and the hashes live in
 **Record:** `tools/firmware-extract/extract-boot-images.py`;
 `scripts/check-factory-boot-images.py`; `scripts/gate.sh` ·
 **Evidence:** `E-339`.
+
+## 91. The restore touches only `boot` — so the library is the device's own, and the dump we never took was never needed (2026-11-12, offline)
+
+**The worry that was floating around since the partition map was read was
+wrong, and the factory's own files say so.** The fear: the library lives in
+`userdata`, this machine has **no** dump of `userdata` (512 MiB), so the
+restored reader would come up with an **empty library**.
+
+**⇒ the factory's `/init` — the ramdisk inside the `boot` image, unpacked
+from the package — mounts `mtd@userdata` at `/data` (rw), `mtd@system` at
+`/system` (ro) and `mtd@cache` at `/cache`, with `ANDROID_DATA=/data`.**
+And every write this project ever made named **`boot`** and nothing else:
+the runbooks in `docs/flashing/` record `rkflashtool w boot` and no other
+target. The restore writes 393 216 B into that one partition.
+
+**⇒ so after the write the factory reader boots with the device's own
+`/system` and `/data`.** The books, the reader's settings and the library
+are what the device already holds; the panel's waveform still comes from the
+NAND's OTP/SysData blocks `0x7FE`/`0x7FF` (`E-209`, `E-213`), which were
+never touched either. **⇒ the missing dump is not a missing library** — the
+dump was never needed. (A correction of an earlier worry of 2026-11-12,
+recorded rather than rewritten.)
+
+**⇒ what the owner should expect on the glass:** the factory's own
+interface — the library screen with the bottom bar «Книги / Блокнот / Фото»,
+the same one photographed on 2026-11-10
+(`research/device/panel/photo1-library-screen.jpg`, `CORROBORATED`). How
+much the library holds beyond the factory's own placeholder is `UNKNOWN`
+until the screen is photographed.
+
+**Record:** `docs/flashing/FACTORY-RESTORE.md` §7 ·
+**Evidence:** `E-340`.

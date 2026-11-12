@@ -210,7 +210,44 @@ a payload that ends inside a block, and a payload that leaves a hole are each
 rejected; the factory's own prefix is accepted; and the loader's rules are
 shown to catch a corrupted kernel.
 
-## 7. If the picture does not come
+## 7. What you should see — and where the library comes from
+
+The restore writes **only** the `boot` partition: 393 216 B at sectors
+`0x8000`…`0x82ff`. Everything else on the chip is **the device's own**, and
+the factory reader reads exactly that:
+
+| the factory reader needs | it lives in | we touched it? |
+|---|---|---|
+| its kernel and ramdisk | `boot` — the first `0x60000` B | **yes — this is the write** |
+| its applications | `/system` → `mtd@system` | no |
+| **its books** | `/data` → `mtd@userdata` | **no** |
+| its cache | `/cache` → `mtd@cache` | no |
+| the panel's waveform | the NAND's OTP/SysData blocks `0x7FE`/`0x7FF` | no (`E-209`, `E-213`) |
+
+The mounts are the factory's own, read out of its `/init` — the ramdisk
+inside the `boot` image, unpacked from the package:
+`mount ext3 mtd@system /system wait ro`, `mount ext3 mtd@userdata /data
+wait nosuid nodev noatime nodiratime`, `mount ext3 mtd@cache /cache wait …`,
+with `ANDROID_DATA=/data` (`init.rc`).
+
+**⇒ the library is the device's, not the dump's.** The missing `userdata`
+dump on this machine is **not** a missing library: every write this project
+ever made went to `boot` — the records in `docs/flashing/` name
+`rkflashtool w boot` and nothing else — so whatever the device holds in
+`mtd@userdata` is still there, and the factory reader will mount it and show
+it. *(This corrects an earlier worry of 2026-11-12, that "the library may
+come empty because the `userdata` dump is missing": the dump was never
+needed. `CORROBORATED` — the factory's own mount table plus the recorded
+write targets.)*
+
+**⇒ what to expect on the glass:** the factory's own interface — the library
+screen with the bottom bar «Книги / Блокнот / Фото», the same one
+photographed on 2026-11-10
+(`research/device/panel/photo1-library-screen.jpg`, `CORROBORATED`). How
+much the library holds beyond the factory's own placeholder entry is
+`UNKNOWN` until the screen is photographed.
+
+## 8. If the picture does not come
 
 Then the factory path is measured and the answer is on the console: the
 factory's own panel driver prints what it does (`/dev/ebc`, the waveform, the
@@ -222,14 +259,14 @@ is a stub and never jumps), so "run our kernel from RAM" is **not** an
 alternative; the partition write is the only road to a kernel of ours on the
 board, and the factory's bytes are the only road to the factory's reader.
 
-## 8. Record
+## 9. Record
 
 * the artefacts: `~/backups/2026-11-09-images-and-captures/factory-dumps/part-boot.bin`
   (sha256 `05b4e7aa…4f64cee`), read from the board on 2026-11-09, and
   `~/backups/2026-11-12-factory-restore/payload.bin` (sha256 `22e6de2f…4b890`),
   the 24 blocks that restore it;
 * the preflight: `scripts/factory-boot-preflight.py`;
-* the evidence: `E-338`, `E-228`, `E-235`, `E-225`, `E-233`, `E-209`, `E-213`,
+* the evidence: `E-338`, `E-340`, `E-228`, `E-235`, `E-225`, `E-233`, `E-209`, `E-213`,
   `E-222`, `E-023`, `E-251`, `E-271`, `E-236`;
 * the state on 2026-11-12: the board holds **board10b** (sha `4e47e83f…c05c0`);
   image №14 is approved but **not written**; the factory's bytes are on disk,
