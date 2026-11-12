@@ -6273,3 +6273,57 @@ already had for a capture that began **too late**. Both cases are rehearsed
 in the tool's own self-test.
 
 **Record:** `research/EVIDENCE-INDEX.md` `E-331` · **Evidence:** `E-331`.
+
+## 82. The tenth image and the thirteenth carry the same hand-over — so the capture is the variable, not the image (2026-11-12, offline)
+
+**⇒ the hand-over is not what the thirteenth image changes.** The hand-over is
+driven by **our own kernel**: it installs the factory's SRAM stub into the CPU
+SRAM (`install_sram_stub`, `firmware/kernel/src/loader_reboot.rs:1471`), and
+the factory's reset ends with `mov pc, #0`, so the CPU enters the stub and
+the stub hands over to `0x60408000`. The stub's bytes are **committed**
+(`firmware/kernel/data/factory_sram_stub.bin`, sha256 `ee5fba7b8d2f018…`,
+embedded with `include_bytes!` — no generator step). Comparing the two
+**archived** images byte-wise: the stub sits in the tenth's payload at
+`0x4B5A8` and in the thirteenth's at `0x4C8A0` — it moved, because the kernel
+grew — and **the bytes are identical** (`ee5fba7b…` in both, equal to the
+committed file). And `git diff a2e65514 HEAD -- firmware/kernel/src/loader_reboot.rs
+firmware/kernel/data/` is **empty**.
+
+**⇒ what the thirteenth image does add:** the **probe's speed ladder**
+(`vcom_hw.rs`, the chip is asked at four bus speeds until it answers, E‑325),
+the **board's power state** as a step of the sequence (E‑309), the **I²C
+divider from the tree's measured rate** (E‑322) and the **clock's line printed
+again at the end of the boot** (E‑317). **Nothing of the hand-over.**
+
+**⇒ ⇒ so the capture, not the image, decides what the visit is worth.**
+Tonight's fragment says the book took an exception whose frame does not read
+as a frame (`E-331`) — **where** it faulted is not established. If it faulted
+**in the hand-over**, the thirteenth image faults the same way and the visit
+buys nothing. If it faulted **later**, in the probe, the thirteenth image is
+exactly the right one — the ladder is there for the I²C that failed.
+`scripts/session-after-write.sh` already does the right thing: it starts the
+console capture **before** it resets the SoC, so the whole boot is in the
+capture — the handover line, the milestones, the probe's story, and the
+exception with its `dfar=` and `insn=` lines. **A capture that begins with
+the board is worth more than a different image.**
+
+**⇒ and the fragment's exact size is explained.** The CH341A's bulk-IN
+endpoint delivers **32-byte packets**: in the real capture of 2026-10-10,
+**104** of the reads are exactly 32 bytes, and the smaller ones (22, 19, 18,
+16, 5) are only the first and last packet of a burst. ⇒ tonight's 32 bytes
+are **one packet** — and a console line is spread over several of them, which
+is why a capture can be a *tail* and nothing more (`E-314`).
+
+**Record:** `research/EVIDENCE-INDEX.md` `E-332` · **Evidence:** `E-332`.
+
+**⇒ and the neighbourhood of that address narrows the search.** The loader's
+own runtime data sits in the DRAM band `0x6009a464` (the block-id table),
+`0x602b3780` (the NAND chip descriptor) and `0x6035a034` (the chip
+parameters) — all read out of the loader's own disassembly
+(`research/kernel/LOADER-WINDOW-STAGING.md`, `research/kernel/WAVEFORM-SOURCE.md`).
+`0x6025aec4` falls **inside that band**: the address is in the **loader's
+territory**, **not** in our kernel's image (`0x60408000`+) and **not** in the
+CPU-SRAM stub (`0x0000_0000` / `0x1013_0000`). ⇒ the search for the fault is
+now bounded to the loader's own image — which is where a hand-over fault
+lives — and **what** is there, and whether the frame is faithful at all,
+stays `UNKNOWN` until a capture that begins with the board says so.
