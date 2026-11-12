@@ -111,6 +111,15 @@ step "cargo fmt --all --check" cargo fmt --all --check
 step "cargo build --workspace" cargo build --workspace ${WORKSPACE_ARGS[@]+"${WORKSPACE_ARGS[@]}"}
 step "cargo test --workspace" cargo test --workspace ${WORKSPACE_ARGS[@]+"${WORKSPACE_ARGS[@]}"}
 
+# The pictures of the golden frames are **committed**, so a person who looks
+# at one is looking at the frame the tests compare against — and not at a
+# picture left over from an older run. That only holds if the pictures
+# cannot go stale, so the check compares every picture with the one its
+# frame would produce and fails when they differ. A picture that does not
+# match its frame must not pass the build quietly (E-341).
+step "golden frames (the pictures are in step with the frames)" \
+    python3 scripts/golden-to-png.py --check tests/golden
+
 # clippy: the project policy is zero warnings (docs/HANDOFF.md §4).
 CLIPPY_LOG="$(mktemp)"
 if cargo clippy --workspace --all-targets ${WORKSPACE_ARGS[@]+"${WORKSPACE_ARGS[@]}"} >"$CLIPPY_LOG" 2>&1; then
@@ -413,6 +422,19 @@ else
 fi
 
 step "console decoder (a synthetic capture)" python3 scripts/decode-uart-capture.py --self-test
+
+# The Windows-1251 table against **Python's own codec**. The table used to
+# cover only the letters — 65 of the 127 non-ASCII bytes — so every byte of
+# the punctuation block (« » „ “ ” – — … № and forty more) arrived as
+# U+FFFD. A wrong constant inside a table is invisible to a test that
+# compares the table with itself, which is exactly how the JPEG decoder's
+# cosine table carried two wrong constants for a whole release (E-342). So
+# the table is compared with an implementation nobody here wrote: Python's
+# own `cp1251` codec, byte by byte, for all 256 bytes. Where the reference
+# or our binary cannot be produced the script says so and fails — it never
+# reports a pass it did not earn (E-341).
+step "Windows-1251 table (against Python's own codec)" \
+    python3 scripts/check-cp1251-reference.py --self-test
 
 # The meter's reading → the voltage the next image carries. The arithmetic is
 # where a slip is invisible — the **sign** (the rail is negative), the chip's

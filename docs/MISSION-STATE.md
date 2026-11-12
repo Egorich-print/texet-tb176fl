@@ -7063,3 +7063,215 @@ geometry — only a picture page is fitted to the page area.
 `crates/eink-raster/src/lib.rs` (`draw_image`, `source_centre`,
 `filter_radius`, `triangle_weight`); `crates/eink-raster/tests/image_scaling.rs` ·
 **Evidence:** `E-344`.
+
+## 96. The preview lays the book out where the device lays it out — and the rectangle is pinned (2026-11-12, offline)
+
+**⇒ the defect.** The host preview (`tb176fl-sim`) laid the document out over
+the **whole** 600×800 panel. The device lays it out in the reader screen's
+**page panel** — 584×736 at (8,56), below the 48 px system header. The
+preview's column was therefore 16 px wider than the device's, the lines broke
+differently, and a page held **one line more**: measured on the same document
+(`cyrillic-doc.md`), the old geometry put **18** text lines on the first page
+and the device's **17**. "Page 3" of the preview was not "page 3" of the
+book — and nobody noticed, because both sides looked like a page of text.
+
+**⇒ the fix is one source of truth, not a second copy of the numbers.** The
+preview now asks the interface model for the reader screen's page panel —
+`texet_ui_model::layout(Screen::Reader, dims)` — and lays the book out in
+that rectangle, exactly as `crates/reader-app` does. The page is drawn into a
+frame of its own (the layout's coordinates are relative to the page, not to
+the screen) and blitted into the panel's rectangle, the way the device places
+it. The margins belong to the model, and the preview inherits them: if the
+model's geometry changes, the preview follows it.
+
+**⇒ and the picture keeps its own size.** The JPEG oracle renders the picture
+on a panel whose *page area* is the picture's own size, so the fit stays the
+identity and the comparison remains **decoder against decoder**. The panel
+size that yields such a page area is worked out from what the simulator
+reports (`page area   : 584x736 at (8,56)`), not hard-coded in the script —
+the margins are the model's, and a change of them moves the oracle with them.
+The oracle still agrees with `CoreGraphics` on **10795 of 10800 pixels
+(99.9537 %)** — the very same number as before the change, which is the proof
+that no resampling crept into the comparison.
+
+**⇒ and the rectangle is pinned.** `crates/reader-app/tests/page_geometry.rs`
+writes the page panel down: (8, 56), 584×736, the 8 px margins and the 48 px
+header — three tests. A change of the model's geometry now fails a test
+instead of silently moving the text on the glass.
+
+**⇒ what it does not change.** The panel is still 600×800; the system header
+is still the companion's view, not the preview's; the preview still shows the
+**page**, and the device still shows the page inside the screen.
+
+**Record:** `apps/simulator-cli/src/main.rs`; `apps/simulator-cli/Cargo.toml`;
+`crates/reader-app/tests/page_geometry.rs`; `scripts/check-jpeg-reference.py` ·
+**Evidence:** `E-348`.
+
+## 97. The text ran past the column's edge — a list marker and a table's gaps were drawn for free (2026-11-12, offline)
+
+**⇒ the first defect.** A list item was broken against `column.width − 16` — a
+magic number — and the marker (`"• "`) was then **prepended** to the broken
+spans without being subtracted from the budget. The marker is narrower than
+16 px, so the finished line was up to **7 px** wider than the budget allowed,
+and the font was never asked how wide the marker is. ⇒ it is measured now,
+with the same measurer and the same size the text uses, and subtracted from
+the budget of the line that carries it. In a proportional face the marker and
+the continuation indent are **different** widths, so the line breaker now
+carries a budget per line.
+
+**⇒ the second defect.** When a table's columns did not fit, each was given
+`column.width / ncols` — the **gaps** between the columns were not
+subtracted, so the row ended at `column.width + gap·(ncols−1)`: **21 px** of
+ink and **36 px** of row past the column's edge, measured. ⇒ the gaps come
+out of the column **before** the width is shared among the columns; the
+separator gives way first if the columns would get no room at all, and a
+table with more columns than the column has pixels is left **empty** rather
+than drawn outside the column. The row now ends exactly on the column's
+edge.
+
+**⇒ and the check.** Five tests in `crates/text-layout/tests/column_overflow.rs`
+ask where the ink and the cells end, with a deterministic face whose bullet is
+**wider** than two spaces — so a layout that assumes a fixed indent is
+caught. Each of the five was proved able to fail against the unfixed code:
+*"a list line ends at 577, the column ends at 576"*, *"a table cell's text
+ends at 597, the column ends at 576 — 21 px over"*.
+
+**⇒ what it is and is not.** The overflow is the layout's own arithmetic,
+measured here, before and after. That it reads as text over the bezel on the
+device follows from the panel's own margins; the device has not been shown it.
+Two pre-existing limits remain open and are **not** covered by this change:
+the draw rect includes the trailing space (for every block type, not only
+these), and a single word wider than the budget still gets a line of its own.
+
+**Record:** `crates/text-layout/src/lib.rs` (`break_lines_with`, the
+`Block::List` and `Block::Table` arms);
+`crates/text-layout/tests/column_overflow.rs` · **Evidence:** `E-346`.
+
+## 98. The Russian punctuation arrived as boxes — and the table is now checked against Python's own codec (2026-11-12, offline)
+
+**⇒ the defect.** The FB2 decoder's `cp1251_char` covered only the
+**letters** — 65 of the 127 non-ASCII bytes. The 62 bytes of `0x80..=0xBF`
+that are not `Ё` and `ё` — « » „ “ ” – — … № and fifty-three more —
+arrived as `U+FFFD`, so a Russian reader saw **replacement boxes where the
+punctuation should be**. The letters were never the hard part; the
+punctuation is what a book is made of.
+
+**⇒ the whole table.** `crates/document-formats/src/cp1251.rs` carries the
+mapping as `pub const CP1251: [char; 256]` — one entry per line, each line
+naming its byte, so a machine can read it without parsing Rust — and
+`cp1251_char` **indexes** it, so the decoder carries no second copy that
+could drift. The table is Microsoft's CP1251.TXT (the one Windows and
+Python's codec ship), with one documented exception: byte `0x98`, which
+Microsoft leaves undefined and which is therefore the replacement character,
+while the WHATWG index and .NET map that single byte to `U+0098`. **61**
+bytes that were replacement characters now carry their character.
+
+**⇒ and the check that can see a wrong constant.** A check that compares our
+code with our own code cannot see a wrong constant — the JPEG decoder's
+cosine table carried **two** of them and every unit test in the crate passed,
+because the picture it produced still looked like a photograph (E-342). So the
+table is compared with an implementation nobody here wrote: **Python's own
+`cp1251` codec**, all 256 bytes, byte by byte. The oracle reads the **real**
+table — the new example `crates/document-formats/examples/cp1251_dump.rs`
+prints the decoder's own mapping and the script runs *that* binary; a copy of
+the table inside the script would be a second table, and a second table can
+be wrong where the first is not. Where the reference or the binary cannot be
+produced, the script **fails and says so**: it never reports a pass it did
+not earn (E-341).
+
+**⇒ the rule's teeth, shown.** The self-test refuses a table with **one**
+wrong byte (`0x85`: ours `U+FFFD`, Python's `U+2026`), refuses **the old
+partial table** (61 bytes differ — the very defect this section is about),
+and refuses the WHATWG value at `0x98`. Five tests in
+`crates/document-formats/tests/cp1251.rs` write the expectation down from
+the WHATWG index; four of the five fail when a single byte of the table is
+broken.
+
+**⇒ what it does not cover, said plainly.** Five of the newly decoded
+characters — `‰ ‹ › Ґ ґ` — are outside the current face's coverage
+(`tools/gen-font.py`), so they still reach the panel as the fallback box
+until the font subset grows; and byte `0x98` stays the replacement character,
+by Microsoft's table.
+
+**Record:** `crates/document-formats/src/cp1251.rs`;
+`crates/document-formats/src/fb2.rs`;
+`crates/document-formats/examples/cp1251_dump.rs`;
+`crates/document-formats/tests/cp1251.rs`;
+`scripts/check-cp1251-reference.py` · **Evidence:** `E-347`.
+
+## 99. The golden corpus could be rewritten by a routine command — and it did not pin the device's path (2026-11-12, offline)
+
+**⇒ the blessing switch.** `UPDATE_GOLDEN` was read with `is_ok()`, which is
+true for `UPDATE_GOLDEN=0` — the obvious way to say *do not* bless — so a
+run with `0` re-blessed every golden and reported success. Only the **exact
+value `1`** re-blesses now; every other value (`""`, `"0"`, `"true"`,
+`"yes"`) is refused loudly, and the decision is a pure function with a unit
+test for every branch. **Seen firing:** `UPDATE_GOLDEN=0 cargo test -p
+texet-eink-raster --test golden_corpus` → *"UPDATE_GOLDEN=\"0\" is not a mode
+this test knows…"*, and the corpus was untouched afterwards.
+
+**⇒ the comparison.** It started *after* the PGM header, so the stored
+frame's own geometry was never read: a golden rendered at another size passed
+as if it were this one. The header is read and compared with the geometry the
+test claims, and the refusal **names both geometries** — checked against a
+temporary directory, with a golden whose header says `80×160` over a `160×80`
+frame's pixels: same length, same pixels, nothing but the header can tell
+them apart.
+
+**⇒ the corpus.** It was pinned at scale 1 while the device draws its body
+text at scale 2 (thirty-pixel glyphs), and it built the layout by hand out of
+`LayoutConfig::default()` — whose line heights were for a smaller face, so a
+heading's line box was shorter than the heading. The corpus now asks the
+**reader's own settings** for the layout, and every text frame comes
+**twice**: `-scale1` (the small size) and `-scale2` (the default one) on the
+device's own page (584×736). The reader screen itself is pinned at last:
+`ui-reader` is the whole screen — the 48 px system header and the book in the
+page panel at (8,56). The document goldens also stopped using the
+**monospace** measurer and use the device's own face.
+
+**⇒ the proof that the new check can fail.** The measurer was mutated to
+ignore the pixel scale — right at scale 1, wrong above it. **Every** scale-1
+frame still passed and **eight** scale-2 frames failed with real pixel diffs
+(up to 60 428 differing pixels); the mutation was reverted.
+
+**⇒ and the pictures are in Git.** The PNGs are committed, and
+`scripts/golden-to-png.py --check` is a gate stage, so a picture cannot show
+a frame that is not there (the stage was seen failing on a one-byte change).
+
+**Record:** `crates/eink-raster/tests/common/mod.rs`;
+`crates/eink-raster/tests/golden_corpus.rs`;
+`crates/eink-raster/tests/document_golden.rs`;
+`crates/eink-raster/tests/golden_frames.rs`; `tests/golden/**`;
+`scripts/golden-to-png.py` · **Evidence:** `E-349`.
+
+## 100. The horizontal rule was a row of characters the face does not have (2026-11-12, offline)
+
+**⇒ the defect.** A rule was drawn as `"─".repeat(column.width / 8)` — the
+box-drawing character U+2500, which the face does **not** cover (its ranges
+stop at U+2212, U+2026, U+20AC, U+20BD, U+2116 and U+2122), so every rule on
+the glass was a row of **fallback boxes**. And the count was computed for a
+**scale-1** face — the character's advance is not 8 px — so at the device's
+scale the row was twice as wide as the column and ran past its edge, to be
+clipped by the frame: the ink of `epub-sample-scale2` reached x=583 of a
+584 px page.
+
+**⇒ the rule is a rectangle.** The paginator now emits a **filled
+rectangle** for a rule — `DrawOp::FillRect`, the operation that was already in
+the model and that nothing had produced until now. A rule is the column's
+width wide at every text size, it is as thick as the text's own scale, and it
+does not depend on the face having a glyph for it. It is **not text**: it has
+no glyph, no width to measure and no text to search for, so a page carries
+its rules beside its lines.
+
+**⇒ the check.** Three tests in `crates/text-layout/tests/horizontal_rule.rs`:
+the rule is a rectangle the column is wide at both text sizes, the rule is
+not text (no line carries U+2500), and the rule does not run past the
+column's edge at the device's scale. The two EPUB frames were re-blessed
+against the fix; **nothing else moved** — the other twenty-one frames are
+byte-identical, which says the change touched the rules and nothing else.
+
+**Record:** `crates/text-layout/src/lib.rs` (`Page::rules`, the
+`Block::HorizontalRule` arm, `rendered_from_page`);
+`crates/document-core/src/lib.rs` (`DrawOp::FillRect`);
+`crates/eink-raster/src/lib.rs` (`draw_page`);
+`crates/text-layout/tests/horizontal_rule.rs` · **Evidence:** `E-350`.

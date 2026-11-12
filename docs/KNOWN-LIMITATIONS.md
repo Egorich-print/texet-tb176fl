@@ -497,6 +497,15 @@ preview's 8 — so `pages` and `region` are the numbers the book produces.
 reader's own margin is 32 px, `research/simulator/factory-reader-resources.json`;
 the preview follows *our* reader, which is the one the kernel draws with.)
 
+*Updated 2026-11-12:* the preview's **page area** is now the device's too. It
+used to lay the book out over the whole 600×800 panel, while the device lays
+it out in the reader screen's page panel — 584×736 at (8,56), below the 48 px
+system header. The preview's column was 16 px wider, so the lines broke
+differently and a page held one line more (measured on the same document: 18
+text lines against 17). The preview now takes the rectangle from the
+interface model — the same one the device takes it from — so it cannot drift
+apart, and the rectangle is pinned by a test (`E-348`).
+
 ---
 
 ## 5. Document format coverage
@@ -542,6 +551,20 @@ What this costs, said plainly:
 The renderer's contract is unchanged (ADR 0003): a fixed-layout document still
 keeps its own page, and a **text** page keeps its own geometry — only a
 picture page is fitted to the page area.
+
+**⇒ how far the outside checks reach (2026-11-12).** Three things in the
+parsers are now checked against an implementation nobody here wrote: the
+**JPEG** decoder against the system's own (`CoreGraphics`, `E-342`), the
+**DEFLATE** reader against **zlib's** published vectors, and the
+**Windows-1251** table against **Python's own codec**
+(`scripts/check-cp1251-reference.py`, `E-347`). Everything else — the ZIP
+container, the XML pull-parser, the OPF/XHTML mapping, DOCX's styles and
+numbering, CSV, JSON, Markdown — is still checked against **ourselves**: the
+test and the code share one implementation, so a wrong constant inside that
+implementation is invisible to them. "The tests pass" is not the claim here;
+"the test **can** fail" is. The next parser to deserve an outside oracle is
+the XML pull-parser: a second, independent XML reader would see what ours
+misses.
 
 ---
 
