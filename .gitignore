@@ -15,6 +15,13 @@ build/
 #     tools/firmware-extract/extract_firmware.py
 research/factory-firmware/original/
 research/factory-firmware/extracted/carved/
+# The boot images split out of the factory package: the factory kernel Image
+# and the two ramdisks. Their SHA-256 hashes live in
+# research/factory-firmware/extracted/BOOT-IMAGES.md and in boot/boot-images.json
+# instead, so the bytes stay out of the tree.
+research/factory-firmware/extracted/boot/*.bin
+research/factory-firmware/extracted/boot/*.cpio
+research/factory-firmware/extracted/boot/*.gz
 
 # ---- Local scratch ----------------------------------------------------------
 .DS_Store

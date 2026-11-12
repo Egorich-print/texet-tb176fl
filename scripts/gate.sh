@@ -302,6 +302,15 @@ step "write preflight (the fourth write's image)" python3 scripts/tests/test-wri
 step "factory boot image (the way back to the factory reader)" \
     python3 scripts/factory-boot-preflight.py --self-test
 
+# The factory's own boot images — the thing the restore would write. They
+# are checked by the **loader's own rules** (`scripts/make-boot-image.py`),
+# so the factory image and our reconstruction meet the same judge. The
+# package itself is 162 MB and git-ignored: where it is missing, the rule
+# check on the tree's records still runs and the package check says it was
+# skipped rather than pretending to have verified it.
+step "factory boot images (the loader's own rules, on the factory's own image)" \
+    python3 scripts/check-factory-boot-images.py --self-test
+
 # The voltage's rails — the project's own guard against a **wrong bias on the
 # glass**. The panel's VCOM is the one number that can hurt the hardware, and
 # the refusal lives in **two** places: the build script (the early, readable

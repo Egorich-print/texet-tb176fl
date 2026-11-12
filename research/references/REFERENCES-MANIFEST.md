@@ -112,7 +112,7 @@ sources. (The Touch Lux 3 work is described at `linux-sunxi.org`.)
 
 The gate's rule 19.5(c) requires every 40-hex token in the tree to be
 accounted for: either a commit of this repository, or listed here. These
-five are **digests of our own images and of the device's containers** — the
+six are **digests of our own images and of the device's containers** — the
 Rockchip image format stores a SHA-1 of its own payload in the header at
 `+0x240`, and that is what they are. They are data, not sources, and they
 are listed here so the rule can tell the difference.
@@ -120,6 +120,7 @@ are listed here so the rule can tell the difference.
 | SHA-1 | What it digests |
 |---|---|
 | `1c58b3d5fcecb4329b9b1a099be7e45721bf8a68` | the `boot` partition container's header id — recomputed over the image's own bytes and byte-for-byte equal to the digest stored at `+0x240` |
+| `d71ad2503a292400431805992c79959149b5fac3` | the `recovery` partition container's header id — the same digest taken over the recovery container's own bytes (`research/factory-firmware/extracted/BOOT-IMAGES.md` §1) |
 | `e763d56c15150851aaffc98f775dc96135a67b95` | the header id of the **read-back** of a written image (`E-256`) |
 | `040e2be782fcfc7b26c839ea9b857dcd3decb901` | the RAM-boot payload image `our-boot.bin` (327 680 B build) — its header id |
 | `09b337a33efaad6e26e2d02b1065ffe423d059f1` | the RAM-boot payload `/tmp/ram-boot/our-boot.bin` (311 296 B) — its header id |

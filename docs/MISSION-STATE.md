@@ -6719,3 +6719,42 @@ exactly what the owner asked to see.
 `scripts/factory-boot-preflight.py`; `scripts/gate.sh` ·
 **Evidence:** `E-338` · **Note:** the artefact is
 `~/backups/2026-11-09-images-and-captures/factory-dumps/part-boot.bin`.
+
+## 90. The factory's own images went through the loader's own rules — and the same judge as our own (2026-11-12, offline)
+
+**The restore was rehearsed against the loader's rules; the factory image was
+not.** §89 proved that the *result* of the restore is something the loader
+accepts. It did not prove that the *source* — the factory's own bytes — are
+what the loader expects. That gap is now closed.
+
+**⇒ the factory's two containers pass the loader's nine rules, and the
+SHA-1 the loader computes reproduces both stored digests byte for byte.**
+The package's `boot` and `recovery` containers were split out by the tree's
+own tool (`tools/firmware-extract/extract-boot-images.py` — it reads and
+never executes what it finds) and then run through the **same**
+`scripts/make-boot-image.py` that judges our reconstruction: magic, address
+window, 16 KiB pages, the kernel one page in, the ramdisk after the kernel's
+pages, the digest in `id[0..20]` and the twelve zero bytes after it.
+
+**⇒ and the factory kernel is the kernel an independent tool already
+recorded.** Its SHA-256 (`8d4c01a8…74b5c`) is the value
+`tools/kernel-recover/recover_factory_kernel.py` produced on an earlier day
+by a different route (`E-144`, `E-159`). Two tools, two routes, one digest —
+so the extracted bytes are not an artefact of the new tool.
+
+**⇒ this is a rule, not a one-off.** `scripts/check-factory-boot-images.py`
+refuses a changed kernel digest, a changed stored `id`, a note that stops
+naming a digest, and an evidence index that never recorded the kernel; its
+self-test proves each of those refusals, and the gate runs it. Where the
+162 MB package is absent, the rule check on the tree's records still runs
+and the package check **says it was skipped** instead of pretending to have
+verified something.
+
+The bytes stay out of git: the package is git-ignored, the extracted images
+are git-ignored, and the hashes live in
+`research/factory-firmware/extracted/BOOT-IMAGES.md` and
+`boot/boot-images.json` — so the tree carries the *proof*, not the payload.
+
+**Record:** `tools/firmware-extract/extract-boot-images.py`;
+`scripts/check-factory-boot-images.py`; `scripts/gate.sh` ·
+**Evidence:** `E-339`.

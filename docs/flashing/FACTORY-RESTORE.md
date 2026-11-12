@@ -138,6 +138,19 @@ eleven words and compares with the image's `id` (`E-235`). If that digest did
 not match, the loader would print `SHA ERROR!` and refuse to boot. ⇒ **the
 loader will take the result of this write.**
 
+**And the factory's own image passes those same rules.** The two containers
+split out of the factory package by `tools/firmware-extract/extract-boot-images.py`
+were run through the *same* judge on 2026-11-12: magic, address window, page
+size, placement, and the SHA-1 over the kernel, the ramdisk and the header
+words — which reproduced both stored digests byte for byte. The factory
+kernel's SHA-256 is also the one `tools/kernel-recover/recover_factory_kernel.py`
+recorded earlier by a different route (`E-144`, `E-159`). ⇒ **the bytes we
+would write back are exactly the image the loader validates**, and both
+images meet the same judge. The check is a rule, not a one-off:
+`scripts/check-factory-boot-images.py` runs in the gate and refuses a changed
+digest, a changed stored `id`, a note that stops naming a digest, and an
+evidence index that never recorded the kernel (`E-339`).
+
 ## 6. The sequence
 
 The write is **the owner's** — the project never puts `w` into a script
