@@ -6011,3 +6011,67 @@ hash, so the question is answerable instead of invisible.
 
 **Record:** `research/audit/LICENCE-REGISTER-AUDIT.md` ·
 `research/references/REFERENCES-MANIFEST.md` · **Evidence:** `E-327`.
+
+---
+
+## 78. The reader's own chain, read out of the factory image (2026-11-12, offline)
+
+**Nothing was flashed, nothing was executed, no device was touched.**
+
+`E-216` had closed the AlReader work with one item still marked
+**`BLOCKED_HARDWARE`**: the framework-side E-Ink values (`View.EPD_*`), because
+they "live in `framework.jar` **on the device**".
+
+**The premise was wrong.** They live in the factory image this repository has
+held all along — `/framework/framework.jar` (inode 381, 2 953 066 B, SHA-256
+`4269b0ce…fde5`), the **modified** framework the reader actually talks to.
+
+**⇒ the six numbers** (read with `baksmali`): `EPD_NULL = −1`, `EPD_AUTO = 0`,
+`EPD_FULL = 1`, `EPD_A2 = 2`, `EPD_PART = 3`, `EPD_OED_PART = 10`. The
+framework's **own code** branches on exactly these numbers (`mode == 2` ⇒
+`mIsInA2`; `0 / 3 / 10` ⇒ `mDefaultMode`), so the reading is confirmed by
+**use**, not by name. And the Onyx SDK's Java source — the vendor's controller
+for **this** SoC, `RK2906Factory` — resolves the same **five names** by
+reflection: two independent sources, agreeing.
+
+**⇒ the reader that actually shipped on this board.** The factory image carries
+**two** reader APKs — `AlReaderTexet_sign_20140218.apk` and
+`EbookReader_bk6024fl_TEXET-new_0226.apk` — and **neither has native
+libraries** (544 and 179 zip entries, zero `.so`). The factory reader detects
+our board as `DEVICE_TEXET176 = 6` (`MODEL=="tb-176fl" && DEVICE=="tb-176fl"`)
+and on that branch reflectively calls **`View.requestEpdMode(1)`** ⇒
+**`EPD_FULL`**. The `postInvalidate(34)` path belongs to `DEVICE_TOLINO = 5`
+and is **not** ours; the later APK's `postInvalidate(98)` belongs to a later
+framework that is not in this repository, and 98 is **not** in this framework's
+EPD vocabulary (−1 … 10).
+
+**⇒ and the chain ends where our kernel begins.** Rockchip's EPD HAL for this
+board — `epd.rk29board.so`, strings *"Rockchip EPD HAL Stub"*,
+`fb_setA2Region.`, `newA2Region` — opens **`/dev/ebc`**: the character device
+this project recovered from the factory kernel (`E-043`: ioctls `0x7000–0x7003`,
+thirteen modes 0–12, the waveform container). So:
+
+```
+AlReader (factory APK, device 6)
+  → View.requestEpdMode(1)          = EPD_FULL
+  → ViewRoot.requestEpdMode          → mRequestEpdFull = true
+  → ViewRoot.applyEpdMode            → SurfaceFlinger transact 0x401
+  → epd.rk29board.so                 → open("/dev/ebc")
+  → the EBC ioctls this project recovered
+```
+
+**⇒ and the region geometry, from a second path.** `N2EpdController` builds
+`RegionParams` in two variants: the teXet branch `(0, 0, 600, 800)` — **this
+board's panel** — and the `NOOK120` branch `(0, 0, 758, 1024)`, which is not
+ours. The 600 × 800 confirms `E-216` from the factory build rather than the
+later one.
+
+**⇒ what stays open.** The decomposition of `98` (a later framework's contract);
+the native translation of the mode id between the SurfaceFlinger transaction and
+the driver's mode id (`libsurfaceflinger.so` is in the carve, not yet
+disassembled); and the **absolute** panel behaviour — the residue and this
+glass's own refresh durations — which stay `BLOCKED_HARDWARE` for the same
+reason as ever: they are the glass's property, and the meter and the camera are
+the only witnesses.
+
+**Record:** `research/eink/ALREADER-FACTORY-EPD-CHAIN.md` · **Evidence:** `E-328`.

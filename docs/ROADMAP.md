@@ -33,8 +33,16 @@ Legend: **✅** done · **▶** in progress · **○** not started · **🔒** b
 * ✅ 232 ARM ELF binaries carved; the E-Ink interface recovered.
 * ✅ RK29 external peripheral blocks catalogued; **base addresses marked UNKNOWN**.
 * ✅ Boot chain, RKFW format, official flashing procedure, recovery plan.
-* ▶ Analyse `AlReaderTexet_*.apk` — a teXet-specific reader that may document
-  the E-Ink ioctl interface in more detail than the system image does.
+* ✅ **Analyse `AlReaderTexet_*.apk`** — done, and the answer is *no, and here is
+  what is there instead*. The APK carries **no ioctl layer** at all (no `lib/`, no
+  `.so`, no `ioctl`, no `/dev/`): the reader drives the panel through the
+  **vendor-modified framework**, and the refresh contract crosses the Java boundary
+  as an `int` (`E-216`). On 2026-11-12 (`E-328`) the last open item was closed
+  **offline**: the modified framework **and the reader that actually ships on this
+  board** are both in the factory image, so the six `View.EPD_*` numbers
+  (`EPD_FULL = 1`, `EPD_A2 = 2`, `EPD_PART = 3`, …), the reader's own call
+  (`requestEpdMode(1)` = **`EPD_FULL`**) and the native end of the chain
+  (`epd.rk29board.so` → **`/dev/ebc`**) were read without the device.
 
 ## M2 — Build and boot infrastructure · ✅ done
 

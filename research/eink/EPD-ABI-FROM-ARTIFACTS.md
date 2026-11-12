@@ -102,3 +102,40 @@ an ioctl. Out of scope for this ABI doc beyond mention.
   0..12. Not decoded (no ARM32 disassembler on hand).
 - Exact HAL-helper-to-raw-command mapping in `elf_124..126`.
 - Semantic names for kernel modes 0..12 (`INFERRED` only; see mode table).
+
+---
+
+## Addendum 2026-11-12 (`E-328`) — the `WAVE_*` vocabulary, and the framework's side of it
+
+Two things that were recorded here are now confirmed from **two more** sources,
+and one is new.
+
+**The `WAVE_*` constants are the SDK's own vocabulary, and the SDK resolves the
+framework's side by name.** `com.onyx.android.sdk.device.RK2906Factory`
+— the vendor's controller for **our** SoC — reads the framework's EPD surface
+by reflection:
+
+```java
+sViewNull = ReflectUtil.getStaticIntFieldSafely(View.class, "EPD_NULL");
+sViewFull = ReflectUtil.getStaticIntFieldSafely(View.class, "EPD_FULL");
+sViewA2   = ReflectUtil.getStaticIntFieldSafely(View.class, "EPD_A2");
+sViewAuto = ReflectUtil.getStaticIntFieldSafely(View.class, "EPD_AUTO");
+sViewPart = ReflectUtil.getStaticIntFieldSafely(View.class, "EPD_PART");
+```
+
+and the factory framework's own `android.view.View` carries those five fields
+with the values **`EPD_NULL = −1`, `EPD_AUTO = 0`, `EPD_FULL = 1`, `EPD_A2 = 2`,
+`EPD_PART = 3`** (plus `EPD_OED_PART = 10`). Five names, two independent
+sources, agreeing.
+
+**The reader's int is a *mode*, not an ioctl command** — the framework carries
+it to SurfaceFlinger as transaction `0x401` with the surface id and the mode,
+and Rockchip's EPD HAL (`epd.rk29board.so`, in the factory image) opens
+**`/dev/ebc`**.
+
+**New: the region geometry is built in two variants.** The teXet branch builds
+`(0, 0, 600, 800)` — this board's panel — and the `NOOK120` branch builds
+`(0, 0, 758, 1024)`. The 600 × 800 was already recorded above; the second
+geometry is new, and the branch that uses it is **not** this board.
+
+Full record: `research/eink/ALREADER-FACTORY-EPD-CHAIN.md`.

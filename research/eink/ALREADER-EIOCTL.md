@@ -437,3 +437,58 @@ SDK calls with `EPD_FULL` (§5), so `1` is the best available candidate for
 "full update" on this framework — and `0x62` is, by elimination, the
 teXet-specific "update this screen now" word that `postInvalidate(int)` takes
 instead of a mode.
+
+---
+
+## Addendum 2026-11-12 (`E-328`) — the framework-side values were **not** blocked
+
+This note closed with:
+
+> **`BLOCKED_HARDWARE`** for the framework-side values (`View.EPD_*`, the
+> `EpdController$Wave/Mode/Region` enums, the decomposition of `98`), which
+> live in `framework.jar` on the device.
+
+**That last clause was wrong in its reasoning, and the values are now read.**
+`framework.jar` lives on the device — and it lives **in the factory image this
+repository already has**. Read out of `/framework/framework.jar` (the modified
+framework, inode 381, SHA-256 `4269b0ce…fde5`):
+
+| `android.view.View` | Value |
+|---|---|
+| `EPD_NULL` | −1 |
+| `EPD_AUTO` | 0 |
+| `EPD_FULL` | **1** |
+| `EPD_A2` | 2 |
+| `EPD_PART` | 3 |
+| `EPD_OED_PART` | 10 |
+
+The framework's own code branches on exactly those numbers (`mode == 2` ⇒
+`mIsInA2`; `0 / 3 / 10` ⇒ `mDefaultMode`), so the reading is confirmed by use,
+not by name.
+
+**And the reader that ships on this board** (the factory APK,
+`/app/AlReaderTexet_sign_20140218.apk`, in the factory image — never analysed
+before) asks for **mode 1**, i.e. **`EPD_FULL`**, on our model
+(`DEVICE_TEXET176 = 6`). The `postInvalidate(34)` path belongs to
+`DEVICE_TOLINO = 5` and is **not** ours; the later APK's `postInvalidate(98)`
+belongs to a later framework that is not in this repository, and 98 is not in
+this framework's EPD vocabulary (−1 … 10).
+
+**The native end of the chain is in the image too**: Rockchip's EPD HAL for this
+board (`epd.rk29board.so`) opens **`/dev/ebc`** — the device this project
+already recovered (`E-043`).
+
+Full record, with the reproduction commands:
+`research/eink/ALREADER-FACTORY-EPD-CHAIN.md`.
+
+**What is still open:** the decomposition of `98` (a later framework's
+contract), and the native translation of the mode id between the SurfaceFlinger
+transaction `0x401` and the driver's mode id.
+
+**One refinement to `E-216` (2026-11-12).** `E-216` rejected "an `EINK_TEXET176`
+device profile" because those names are **debug-info local-variable names**, not
+string constants used by code. That stands for the **strings** — but the
+**booleans** are real: the factory APK's `AlApp` carries an `EINK_TEXET176`
+flag (its local's debug name is `"EINK_TEXET176"`), and that flag is what
+selects `device = 6` (`DEVICE_TEXET176`). The profile exists in the code as a
+**branch**, not as a named constant.
