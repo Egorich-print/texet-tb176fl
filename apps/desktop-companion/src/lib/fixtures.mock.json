@@ -1,0 +1,42 @@
+[
+  {
+    "name": "cyrillic-doc.md",
+    "format": "md"
+  },
+  {
+    "name": "golden-doc.md",
+    "format": "md"
+  },
+  {
+    "name": "picture.png",
+    "format": "png"
+  },
+  {
+    "name": "sample.csv",
+    "format": "csv"
+  },
+  {
+    "name": "sample.docx",
+    "format": "docx"
+  },
+  {
+    "name": "sample.epub",
+    "format": "epub"
+  },
+  {
+    "name": "sample.fb2",
+    "format": "fb2"
+  },
+  {
+    "name": "sample.json",
+    "format": "json"
+  },
+  {
+    "name": "sample.md",
+    "format": "md"
+  },
+  {
+    "name": "sample.txt",
+    "format": "txt"
+  }
+]

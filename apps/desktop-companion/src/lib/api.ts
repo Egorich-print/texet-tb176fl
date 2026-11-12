@@ -479,11 +479,6 @@ export async function invoke<T>(
 
 // --- mock dataset ------------------------------------------------------------
 
-const MOCK_FIXTURES: FixtureSummary[] = [
-	{ name: 'sample.md', format: 'md' },
-	{ name: 'sample.txt', format: 'txt' },
-];
-
 const MOCK_DOCUMENT: DocumentSummary = {
 	title: 'TeXet TB-176FL',
 	author: null,
@@ -670,12 +665,38 @@ export function mockPgmBase64(): string {
 			bytes[y * w + x] = border || bar ? 0 : 255;
 		}
 	}
+	// The **header** is part of the format: the decoder reads it (`decodePgm`
+	// throws "not a binary PGM" without it), and the native backend's own
+	// frames carry one. The mock used to be bare pixels, so the browser's
+	// preview was a black rectangle — the decoder threw, and nothing drew.
+	const header = new TextEncoder().encode(`P5\n${w} ${h}\n255\n`);
+	const withHeader = new Uint8Array(header.length + bytes.length);
+	withHeader.set(header, 0);
+	withHeader.set(bytes, header.length);
 	let bin = '';
-	for (const b of bytes) bin += String.fromCharCode(b);
+	for (const b of withHeader) bin += String.fromCharCode(b);
 	return btoa(bin);
 }
 
-/** The mock the companion falls back to when the native shell is not there.
+/**
+ * The repository's sample documents, as JSON.
+ *
+ * It is GENERATED from the native shell's own list — the same function that
+ * answers `list_fixtures`, reading the project's `tests/fixtures` directory
+ * — so the browser's fallback carries every document the project has, and the
+ * gate checks the dump against the directory so it cannot fall behind:
+ *
+ *   cargo run -p desktop-companion --bin dump-fixtures \
+ *       > apps/desktop-companion/src/lib/fixtures.mock.json
+ *
+ * It used to be a hand-written list of two files, and the documents the owner
+ * would have wanted to open — the EPUB and the FB2 — were in neither the
+ * browser nor the check that was supposed to keep the mock honest.
+ */
+import MOCK_FIXTURES from './fixtures.mock.json';
+
+/**
+ * The mock the companion falls back to when the native shell is not there.
  *
  * It is GENERATED from the model the firmware uses, so it cannot drift:
  *   cargo run -p texet-ui-model --bin dump-layout \

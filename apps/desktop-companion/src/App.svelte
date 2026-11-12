@@ -108,8 +108,8 @@
 		<label class="picker">
 			DOCUMENT
 			<select bind:value={fixture}>
-				{#each fixtures as f (f)}
-					<option value={f}>{f}</option>
+				{#each fixtures as f (f.name)}
+					<option value={f.name}>{f.name}</option>
 				{/each}
 			</select>
 		</label>

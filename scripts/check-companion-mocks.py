@@ -22,7 +22,9 @@ This script enforces the tie mechanically:
   way the backend's `PreparedImage` projects it** — the machine-independent
   fields only, because whether an archive sits on this machine is the
   machine's business and not the data's;
-* the other three mocks must be **byte-for-byte** what their dumper prints.
+* the other mocks must be **byte-for-byte** what their dumper prints — the
+  E-Ink facts, the register map, the interface's layout and the **sample
+  documents** the browser offers to open.
 
 Usage:
     scripts/check-companion-mocks.py --images   # no cargo needed
@@ -46,6 +48,10 @@ DUMPERS = (
     ("desktop-companion", "dump-eink-facts", "eink-facts.mock.json"),
     ("desktop-companion", "dump-register-map", "register-map.mock.json"),
     ("ui-layout-dump", "ui-layout-dump", "ui-layout.mock.json"),
+    # The sample documents: the browser's list of them was a hand-written
+    # pair of names, and the documents the owner would have wanted to open
+    # were in neither it nor any check (`E-336`).
+    ("desktop-companion", "dump-fixtures", "fixtures.mock.json"),
 )
 
 

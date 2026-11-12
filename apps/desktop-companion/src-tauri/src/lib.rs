@@ -531,8 +531,13 @@ pub struct FixtureSummary {
     pub format: String,
 }
 
-#[command]
-fn list_fixtures() -> Vec<FixtureSummary> {
+/// The documents the repository holds, and the format each one is parsed as.
+///
+/// The **same** list the native shell serves and the browser's mock is
+/// generated from: the browser has no backend, so it falls back to a dump of
+/// this function — and the gate checks the dump against the directory, so the
+/// two cannot drift (`E-336`).
+pub fn fixtures() -> Vec<FixtureSummary> {
     let dir = repo_root().join("tests/fixtures");
     let mut out = Vec::new();
     if let Ok(entries) = std::fs::read_dir(&dir) {
@@ -555,6 +560,12 @@ fn list_fixtures() -> Vec<FixtureSummary> {
     }
     out.sort_by(|a, b| a.name.cmp(&b.name));
     out
+}
+
+/// The command the frontend calls — the same list, from the same place.
+#[command]
+fn list_fixtures() -> Vec<FixtureSummary> {
+    fixtures()
 }
 
 #[command]

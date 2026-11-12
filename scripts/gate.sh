@@ -242,6 +242,15 @@ fi
 # on the machines where the companion itself cannot be built.
 step "companion mock (the prepared images)" python3 scripts/check-companion-mocks.py --images
 
+# The frontend's own markup. The document picker rendered the document
+# **object** instead of its name, so the dropdown showed "[object Object]"
+# and the selection was an object where the code expected a name — and
+# nothing noticed, because the picker is collapsed by default. The rule is
+# asked of the broken markup in the tool's own self-test, so the check is
+# known to be able to fail.
+step "companion frontend (the document picker)" bash -c \
+    "python3 scripts/check-companion-frontend.py --self-test && python3 scripts/check-companion-frontend.py"
+
 # The E-Ink benchmark suite (mission §10.5) must run and must still measure
 # work. The *timings* are the machine's and are never asserted — only that
 # the suite runs, that all ten scenarios are present, and that each one
