@@ -20,6 +20,10 @@ This script enforces that mechanically:
 * **a panel image carries a measured voltage** — the kernel refuses to build
   one without it (`firmware/kernel/src/vcom_hw.rs`), so a manifest that
   claims one is contradicting the build system;
+* **that measurement says when it was taken** — the provenance of the one
+  number that can hurt the glass must name the day it was read, so it can be
+  traced back to a session. A string that only says "measured" is a claim
+  without a witness (`E-335`);
 * a `written` image names the day it was written, and an image that is not
   written does not;
 * where the archive is on this machine, the files are **re-hashed** and
@@ -50,6 +54,12 @@ CODE_STEP = 10
 # the glass may be driven with.
 PANEL_VCOM_MV_MIN = 300
 PANEL_VCOM_MV_MAX = 2500
+# A measurement must **say when it was taken**: the provenance of the one
+# number that can hurt the glass has to name the day it was read, so it can
+# be traced back to a session with the owner and the meter. The build
+# script refuses the same string (`scripts/build-board-image.sh`), and
+# `scripts/vcom-from-meter.py` always writes a date first (`E-335`).
+MEASUREMENT_DATE = re.compile(r"^\d{4}-\d{2}-\d{2}\b")
 
 
 def sha256_of(path: pathlib.Path) -> str:
@@ -62,6 +72,131 @@ def sha256_of(path: pathlib.Path) -> str:
     return digest.hexdigest()
 
 
+def voltage_failures(image_id: str, variant: str, vcom: dict) -> list[str]:
+    """The rules about the voltage an image puts on the rail.
+
+    They are in their own function so that the self-test can ask the same
+    questions the manifest check asks — a rule that is only exercised by the
+    real manifest is a rule that has never been seen to fire.
+    """
+    failures: list[str] = []
+    millivolts = vcom.get("mv")
+    if millivolts is None:
+        return failures
+
+    if vcom.get("code") != millivolts // CODE_STEP:
+        failures.append(
+            f"{image_id} says {millivolts} mV is the code {vcom.get('code')}, but the "
+            f"chip's code is the voltage in units of {CODE_STEP} mV"
+        )
+
+    # The kernel's own rule: a panel-driving image cannot be built with an
+    # unconfirmed voltage at all.
+    if variant == "panel" and not vcom.get("measured"):
+        failures.append(
+            f"{image_id} is a panel image with an unconfirmed voltage "
+            f"({millivolts} mV) — the kernel refuses to build such an image"
+        )
+
+    # And the measurement must say **when** it was taken. The voltage is the
+    # one number that can hurt the glass, and a provenance that does not name
+    # a day cannot be traced back to the session it came from — it is a claim
+    # without a witness (`E-335`).
+    if variant == "panel" and vcom.get("measured"):
+        measured = str(vcom["measured"])
+        if not MEASUREMENT_DATE.match(measured):
+            failures.append(
+                f"{image_id} is a panel image whose measurement does not say "
+                f"when it was taken: '{measured}' — the measurement must begin "
+                f"with the date (YYYY-MM-DD), then the note"
+            )
+
+    # The second rule: the **panel's** own range. The chip's amplifier
+    # reaches 5110 mV; the glass takes 300 … 2500 mV (E Ink's ED060
+    # datasheet: VCOM −2.5 … −0.3 V, `E-304`). A voltage the chip can hold
+    # is not a voltage the panel may be driven with.
+    if variant == "panel" and not (PANEL_VCOM_MV_MIN <= millivolts <= PANEL_VCOM_MV_MAX):
+        failures.append(
+            f"{image_id} is a panel image with {millivolts} mV — the panel's own range "
+            f"is {PANEL_VCOM_MV_MIN} … {PANEL_VCOM_MV_MAX} mV (E Ink's ED060 datasheet: "
+            f"VCOM −2.5 … −0.3 V); the chip could hold it, the glass could not"
+        )
+
+    return failures
+
+
+def self_test() -> int:
+    """The rules, asked of states they must refuse.
+
+    Every case is a state the manifest could be in: a voltage with no
+    measurement, a measurement with no day, a voltage the glass could not
+    take, a code that does not match the voltage — and the one state that
+    must be **accepted**, so that the rule cannot be satisfied by refusing
+    everything.
+    """
+    good = {"mv": 1490, "code": 149, "measured": "2026-11-12, the owner's multimeter"}
+    cases: list[tuple[str, dict, bool, str]] = [
+        ("a measured voltage with a date", good, False, ""),
+        (
+            "a measurement without a day",
+            {"mv": 1490, "code": 149, "measured": "the owner's multimeter"},
+            True,
+            "does not say when it was taken",
+        ),
+        (
+            "a measurement that says 'rehearsal'",
+            {"mv": 1490, "code": 149, "measured": "rehearsal"},
+            True,
+            "does not say when it was taken",
+        ),
+        (
+            "a measurement with no day at all",
+            {"mv": 1490, "code": 149, "measured": ""},
+            True,
+            "unconfirmed voltage",
+        ),
+        (
+            "a voltage the glass could not take",
+            {"mv": 4700, "code": 470, "measured": "2026-11-12, the owner's multimeter"},
+            True,
+            "the panel's own range",
+        ),
+        (
+            "a code that does not match the voltage",
+            {"mv": 1490, "code": 470, "measured": "2026-11-12, the owner's multimeter"},
+            True,
+            "the chip's code is the voltage",
+        ),
+    ]
+
+    failures: list[str] = []
+    for name, vcom, must_fail, needle in cases:
+        found = voltage_failures("the image", "panel", vcom)
+        if must_fail:
+            if not found:
+                failures.append(f"{name}: the check accepted it")
+                print(f"    FAIL: {name} — the check accepted it")
+                continue
+            if not any(needle in text for text in found):
+                failures.append(f"{name}: refused, but not for the right reason: {found}")
+                print(f"    FAIL: {name} — refused, but not for the right reason")
+                continue
+            print(f"    PASS: {name} is refused")
+        else:
+            if found:
+                failures.append(f"{name}: the check refused a good image: {found}")
+                print(f"    FAIL: {name} — the check refused a good image")
+                continue
+            print(f"    PASS: {name} is accepted")
+
+    if failures:
+        print(f"prepared-images self-test: FAILED — {len(failures)} check(s) failed",
+              file=sys.stderr)
+        return 1
+    print("prepared-images self-test: all checks passed")
+    return 0
+
+
 def main() -> int:
     failures: list[str] = []
     notes: list[str] = []
@@ -72,6 +207,10 @@ def main() -> int:
         else:
             print(f"    FAIL: {message}", file=sys.stderr)
             failures.append(message)
+
+    if "--self-test" in sys.argv[1:]:
+        print("==> prepared images (the rules, on states they must refuse)")
+        return self_test()
 
     print("==> prepared images (the manifest)")
 
@@ -145,30 +284,7 @@ def main() -> int:
             )
 
         if millivolts is not None:
-            if vcom.get("code") != millivolts // CODE_STEP:
-                failures.append(
-                    f"{image_id} says {millivolts} mV is the code {vcom.get('code')}, but the "
-                    f"chip's code is the voltage in units of {CODE_STEP} mV"
-                )
-            # The kernel's own rule: a panel-driving image cannot be built
-            # with an unconfirmed voltage at all.
-            if entry.get("variant") == "panel" and not vcom.get("measured"):
-                failures.append(
-                    f"{image_id} is a panel image with an unconfirmed voltage "
-                    f"({millivolts} mV) — the kernel refuses to build such an image"
-                )
-            # The second rule: the **panel's** own range. The chip's amplifier
-            # reaches 5110 mV; the glass takes 300 … 2500 mV (E Ink's ED060
-            # datasheet: VCOM −2.5 … −0.3 V, `E-304`). A voltage the chip can
-            # hold is not a voltage the panel may be driven with.
-            if entry.get("variant") == "panel" and not (
-                PANEL_VCOM_MV_MIN <= millivolts <= PANEL_VCOM_MV_MAX
-            ):
-                failures.append(
-                    f"{image_id} is a panel image with {millivolts} mV — the panel's own range "
-                    f"is {PANEL_VCOM_MV_MIN} … {PANEL_VCOM_MV_MAX} mV (E Ink's ED060 datasheet: "
-                    f"VCOM −2.5 … −0.3 V); the chip could hold it, the glass could not"
-                )
+            failures.extend(voltage_failures(image_id, entry.get("variant", ""), vcom))
 
         files = stamp.get("files") or []
         names = [f.get("name") for f in files]

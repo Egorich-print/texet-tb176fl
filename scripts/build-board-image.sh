@@ -140,6 +140,27 @@ if [ -z "$VCOM_MV" ] && [ -n "$VCOM_MEASURED" ]; then
     exit 2
 fi
 
+# A measurement must **say when it was taken**.
+#
+# The voltage is the one number that can hurt the glass, and its provenance
+# is the only thing that says *whose* measurement it is and *when*. A string
+# that says "measured" — or "rehearsal", or "test" — names no session and no
+# day, so it cannot be traced back to the meter reading it claims to be. The
+# provenance therefore has to **begin with the date** (YYYY-MM-DD), and the
+# note follows it. `scripts/vcom-from-meter.py` writes exactly that, and
+# `scripts/check-prepared-images.py` refuses a panel image whose measurement
+# does not (`E-335`).
+if [ -n "$VCOM_MEASURED" ]; then
+    case "$VCOM_MEASURED" in
+        [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]*) ;;
+        *)
+            echo "build-board-image: TEXET_VCOM_MEASURED must begin with the date of the measurement (YYYY-MM-DD), and the note may follow: '${VCOM_MEASURED}'" >&2
+            echo "  a measurement that does not say when it was taken cannot be traced back to a session — and this is the one number that can hurt the glass." >&2
+            exit 2
+            ;;
+    esac
+fi
+
 if [ "$BOARD_VARIANT" = "panel" ] && [ -z "$VCOM_MV" ]; then
     cat >&2 <<'EOF'
 build-board-image: BOARD_VARIANT=panel needs a **measured** VCOM voltage.

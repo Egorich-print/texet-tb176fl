@@ -6488,3 +6488,45 @@ USB function does not come up without a power edge under the owner's thumb
 **Record:** `scripts/sim-play.py`; `crates/eink-raster/src/lib.rs`;
 `tests/golden/*.pgm` · **Evidence:** `E-334` (and the correction to
 `E-285`) · **Note:** `research/simulator/FACTORY-READER-RESOURCES.md` §4.3.
+
+## 86. The panel image was rehearsed — and it carried a number the runbook did not (2026-11-12, offline)
+
+The **panel** variant — the one that drives the glass — had never been built:
+a panel image may only be built with a **measured** voltage, and no reading
+existed. ⇒ the whole path was therefore run end to end with a **placeholder**
+voltage: a rehearsal, never a measurement. The artefact stayed in `/tmp`, out
+of the manifest, and its stamp carries the words `REHEARSAL — no multimeter
+reading was taken`. ⇒ **the path works**: the kernel compiles without the
+`vcom-probe` feature, the flat image passes the board's own layout check, the
+loader's container passes its **eight** rules, the stamp is written and the
+write preflight says **OK**.
+
+**⇒ and the rehearsal produced a number the runbook did not carry.** The
+panel container is **409 600 B** — **800 sectors**, where the probe image is
+**768**. ⇒ the panel write's backup and read-back must cover **800**
+(`0x8000..0x831f`), not the 768 of §2: a rollback that covers less than was
+written does not roll back, and this runbook has already carried the wrong
+length once (704 instead of 768). Both numbers are now in §5 of
+`docs/flashing/DEVICE-SESSION.md`.
+
+**⇒ and the rehearsal found a hole in the rule that says a voltage was
+measured.** The word `measured` was checked for **presence**, never for
+**content**: `TEXET_VCOM_MEASURED="rehearsal"`, `"test"` or `"1"` satisfied
+the build script, the kernel and the manifest check alike — a claim without
+a witness could have been carried onto the glass. ⇒ **a measurement must
+begin with the day it was taken** (`YYYY-MM-DD`), the note follows it, and
+the rule is in **three** places: the **build script** (the early, readable
+refusal), the **manifest check** (whose rules moved into a function with a
+**self-test** of the states they must refuse) and the **tool that writes it**
+(`scripts/vcom-from-meter.py`, which now puts today's date in by itself and
+refuses a `--date` that is not a day). Both new checks are gate stages, and
+both ask the rule about the one state that must be **accepted** too — so the
+rule cannot be satisfied by refusing everything.
+
+**⇒ the visit's step is now one command.** `scripts/vcom-from-meter.py -1.487`
+prints the voltage, the code, the reason it is safe, and the exact build
+command with the date already in it.
+
+**Record:** `scripts/build-board-image.sh`; `scripts/check-prepared-images.py`;
+`scripts/vcom-from-meter.py`; `scripts/tests/test-vcom-rails.py` ·
+**Evidence:** `E-335` · **Note:** `docs/flashing/DEVICE-SESSION.md` §4–§5.

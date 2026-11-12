@@ -25,6 +25,7 @@ What must be refused, in both layers:
 | **0 mV** | the amplifier's range starts at 10 mV |
 | **6000 mV** | outside the chip's own range (10 … 5110 mV) |
 | a voltage **without** a measurement, and a measurement **without** a voltage | one of the two says nothing on its own |
+| a measurement that does **not say when** it was taken | the provenance of the one number that can hurt the glass must name the day it was read, so it can be traced back to a session (`E-335`) |
 
 What must be **accepted**:
 
@@ -144,6 +145,11 @@ def main() -> int:
                     "a voltage without its measurement")
     script_refuses({"TEXET_VCOM_MEASURED": "2026-11-11"}, "a measurement without a voltage",
                     "a measurement without its voltage")
+    script_refuses(
+        {"TEXET_VCOM_MV": "1500", "TEXET_VCOM_MEASURED": "the owner's multimeter"},
+        "must begin with the date",
+        "a measurement that does not say when it was taken",
+    )
 
     print("the kernel refuses a panel build it must refuse")
     kernel_refuses(None, None, "needs a measured VCOM voltage", "no voltage at all")

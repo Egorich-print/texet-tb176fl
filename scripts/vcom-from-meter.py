@@ -43,6 +43,7 @@ Exit codes
 from __future__ import annotations
 
 import argparse
+import datetime
 import math
 import re
 import sys
@@ -94,7 +95,7 @@ def round_to_step(millivolts: float) -> int:
     return int(math.floor(millivolts / STEP_MV + 0.5) * STEP_MV)
 
 
-def explain(text: str, date: str | None = None, note: str | None = None) -> int:
+def explain(text: str, date: datetime.date | None = None, note: str | None = None) -> int:
     """Read the meter, and say what the next image must carry."""
     try:
         millivolts, negative, was_volts = parse_reading(text)
@@ -157,11 +158,15 @@ def explain(text: str, date: str | None = None, note: str | None = None) -> int:
               "be.", file=sys.stderr)
         return 1
 
-    measured = date or "the day of the measurement"
+    # The measurement's **provenance**: the day it was taken, and the note.
+    # The date comes first and is always there — the voltage is the one
+    # number that can hurt the glass, and a provenance that names no day
+    # cannot be traced back to the meter reading it claims to be. The build
+    # script refuses a measurement without a date, and so does the manifest
+    # check (`E-335`).
+    measured = (date if date else datetime.date.today()).isoformat()
     if note:
         measured = f"{measured}, {note}"
-    elif not date:
-        measured = "the day of the measurement"
 
     print()
     print("==> the build command")
@@ -224,6 +229,29 @@ def self_test() -> int:
         if refused == 0:
             failures.append(f"{text!r}: the tool did not refuse it")
 
+    # The **provenance** the command carries: it always names the day the
+    # measurement was taken, because the build script refuses a measurement
+    # without one (`E-335`).
+    day = datetime.date(2026, 11, 12)
+    with contextlib.redirect_stdout(io.StringIO()) as out:
+        explain("-1.487", day, "the owner's multimeter")
+    command = out.getvalue()
+    if 'TEXET_VCOM_MEASURED="2026-11-12, the owner\'s multimeter"' not in command:
+        failures.append("the build command does not carry the date and the note")
+    if "TEXET_VCOM_MV=1490" not in command:
+        failures.append("the build command does not carry the voltage")
+
+    with contextlib.redirect_stdout(io.StringIO()) as out:
+        explain("-1.487")
+    if datetime.date.today().isoformat() not in out.getvalue():
+        failures.append("a measurement without a date does not carry today's")
+
+    # A day that is not a day is refused, not printed.
+    with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+        status = main(["-1.487", "--date", "12.11.2026"])
+    if status == 0:
+        failures.append("a date that is not YYYY-MM-DD was accepted")
+
     if failures:
         print("vcom-from-meter: the self-test FAILED", file=sys.stderr)
         for failure in failures:
@@ -244,7 +272,8 @@ def main(argv: list[str]) -> int:
     )
     parser.add_argument("reading", nargs="?", help="what the meter reads "
                                                     "(e.g. -1.487, -1.487 V, -1487 mV)")
-    parser.add_argument("--date", default=None, help="the day of the measurement")
+    parser.add_argument("--date", default=None, help="the day of the measurement "
+                                                     "(YYYY-MM-DD; today by default)")
     parser.add_argument("--note", default=None, help="a note about the measurement")
     parser.add_argument("--self-test", action="store_true",
                         help="rehearse the tool on readings with a known answer")
@@ -256,7 +285,22 @@ def main(argv: list[str]) -> int:
     if args.reading is None:
         parser.error("a reading is needed (or --self-test)")
 
-    return explain(args.reading, args.date, args.note)
+    # The measurement's day. It is part of the provenance the build carries,
+    # so it has to be a day and not a word: the build script refuses a
+    # measurement that does not begin with one (`E-335`).
+    day: datetime.date | None = None
+    if args.date:
+        try:
+            day = datetime.date.fromisoformat(args.date)
+        except ValueError:
+            print(f"vcom-from-meter: the date must be a day (YYYY-MM-DD): '{args.date}'",
+                  file=sys.stderr)
+            print("  the measurement's provenance names the day it was taken — it is "
+                  "the only\n  thing that ties this number to the meter reading it "
+                  "claims to be.", file=sys.stderr)
+            return 2
+
+    return explain(args.reading, day, args.note)
 
 
 if __name__ == "__main__":

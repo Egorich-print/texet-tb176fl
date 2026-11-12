@@ -380,6 +380,10 @@ step "hardware test suite (12 categories)" python3 scripts/check-hardware-tests.
 # does not carry. The check re-hashes the archives that are on this machine.
 step "prepared images (the manifest)" python3 scripts/check-prepared-images.py
 
+# The rules the manifest check applies, asked of the states they must
+# refuse — a check that has never been seen to fire is not a check.
+step "prepared images (the rules)" python3 scripts/check-prepared-images.py --self-test
+
 echo
 if [ "$FAILED" -ne 0 ]; then
     echo "==> [gate] FAILED" >&2

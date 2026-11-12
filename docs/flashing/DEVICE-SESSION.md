@@ -461,6 +461,15 @@ voltage that is not a whole number of 10 mV steps, zero, and outside the
 chip's own range. Every one is refused, with the reason; and the **probe**
 image — whose whole job is to measure the voltage — still builds.
 
+**⇒ and the measurement has to say *when* it was taken.** The provenance of
+the one number that can hurt the glass must **begin with the day**
+(`YYYY-MM-DD`), and the note follows it. A string that says only "measured",
+"rehearsal" or "the owner's multimeter" names no session, so it cannot be
+traced back to the meter reading it claims to be — the **build script**
+refuses it, and so does the **manifest check** (`E-335`). The owner does not
+have to type the date: `scripts/vcom-from-meter.py -1.487` writes **today's**
+date by itself, and `--date` is only there for a reading taken on another day.
+
 **Where the number goes:** into the next image's build, as
 `TEXET_VCOM_MV=<mv> TEXET_VCOM_MEASURED=<date>` — and into the stamp, where
 the stamp says `measured: true`. The gate refuses a panel image whose
@@ -491,6 +500,27 @@ python3 scripts/prepared-images.py add --id board11-panel \
 
 python3 scripts/check-prepared-images.py
 ```
+
+**⇒ and the whole path was rehearsed before the owner ever took a reading.**
+On 2026-11-12 the **panel** variant was built end to end with a placeholder
+voltage — a rehearsal, never a measurement, and the artefact stayed in `/tmp`
+and out of the manifest. The build, the loader's container and its own eight
+rules, the stamp and the write preflight all passed. ⇒ **and the rehearsal
+produced a number the runbook had never carried**, because the panel image
+had never been built before:
+
+| | the **probe** image (№14) | the **panel** image |
+|---|---|---|
+| the container's size | **393 216 B** | **409 600 B** |
+| the sectors to write, and to read back | **768** | **800** |
+
+⇒ **the panel write's backup and read-back must cover 800 sectors**, not the
+768 of the probe image: a rollback that covers less than was written does not
+roll back — the runbook itself carried the wrong length once (704 instead of
+768), and that is the same mistake in the other direction (`E-323`). The
+preflight prints the range it expects (`sectors 0x8000..0x831f`), and the
+backup is taken with the same number:
+`--offset-sector 0x8000 --size-sectors 800`.
 
 **⇒ the duration comes from the board, not from the host's timestamps.** The
 kernel measures the wait for the frame-done bit with its own clock and
