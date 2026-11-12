@@ -435,6 +435,7 @@ mod tests {
                 height: 8,
                 size_pt: 2,
             }],
+            rules: Vec::new(),
             last: true,
         }
     }

@@ -84,13 +84,24 @@ impl Default for LayoutConfig {
     fn default() -> Self {
         // The sizes are the **pixel scale** of the text: the body is drawn
         // at the face's own size and a heading at twice it. The line
-        // heights must fit what is drawn — the face is 13 pixels tall at
-        // scale 1 and 26 at scale 2, so 20 and 28 leave room for leading.
+        // heights must fit what is drawn — and the rule is that **a line is
+        // at least as tall as the glyphs it holds**, or the lines would run
+        // into each other.
+        //
+        // The face this project draws with is **15 px** tall at scale 1
+        // (`texet_eink_raster::font::GLYPH_HEIGHT`), so the body needs 15 px
+        // and the heading, at twice the scale, needs 30. This crate cannot
+        // import that number — the rasteriser depends on **this** crate — so
+        // it is written down here, and the heights below follow it. (This
+        // default used to say 13 px and gave the heading 28: two pixels
+        // **less** than the heading's own glyphs, so a heading ran into the
+        // line under it. The device never saw that — it asks
+        // `ReaderSettings`, which computes the heights from the real face.)
         LayoutConfig {
             body_size_pt: 1,
             heading_size_pt: 2,
             line_height: 20,
-            heading_line_height: 28,
+            heading_line_height: 35,
             margin_left: 24,
             margin_right: 24,
             margin_top: 20,
@@ -137,6 +148,13 @@ pub struct Page {
     pub index: u32,
     pub dims: Dimensions,
     pub lines: Vec<Line>,
+    /// The **rules** on this page — the horizontal lines a document draws
+    /// between its sections.
+    ///
+    /// A rule is a line, not a row of characters: it is drawn as a filled
+    /// rectangle, so it is the column's width wide whatever the text size
+    /// is, and it does not depend on the face having a glyph for it.
+    pub rules: Vec<Rect>,
     /// True when the page is the last of the document.
     pub last: bool,
 }
@@ -172,6 +190,22 @@ fn words(text: &str) -> Vec<&str> {
 pub fn break_lines(
     spans: &[Span],
     max_width: u32,
+    size_pt: u16,
+    measurer: &dyn TextMeasurer,
+) -> Vec<Vec<Span>> {
+    break_lines_with(spans, max_width, max_width, size_pt, measurer)
+}
+
+/// Breaks a paragraph of spans into lines: the **first** line fits
+/// `first_width` and every continuation line fits `rest_width`.
+///
+/// A list item needs the two budgets because its lines do not all carry
+/// the same thing in front of them: the first carries the marker and the
+/// rest carry the indent, and the two are not the same width.
+fn break_lines_with(
+    spans: &[Span],
+    first_width: u32,
+    rest_width: u32,
     size_pt: u16,
     measurer: &dyn TextMeasurer,
 ) -> Vec<Vec<Span>> {
@@ -213,7 +247,14 @@ pub fn break_lines(
                 } else {
                     space_width + w_width
                 };
-                if !current.is_empty() && current_width + advance > max_width {
+                // The budget of the line being filled: the first line of
+                // the text has its own, the continuation lines another.
+                let limit = if lines.is_empty() {
+                    first_width
+                } else {
+                    rest_width
+                };
+                if !current.is_empty() && current_width + advance > limit {
                     lines.push(core::mem::take(&mut current));
                     current_width = w_width;
                 } else {
@@ -322,14 +363,22 @@ impl Paginator {
         let column = self.config.column(page_size);
         let mut pages: Vec<Page> = Vec::new();
         let mut current_lines: Vec<Line> = Vec::new();
+        let mut current_rules: Vec<Rect> = Vec::new();
         let mut y = column.y;
         let mut page_index = 0u32;
 
-        fn push_page(pages: &mut Vec<Page>, lines: &mut Vec<Line>, index: u32, dims: Dimensions) {
+        fn push_page(
+            pages: &mut Vec<Page>,
+            lines: &mut Vec<Line>,
+            rules: &mut Vec<Rect>,
+            index: u32,
+            dims: Dimensions,
+        ) {
             pages.push(Page {
                 index,
                 dims,
                 lines: core::mem::take(lines),
+                rules: core::mem::take(rules),
                 last: false,
             });
         }
@@ -345,8 +394,16 @@ impl Paginator {
                 } => {
                     let size = self.config.heading_size_pt;
                     let h = self.config.heading_line_height;
-                    if y + h > column.bottom() && !current_lines.is_empty() {
-                        push_page(&mut pages, &mut current_lines, page_index, page_size);
+                    if y + h > column.bottom()
+                        && (!current_lines.is_empty() || !current_rules.is_empty())
+                    {
+                        push_page(
+                            &mut pages,
+                            &mut current_lines,
+                            &mut current_rules,
+                            page_index,
+                            page_size,
+                        );
                         y = column.y;
                         page_index += 1;
                     }
@@ -360,7 +417,13 @@ impl Paginator {
                     let broken = break_lines(spans, column.width, size, measurer);
                     for line in broken {
                         if y + h > column.bottom() {
-                            push_page(&mut pages, &mut current_lines, page_index, page_size);
+                            push_page(
+                                &mut pages,
+                                &mut current_lines,
+                                &mut current_rules,
+                                page_index,
+                                page_size,
+                            );
                             y = column.y;
                             page_index += 1;
                         }
@@ -381,7 +444,13 @@ impl Paginator {
                     let broken = break_lines(spans, column.width, size, measurer);
                     for line in broken {
                         if y + h > column.bottom() {
-                            push_page(&mut pages, &mut current_lines, page_index, page_size);
+                            push_page(
+                                &mut pages,
+                                &mut current_lines,
+                                &mut current_rules,
+                                page_index,
+                                page_size,
+                            );
                             y = column.y;
                             page_index += 1;
                         }
@@ -399,12 +468,31 @@ impl Paginator {
                 Block::List { items, .. } => {
                     let size = self.config.body_size_pt;
                     let h = self.config.line_height;
+                    // The marker in front of the first line and the indent
+                    // in front of the continuation lines are **drawn**, so
+                    // they are paid for: the text gets what is left of the
+                    // column. A marker that is not subtracted is text over
+                    // the edge of the column — and how wide it is depends
+                    // on the face, so it is measured rather than guessed.
+                    let marker = measurer.measure("• ", size);
+                    let indent = measurer.measure("  ", size);
                     for item in items {
-                        let broken =
-                            break_lines(item, column.width.saturating_sub(16), size, measurer);
+                        let broken = break_lines_with(
+                            item,
+                            column.width.saturating_sub(marker),
+                            column.width.saturating_sub(indent),
+                            size,
+                            measurer,
+                        );
                         for (i, line) in broken.into_iter().enumerate() {
                             if y + h > column.bottom() {
-                                push_page(&mut pages, &mut current_lines, page_index, page_size);
+                                push_page(
+                                    &mut pages,
+                                    &mut current_lines,
+                                    &mut current_rules,
+                                    page_index,
+                                    page_size,
+                                );
                                 y = column.y;
                                 page_index += 1;
                             }
@@ -432,7 +520,13 @@ impl Paginator {
                     let h = self.config.line_height;
                     for raw in text.lines() {
                         if y + h > column.bottom() {
-                            push_page(&mut pages, &mut current_lines, page_index, page_size);
+                            push_page(
+                                &mut pages,
+                                &mut current_lines,
+                                &mut current_rules,
+                                page_index,
+                                page_size,
+                            );
                             y = column.y;
                             page_index += 1;
                         }
@@ -453,14 +547,15 @@ impl Paginator {
                     // The gap between two columns. One space is not enough:
                     // a column is exactly as wide as its widest cell, so a
                     // single space would run the columns into each other.
-                    let gap = measurer.measure("  ", size);
+                    let mut gap = measurer.measure("  ", size);
                     let ncols = rows.iter().map(|r| r.len()).max().unwrap_or(0);
                     if ncols == 0 {
                         y += self.config.paragraph_spacing;
                         continue;
                     }
+                    let ncols = ncols as u32;
                     // The natural width of a column is its widest cell.
-                    let mut widths = vec![0u32; ncols];
+                    let mut widths = vec![0u32; ncols as usize];
                     for row in rows {
                         for (index, cell) in row.iter().enumerate() {
                             let text = cell_text(cell);
@@ -473,9 +568,30 @@ impl Paginator {
                     // If the columns do not fit side by side, they share the
                     // space out equally — a cell then wraps inside its own
                     // share rather than running into its neighbour.
-                    let total: u32 = widths.iter().sum::<u32>() + gap * (ncols as u32 - 1);
+                    let mut gaps = gap.saturating_mul(ncols - 1);
+                    let total: u32 = widths.iter().sum::<u32>() + gaps;
+                    // A table with more columns than the column has pixels
+                    // cannot be laid out at all: its columns are given no
+                    // width and their text is not drawn, because a cell
+                    // drawn outside the column is text over the edge of the
+                    // screen.
+                    let mut degenerate = false;
                     if total > column.width {
-                        let each = (column.width / ncols as u32).max(1);
+                        // The gaps are part of the row, so they come out of
+                        // the column **before** the width is shared among
+                        // the columns: a row that does not fit ends inside
+                        // the column and not past its edge.
+                        let mut available = column.width.saturating_sub(gaps);
+                        if available < ncols && ncols > 1 {
+                            // The separator is eating the columns' room: it
+                            // gives way first, because a column with no room
+                            // at all is worse than a tight one.
+                            gap = column.width.saturating_sub(ncols) / (ncols - 1);
+                            gaps = gap.saturating_mul(ncols - 1);
+                            available = column.width.saturating_sub(gaps);
+                        }
+                        let each = available / ncols;
+                        degenerate = each == 0;
                         for w in widths.iter_mut() {
                             *w = (*w).min(each);
                         }
@@ -490,12 +606,22 @@ impl Paginator {
                         let mut cells: Vec<Vec<Vec<Span>>> = Vec::with_capacity(row.len());
                         for (index, cell) in row.iter().enumerate() {
                             let text: Vec<Span> = cell.spans.to_vec();
-                            let broken = break_lines(&text, widths[index].max(1), size, measurer);
+                            let broken = if degenerate {
+                                Vec::new()
+                            } else {
+                                break_lines(&text, widths[index].max(1), size, measurer)
+                            };
                             row_height = row_height.max(h * broken.len() as u32);
                             cells.push(broken);
                         }
                         if y + row_height > column.bottom() && !current_lines.is_empty() {
-                            push_page(&mut pages, &mut current_lines, page_index, page_size);
+                            push_page(
+                                &mut pages,
+                                &mut current_lines,
+                                &mut current_rules,
+                                page_index,
+                                page_size,
+                            );
                             y = column.y;
                             page_index += 1;
                         }
@@ -519,8 +645,16 @@ impl Paginator {
                 Block::Image { alt, .. } => {
                     let size = self.config.body_size_pt;
                     let h = self.config.line_height;
-                    if y + h > column.bottom() && !current_lines.is_empty() {
-                        push_page(&mut pages, &mut current_lines, page_index, page_size);
+                    if y + h > column.bottom()
+                        && (!current_lines.is_empty() || !current_rules.is_empty())
+                    {
+                        push_page(
+                            &mut pages,
+                            &mut current_lines,
+                            &mut current_rules,
+                            page_index,
+                            page_size,
+                        );
                         y = column.y;
                         page_index += 1;
                     }
@@ -536,28 +670,45 @@ impl Paginator {
                 Block::HorizontalRule => {
                     let size = self.config.body_size_pt;
                     let h = self.config.line_height;
-                    if y + h > column.bottom() && !current_lines.is_empty() {
-                        push_page(&mut pages, &mut current_lines, page_index, page_size);
+                    if y + h > column.bottom()
+                        && (!current_lines.is_empty() || !current_rules.is_empty())
+                    {
+                        push_page(
+                            &mut pages,
+                            &mut current_lines,
+                            &mut current_rules,
+                            page_index,
+                            page_size,
+                        );
                         y = column.y;
                         page_index += 1;
                     }
-                    current_lines.push(Line {
-                        x: column.x,
-                        spans: vec![Span::plain("─".repeat((column.width / 8).max(1) as usize))],
-                        y,
-                        height: h,
-                        size_pt: size,
-                    });
+                    // A rule is a **line**, not a row of characters. The
+                    // box-drawing character this used to draw with is not in
+                    // the face, so every rule was a row of fallback boxes —
+                    // and the count was computed for a scale-1 face, so at
+                    // scale 2 the row ran past the column's edge and was
+                    // clipped by the frame. A filled rectangle is the
+                    // column's width wide at every text size, and it does
+                    // not depend on the face having a glyph for it.
+                    let thickness = u32::from(size.max(1));
+                    current_rules.push(Rect::new(
+                        column.x,
+                        y + h.saturating_sub(thickness) / 2,
+                        column.width,
+                        thickness,
+                    ));
                     y += h + self.config.paragraph_spacing;
                 }
             }
         }
 
-        if !current_lines.is_empty() || pages.is_empty() {
+        if !current_lines.is_empty() || !current_rules.is_empty() || pages.is_empty() {
             pages.push(Page {
                 index: page_index,
                 dims: page_size,
                 lines: current_lines,
+                rules: current_rules,
                 last: true,
             });
         }
@@ -585,6 +736,7 @@ pub fn paginate_fixed(
                 p.dims
             },
             lines: Vec::new(),
+            rules: Vec::new(),
             last: i + 1 == fixed.pages.len(),
         })
         .collect()
@@ -606,6 +758,34 @@ pub fn page_to_text(page: &Page) -> String {
 mod tests {
     use super::*;
     use texet_document_core::{Document, DocumentModel};
+
+    /// The height of the face this project draws with, at scale 1.
+    ///
+    /// The rasteriser's own `font::GLYPH_HEIGHT` — written down here
+    /// because the rasteriser depends on **this** crate, so this crate
+    /// cannot import it.
+    const FACE_HEIGHT: u32 = 15;
+
+    #[test]
+    fn the_default_layout_fits_the_glyphs_it_holds() {
+        // The rule, in one place: **a line is at least as tall as the
+        // glyphs it holds**. The default used to break it — the heading's
+        // line box was 28 px while the heading's glyphs are 30 px — so the
+        // line under a heading ran into it.
+        let config = LayoutConfig::default();
+        assert!(
+            config.line_height >= FACE_HEIGHT * u32::from(config.body_size_pt),
+            "the body line is {} px, the glyphs are {} px",
+            config.line_height,
+            FACE_HEIGHT * u32::from(config.body_size_pt)
+        );
+        assert!(
+            config.heading_line_height >= FACE_HEIGHT * u32::from(config.heading_size_pt),
+            "the heading line is {} px, the glyphs are {} px",
+            config.heading_line_height,
+            FACE_HEIGHT * u32::from(config.heading_size_pt)
+        );
+    }
 
     #[test]
     fn breaks_on_width() {
@@ -843,6 +1023,15 @@ impl<'a> DocumentRenderer<'a> {
                 rect: Rect::new(line.x, line.y, width, line.height),
                 spans: line.spans.clone(),
                 size_pt: line.size_pt,
+            });
+        }
+        // The rules are drawn as what they are: a filled rectangle. They
+        // are **not** text — a rule has no glyph, no width to measure and
+        // no text to search for.
+        for rule in &page.rules {
+            ops.push(DrawOp::FillRect {
+                rect: *rule,
+                tone: 0,
             });
         }
         RenderedPage {
