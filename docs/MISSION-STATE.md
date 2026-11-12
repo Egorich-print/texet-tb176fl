@@ -6990,3 +6990,76 @@ the **factory's own bytes**, and it has its own preflight
 `scripts/check-prepared-images.py` (`approval_failures`);
 `scripts/tests/test-write-preflight.py`; `scripts/tests/test-prepared-images.py` ·
 **Evidence:** `E-343`.
+
+## 95. The picture fills the page — and the sampler is checked against its own definition, because no exact oracle exists (2026-11-12, offline)
+
+**The last of the reader's visible debts is paid.** A PNG or a JPEG is a
+*fixed-layout* document: the page **is** the picture's pixels, so it went onto
+the glass without another pass — at its own size, in the corner. A 120×90
+photograph was a 120×90 stamp on a 600×800 panel, and the ROADMAP said so in
+one line: *"Filling the screen with a photograph is a step of its own: the
+picture's own size has to travel with its pixels, and the raster has to sample
+into the page rather than blit into it."*
+
+**⇒ now it does.** The renderer **fits** the picture to the page
+(`crates/text-layout/src/lib.rs`, `fit_rect`): the whole page is used, the
+aspect ratio is kept and the picture is centred in what is left. The page's
+own size travels with the pixels — the drawing command carries the source's
+width and height beside the rectangle it lands in — and the raster **samples**
+it there (`crates/eink-raster/src/lib.rs`, `draw_image`).
+
+**⇒ the rule, exactly.** The destination pixel's **centre** picks the source
+pixels around it, weighted by a **triangle**: the weight falls linearly from
+the centre to the edge of the support and is zero outside it. The support is
+**one source pixel** when the picture is enlarged — so it interpolates
+between the neighbours, and a photograph looks like a photograph and not like a
+mosaic — and the destination pixel's **own footprint** in the source when it
+is reduced, so every source pixel contributes and the reduction averages
+instead of aliasing. The arithmetic is **integer only** (16.16 fixed point):
+the firmware's dependency graph has to stay empty, and `no_std` has no float
+arithmetic without a library.
+
+**⇒ and it is checked against its own definition, not against itself.** The
+expected values of a ramp are worked out **by hand** in the test — the linear
+interpolation of the source's pixel centres, rounded to the level — and the
+implementation agrees with them **exactly**: a four-pixel ramp `0, 5, 10, 15`
+enlarged to eight pixels comes out `0, 1, 4, 6, 9, 11, 14, 15`. A test that
+computed them by calling the code under test would agree with every bug in
+it. Around it, the properties that a filter has to have: a flat picture stays
+flat, a reduction keeps the mean (the picture does not get brighter or
+darker as it is scaled), **nothing overshoots** (the result is a weighted
+mean, so it stays between the source's darkest and lightest tone — a ringing
+edge would be a grey halo the picture never had), and the drawing is clipped
+by the frame, not by the rectangle. And the old path is untouched: a picture
+at its own size is still copied pixel for pixel, which is what the existing
+golden frames depend on.
+
+**⇒ and here is the honest part: there is no exact external oracle for a
+resampler.** The system's own resampler (`CoreGraphics` through `sips`) was
+measured, and it uses a **different kernel**: on a four-pixel ramp it gives
+`0, 10, 75, 96, 159, 180, 245, 255`, where the rule above gives the linear
+interpolation of the centres. Two different kernels cannot agree pixel for
+pixel, so the comparison with the system is **corroboration, not identity**:
+on the real picture, **98.95 %** of the pixels agree with the system's own
+resampler **within one level**, and the ones that do not are at the hard edges
+— where two different kernels differ and always will. The check that *pins*
+the rule is the definitional one.
+
+**⇒ what it costs, said plainly.** The picture's own size no longer reaches
+the glass pixel for pixel: it is resampled, so a hard edge becomes a ramp of
+one destination pixel, and the panel's **sixteen** levels quantise that ramp
+into visible steps. On a synthetic test picture with hard edges it looks like
+a staircase — that is the panel's own depth, not a defect, but it is what the
+picture looks like. The source is resampled in the panel's four-bit grey, so
+the picture is quantised **before** it is scaled. And a picture is never
+enlarged past the page and never cropped: the whole picture is always
+visible.
+
+**⇒ and the renderer's contract did not move** (ADR 0003): a fixed-layout
+document still keeps its own page, and a **text** page keeps its own
+geometry — only a picture page is fitted to the page area.
+
+**Record:** `crates/text-layout/src/lib.rs` (`fit_rect`);
+`crates/eink-raster/src/lib.rs` (`draw_image`, `source_centre`,
+`filter_radius`, `triangle_weight`); `crates/eink-raster/tests/image_scaling.rs` ·
+**Evidence:** `E-344`.

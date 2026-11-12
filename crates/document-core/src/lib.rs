@@ -308,6 +308,13 @@ pub enum DrawOp {
         size_pt: u16,
     },
     /// Draw an image (grayscale bytes, 4bpp) into a rectangle.
+    ///
+    /// The **rectangle is where the picture lands**, and the **width and
+    /// height are the picture's own size** — the two are separate, because
+    /// the picture's own size travels with its pixels: a raster samples the
+    /// picture into the rectangle, so a picture drawn at another size is
+    /// resampled rather than blitted (and a picture drawn at its own size is
+    /// copied pixel for pixel).
     Image {
         rect: Rect,
         pixels: Vec<u8>,

@@ -106,10 +106,26 @@ def simulator_path() -> pathlib.Path:
     return candidate
 
 
-def render(binary: pathlib.Path, document: pathlib.Path, fmt: str, out: pathlib.Path) -> None:
-    """Renders one document into the simulator's eight-bit picture."""
+def render(
+    binary: pathlib.Path,
+    document: pathlib.Path,
+    fmt: str,
+    out: pathlib.Path,
+    size: tuple[int, int] | None = None,
+) -> None:
+    """Renders one document into the simulator's eight-bit picture.
+
+    `size` is the page the document is laid out on. The oracle asks for the
+    picture's **own** size, so that the comparison is between two **decoders**
+    and not between a decoder and a resampler: the reader now fits a picture
+    to the page (`E-344`), and on a page of the picture's own size that fit
+    is the identity - no resampling takes part in the comparison.
+    """
+    command = [str(binary), str(document), "--format", fmt, "--pgm", str(out)]
+    if size is not None:
+        command += ["--width", str(size[0]), "--height", str(size[1])]
     result = subprocess.run(
-        [str(binary), str(document), "--format", fmt, "--pgm", str(out)],
+        command,
         capture_output=True,
         text=True,
         timeout=600,
@@ -229,9 +245,9 @@ def picture_region(
 ) -> bytes:
     """The picture's own pixels out of the panel's rendering.
 
-    A fixed page is drawn at its natural size at the top-left corner of the
-    panel (`crates/text-layout`), so the picture *is* the first `height`
-    rows of the first `width` columns.
+    The oracle lays the picture out on a page of the picture's own size, so
+    the picture *is* the whole rendering, and the region is the first
+    `height` rows of the first `width` columns.
     """
     if height * panel_width > len(pixels):
         raise CheckError("the rendering is smaller than the picture it holds")
@@ -288,17 +304,21 @@ def check_against_the_system(binary: pathlib.Path, work: pathlib.Path) -> Report
     if not FIXTURE.exists():
         raise CheckError(f"the fixture is missing: {FIXTURE}")
 
+    # The picture's own size: the page is that size, so the picture is
+    # drawn at that size and **nothing is resampled** - the comparison is
+    # between the two decoders and nothing else.
+    width, height = jpeg_size(FIXTURE)
+    size = (width, height)
+
     ours_pgm = work / "ours.pgm"
-    render(binary, FIXTURE, "jpg", ours_pgm)
+    render(binary, FIXTURE, "jpg", ours_pgm, size=size)
 
     reference_png = coregraphics_reference(FIXTURE, work / "reference.png")
     reference_pgm = work / "reference.pgm"
-    render(binary, reference_png, "png", reference_pgm)
+    render(binary, reference_png, "png", reference_pgm, size=size)
 
     panel_width, _, ours_panel = read_pgm(ours_pgm)
     _, _, reference_panel = read_pgm(reference_pgm)
-
-    width, height = jpeg_size(FIXTURE)
     ours = picture_region(ours_panel, panel_width, width, height)
     reference = picture_region(reference_panel, panel_width, width, height)
     return compare(ours, reference)

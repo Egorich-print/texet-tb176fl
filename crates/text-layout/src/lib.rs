@@ -853,6 +853,44 @@ impl<'a> DocumentRenderer<'a> {
     }
 }
 
+/// The rectangle a picture of `source` takes on a page of `page`.
+///
+/// The picture is **fitted**: the whole page is used, the aspect ratio is
+/// kept, and the picture is centred in what is left over. A fixed-layout
+/// document keeps its own page (ADR 0003), so a photograph arrives with the
+/// size the camera wrote — drawn at that size it sits in the corner of the
+/// glass like a postage stamp, which is what the ROADMAP called a step of
+/// its own.
+///
+/// The arithmetic is integer only, and it rounds the last pixel **down**: a
+/// picture that is one pixel too big would reach past the page.
+fn fit_rect(source: Dimensions, page: Dimensions) -> Rect {
+    if source.width == 0 || source.height == 0 || page.width == 0 || page.height == 0 {
+        return Rect::new(0, 0, source.width, source.height);
+    }
+    // The scale that fills the page in the tighter of the two directions:
+    // the width binds when `page.width / source.width` is the smaller one.
+    let by_width = u64::from(page.width) * u64::from(source.height);
+    let by_height = u64::from(page.height) * u64::from(source.width);
+    let (width, height) = if by_width <= by_height {
+        (
+            page.width,
+            ((u64::from(source.height) * u64::from(page.width)) / u64::from(source.width)) as u32,
+        )
+    } else {
+        (
+            ((u64::from(source.width) * u64::from(page.height)) / u64::from(source.height)) as u32,
+            page.height,
+        )
+    };
+    Rect::new(
+        (page.width.saturating_sub(width)) / 2,
+        (page.height.saturating_sub(height)) / 2,
+        width,
+        height,
+    )
+}
+
 impl texet_document_core::Renderer for DocumentRenderer<'_> {
     type Error = core::convert::Infallible;
 
@@ -872,18 +910,36 @@ impl texet_document_core::Renderer for DocumentRenderer<'_> {
                 .iter()
                 .enumerate()
                 .map(|(i, page)| {
-                    let dims = if page.dims.area() == 0 {
-                        page_size
-                    } else {
-                        page.dims
+                    // An **image** page is the page: the picture is fitted into
+                    // it. A **text** page keeps its own geometry, because its
+                    // runs are already positioned in the page's coordinates.
+                    let dims = match &page.content {
+                        FixedContent::Image(_) => page_size,
+                        FixedContent::Text(_) => {
+                            if page.dims.area() == 0 {
+                                page_size
+                            } else {
+                                page.dims
+                            }
+                        }
                     };
                     let ops = match &page.content {
-                        FixedContent::Image(pixels) => vec![DrawOp::Image {
-                            rect: Rect::new(0, 0, dims.width, dims.height),
-                            pixels: pixels.clone(),
-                            width: dims.width,
-                            height: dims.height,
-                        }],
+                        FixedContent::Image(pixels) => {
+                            // The picture's **own** size is the source, and it
+                            // travels with its pixels — the raster samples the
+                            // picture into the page rather than blitting it.
+                            let source = if page.dims.area() == 0 {
+                                page_size
+                            } else {
+                                page.dims
+                            };
+                            vec![DrawOp::Image {
+                                rect: fit_rect(source, page_size),
+                                pixels: pixels.clone(),
+                                width: source.width,
+                                height: source.height,
+                            }]
+                        }
                         FixedContent::Text(runs) => runs
                             .iter()
                             .map(|run| DrawOp::Text {

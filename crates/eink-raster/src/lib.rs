@@ -191,25 +191,157 @@ pub fn draw_page(frame: &mut Frame, page: &texet_document_core::RenderedPage) ->
                 width,
                 height,
             } => {
-                // The image is 4 bpp grey, two pixels per byte, low nibble
-                // first - the same packing the compositor uses.
-                for y in 0..*height {
-                    for x in 0..*width {
-                        let idx = (y as usize * *width as usize + x as usize) / 2;
-                        let byte = pixels.get(idx).copied().unwrap_or(0);
-                        let tone = if x % 2 == 0 { byte & 0x0F } else { byte >> 4 };
-                        let tx = rect.x + x;
-                        let ty = rect.y + y;
-                        let p = Point::new(tx, ty);
-                        if p.x < dims.width && p.y < dims.height {
-                            frame.set(p, Gray(tone));
-                        }
-                    }
-                }
+                draw_image(frame, *rect, pixels, *width, *height);
             }
         }
     }
     glyphs
+}
+
+/// One source pixel's tone — four bits of grey, two pixels per byte, low
+/// nibble first.
+fn source_tone(pixels: &[u8], width: u32, x: u32, y: u32) -> u32 {
+    let index = (y as usize * width as usize + x as usize) / 2;
+    let byte = pixels.get(index).copied().unwrap_or(0);
+    if x.is_multiple_of(2) {
+        u32::from(byte & 0x0F)
+    } else {
+        u32::from(byte >> 4)
+    }
+}
+
+/// 16.16 fixed point: one whole unit.
+const ONE: u64 = 1 << 16;
+
+/// The centre of destination pixel `d`, in source pixels (16.16).
+///
+/// The destination pixel's **edges** map to the source's edges, so the whole
+/// picture is used and none of it is cropped: destination pixel `d` covers
+/// the source range `[d·src/dst, (d+1)·src/dst)` and is sampled at the centre
+/// of that range.
+fn source_centre(d: u32, dst_len: u32, src_len: u32) -> u64 {
+    ((2 * u64::from(d) + 1) * u64::from(src_len) * ONE) / (2 * u64::from(dst_len))
+}
+
+/// The filter's radius in source pixels (16.16).
+///
+/// When the picture is **enlarged**, the radius is one source pixel — the
+/// filter interpolates between the neighbours, which is what makes a
+/// photograph look like a photograph and not like a mosaic. When it is
+/// **reduced**, the radius grows to the destination pixel's own footprint in
+/// the source, so every source pixel contributes and the reduction averages
+/// instead of aliasing.
+fn filter_radius(dst_len: u32, src_len: u32) -> u64 {
+    let footprint = (ONE * u64::from(src_len)).div_ceil(u64::from(dst_len));
+    footprint.max(ONE)
+}
+
+/// The centre of source pixel `i`, in 16.16.
+///
+/// The filter samples at **centres**: a source pixel stands for the little
+/// square around its middle, and the destination pixel's centre is compared
+/// with those. Using the pixel's corner instead would shift the whole
+/// picture by half a source pixel.
+fn source_pixel_centre(i: u32) -> u64 {
+    (2 * u64::from(i) + 1) * (ONE / 2)
+}
+
+/// The triangle weight of the source pixel at `pos` for a sample at `centre`.
+///
+/// A triangle filter: the weight falls linearly from the centre to the edge
+/// of the support and is zero outside it. It never overshoots, so the result
+/// stays between the source's darkest and lightest tones.
+fn triangle_weight(pos: u64, centre: u64, radius: u64) -> u64 {
+    radius.saturating_sub(pos.abs_diff(centre))
+}
+
+/// The source pixels the filter reaches, inclusive.
+fn tap_range(centre: u64, radius: u64, src_len: u32) -> (u32, u32) {
+    let first = centre.saturating_sub(radius) / ONE;
+    let last = ((centre + radius) / ONE).min(u64::from(src_len.saturating_sub(1)));
+    (first as u32, last as u32)
+}
+
+/// Draws a picture into a rectangle, **sampling** it when the rectangle is
+/// not the picture's own size.
+///
+/// The rectangle is where the picture lands; the width and the height are
+/// the picture's own size. When the two agree, the picture is copied pixel
+/// for pixel — the old path, unchanged. When they do not, the picture is
+/// resampled with a triangle filter: the destination pixel's centre picks the
+/// source pixels around it and takes their weighted mean.
+///
+/// Two properties matter and are the reason for the filter rather than a
+/// nearest-neighbour copy:
+///
+/// * **the mean survives** — a reduction is an average, so the picture does
+///   not get brighter or darker as it is scaled;
+/// * **nothing overshoots** — a triangle filter cannot produce a tone the
+///   source did not have, which matters on a panel with sixteen levels: a
+///   ringing edge would show as a grey halo the picture never had.
+///
+/// The arithmetic is **integer only** (16.16 fixed point): the firmware's
+/// dependency graph has to stay empty, and `no_std` has no float
+/// arithmetic without a library.
+fn draw_image(frame: &mut Frame, rect: Rect, pixels: &[u8], src_w: u32, src_h: u32) {
+    if src_w == 0 || src_h == 0 || rect.width == 0 || rect.height == 0 {
+        return;
+    }
+    let dims = frame.dims();
+
+    if rect.width == src_w && rect.height == src_h {
+        // The picture's own size: a copy, pixel for pixel.
+        for y in 0..src_h {
+            for x in 0..src_w {
+                let p = Point::new(rect.x + x, rect.y + y);
+                if p.x < dims.width && p.y < dims.height {
+                    frame.set(p, Gray(source_tone(pixels, src_w, x, y) as u8));
+                }
+            }
+        }
+        return;
+    }
+
+    let radius_x = filter_radius(rect.width, src_w);
+    let radius_y = filter_radius(rect.height, src_h);
+
+    for dy in 0..rect.height {
+        let centre_y = source_centre(dy, rect.height, src_h);
+        let (y0, y1) = tap_range(centre_y, radius_y, src_h);
+        for dx in 0..rect.width {
+            let centre_x = source_centre(dx, rect.width, src_w);
+            let (x0, x1) = tap_range(centre_x, radius_x, src_w);
+
+            let mut total: u64 = 0;
+            let mut weight_sum: u64 = 0;
+            for sy in y0..=y1 {
+                let wy = triangle_weight(source_pixel_centre(sy), centre_y, radius_y);
+                if wy == 0 {
+                    continue;
+                }
+                for sx in x0..=x1 {
+                    let wx = triangle_weight(source_pixel_centre(sx), centre_x, radius_x);
+                    if wx == 0 {
+                        continue;
+                    }
+                    let w = wx * wy; // 32.32
+                    total += w * u64::from(source_tone(pixels, src_w, sx, sy));
+                    weight_sum += w;
+                }
+            }
+
+            // The weighted mean of the source's tones, rounded to the nearest
+            // level. A division by zero cannot happen (the weights sum to
+            // something), but it is asked for safely rather than assumed.
+            let tone = (total + weight_sum / 2)
+                .checked_div(weight_sum)
+                .unwrap_or(0) as u8;
+            let p = Point::new(rect.x + dx, rect.y + dy);
+            if p.x < dims.width && p.y < dims.height {
+                frame.set(p, Gray(tone));
+            }
+        }
+    }
 }
 
 /// Draws a line of text into a frame.

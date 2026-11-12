@@ -189,11 +189,17 @@ Legend: **✅** done · **▶** in progress · **○** not started · **🔒** b
   one way no test of our own can see: it produces a picture that is
   *almost* right, and three of the inverse transform's sixty-four cosine
   constants were.
-* ○ A picture **scaled to the page** — a fixed-layout document is kept out of
+* ✅ A picture **scaled to the page** — a fixed-layout document is kept out of
   the reflowable path (ADR 0003), so a PNG or a JPEG is drawn at its own
   size, in the corner of the glass. Filling the screen with a photograph is
   a step of its own: the picture's own size has to travel with its pixels,
-  and the raster has to sample into the page rather than blit into it.
+  and the raster has to sample into the page rather than blit into it. **Done
+  (2026-11-12):** the picture is **fitted** to the page — the whole page is
+  used, the aspect ratio is kept, the picture is centred — and the raster
+  **samples** it there with a triangle filter in integer arithmetic, so an
+  enlargement interpolates between the neighbours and a reduction averages
+  instead of aliasing (`E-344`). What it costs is written down in
+  `docs/KNOWN-LIMITATIONS.md` §5.
 * ○ HTML, RTF.
 * ✅ **DOCX** — a zip + XML path, exactly as the roadmap said it would be:
   the *same* bounded ZIP reader and XML pull-parser the EPUB path already

@@ -517,16 +517,31 @@ the preview follows *our* reader, which is the one the kernel draws with.)
 Fixed-layout formats (PDF) are deliberately *not* routed through the reflowable
 DocumentIR — see ADR 0003. Their renderer does not exist yet.
 
-**A picture is drawn at its own size, in the top-left corner.** Both picture
-formats are *fixed-layout*: the page **is** the picture's pixels, so it goes
-onto the glass without another pass — at its natural size. A 120×90
-photograph therefore occupies a 120×90 corner of the 600×800 panel, and
-**the reader does not scale a picture to the page**. That is a gap, not a
-decision: the renderer's contract (ADR 0003) keeps a fixed-layout document
-out of the reflowable path, and filling the screen with a photograph is a
-step of its own — the one our reader still owes. It is visible in the
-companion's E-Ink preview and in the gallery, where the photograph sits in
-the corner of the glass.
+**A picture is now scaled to the page — and what it costs is said here.**
+Both picture formats are *fixed-layout*: the page **is** the picture's pixels,
+so it goes onto the glass without another pass. Since 2026-11-12 the reader
+**fits** the picture to the page instead of putting it in the corner: the whole
+page is used, the aspect ratio is kept and the picture is centred in what is
+left (`crates/text-layout/src/lib.rs`, `fit_rect`). The raster **samples** it
+there — a triangle filter in integer arithmetic, so an enlargement
+interpolates between the neighbours and a reduction averages instead of
+aliasing (`crates/eink-raster/src/lib.rs`, `E-344`).
+
+What this costs, said plainly:
+
+* the picture's own size no longer reaches the glass pixel for pixel — it is
+  resampled, so a hard edge becomes a ramp of one destination pixel and the
+  panel's **sixteen** levels quantise it into visible steps. That is the
+  panel's own depth, not a defect, but on a synthetic test picture with hard
+  edges it looks like a staircase;
+* a picture is **never enlarged beyond the page**, and it is never cropped
+  either: the whole picture is always visible;
+* the source is resampled in the panel's **four-bit** grey, so the picture is
+  quantised before it is scaled — the panel has no more levels to give.
+
+The renderer's contract is unchanged (ADR 0003): a fixed-layout document still
+keeps its own page, and a **text** page keeps its own geometry — only a
+picture page is fitted to the page area.
 
 ---
 
