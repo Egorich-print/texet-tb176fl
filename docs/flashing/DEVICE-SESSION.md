@@ -127,7 +127,7 @@ rkflashtool v
 
 # 3. the backup (before anything is written)
 python3 scripts/nand-partition-backup.py --offset-sector 0x8000 \
-    --size-sectors 704 --out "$HOME/backups/<date>-nand-boot-write-<slug>"
+    --size-sectors 768 --out "$HOME/backups/<date>-nand-boot-write-<slug>"
 
 # 4. the preflight — it refuses a stale stamp and names the voltage
 python3 scripts/board-write-preflight.py --image <image> --backup <backup> \
@@ -137,7 +137,7 @@ python3 scripts/board-write-preflight.py --image <image> --backup <backup> \
 rkflashtool w boot < <image>
 
 # 6. the read-back, byte for byte
-rkflashtool r 0x8000 704 > /tmp/tb176/boot-readback.bin
+rkflashtool r 0x8000 768 > /tmp/tb176/boot-readback.bin
 python3 scripts/boot-readback-verify.py --image <image> \
     --readback /tmp/tb176/boot-readback.bin
 
@@ -170,41 +170,41 @@ test (`SELF_TEST=1`, in the gate), and so has the chain that fills the
 record.
 
 **⇒ the image to write is prepared, approved and waiting.**
+`board14-handler` — sha256
+`761b178c64dec85b000d108ef59fbcc892283618f9b29bc99683a7a9d538130d`,
+393 216 B, 768 sectors, archive
+`~/backups/2026-11-12-board14-handler`, built from the tree at `a507f18`
+(`E-333`). It is the thirteenth image's probe — the board's **state** before
+the chip is asked, the measured clock, the bus at four speeds until the chip
+answers — and one more thing: **the exception handler that reads the frame it
+was given**. The board's own capture of 2026-11-11, read as lines, says the
+boot reached `TB176FL_BOOT_OK` and the **hand-over** is what failed, and that
+the handler printed 27 888 exception lines without ever finishing: it read
+the frame at the **basic** offsets while this kernel has the FPU on, so the
+CPU pushed the **extended** frame, and a fault inside it re-entered the
+handler for ever. Now the handler reads both layouts, keeps the one that is
+self-consistent, **says which layout it used**, and refuses to re-enter ⇒ a
+fault on the board **reports itself** instead of becoming a storm. The write
+preflight has already passed every line of it, and the owner approved this
+hash on 2026-11-12.
+
+**⇒ and the thirteenth image was approved, and never written.**
 `board13-sclladder` — sha256
 `8603a9adfb308c1c3a3e1bf08a2ad074e2b0415ceaec4360f5de497ca990c3e0`,
-393 216 B, 768 sectors, archive
-`~/backups/2026-11-12-board13-sclladder` (`E-315`, `E-317`, `E-318`,
-`E-322`, `E-325`). It is the probe that establishes the board's **state**
-before the chip is asked — the order the factory uses (`E-309`, `E-310`) — it
-prints the clock's own rate at the **end** of the boot, so a capture that
-began late still carries it, and it runs the **bus at a speed the chip can
-answer at**: the divider's source is the tree's **measured** rate and the
-target is 100 kHz, so the bus lands in standard mode whatever the loader's
-tree is (`E-322`). The probe names the source it used — measured or nominal
-— on the success path as well as on the failure path, and it asks the chip at
-**four speeds** until it answers, so a wrong guess about the speed cannot
-cost the visit (`E-325`). The write preflight has already passed every line
-of it, and the owner approved this hash on 2026-11-12.
+768 sectors, archive `~/backups/2026-11-12-board13-sclladder`, built from the
+tree at `0e9cc70` (`E-325`). It is the **same probe** — the board's state, the
+measured clock, the 100 kHz target — and it asks the chip at **four bus
+speeds** until it answers, so a wrong guess about the speed cannot cost the
+visit. Its approval was given on 2026-11-12, and then the owner's own hand
+moved to the fourteenth: the thirteenth still carried the handler with both
+defects, so the visit would have bought another storm instead of a verdict.
+⇒ the thirteenth is `superseded`, and its bytes stay on disk.
 
-**⇒ and a thirteenth image is prepared beside it.** `board13-sclladder` —
-sha256 `8603a9adfb308c1c3a3e1bf08a2ad074e2b0415ceaec4360f5de497ca990c3e0`,
-393 216 B, 768 sectors, archive `~/backups/2026-11-12-board13-sclladder`, built
-from the tree at `0e9cc70` (`E-325`). It is the **same probe** — the board's
-state, the measured clock, the 100 kHz target — and one addition: the chip is
-asked at **four bus speeds** until it answers, and the console prints the rate
-that answered. ⇒ a wrong guess about the bus's speed cannot cost the visit,
-and the rate that answers becomes a fact about this board. The write preflight
-passes every line of it as well. ⇒ **the owner approved its hash on 2026-11-12** (an approval is bound to a
-hash, `E-271`), so **the thirteenth image is the one to write**, and the
-twelfth becomes `superseded` — the same probe, with the ladder added.
-
-**⇒ and the owner has approved the twelfth image's hash** (2026-11-11), so this
-step is **not** a question to ask again — the manifest says `approved`, with the
-approval recorded against the hash. The eleventh image (`ed3a918a…5639`)
-**was** approved too, and so was the one before it (`8dedf2a7…aad7f`): each
-time the kernel changed, the bytes changed, and an approval is bound to a
-hash (`E-271`) — so the new hash was asked for again and given. What the
-write still waits for is the book itself.
+**⇒ and each image's hash was asked for again, and given.** The twelfth
+(`6e322881…87d9`), the thirteenth (`8603a9ad…c3e0`) and the fourteenth
+(`761b178c…130d`) were each approved on their own hash — an approval is bound
+to a hash (`E-271`), and each time the kernel changed, the bytes changed.
+What the write still waits for is **the book itself**.
 
 ## 3. The capture (the agent)
 
