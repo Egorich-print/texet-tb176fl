@@ -202,9 +202,20 @@ def check_geometry() -> None:
         # quote another chip's panel (the RK2918 datasheet's 2048×2048 is a
         # different panel entirely), so the quoted size must sit next to a
         # word that means "our panel".
+        #
+        # The **page** is a rectangle of its own inside the panel — the
+        # panel less the system header and the margins (584×736 on this
+        # board) — and a document that quotes *that* is quoting a real
+        # geometry, not a wrong panel. The words in front of the number say
+        # which rectangle it is: "the page area", "the page rectangle". The
+        # page's own size is pinned by a test (`crates/reader-app/tests/
+        # page_geometry.rs`), so it does not need policing here.
         for match in re.finditer(r"(\d{3,4})\s*[×x]\s*(\d{3,4})", text):
             context = text[max(0, match.start() - 150) : match.end() + 150].lower()
             if not ("panel" in context or "screen" in context):
+                continue
+            before = text[max(0, match.start() - 40) : match.start()].lower()
+            if "page" in before:
                 continue
             if (match.group(1), match.group(2)) != (w, h):
                 fail(

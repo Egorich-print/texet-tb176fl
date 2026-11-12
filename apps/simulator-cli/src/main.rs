@@ -253,6 +253,20 @@ fn main() -> ExitCode {
     };
 
     let dims = Dimensions::new(options.width, options.height);
+    // The book is laid out in the reader screen's **page panel** — the same
+    // rectangle the device lays it out in. It used to be laid out over the
+    // whole panel, which is 16 px wider and 64 px taller than the page
+    // panel: the lines broke differently, a page held fewer lines, and
+    // "page 3" of the preview was not "page 3" of the book. The rectangle
+    // comes from the interface's own model, so the preview and the device
+    // cannot drift apart (E-348).
+    let page_rect = texet_ui_model::layout(texet_ui_model::Screen::Reader, dims)
+        .panels
+        .iter()
+        .find(|p| p.panel == texet_ui_model::Panel::Page)
+        .map(|p| p.rect)
+        .unwrap_or(Rect::new(0, 0, dims.width, dims.height));
+    let page_dims = Dimensions::new(page_rect.width, page_rect.height);
     // The layout comes from the **model's** settings, so the preview shows
     // the book at the size the device shows it at — and the margin is the
     // **device's** own reader margin, so `pages` and `region` are the book's
@@ -271,7 +285,7 @@ fn main() -> ExitCode {
     let renderer = DocumentRenderer::with_measurer(config, &FontMeasurer);
     // The pages and the contents come from the same pagination, so they
     // cannot disagree about where a chapter starts.
-    let (pages, toc) = match renderer.render_with_toc(&model, dims) {
+    let (pages, toc) = match renderer.render_with_toc(&model, page_dims) {
         Ok(p) => p,
         Err(e) => {
             eprintln!("tb176fl-sim: render failed: {e}");
@@ -281,7 +295,11 @@ fn main() -> ExitCode {
 
     println!("file        : {}", options.path);
     println!("format      : {format:?}");
-    println!("page size   : {}x{}", dims.width, dims.height);
+    println!("panel size  : {}x{}", dims.width, dims.height);
+    println!(
+        "page area   : {}x{} at ({},{})",
+        page_rect.width, page_rect.height, page_rect.x, page_rect.y
+    );
     println!(
         "text size   : {} ({}x)",
         options.size.title(),
@@ -330,9 +348,15 @@ fn main() -> ExitCode {
 
     let index = options.page.min(pages.len() - 1);
     let page = &pages[index];
+    // The page is drawn into a frame of its own — the layout's coordinates
+    // are relative to the page, not to the screen — and then blitted into
+    // the panel's rectangle, the way the device places it.
+    let mut page_frame = Frame::new(page_dims, PixelFormat::Gray4);
+    page_frame.fill(Gray::WHITE);
+    draw_page(&mut page_frame, page);
     let mut frame = Frame::new(dims, PixelFormat::Gray4);
     frame.fill(Gray::WHITE);
-    draw_page(&mut frame, page);
+    frame.blit(&page_frame, page_rect.x as i64, page_rect.y as i64);
 
     // Run the real compositor + scheduler against the simulated panel so the
     // refresh decision is measured rather than asserted.

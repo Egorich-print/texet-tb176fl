@@ -45,6 +45,7 @@ Usage: scripts/check-jpeg-reference.py [--self-test]
 from __future__ import annotations
 
 import pathlib
+import re
 import shutil
 import subprocess
 import sys
@@ -112,14 +113,19 @@ def render(
     fmt: str,
     out: pathlib.Path,
     size: tuple[int, int] | None = None,
-) -> None:
+) -> str:
     """Renders one document into the simulator's eight-bit picture.
 
-    `size` is the page the document is laid out on. The oracle asks for the
-    picture's **own** size, so that the comparison is between two **decoders**
-    and not between a decoder and a resampler: the reader now fits a picture
-    to the page (`E-344`), and on a page of the picture's own size that fit
-    is the identity - no resampling takes part in the comparison.
+    `size` is the **panel** the document is rendered on. The oracle asks for
+    a panel whose *page area* is the picture's own size, so that the picture
+    is drawn at that size and **nothing is resampled** - the comparison is
+    between the two decoders and nothing else. The page area is the reader
+    screen's own rectangle inside the panel, so the panel size that yields
+    it is worked out from what the simulator reports (see
+    `render_at_picture_size`) and is not hard-coded here.
+
+    The simulator's report is returned: the oracle reads the page area out
+    of it.
     """
     command = [str(binary), str(document), "--format", fmt, "--pgm", str(out)]
     if size is not None:
@@ -133,8 +139,60 @@ def render(
     if result.returncode != 0 or not out.exists():
         raise CheckError(
             f"the simulator failed on {document.name} (exit {result.returncode}):\n"
-            f"{result.stderr.strip()}"
+            f"{result.stderr.strip() or result.stdout.strip()}"
         )
+    return result.stdout
+
+
+def page_area(report: str) -> tuple[int, int, int, int]:
+    """The page area out of the simulator's report — (x, y, width, height).
+
+    The line looks like `page area   : 584x736 at (8,56)`. If it cannot be
+    read, the check fails: the oracle would otherwise compare the wrong
+    pixels and call it a pass.
+    """
+    for line in report.splitlines():
+        if line.startswith("page area"):
+            found = re.search(r"(\d+)x(\d+) at \((\d+),(\d+)\)", line)
+            if found is None:
+                raise CheckError(f"the report's page area line cannot be read: {line!r}")
+            return (
+                int(found.group(3)),
+                int(found.group(4)),
+                int(found.group(1)),
+                int(found.group(2)),
+            )
+    raise CheckError("the simulator did not report the page area")
+
+
+def render_at_picture_size(
+    binary: pathlib.Path,
+    document: pathlib.Path,
+    fmt: str,
+    out: pathlib.Path,
+    width: int,
+    height: int,
+) -> tuple[tuple[int, int], str]:
+    """Renders the document so that the page area is the picture's own size.
+
+    The page area is the reader screen's rectangle inside the panel, so the
+    panel size that yields a page area of exactly the picture's own size is
+    found from what the simulator reports: the first render says how big the
+    page area was, and the panel is then made that much bigger (or smaller).
+    The margins are the interface model's business, not this script's.
+
+    Returns the page area's origin and the simulator's report.
+    """
+    panel = (width, height)
+    for _ in range(4):
+        report = render(binary, document, fmt, out, size=panel)
+        area = page_area(report)
+        if area[2] == width and area[3] == height:
+            return (area[0], area[1]), report
+        panel = (panel[0] + width - area[2], panel[1] + height - area[3])
+        if panel[0] <= 0 or panel[1] <= 0:
+            raise CheckError("the panel would have to become smaller than nothing")
+    raise CheckError("the page area could not be brought to the picture's own size")
 
 
 def read_pgm(path: pathlib.Path) -> tuple[int, int, bytes]:
@@ -241,19 +299,19 @@ def jpeg_size(source: pathlib.Path) -> tuple[int, int]:
 
 
 def picture_region(
-    pixels: bytes, panel_width: int, width: int, height: int
+    pixels: bytes, panel_width: int, origin: tuple[int, int], width: int, height: int
 ) -> bytes:
     """The picture's own pixels out of the panel's rendering.
 
-    The oracle lays the picture out on a page of the picture's own size, so
-    the picture *is* the whole rendering, and the region is the first
-    `height` rows of the first `width` columns.
+    The picture is drawn into the **page area**, so the region is that
+    rectangle: its origin plus the picture's own size.
     """
-    if height * panel_width > len(pixels):
+    x0, y0 = origin
+    if (y0 + height) * panel_width > len(pixels):
         raise CheckError("the rendering is smaller than the picture it holds")
     out = bytearray()
     for row in range(height):
-        start = row * panel_width
+        start = (y0 + row) * panel_width + x0
         out += pixels[start : start + width]
     return bytes(out)
 
@@ -299,29 +357,37 @@ def coregraphics_reference(source: pathlib.Path, out: pathlib.Path) -> pathlib.P
     return out
 
 
-def check_against_the_system(binary: pathlib.Path, work: pathlib.Path) -> Report:
-    """The rule itself: our JPEG against the system's JPEG."""
+def check_against_the_system(
+    binary: pathlib.Path, work: pathlib.Path
+) -> tuple[Report, tuple[int, int], tuple[int, int]]:
+    """The rule itself: our JPEG against the system's JPEG.
+
+    Returns the report and the two origins the pictures were drawn at.
+    """
     if not FIXTURE.exists():
         raise CheckError(f"the fixture is missing: {FIXTURE}")
 
-    # The picture's own size: the page is that size, so the picture is
+    # The picture's own size: the page area is that size, so the picture is
     # drawn at that size and **nothing is resampled** - the comparison is
     # between the two decoders and nothing else.
     width, height = jpeg_size(FIXTURE)
-    size = (width, height)
 
     ours_pgm = work / "ours.pgm"
-    render(binary, FIXTURE, "jpg", ours_pgm, size=size)
+    ours_origin, _ = render_at_picture_size(
+        binary, FIXTURE, "jpg", ours_pgm, width, height
+    )
 
     reference_png = coregraphics_reference(FIXTURE, work / "reference.png")
     reference_pgm = work / "reference.pgm"
-    render(binary, reference_png, "png", reference_pgm, size=size)
+    reference_origin, _ = render_at_picture_size(
+        binary, reference_png, "png", reference_pgm, width, height
+    )
 
     panel_width, _, ours_panel = read_pgm(ours_pgm)
     _, _, reference_panel = read_pgm(reference_pgm)
-    ours = picture_region(ours_panel, panel_width, width, height)
-    reference = picture_region(reference_panel, panel_width, width, height)
-    return compare(ours, reference)
+    ours = picture_region(ours_panel, panel_width, ours_origin, width, height)
+    reference = picture_region(reference_panel, panel_width, reference_origin, width, height)
+    return compare(ours, reference), ours_origin, reference_origin
 
 
 # --- The self-test ----------------------------------------------------------
@@ -336,7 +402,7 @@ def self_test() -> int:
         work = pathlib.Path(raw)
 
         # 1. The honest comparison passes.
-        report = check_against_the_system(binary, work)
+        report, ours_origin, reference_origin = check_against_the_system(binary, work)
         passed, why = report.verdict()
         if not passed:
             failures.append(f"the honest comparison failed: {why}")
@@ -352,8 +418,8 @@ def self_test() -> int:
         panel_width, _, ours_panel = read_pgm(work / "ours.pgm")
         _, _, reference_panel = read_pgm(work / "reference.pgm")
         width, height = jpeg_size(FIXTURE)
-        ours = picture_region(ours_panel, panel_width, width, height)
-        reference = picture_region(reference_panel, panel_width, width, height)
+        ours = picture_region(ours_panel, panel_width, ours_origin, width, height)
+        reference = picture_region(reference_panel, panel_width, reference_origin, width, height)
 
         # 2. The same picture, moved by one pixel, must be refused. If the
         #    rule accepted this, it would accept any picture.
@@ -414,7 +480,7 @@ def main() -> int:
     try:
         binary = simulator_path()
         with tempfile.TemporaryDirectory(prefix="jpeg-reference-") as raw:
-            report = check_against_the_system(binary, pathlib.Path(raw))
+            report, _, _ = check_against_the_system(binary, pathlib.Path(raw))
     except CheckError as error:
         print(f"    FAIL: {error}", file=sys.stderr)
         print("==> JPEG reference: FAILED", file=sys.stderr)
