@@ -441,7 +441,7 @@
    "why": "the twelfth image's probe, unchanged in what it measures, with one addition: the chip answers at ONE bus speed, and the speed is computed from the tree's rate - which is only measured now (E-322) - so a wrong guess about it would cost the owner a whole visit, and the rail's voltage is the one number the simulator cannot do without (E-261). The probe now walks a short ladder (100 kHz, the factory's own 400 kHz, 200 kHz, 50 kHz), resetting the controller before each attempt because a timed-out transfer leaves it busy, and prints the rate that answered. The policy is host-tested, and the divider arithmetic was re-checked against the factory's own code, instruction by instruction (E-325)",
    "variant": "probe",
    "status": "approved",
-   "status_note": "built 2026-11-12 from the tree at 0e9cc70; the write preflight passes every line (the sha, the loader's own rules, the layout - stack 0x61472138 inside System RAM - the stamp, the rollback's coverage). **Approved by the owner on 2026-11-12 for this hash**; the approval is bound to it, so a rebuild needs a new one (E-271). It supersedes the twelfth image (6e322881...87d9), whose bytes the speed ladder replaced: the chip answers at ONE bus speed, and a wrong guess about it would have cost the owner a visit (E-325).",
+   "status_note": "built 2026-11-12 from the tree at 0e9cc70; the write preflight passes every line (the sha, the loader's own rules, the layout - stack 0x61472138 inside System RAM - the stamp, the rollback's coverage). **Approved by the owner on 2026-11-12 for this hash**; the approval is bound to it, so a rebuild needs a new one (E-271). It supersedes the twelfth image (6e322881...87d9), whose bytes the speed ladder replaced: the chip answers at ONE bus speed, and a wrong guess about it would have cost the owner a visit (E-325). **Amended 2026-11-12:** this image was approved but **not written** - the owner approved board14-handler (761b178c...130d) in its place, because this image still carries the handler that read the exception frame at the wrong offsets and re-entered itself, so a fault on the board would have become a storm again (E-333). Its own approval stands for its own bytes; the write goes to the fourteenth.",
    "archive": "~/backups/2026-11-12-board13-sclladder",
    "record": "docs/MISSION-STATE.md §75",
    "stamp": {
@@ -486,8 +486,8 @@
    "title": "the fourteenth image — the same probe, and a handler that reads the frame it was given",
    "why": "the board's own capture of 2026-11-11, read as lines, says the boot reached TB176FL_BOOT_OK and the hand-over is what failed - and that the handler printed 27 888 exception lines without ever finishing (E-333). Two defects, both in the handler: it read the exception frame at the BASIC offsets while this kernel enables the FPU, so the CPU pushes the EXTENDED frame (the field it called cpsr held a code address, the field it called pc held a stack address), and a fault inside it re-entered the handler for ever, so the board spun instead of halting and the evidence was eaten. Now the handler reads both layouts and keeps the self-consistent one, says which layout it used, and refuses to re-enter",
    "variant": "probe",
-   "status": "prepared",
-   "status_note": "built 2026-11-12 from the tree at a507f18a; the write preflight is the same the thirteenth image passed. **Not approved and not written**: the owner's approval is bound to the thirteenth image's hash (8603a9ad...), and this is a different file - an approval is bound to its hash (E-271), so this one needs the owner's own (E-333). It supersedes the thirteenth image for the write, because a fault on the board now reports itself instead of becoming a storm",
+   "status": "approved",
+   "status_note": "built 2026-11-12 from the tree at a507f18a; the write preflight is the same the thirteenth image passed. **Approved by the owner on 2026-11-12 for this hash**; the approval is bound to it, so a rebuild needs a new one (E-271). It supersedes the thirteenth image for the write, because a fault on the board now reports itself instead of becoming a storm (E-333)",
    "archive": "~/backups/2026-11-12-board14-handler",
    "record": "docs/MISSION-STATE.md §83",
    "stamp": {
@@ -519,6 +519,12 @@
      }
     ],
     "built_at": "2026-11-12T03:27:41Z"
+   },
+   "approval": {
+    "date": "2026-11-12",
+    "by": "the owner",
+    "sha256": "761b178c64dec85b000d108ef59fbcc892283618f9b29bc99683a7a9d538130d",
+    "scope": "the write of this file into the boot partition - 768 sectors at 0x8000. The approval is bound to this hash: a rebuild hashes differently and needs a new approval (E-271). It supersedes the approval of the thirteenth image's hash (8603a9ad...c3e0), whose bytes the fixed handler replaced: the thirteenth still carried the handler that read the exception frame at the wrong offsets and re-entered itself, so a fault on the board would have become a storm instead of a verdict (E-333)."
    }
   }
  ]
