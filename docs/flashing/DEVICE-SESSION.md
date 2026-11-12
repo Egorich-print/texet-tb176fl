@@ -84,6 +84,20 @@ chip's held voltage code survives only the first way.
 image** (it prints its trace), the hold worked and the chip kept its
 registers; if it comes up as a **Rockchip device**, the loader took it.
 
+**⇒ and the console says how far the gesture got.** The loader prints its
+first line the moment it starts — `Loader DDR Init Version 2.06` — and a
+**successful** entry adds `RECOVERY key is pressed` → `Start RockUsb...` →
+`UsbConnected`. ⇒ so a capture that shows the DDR line and nothing else means
+the loader **started** and its USB function never came up: the key was not
+down at the board's power edge (`E-251`), and the plug was not an edge
+because the battery was connected. That is the reading of the attempt of
+2026-11-12: 32 bytes of `Loader DDR Init Version 2.06` in the adapter's
+buffer, no `RECOVERY key is pressed`, no `UsbConnected`, and
+`rkflashtool v` → *\"cannot open device\"*. ⇒ **the fix is the edge, not the
+cable**: hold HOME and tap RESET (or, with the book off, hold HOME and press
+POWER), or disconnect the battery and hold HOME while plugging — the path
+that worked on 2026-11-09 (`E-250`).
+
 If it does not enumerate, the tenth image boots again — it is **alive** and
 answers the console — but *its* hand-over is the broken one, and the fix is
 in the fourteenth image, which is not in the flash yet. That is the deadlock this
