@@ -292,6 +292,16 @@ step "boot read-back rule (empty pages)" python3 scripts/tests/test-boot-readbac
 # preflight about it: it must refuse.
 step "write preflight (the fourth write's image)" python3 scripts/tests/test-write-preflight.py
 
+# The way **back** to the factory's reader: the board's own `boot` partition,
+# dumped on 2026-11-09, is still on this machine (`E-338`), and writing it back
+# is the one route to a picture on the glass that does not wait for a
+# multimeter. The preflight that guards that write asks the image what it is
+# — magic, page size, the kernel's and the ramdisk's addresses against the
+# device's own parameter block, the kernel's header, the ramdisk's gzip — and
+# its self-test proves it can refuse.
+step "factory boot image (the way back to the factory reader)" \
+    python3 scripts/factory-boot-preflight.py --self-test
+
 # The voltage's rails — the project's own guard against a **wrong bias on the
 # glass**. The panel's VCOM is the one number that can hurt the hardware, and
 # the refusal lives in **two** places: the build script (the early, readable

@@ -6631,3 +6631,65 @@ about what it does not know.
 `apps/desktop-companion/README.md` ·
 **Evidence:** `E-337` · **Note:** `apps/desktop-companion/README.md`
 ("The window that carries its own frontend").
+
+## 89. The way back to the factory's reader is a file on this machine — and it is the route to a picture that does not wait for a multimeter (2026-11-12, offline)
+
+**The owner asked to see something on the glass.** The panel path was still
+behind a multimeter (a measured VCOM), so the search went for another road —
+and the road was in the project's own archive the whole time.
+
+**⇒ the factory's own `boot` partition was read from the board on 2026-11-09,
+and that dump is still here.** 16 777 216 B — **exactly** the `boot`
+partition — sha256 `05b4e7aa…4f64cee`, in the dump's own `SHA256SUMS.txt`.
+Decoded again on 2026-11-12: an **Android boot image** (`ANDROID!`), page
+16 KiB, the kernel (5 339 176 B) at **`0x60408000`** and the ramdisk
+(669 120 B) at **`0x62000000`** — the parameter block's own `KERNEL_IMG` and
+the cmdline's own `initrd=` — with the Rockchip kernel-image magic
+`0xd3f021e3` and a gzip→cpio initramfs inside. These are the numbers the
+**loader** reads (`E-228`, `E-235`, `E-023`), not the numbers we would like it
+to read.
+
+**⇒ and the board's state on 2026-11-09 is reproducible.** The loader stages
+the E-Ink waveform into `0x6be00000` out of the NAND's **OTP/SysData blocks
+`0x7FE`/`0x7FF`** — **not** out of the `boot` partition (`E-209`, `E-213`) —
+and those blocks were never touched; the loader builds the **ATAG** from the
+parameter block on this path (`E-222`); and on that very day the factory's
+Linux came up under the loader's own hand (`wav_addr = 6be00000`,
+`wav = 9714`, `837315 Starting kernel...@0x60408000` — `E-225`). ⇒ **writing
+the dump back reproduces that boot**, with the factory's own panel
+calibration — the one route to a picture on the glass that does **not** wait
+for a multimeter.
+
+**⇒ what it costs, said out loud.** It **removes the project's own image from
+the board** — the image stays in the archive, and writing it back is one more
+approved write (`E-271`: the approval is bound to a sha). Nothing else on the
+board changes: `system`, `userdata`, `user` (the books), `recovery`, `backup`
+and the parameter block are not touched. The factory Android will write to
+`userdata` and `cache` of its own accord — that is the device doing its
+ordinary work.
+
+**⇒ and the write is guarded by a rule, not by care.**
+`scripts/factory-boot-preflight.py` asks the image what it is — the magic, the
+page size, the kernel's and the ramdisk's addresses **against the device's
+own parameter block and cmdline**, the kernel's header, the ramdisk's gzip —
+and refuses anything that is not the factory's image. Its self-test proves the
+refusal: five mutations (not a boot image, the kernel elsewhere, the ramdisk
+elsewhere, no gzipped ramdisk, the wrong length) are each rejected, and the
+factory's image is accepted. The gate runs it.
+
+**⇒ and the route that looked most promising is dead, for good.** `E-222`:
+the loader's exec-SDRAM is a **stub** — it parks two addresses and returns;
+there is no other way into a kernel in the whole binary. "Run our kernel from
+RAM" is therefore **not** an alternative to writing a partition — and the
+factory image is the only road to the factory's reader.
+
+**⇒ what stays `UNKNOWN`:** whether the factory's reader interface actually
+appears on the glass. The 2026-11-09 boot ended in `rk29_suspend enter` (the
+power key read as pressed), so the capture proves the factory kernel ran,
+**not** that the panel lit. That is what the visit has to find out — and it is
+exactly what the owner asked to see.
+
+**Record:** `docs/flashing/FACTORY-RESTORE.md`;
+`scripts/factory-boot-preflight.py`; `scripts/gate.sh` ·
+**Evidence:** `E-338` · **Note:** the artefact is
+`~/backups/2026-11-09-images-and-captures/factory-dumps/part-boot.bin`.
