@@ -191,7 +191,7 @@ This is the single most useful thing the teardown produced: it replaces the
 A **second** column of round test pads, on the **right** edge of the main
 board — a different set from the UART's four (§2.6, on the *left* edge).
 Read off the teardown photo
-(`markings/vcom-signal-pad.jpg`, a crop of `photo2-board-full.jpg`), the
+(`markings/vcom-signal-pads.jpg`, a crop of `photo2-board-full.jpg`), the
 silkscreen names them, top to bottom:
 
 ```text

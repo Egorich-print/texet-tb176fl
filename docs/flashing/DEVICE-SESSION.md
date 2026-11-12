@@ -344,7 +344,7 @@ the project's own default" into a measurement.
 **⇒ and the board says where: a silkscreened `VCOM` pad.** The teardown photo
 carries a column of round test pads on the **right** edge of the main board —
 `VCOM`, `GND`, `SW-`, `SW+`, `VBAT+`, `MIC`, `VLED+`, `3.3V`, `2G`, `1.5V`
-(`research/device/teardown/markings/vcom-signal-pad.jpg`) — and the `VCOM` and
+(`research/device/teardown/markings/vcom-signal-pads.jpg`) — and the `VCOM` and
 `GND` pads sit **side by side at the top of that column** (`E-323`). ⇒ **the
 probes go there**: the black tip on the round pad under `VCOM`, the other on
 the pad under `GND` — *that* `GND`, the one beside it, not the UART's.

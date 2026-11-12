@@ -84,7 +84,7 @@ and each one is prepared:
 2. **`vcom hold`** — the rail comes up and stays up; the owner reads the
    **rail's** voltage with the multimeter, on the board's **silkscreened
    `VCOM` pad** with the **`GND` pad beside it** (the right edge of the main
-   board; `research/device/teardown/markings/vcom-signal-pad.jpg`, `E-323`).
+   board; `research/device/teardown/markings/vcom-signal-pads.jpg`, `E-323`).
    ⇒ the **reading** says which net the pad carries: the rail reads
    **negative** (−0.3 … −2.5 V) and the EBC's `EBC_VCOM` control line reads
    0 V or 3.3 V; a reading outside **300 … 2500 mV** is refused by the tool,

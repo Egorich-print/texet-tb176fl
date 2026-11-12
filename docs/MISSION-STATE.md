@@ -5704,7 +5704,7 @@ VLED+ 3.3V
 `VBAT+` and `VLED+` are all rails, and a `GND` pad sits beside them. So the
 board has a **named `VCOM` pad** and a **`GND` pad beside it**, and the
 multimeter needs no schematic to find them. (The crop is in the tree:
-`research/device/teardown/markings/vcom-signal-pad.jpg`; and the **other**
+`research/device/teardown/markings/vcom-signal-pads.jpg`; and the **other**
 `GND` — the UART's, on the *left* edge — is not this one.)
 
 ⇒ **but the silkscreen cannot say what the pad carries**, and the two
