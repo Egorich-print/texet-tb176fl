@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <mixed>  leading and trailing  </mixed>
+  <blank>
+
+  </blank>
+  <tabs>	tab	here	</tabs>
+  <newlines>
+    line one
+    line two
+  </newlines>
+  <tight>a<b>c</b>d</tight>
+</root>

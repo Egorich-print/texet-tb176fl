@@ -3,10 +3,11 @@
 //!
 //! Supported: elements with attributes (single or double quoted), text,
 //! comments, processing instructions / XML declarations, self-closing tags,
-//! the five predefined entities and numeric character references. CDATA is
-//! decoded as text. Namespaces are *not* resolved — prefixes stay part of
-//! the name (`dc:title` is one name), which is all the OPF and XHTML
-//! subsets need.
+//! the five predefined entities and numeric character references. CDATA
+//! content is **literal**: it is character data, not markup, so the entity
+//! references inside it are *not* references (XML 1.0 §2.4). Namespaces are
+//! *not* resolved — prefixes stay part of the name (`dc:title` is one name),
+//! which is all the OPF and XHTML subsets need.
 //!
 //! Everything is bounds-limited: nesting depth, token length and total
 //! output length are capped by the caller-supplied limits, never by trust.
@@ -48,7 +49,7 @@ pub enum Event {
     },
     /// `</name>`.
     End { name: String },
-    /// Character data (entity-decoded, CDATA included).
+    /// Character data (entity-decoded; CDATA content is literal).
     Text(String),
     /// `<name ... />`.
     Empty {
@@ -90,6 +91,14 @@ impl<'a> XmlParser<'a> {
                 // Flush accumulated text first.
                 if !self.pending_text.is_empty() {
                     let text = core::mem::take(&mut self.pending_text);
+                    if self.depth == 0 {
+                        // Character data outside the root element is not
+                        // content: the whitespace of the prolog is "misc",
+                        // and expat does not report it as text either. The
+                        // parser used to hand it out as a text run, and the
+                        // oracle is what showed it (E-351).
+                        continue;
+                    }
                     return Ok(Some(Event::Text(text)));
                 }
                 let ev = self.parse_markup()?;
@@ -212,7 +221,12 @@ impl<'a> XmlParser<'a> {
             let raw = &self.data[start..end];
             self.pos = end + 3;
             let mut text = String::new();
-            decode_entities(raw, &mut text)?;
+            // CDATA content is character data, not markup: the entity
+            // references inside it are **not** references. `<![CDATA[&amp;]]>`
+            // is the five characters `&amp;`, not `&` (XML 1.0 §2.4) — and
+            // decoding it was a real defect, which expat is the authority
+            // that saw (E-351).
+            copy_literal(raw, &mut text);
             if text.len() > MAX_TOKEN {
                 return Err(XmlError::TokenTooLong);
             }
@@ -341,6 +355,26 @@ fn decode_entities(raw: &[u8], out: &mut String) -> Result<(), XmlError> {
         }
     }
     Ok(())
+}
+
+/// Copies text **literally** — no entity is decoded.
+///
+/// CDATA content is character data and not markup, so the entity references
+/// inside it are *not* references: `<![CDATA[&amp;]]>` is the five
+/// characters `&amp;` (XML 1.0 §2.4). The bytes are copied the way
+/// [`decode_entities`] copies the text around them: one UTF-8 code point at
+/// a time, and an invalid byte becomes the replacement character.
+fn copy_literal(raw: &[u8], out: &mut String) {
+    let mut i = 0;
+    while i < raw.len() {
+        let len = utf8_len(raw[i]);
+        let slice = raw.get(i..i + len).unwrap_or(&raw[i..i + 1]);
+        match core::str::from_utf8(slice) {
+            Ok(s) => out.push_str(s),
+            Err(_) => out.push('\u{FFFD}'),
+        }
+        i += len;
+    }
 }
 
 fn utf8_len(first: u8) -> usize {

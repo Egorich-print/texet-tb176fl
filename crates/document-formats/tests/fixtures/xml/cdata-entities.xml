@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- CDATA holds entity references that are **not** references: the section
+     is character data, so `&amp;` is five characters and not one. -->
+<text>
+  <section><![CDATA[&amp;]]></section>
+  <section><![CDATA[&#8212; &lt; &gt; &quot; &apos;]]></section>
+  <section><![CDATA[&#x2014;]]></section>
+</text>

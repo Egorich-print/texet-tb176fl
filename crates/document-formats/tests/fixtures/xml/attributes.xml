@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Every attribute shape the parser claims to support. -->
+<document xmlns:dc="http://purl.org/dc/elements/1.1/" version="2.0" edition='third'>
+  <chapter id="ch1" dc:identifier="urn:uuid:texet-tb176fl" language="ru" xml:lang="ru-RU">
+    <title dc:title="Война и мир" role='main'/>
+    <body class="chapter" data-kind="text">Text with an entity &amp; a quote &quot;inside&quot;.</body>
+  </chapter>
+</document>

@@ -7275,3 +7275,77 @@ byte-identical, which says the change touched the rules and nothing else.
 `crates/document-core/src/lib.rs` (`DrawOp::FillRect`);
 `crates/eink-raster/src/lib.rs` (`draw_page`);
 `crates/text-layout/tests/horizontal_rule.rs` · **Evidence:** `E-350`.
+
+## 101. The XML parser was decoding CDATA — and the prolog was text (2026-11-12, offline)
+
+**⇒ the gap.** The decoders were checked against **themselves**: PNG, FB2,
+DOCX, EPUB, CSV, JSON and Markdown were verified by comparing our code with
+our own code. A test like that compares the code with itself — it cannot see
+a wrong constant, and the JPEG decoder's cosine table carried **two** of them
+for a whole release (E-342). Only JPEG and the Windows-1251 table had an
+outside oracle. The XML pull-parser — the one every EPUB, an FB2 book and a
+Word document goes through — had none.
+
+**⇒ the oracle.** `scripts/check-xml-reference.py` compares our parser's
+event stream with **expat**, the XML parser inside Python, reached through
+`xml.etree.ElementTree`: an implementation nobody in this repository wrote.
+It reads the **real** parser: the new example
+`crates/document-formats/examples/xml_dump.rs` prints the events of
+`XmlParser::next_event()`, and the script runs *that* binary — a parser
+written a second time inside the oracle would be a second parser, and a
+second parser can be wrong where the first is not.
+
+**⇒ the first defect: CDATA was decoded.** CDATA content is character data,
+not markup: `<![CDATA[&amp;]]>` is the five characters `&amp;` and not `&`
+(XML 1.0 §2.4). Our parser ran the section through the entity decoder, so it
+decoded the references — and a CDATA section with a bare `&` made the parser
+**refuse the whole document**, because the decoder looks for a `;`. Expat
+says otherwise, and its own words are the evidence:
+
+```
+cdata-entities.xml: event 3: ours TEXT '&', expat TEXT '&amp;'
+```
+
+**⇒ the second defect: the prolog was content.** The whitespace between the
+XML declaration and the root element is "misc", not content, and expat does
+not report it as text. Our parser handed it out as a text run:
+
+```
+attributes.xml: event 0: ours TEXT '\n\n', expat START document ...
+```
+
+**⇒ the fix.** CDATA content is copied **literally** (`copy_literal`), and
+the character data outside the root element is dropped. The parser still
+*accepts* what it accepted before — only what it *reports* changed, and it
+now reports what the specification says.
+
+**⇒ the self-test, seen firing.** Two mutations, each made in a **copy** of
+the parser that is built into a throw-away crate and read through the same
+example: the CDATA decoding put back → the check goes **red** on the content
+(`ours TEXT '&'` against `expat TEXT '&amp;'`); the prolog's guard removed →
+the check goes **red** on the content (`ours TEXT '\n\n'` against
+`expat START document`). And the same corpus with an **empty** allowlist →
+the eight divergences of acceptance policy are unapproved, and the check says
+so. The unmutated corpus is **green**: **15 documents, 293 events**, and 9
+malformed documents refused by both parsers.
+
+**⇒ the acceptance policy, measured and named.** Eight divergences were
+measured, and each one is named in the script's allowlist with its reason:
+five where our parser is **more lenient** (a name may start with a digit; an
+end tag need not match the open start tag; the same attribute twice; an
+undeclared prefix; character data after the root) and three where it is
+**stricter** (256 attributes, 64 levels of nesting, a 64 KiB token — the
+bounds on untrusted input). **None of them was changed**: the parser's
+contract was not widened or narrowed on the side. An unapproved divergence
+fails the check.
+
+**⇒ what it is not.** The corpus is 32 documents, not a fuzz corpus. The
+parser still does not resolve namespaces (`dc:title` is one name) and still
+does not check that an end tag matches the open start tag — both measured,
+both named, both left as they are on purpose.
+
+**Record:** `crates/document-formats/src/epub/xml.rs` (`copy_literal`, the
+depth guard); `crates/document-formats/examples/xml_dump.rs`;
+`crates/document-formats/tests/xml.rs`;
+`crates/document-formats/tests/fixtures/xml/`; `scripts/check-xml-reference.py`;
+`scripts/gate.sh` · **Evidence:** `E-351`.

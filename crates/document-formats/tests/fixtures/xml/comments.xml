@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A comment before the root, between elements, inside text and after the
+     last child. None of them is content. -->
+<!-- a comment before the root -->
+<root>
+  <!-- a comment between elements -->
+  <child>text<!-- a comment inside text --></child>
+  <split>be<!-- a comment inside a text run -->fore</split>
+  <!-- a comment after the last child -->
+</root>
+<!-- a comment after the root -->

@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The five predefined entities, then the numeric references. -->
+<text>
+  <predefined>&amp; &lt; &gt; &quot; &apos;</predefined>
+  <decimal>&#65;&#8212;&#1055;&#1088;&#1080;&#1074;&#1077;&#1090;</decimal>
+  <hexadecimal>&#x41;&#x2014;&#x41F;&#x440;&#x438;&#x432;&#x435;&#x442;</hexadecimal>
+  <mixed>a&amp;b&#38;c&#x26;d</mixed>
+  <in-attribute note="&amp; &#8212; &#x2014;"/>
+</text>

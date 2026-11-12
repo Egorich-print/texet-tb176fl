@@ -436,6 +436,24 @@ step "console decoder (a synthetic capture)" python3 scripts/decode-uart-capture
 step "Windows-1251 table (against Python's own codec)" \
     python3 scripts/check-cp1251-reference.py --self-test
 
+# The XML pull-parser against **expat** — the XML parser inside Python,
+# reached through `xml.etree.ElementTree`. Our parser is hand-written, and
+# a hand-written parser has the failure mode no unit test can see: it is
+# wrong in a way that still looks right. It was, twice — CDATA content was
+# decoded (the specification says CDATA is literal) and the prolog's
+# whitespace was handed out as text — and every test in the crate passed,
+# because the tests compared the parser with itself (E-351). So the two
+# event streams are compared, event by event, over a corpus of documents.
+# Where the reference or our binary cannot be produced the script says so
+# and fails — it never reports a pass it did not earn (E-341).
+if python3 -c "import xml.etree.ElementTree" >/dev/null 2>&1; then
+    step "XML pull-parser (against Python's own expat)" \
+        python3 scripts/check-xml-reference.py --self-test
+else
+    skip "XML pull-parser (against Python's own expat)" \
+        "python3 has no xml.etree.ElementTree — the XML parser has no independent check on this machine"
+fi
+
 # The meter's reading → the voltage the next image carries. The arithmetic is
 # where a slip is invisible — the **sign** (the rail is negative), the chip's
 # **10 mV step**, and the **panel's** own band — and a wrong voltage does not

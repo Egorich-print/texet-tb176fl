@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<book title="Война и мир">
+  <author>Лев Николаевич Толстой</author>
+  <text>«Дар» — № 1, и всё же… Прощай, боже мой!</text>
+  <poem>
+    <stanza>
+      <v>Всякий раз, как с важностью</v>
+      <v>Я в ваш сад прихожу,</v>
+    </stanza>
+  </poem>
+</book>

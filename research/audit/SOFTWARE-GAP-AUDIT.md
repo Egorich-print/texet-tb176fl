@@ -66,6 +66,7 @@ written while the work was still happening.
 | The gate holes (§3c) — a skipped stage could still report "ALL CHECKS PASSED" | **closed** — a skipped stage now fails the gate; `--allow-skips` downgrades it. A new `scripts/check-docs.py` makes the documentation's claims machine-checked | `6f6191d`, `151cb1c` |
 | **G-05** — the gate never ran `cargo test` for the *kernel*; the kernel had **zero** `#[test]` functions, so the code that runs before anything else was the only code in the tree with no way to be checked | **closed** — the kernel is now a **library** (`src/lib.rs`, the checkable parts) plus a **binary** (`src/main.rs`, the entry point and the boot path). The library carries `std` under `cfg(test)`, so the host can check the panel driver's register sequence, the reader's numbers, the shape of the boot trace and the heap's allocator. A new gate stage (`scripts/check-kernel-tests.sh`) runs them. The same facts are then checked from **both** ends: on the host and on the booted kernel under QEMU | this session (`E-158`) |
 | The doc disagreements (§3, D-01…D-17) | **closed** — all 17 swept | `96692b8`, `151cb1c` |
+| The decoders that were checked against **themselves** — no outside oracle at all | **partly closed** — the **XML pull-parser** has one now. Until 2026-11-12 it was checked only by its own unit tests, and a test that compares our parser with our own parser cannot see a wrong constant (the JPEG decoder's cosine table carried **two** of them for a whole release, `E-342`). `scripts/check-xml-reference.py` now compares its event stream with **expat** — Python's own XML, through `xml.etree.ElementTree` — over a corpus of 32 documents, and the comparison found two real defects: **CDATA was decoded** (the specification says CDATA content is literal) and **the prolog's whitespace was handed out as text**. Both are fixed, pinned by tests, and the check is a gate stage (`E-351`). The JPEG decoder (`E-342`) and the Windows-1251 table (`E-347`) had an outside oracle already; **PNG, FB2, DOCX, EPUB, CSV, JSON and Markdown still have none** — that half stays **open** | this session (`E-351`) |
 
 **Still open**, and unchanged by this addendum: the scalable face (#1), shaping and
 kerning (#2), a PDF renderer (#3), the remaining parsers (#4), the touch driver and
@@ -384,6 +385,20 @@ and the reader's typography settings are stored but ignored by the CLI, contradi
 days of work, not months: the code exists, the wiring does not, and the moment it is
 wired the formats the project already built become demonstrable — which is also the
 cheapest possible proof that the parsers work.
+
+> **Dated correction — 2026-11-12 (`E-351`).** The finding above is about
+> **reachability**, and it stands exactly as it was written. A quieter half of the same
+> story is closed for the **XML pull-parser**: until today that parser was checked
+> against **itself** — its own unit tests compared its event stream with its own
+> expectations — and a test like that cannot see a wrong constant (the JPEG decoder's
+> cosine table carried two of them for a whole release, `E-342`). The XML parser now has
+> an **outside** oracle: `scripts/check-xml-reference.py` compares its event stream with
+> **expat** — Python's own XML, reached through `xml.etree.ElementTree` — over a corpus
+> of 32 documents, and the comparison found two real defects (**CDATA was decoded**; the
+> **prolog's whitespace was handed out as text**). Both are fixed, both are pinned by
+> tests, and the check is a gate stage. **The other decoders named in this report — PNG,
+> FB2, DOCX, EPUB, CSV, JSON and Markdown — still have no outside oracle**: their tests
+> still compare our code with our own code, and that half of the finding stays **open**.
 
 ### 3 — Give the device a storage layer and a reader application (gaps #13, #19, #20)
 

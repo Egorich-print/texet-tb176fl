@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- CDATA is **literal**: its content is character data, not markup, and the
+     entity references inside it are *not* references. -->
+<text>
+  <![CDATA[plain <b>markup</b> & ampersand]]>
+  <mixed>before<![CDATA[ & literal ]]>after</mixed>
+  <entities><![CDATA[&amp; &#8212; &lt;]]></entities>
+  <empty><![CDATA[]]></empty>
+</text>

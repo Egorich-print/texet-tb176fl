@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Prefixed names: the prefix stays part of the name, because the parser
+     does not resolve namespaces. The default namespace applies to the
+     elements that carry no prefix, and never to the attributes. -->
+<package xmlns="http://www.idpf.org/2007/opf" xmlns:dc="http://purl.org/dc/elements/1.1/" version="3.0">
+  <metadata>
+    <dc:title>Книга</dc:title>
+    <dc:creator dc:role="aut">Автор</dc:creator>
+  </metadata>
+</package>

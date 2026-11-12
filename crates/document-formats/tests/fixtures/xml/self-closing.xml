@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <empty/>
+  <empty-with-attrs a="1" b='2'/>
+  <spaced />
+  <nested><inner/><inner attr="x"/></nested>
+</root>
