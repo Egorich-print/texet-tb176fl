@@ -52,9 +52,9 @@ and the exception handler does not watch the power key.
 | 2 | **release** ~3 s | the board's rail has to drop |
 | 3 | **press** ~1 s | power on |
 
-The book comes up on **whatever image is in the flash** — the eighth image at
-the time of writing, which boots, prints its trace and drives nothing on the
-panel.
+The book comes up on **whatever image is in the flash** — the **tenth**
+(`4e47e83f…c05c0`), written on 2026-11-11, which boots, prints its trace and
+drives nothing on the panel.
 
 **⇒ and the eighth image left the board pointed at the loader.** The
 hand-over writes the **boot mode** (`GRF + 0xDC = 6`, "boot from USB") and the
@@ -65,7 +65,7 @@ may come up **in the loader** instead of on the eighth image. **⇒ the first
 thing to try after the cycle is the loader, not the console:**
 
 ```sh
-rkflashtool v          # the board is a Rockchip device → write the tenth image
+rkflashtool v          # the board is a Rockchip device → write the fourteenth image
 ```
 
 **⇒ the owner's power cycle may bring the book up in the loader** — and the
@@ -80,13 +80,13 @@ rkflashtool v          # the board is a Rockchip device → write the tenth imag
 unplug and replug — the loader's RockUsb path works either way, but the
 chip's held voltage code survives only the first way.
 
-⇒ the capture says which happened: if the board comes up on the **eighth
+⇒ the capture says which happened: if the board comes up on the **tenth
 image** (it prints its trace), the hold worked and the chip kept its
 registers; if it comes up as a **Rockchip device**, the loader took it.
 
-If it does not enumerate, the eighth image boots again — it is **alive** and
+If it does not enumerate, the tenth image boots again — it is **alive** and
 answers the console — but *its* hand-over is the broken one, and the fix is
-in the tenth image, which is not in the flash yet. That is the deadlock this
+in the fourteenth image, which is not in the flash yet. That is the deadlock this
 step exists to break, so the fallback is the gesture that enters the loader
 **without** our kernel: with the **battery disconnected** the loader's
 recovery pin floats low, the loader prints `RECOVERY key is pressed` and
@@ -96,20 +96,20 @@ takes RockUsb (`E-250`, `E-251`) — the path that worked on 2026-11-09.
 `docs/flashing/RECOVERY-PLAN.md`): it closes the power button through the
 owner's 5 V relay and waits for the board to appear on the USB bus.
 
-**⇒ the image to write is the tenth, as rebuilt**
-(`~/backups/2026-11-11-board10b-clock-probe`, sha256 `4e47e83f…c05c0`, 768
-sectors, the **probe** variant): the ninth image's pull-up fix, the kernel's
-**own clock** (`E-295`), the refresh's measured duration, the patched SRAM
-stub and the I-cache invalidate before the hand-over jump (`E-293`), and the
-VCOM candidate **inside the panel's own range** (`E-304`: 1500 mV, or the
-code the chip already holds when that one is inside the band). The glass is
-**not** touched by it.
+**⇒ the image to write is the fourteenth**
+(`~/backups/2026-11-12-board14-handler`, sha256 `761b178c…130d`, 768
+sectors, the **probe** variant): the tenth's pull-up fix, the kernel's **own
+clock** (`E-295`), the bus at four speeds until the chip answers (`E-325`),
+the VCOM candidate **inside the panel's own range** (`E-304`), and the
+**exception handler that reads the frame it was given** (`E-333`) — so a fault
+on the board reports itself instead of becoming a storm. The glass is **not**
+touched by it, and the owner approved this hash on 2026-11-12.
 
-⇒ **the earlier build of the same image (`4bbdeb92…2265`) is superseded**:
-its VCOM candidate (4700 mV) was outside the range the panel can take, so
-the probe would have measured a voltage the glass cannot use. It was never
-written, and the owner's approval is needed for the **new** hash — the
-manifest says so (`research/device/prepared-images.json`: `board10b-clock-probe`).
+⇒ **the thirteenth (`8603a9ad…c3e0`) was approved and never written**: it is
+the same probe, but its handler still read the frame at the wrong offsets and
+re-entered itself, so the visit would have bought another storm instead of a
+verdict. The manifest is the record (`research/device/prepared-images.json`:
+`board14-handler`, `approved`; `board13-sclladder`, `superseded`).
 
 ## 2. The write (the agent, autonomous)
 
