@@ -9,7 +9,10 @@
 //!   any differing pixel is a real change;
 //! * a **SHA-256 sidecar** next to each frame, so a golden edited on disk
 //!   without re-blessing is caught rather than silently accepted;
-//! * `UPDATE_GOLDEN=1` re-blesses the corpus.
+//! * the **header** of the stored frame is read and compared with the
+//!   geometry the test claims, so a golden rendered at another size cannot
+//!   pass as this one;
+//! * `UPDATE_GOLDEN=1` re-blesses the corpus — and **only** `1` does.
 //!
 //! The SHA-256 is implemented here rather than pulled in as a dependency:
 //! the firmware's dependency graph must stay empty (§19), and a test that
@@ -20,7 +23,7 @@
 #![allow(dead_code)]
 
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 /// The repository's golden-frame directory.
 pub fn golden_dir() -> PathBuf {
@@ -37,33 +40,96 @@ pub fn golden_dir() -> PathBuf {
 /// which is exactly what a golden frame exists to prevent.
 pub const TOL_PIXELS: usize = 0;
 
+/// What `UPDATE_GOLDEN` asks the test to do.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GoldenMode {
+    /// Compare the rendered frame with the stored golden.
+    Compare,
+    /// Overwrite the stored golden with the rendered frame.
+    Bless,
+}
+
+/// What the value of `UPDATE_GOLDEN` means.
+///
+/// **Only the exact value `1` re-blesses.** `UPDATE_GOLDEN=0` is the
+/// obvious way to say *do not* bless, and a variable that blesses on *any*
+/// value turns a routine command into a way to rewrite the corpus — and a
+/// golden corpus that a routine command can overwrite is not a guard at
+/// all. So every other value is a **mistake**, and a mistake is refused
+/// loudly rather than interpreted.
+///
+/// The decision is a pure function of the value, so it can be asked about
+/// without touching the filesystem: a check that has never failed is not a
+/// check (`E-341`).
+pub fn golden_mode(value: Option<&str>) -> GoldenMode {
+    match value {
+        None => GoldenMode::Compare,
+        Some("1") => GoldenMode::Bless,
+        Some(other) => panic!(
+            "UPDATE_GOLDEN={other:?} is not a mode this test knows: use UPDATE_GOLDEN=1 to re-bless the corpus, or leave it unset to compare against it"
+        ),
+    }
+}
+
+/// The value of `UPDATE_GOLDEN`, if it is set at all.
+///
+/// The value is read lossily on purpose: a variable that is not even text
+/// cannot be the exact value `1`, so it has to be refused rather than
+/// ignored.
+fn update_golden() -> Option<String> {
+    std::env::var_os("UPDATE_GOLDEN").map(|value| value.to_string_lossy().into_owned())
+}
+
 /// Compares `actual` with the stored golden `name`, or re-blesses it when
-/// `UPDATE_GOLDEN` is set.
+/// `UPDATE_GOLDEN=1` is set.
 ///
 /// The comparison is byte-for-byte, and the failure names the first
 /// differing pixel so that the change can be looked at.
 pub fn check_golden(name: &str, actual: &[u8], width: u32, height: u32) {
-    let dir = golden_dir();
-    fs::create_dir_all(&dir).unwrap();
-    let path = dir.join(format!("{name}.pgm"));
-    let sidecar = dir.join(format!("{name}.pgm.sha256"));
+    check_golden_in(&golden_dir(), name, actual, width, height);
+}
 
-    if std::env::var("UPDATE_GOLDEN").is_ok() {
-        fs::write(&path, actual).unwrap();
-        let digest = sha256_hex(&fs::read(&path).unwrap());
-        fs::write(
-            &sidecar,
-            format!(
-                "{}  {}\n",
-                digest,
-                path.file_name().unwrap().to_string_lossy()
-            ),
-        )
-        .unwrap();
-        println!("re-blessed {}", path.display());
+/// The same check, against a directory of the caller's choosing.
+///
+/// The directory is a parameter so that the check can be pointed at a
+/// temporary one: the refusal has to be *seen* to refuse, and a check that
+/// can only be exercised against the repository's own corpus cannot be
+/// shown failing.
+pub fn check_golden_in(dir: &Path, name: &str, actual: &[u8], width: u32, height: u32) {
+    if golden_mode(update_golden().as_deref()) == GoldenMode::Bless {
+        bless_golden(dir, name, actual);
         return;
     }
+    compare_golden_in(dir, name, actual, width, height);
+}
 
+/// Overwrites the stored golden with the rendered frame, and its sidecar
+/// with the frame's own digest.
+fn bless_golden(dir: &Path, name: &str, actual: &[u8]) {
+    let path = dir.join(format!("{name}.pgm"));
+    let sidecar = dir.join(format!("{name}.pgm.sha256"));
+    fs::write(&path, actual).unwrap();
+    let digest = sha256_hex(&fs::read(&path).unwrap());
+    fs::write(
+        &sidecar,
+        format!(
+            "{}  {}\n",
+            digest,
+            path.file_name().unwrap().to_string_lossy()
+        ),
+    )
+    .unwrap();
+    println!("re-blessed {}", path.display());
+}
+
+/// Compares the rendered frame with the stored golden — and never blesses.
+///
+/// The comparison is separated from the mode decision so that it can be
+/// exercised against a temporary directory whatever `UPDATE_GOLDEN` says.
+pub fn compare_golden_in(dir: &Path, name: &str, actual: &[u8], width: u32, height: u32) {
+    fs::create_dir_all(dir).unwrap();
+    let path = dir.join(format!("{name}.pgm"));
+    let sidecar = dir.join(format!("{name}.pgm.sha256"));
     // The sidecar first: a golden that was edited without re-blessing must
     // fail even if it still matches what the renderer produces now.
     let Ok(text) = fs::read_to_string(&sidecar) else {
@@ -90,6 +156,36 @@ pub fn check_golden(name: &str, actual: &[u8], width: u32, height: u32) {
             );
         }
     };
+
+    // The golden's **own header**: the geometry it was rendered at. It used
+    // to be skipped — the comparison started *after* the header — so a
+    // golden rendered at another size was accepted as if it were this one.
+    let stored = pgm_header(&expected).unwrap_or_else(|| {
+        panic!(
+            "golden {} has no readable PGM header, so its geometry is unknown",
+            path.display()
+        )
+    });
+    assert!(
+        stored.width == width && stored.height == height,
+        "golden {name} was rendered at {}x{}, but the frame under test is {width}x{height}: the two geometries are not the same frame",
+        stored.width,
+        stored.height
+    );
+    let header = format!("P5\n{width} {height}\n255\n");
+    assert_eq!(
+        stored.maxval, 255,
+        "golden {name} has a maximum value of {}, not 255",
+        stored.maxval
+    );
+    assert_eq!(
+        &expected[..stored.len],
+        header.as_bytes(),
+        "golden {name} has a different header: {:?} instead of {:?}",
+        String::from_utf8_lossy(&expected[..stored.len]),
+        header
+    );
+
     assert_eq!(
         expected.len(),
         actual.len(),
@@ -97,7 +193,6 @@ pub fn check_golden(name: &str, actual: &[u8], width: u32, height: u32) {
         path.display()
     );
 
-    let header = format!("P5\n{width} {height}\n255\n");
     let header_len = header.len();
     let mut diff = 0usize;
     let mut first: Option<(usize, usize, u8, u8)> = None;
@@ -120,6 +215,62 @@ pub fn check_golden(name: &str, actual: &[u8], width: u32, height: u32) {
     }
 }
 
+/// A PGM's header: its magic, its geometry and its maximum value.
+struct PgmHeader {
+    width: u32,
+    height: u32,
+    maxval: u32,
+    /// How many bytes the header occupies.
+    len: usize,
+}
+
+/// Reads a PGM's header out of the file's bytes.
+///
+/// The golden's header says what size the frame was rendered at, so it is
+/// **read** rather than assumed. A comment is skipped, as the format allows.
+fn pgm_header(data: &[u8]) -> Option<PgmHeader> {
+    let mut fields: [&[u8]; 4] = [&[]; 4];
+    let mut index = 0usize;
+    for field in fields.iter_mut() {
+        loop {
+            while index < data.len() && data[index].is_ascii_whitespace() {
+                index += 1;
+            }
+            if index < data.len() && data[index] == b'#' {
+                while index < data.len() && data[index] != b'\n' {
+                    index += 1;
+                }
+                continue;
+            }
+            break;
+        }
+        let start = index;
+        while index < data.len() && !data[index].is_ascii_whitespace() {
+            index += 1;
+        }
+        if start == index {
+            return None;
+        }
+        *field = &data[start..index];
+    }
+    // The header ends after the fourth field and the one whitespace byte
+    // that follows it.
+    let len = index + 1;
+    if len > data.len() {
+        return None;
+    }
+    if fields[0] != b"P5" {
+        return None;
+    }
+    let number = |field: &[u8]| std::str::from_utf8(field).ok()?.parse::<u32>().ok();
+    Some(PgmHeader {
+        width: number(fields[1])?,
+        height: number(fields[2])?,
+        maxval: number(fields[3])?,
+        len,
+    })
+}
+
 /// Checks a **text** golden — the scheduler's plan, for instance.
 ///
 /// The plan is data, not an image, and it changes when the scheduler's
@@ -130,7 +281,7 @@ pub fn check_golden_text(name: &str, actual: &str) {
     fs::create_dir_all(&dir).unwrap();
     let path = dir.join(format!("{name}.txt"));
 
-    if std::env::var("UPDATE_GOLDEN").is_ok() {
+    if golden_mode(update_golden().as_deref()) == GoldenMode::Bless {
         fs::write(&path, actual).unwrap();
         println!("re-blessed {}", path.display());
         return;
@@ -242,4 +393,119 @@ pub fn fixtures_dir() -> PathBuf {
 pub fn fixture(name: &str) -> Vec<u8> {
     let path = fixtures_dir().join(name);
     fs::read(&path).unwrap_or_else(|e| panic!("cannot read the fixture {}: {e}", path.display()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Only the exact value `1` may re-bless.
+    ///
+    /// The variable used to be asked for with `is_ok()`, which is true for
+    /// `UPDATE_GOLDEN=0` as well — so a run that said *do not bless* in the
+    /// most obvious way re-blessed every golden and reported success. A
+    /// corpus that a routine command can rewrite is not a guard at all.
+    #[test]
+    fn only_the_exact_value_one_reblesses() {
+        assert_eq!(golden_mode(None), GoldenMode::Compare);
+        assert_eq!(golden_mode(Some("1")), GoldenMode::Bless);
+    }
+
+    /// Every other value is a mistake, and a mistake is refused loudly.
+    #[test]
+    fn every_other_value_is_refused() {
+        for value in ["", "0", "true", "yes", "2", "01", "1 "] {
+            let refused = std::panic::catch_unwind(|| golden_mode(Some(value)));
+            assert!(
+                refused.is_err(),
+                "UPDATE_GOLDEN={value:?} was accepted; only the exact value 1 may re-bless"
+            );
+        }
+    }
+
+    /// The refusal says what to do instead.
+    #[test]
+    fn the_refusal_names_the_two_modes() {
+        let refused = std::panic::catch_unwind(|| golden_mode(Some("0")));
+        let message = match refused {
+            Ok(_) => panic!("UPDATE_GOLDEN=0 was accepted"),
+            Err(payload) => payload
+                .downcast_ref::<String>()
+                .cloned()
+                .unwrap_or_default(),
+        };
+        assert!(
+            message.contains("UPDATE_GOLDEN=1"),
+            "the refusal must say how to re-bless: {message}"
+        );
+    }
+
+    /// A golden whose header says another geometry is refused.
+    ///
+    /// The golden here is a frame of 160×80 whose header says 80×160 — and
+    /// it holds the very same pixels. Its **length** is the frame's length,
+    /// so nothing but the header can tell the two apart: without the header
+    /// check this golden passes.
+    #[test]
+    fn a_golden_with_a_wrong_header_is_refused() {
+        let dir = std::env::temp_dir().join(format!("texet-golden-header-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+
+        let pixels = vec![255u8; 160 * 80];
+        let mut golden = Vec::new();
+        golden.extend_from_slice(b"P5\n80 160\n255\n");
+        golden.extend_from_slice(&pixels);
+        fs::write(dir.join("wrong-header.pgm"), &golden).unwrap();
+        fs::write(
+            dir.join("wrong-header.pgm.sha256"),
+            format!("{}  wrong-header.pgm\n", sha256_hex(&golden)),
+        )
+        .unwrap();
+
+        let mut actual = Vec::new();
+        actual.extend_from_slice(b"P5\n160 80\n255\n");
+        actual.extend_from_slice(&pixels);
+
+        let refused =
+            std::panic::catch_unwind(|| compare_golden_in(&dir, "wrong-header", &actual, 160, 80));
+        let message = match refused {
+            Ok(()) => panic!("a golden with a wrong header was accepted"),
+            Err(payload) => payload
+                .downcast_ref::<String>()
+                .cloned()
+                .unwrap_or_default(),
+        };
+        assert!(
+            message.contains("80x160") && message.contains("160x80"),
+            "the refusal must name both geometries: {message}"
+        );
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// A golden whose header is right is accepted — the check must not
+    /// refuse everything.
+    #[test]
+    fn a_golden_with_the_right_header_is_accepted() {
+        let dir =
+            std::env::temp_dir().join(format!("texet-golden-header-ok-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+
+        let pixels = vec![255u8; 160 * 80];
+        let mut golden = Vec::new();
+        golden.extend_from_slice(b"P5\n160 80\n255\n");
+        golden.extend_from_slice(&pixels);
+        fs::write(dir.join("right-header.pgm"), &golden).unwrap();
+        fs::write(
+            dir.join("right-header.pgm.sha256"),
+            format!("{}  right-header.pgm\n", sha256_hex(&golden)),
+        )
+        .unwrap();
+
+        compare_golden_in(&dir, "right-header", &golden, 160, 80);
+
+        let _ = fs::remove_dir_all(&dir);
+    }
 }

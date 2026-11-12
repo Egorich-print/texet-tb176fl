@@ -50,26 +50,40 @@ one — so the preview paginated differently from the firmware. It now uses
 
 ## Golden workflow
 
-- Golden PGM: `tests/golden/hello.pgm` plus `hello.pgm.sha256`.
+- Golden PGM: `tests/golden/hello-scale1.pgm` plus `hello-scale1.pgm.sha256`.
 - Run: `cargo test -p texet-eink-raster golden`.
-- Re-bless an intentional change: `UPDATE_GOLDEN=1 cargo test -p texet-eink-raster golden`.
-- Failure messages name the first differing pixel (x, y).
-- Look at the result: `python3 scripts/golden-to-png.py tests/golden/*.pgm`
-  (the PNGs are derived artefacts and are not committed).
+- Re-bless an intentional change: `UPDATE_GOLDEN=1 cargo test -p texet-eink-raster golden`
+  — **only** the exact value `1` re-blesses; any other value is refused
+  loudly (`E-349`).
+- Failure messages name the first differing pixel (x, y), and a frame whose
+  **header** says another geometry is refused even when its pixels match.
+- Look at the result: `python3 scripts/golden-to-png.py tests/golden`
+  (the PNGs are **committed**, so the picture a person looks at is the frame
+  the tests compare against; `python3 scripts/golden-to-png.py --check
+  tests/golden` is a gate stage, so they cannot go stale).
 
 ### The corpus
 
+Every **text** frame comes twice: `-scale1` at the reader's *small* text size
+and `-scale2` at the reader's *default* one — the device draws its body text
+at scale 2, so the frames at that scale are the ones that pin the path the
+device takes. The corpus asks the reader's own settings for the layout, so a
+line is always at least as tall as the glyphs it holds.
+
 | Golden | What it pins |
 |---|---|
-| `hello` | plain text |
-| `epub-sample` | a book page, through the EPUB pipeline |
-| `table` | a table — the layout engine's row breaking |
-| `markdown` | the Markdown parser's output, rendered |
-| `json` | the JSON parser's output, rendered |
-| `csv` | a CSV file, through the CSV parser and the table layout |
+| `hello-scale1`, `hello-scale2` | plain text |
+| `epub-sample-scale1`, `epub-sample-scale2` | a book page, through the EPUB pipeline |
+| `docx-sample-scale1`, `docx-sample-scale2` | a book page, through the DOCX pipeline |
+| `table-scale1`, `table-scale2` | a table — the layout engine's row breaking |
+| `markdown-scale1`, `markdown-scale2` | the Markdown parser's output, rendered |
+| `json-scale1`, `json-scale2` | the JSON parser's output, rendered |
+| `csv-scale1`, `csv-scale2` | a CSV file, through the CSV parser and the table layout |
 | `picture` | a PNG, decoded into the panel's own four-bit grey |
-| `russian` | a Russian page — the face's Cyrillic coverage, pinned as pixels |
+| `russian-scale1`, `russian-scale2` | a Russian page — the face's Cyrillic coverage, pinned as pixels |
+| `cyrillic-markdown-scale1`, `cyrillic-markdown-scale2` | the Markdown chain, with Cyrillic in it |
 | `ui-home`, `ui-settings` | the interface's screens, at the panel's geometry |
+| `ui-reader` | the reader screen — the system header and the book in its page panel |
 | `partial-update` | the panel's state after a partial refresh |
 | `partial-update-plan` | the scheduler's *plan* for that refresh (text, not an image) |
 

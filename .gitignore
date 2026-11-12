@@ -70,8 +70,8 @@ tools/macos-tpl-listener/tpl-listener
 research/device/tpl-watchdog.out
 research/eink/artifacts/*.rkf
 
-# The PNGs of the golden frames: derived artefacts for looking at, produced
-# by scripts/golden-to-png.py. The PGMs and their SHA-256 sidecars are the
-# corpus; the PNGs are not.
-tests/golden/*.png
-crates/eink-raster/tests/golden/*.png
+# The PNGs of the golden frames are **committed**: a person who looks at a
+# picture has to be looking at the frame the tests compare against, and a
+# picture that is not in the repository is a picture from an older run.
+# `scripts/golden-to-png.py --check` is a gate stage, so they cannot go
+# stale. (The PGMs and their SHA-256 sidecars are the corpus itself.)
