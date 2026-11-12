@@ -37,6 +37,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import importlib.util
+import json
 import pathlib
 import struct
 import sys
@@ -53,6 +54,10 @@ RAM_TOP = 0x6BDF_FFFF
 # The handover address: `KERNEL_IMG=0x60408000` in the parameter block
 # (`E-023`) — where the vector table has to sit.
 HANDOVER_ADDR = 0x6040_8000
+
+# The project's own register of the images that may be written, and of the
+# owner's approval for each of them (`E-271`).
+MANIFEST = pathlib.Path(__file__).resolve().parent.parent / "research/device/prepared-images.json"
 
 
 def load_sibling(name: str):
@@ -77,6 +82,117 @@ def check_hash(path: pathlib.Path, expected: str | None) -> str:
             "this is not the image that was built and checked"
         )
     return digest
+
+
+def check_prepared(digest: str, manifest: pathlib.Path = MANIFEST) -> str:
+    """The image must be a **prepared** one, and the owner must have approved it.
+
+    Every other check here is the image's own account of itself: the loader's
+    rules, the kernel's layout, the stamp beside it — the stamp included, since
+    it is written by the same build that writes the image. None of them is the
+    project's **register** of what may be written. ⇒ an image built a moment
+    ago, or one nobody approved, could satisfy every one of them, and the
+    rule "the flash is only written from a prepared image" would be a habit
+    rather than a mechanism.
+
+    The register is `research/device/prepared-images.json`, and the owner's
+    approval is bound to a **hash** (`E-271`: the hash changes with the build
+    path, so the approved thing is the archived *file*, not the recipe). So
+    the hash is the identity to look for, and the refusals are different facts
+    — which is why they are told apart here rather than collapsed into one
+    "not approved":
+
+    * the image is **not in the register at all** — it was never prepared;
+    * it is in the register, but its entry is **not `approved`** — it was
+      superseded, or it was only ever prepared, and a write needs the owner's
+      word on *these* bytes;
+    * its entry is approved, but the approval is bound to **another hash** —
+      the image was rebuilt, and a rebuild hashes differently (`E-271`);
+    * it is in the register and its entry is approved, but the approval does
+      not name **this** hash — nobody approved this build.
+
+    The status matters as much as the hash: `approved` is the only status that
+    means "the owner has said yes to these bytes"; `written` says they were
+    written once, and `superseded` says a later image replaced them.
+    """
+    if not manifest.is_file():
+        raise Problem(
+            f"the register of prepared images is missing ({manifest}) — the write "
+            "cannot be checked against a register that is not there"
+        )
+    try:
+        data = json.loads(manifest.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as error:
+        raise Problem(f"the register of prepared images cannot be read: {error}") from error
+    entries = data.get("images") if isinstance(data, dict) else None
+    if not isinstance(entries, list):
+        raise Problem(f"the register {manifest.name} carries no list of images")
+
+    def hashes_of(entry: dict) -> set[str]:
+        """The hashes this entry's stamp describes — its own files."""
+        stamp = entry.get("stamp") or {}
+        return {
+            str(file.get("sha256"))
+            for file in (stamp.get("files") or [])
+            if isinstance(file, dict)
+        }
+
+    def approval_of(entry: dict) -> dict:
+        return entry.get("approval") or {}
+
+    # The entries this hash is about: either the stamp describes it, or the
+    # owner's approval names it.
+    about = [
+        entry
+        for entry in entries
+        if isinstance(entry, dict)
+        and (digest in hashes_of(entry) or approval_of(entry).get("sha256") == digest)
+    ]
+    if not about:
+        raise Problem(
+            f"the image (sha256 {digest}) is not in the register of prepared images "
+            f"({manifest.name}) — a prepared image is one the project built, stamped "
+            "and registered, and the owner's approval is bound to its hash (E-271)"
+        )
+
+    # An approval on **this** hash. If there is one, the entry's status has to
+    # say whether that approval still stands.
+    exact = [entry for entry in about if approval_of(entry).get("sha256") == digest]
+    if exact:
+        entry = exact[0]
+        status = entry.get("status")
+        if status != "approved":
+            raise Problem(
+                f"the image (sha256 {digest}) is registered as {entry.get('id', '?')} with "
+                f"the status {status!r} — only an **approved** image may be written; "
+                "'written' says it was written once, 'superseded' says a later image "
+                "replaced it, and the owner's approval has to be given again"
+            )
+        approval = approval_of(entry)
+        who = approval.get("by", "the owner")
+        when = approval.get("date", "an unstated day")
+        return f"{entry.get('id', '?')} — approved {when} by {who}"
+
+    # No approval names this hash. Two different facts can explain that, and
+    # they need different answers from the owner.
+    ids = ", ".join(str(entry.get("id", "?")) for entry in about)
+    approved_ones = [entry for entry in about if entry.get("status") == "approved"]
+    if approved_ones:
+        bound = ", ".join(
+            str(approval_of(entry).get("sha256", "?"))
+            for entry in approved_ones
+        )
+        raise Problem(
+            f"the image (sha256 {digest}) is registered as {ids} and its entry says "
+            f"approved, but the approval is bound to another hash ({bound}) — the image "
+            "was rebuilt, and a rebuild hashes differently (E-271): the owner's approval "
+            "covers the archived file, not the recipe"
+        )
+    raise Problem(
+        f"the image (sha256 {digest}) is registered as {ids}, but no approval is bound "
+        "to this hash — the owner's approval is for another build of it, and a rebuild "
+        "hashes differently (E-271)"
+    )
 
 
 def check_container(path: pathlib.Path) -> dict:
@@ -298,9 +414,14 @@ def main() -> int:
         print(f"  FAIL  image            {args.image} does not exist")
         return 1
 
-    digest = ""
+    # The digest is needed twice: for the owner's expected hash, and for the
+    # register. The register is asked **even when the expected hash did not
+    # match** — a file that is not in the register is a different fact from a
+    # file with the wrong hash, and the operator who passed the wrong hash
+    # needs to be told both.
+    digest = hashlib.sha256(args.image.read_bytes()).hexdigest()
     try:
-        digest = check_hash(args.image, args.expect_sha256)
+        check_hash(args.image, args.expect_sha256)
         print(f"  PASS  image sha256     {digest}")
     except Problem as error:
         problems.append(str(error))
@@ -327,6 +448,13 @@ def main() -> int:
     except Problem as error:
         problems.append(str(error))
         print(f"  FAIL  kernel layout    {error}")
+
+    try:
+        prepared = check_prepared(digest)
+        print(f"  PASS  prepared image    {prepared}")
+    except Problem as error:
+        problems.append(str(error))
+        print(f"  FAIL  prepared image    {error}")
 
     stamp_lines, stamp_problems = check_stamp(args.image)
     for line in stamp_lines:
@@ -360,6 +488,9 @@ def main() -> int:
 
     print()
     print("board-write-preflight: OK — the write may go ahead (owner approval):")
+    print("  the image is a **prepared** one and the owner's approval is bound to")
+    print("  its hash — the register named above says so, and this script has")
+    print("  checked it.")
     print("  write step:  docs/flashing/RECOVERY-PLAN.md, the section on the fifth")
     print("               write — the one-shot command is spelled out there. A")
     print("               script never carries the destructive verb (rule 19.1).")

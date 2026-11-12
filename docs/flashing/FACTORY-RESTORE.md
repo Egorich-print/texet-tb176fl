@@ -251,6 +251,14 @@ a payload that ends inside a block, and a payload that leaves a hole are each
 rejected; the factory's own prefix is accepted; and the loader's rules are
 shown to catch a corrupted kernel.
 
+**⇒ this road has its own gate, on purpose.** The register of prepared images
+(`research/device/prepared-images.json`) indexes the **project's own** images,
+and the write's own preflight refuses anything that is not in it with the
+owner's approval bound to its hash (`scripts/board-write-preflight.py`,
+`E-343`). The restore writes the **factory's own bytes** — no image of ours
+is involved — so it is judged by this preflight and not by that register. The
+two gates do not overlap, and neither of them is a substitute for the other.
+
 ## 7. What you should see — and where the library comes from
 
 The restore writes **only** the `boot` partition: 393 216 B at sectors

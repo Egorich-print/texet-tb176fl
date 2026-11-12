@@ -21,10 +21,21 @@ it, and the hashes come from the stamp, which the script has just checked
 against the files on the disk. Nothing here is written by hand except the
 prose (what an image is for, what its status is).
 
+The **owner's approval** is in the manifest too, bound to a hash: the write is
+owner-gated, and the write's preflight (`scripts/board-write-preflight.py`)
+stands on exactly that binding — the image must be in the register **and** be
+approved for these bytes. So the approval is recorded by a command, not by
+hand-editing the file: a hand edit is a habit, and the next `add` would
+replace it.
+
     python3 scripts/prepared-images.py add \\
         --id board8-panel --archive ~/backups/2026-11-11-board8-panel \\
         --title "the eighth image — the panel drive with the measured VCOM" \\
         --status prepared
+
+    python3 scripts/prepared-images.py approve --id board8-panel \\
+        --sha256 <the image's own hash> --by "the owner" --date 2026-11-12 \\
+        --scope "the write of this file into the boot partition"
 
     python3 scripts/prepared-images.py list
     python3 scripts/prepared-images.py verify
@@ -38,10 +49,15 @@ import argparse
 import json
 import os
 import pathlib
+import re
 import sys
 
 REPO = pathlib.Path(__file__).resolve().parent.parent
 MANIFEST = REPO / "research/device/prepared-images.json"
+
+# A day has to be named, so that a claim can be traced back to the session it
+# was made in (`E-335` — the same rule the voltage's provenance obeys).
+DATE = re.compile(r"^\d{4}-\d{2}-\d{2}\b")
 
 # The status vocabulary. A prepared image is in exactly one of these states,
 # and the console shows the word, so the word has to mean one thing.
@@ -114,6 +130,22 @@ def stamp_of(archive: pathlib.Path) -> dict:
     return stamp
 
 
+def entry_by_id(manifest: dict, image_id: str) -> dict | None:
+    for entry in manifest.get("images") or []:
+        if entry.get("id") == image_id:
+            return entry
+    return None
+
+
+def stamp_hashes(stamp: dict) -> set[str]:
+    """The hashes the stamp describes — the image's own bytes."""
+    return {
+        str(file.get("sha256"))
+        for file in ((stamp or {}).get("files") or [])
+        if isinstance(file, dict)
+    }
+
+
 def add_entry(args: argparse.Namespace) -> int:
     """Put an image into the manifest — with its stamp, checked."""
     manifest = load_manifest()
@@ -156,6 +188,38 @@ def add_entry(args: argparse.Namespace) -> int:
         "stamp": stamp,
     }
 
+    # The owner's approval is bound to the **bytes** (`E-271`), and it is the
+    # one thing the write's preflight stands on. So it is carried over only
+    # when the bytes are the same ones it was given for — and it is never
+    # dropped silently: a rebuilt image hashes differently, and the approval
+    # for the old bytes says nothing about the new ones.
+    previous = entry_by_id(manifest, args.id)
+    approval = (previous or {}).get("approval")
+    if approval:
+        approved_hash = str(approval.get("sha256", ""))
+        if approved_hash not in stamp_hashes(stamp):
+            print(
+                f"prepared-images: {args.id} carries an approval bound to sha256 "
+                f"{approved_hash}, and the image in {archive} is not those bytes "
+                f"(it describes {sorted(stamp_hashes(stamp))}) — an approval is bound to "
+                "the file, not to the recipe (E-271), so it cannot be carried over. "
+                "Register the image as 'prepared' and have it approved again."
+            )
+            return 1
+        entry["approval"] = approval
+        print(f"==> the approval of {args.id} is carried over (same bytes)")
+
+    # And an entry cannot **say** it is approved without the owner's approval
+    # on it: the word is what the preflight reads, and a word nobody can back
+    # is a word that means nothing.
+    if args.status == "approved" and not entry.get("approval"):
+        print(
+            f"prepared-images: {args.id} cannot be registered as approved without the "
+            "owner's approval on it — use `prepared-images.py approve --id "
+            f"{args.id} --sha256 <the image's hash>`"
+        )
+        return 1
+
     images = manifest["images"]
     for index, existing in enumerate(images):
         if existing.get("id") == args.id:
@@ -171,6 +235,75 @@ def add_entry(args: argparse.Namespace) -> int:
     print(f"==> vcom: {stamp['vcom']['state']}")
     for file_entry in stamp.get("files", []):
         print(f"==> {file_entry['name']}: {file_entry['bytes']} B  sha256 {file_entry['sha256']}")
+    return 0
+
+
+def approve_entry(args: argparse.Namespace) -> int:
+    """Record the owner's approval of an image — bound to its hash.
+
+    The write is owner-gated, and the approval is what the preflight stands
+    on (`scripts/board-write-preflight.py`): the image must be in the register
+    **and** carry an approval for exactly these bytes. So the approval is
+    recorded here, by one command, rather than by hand-editing the manifest —
+    a hand edit is a habit, and the next `add` would have replaced it.
+
+    Two things are checked, because both have been wrong before:
+
+    * the hash the approval names must be **one of the files the image's own
+      stamp describes** — the approval is bound to the bytes, not to the
+      recipe (`E-271`);
+    * the day must be named — a date that says only "approved" cannot be
+      traced back to the session it was given in (`E-335`, the same rule the
+      voltage's provenance obeys).
+    """
+    manifest = load_manifest()
+    entry = entry_by_id(manifest, args.id)
+    if entry is None:
+        print(
+            f"prepared-images: there is no image with the id {args.id!r} — the manifest "
+            f"holds {sorted(e.get('id') for e in manifest.get('images') or [])}"
+        )
+        return 1
+
+    stamp = entry.get("stamp") or {}
+    hashes = stamp_hashes(stamp)
+    if args.sha256 not in hashes:
+        print(
+            f"prepared-images: the approval would name sha256 {args.sha256}, which is not "
+            f"one of the files {args.id} describes ({sorted(hashes)}) — the approval is "
+            "bound to the bytes that were checked, not to the recipe (E-271)"
+        )
+        return 1
+
+    if not DATE.match(args.date):
+        print(
+            f"prepared-images: the day {args.date!r} is not a day — it must begin with "
+            "YYYY-MM-DD, so that the approval can be traced back to the session it was "
+            "given in (E-335)"
+        )
+        return 1
+
+    if not args.by.strip():
+        print("prepared-images: the approval must say who gave it")
+        return 1
+
+    entry["approval"] = {
+        "date": args.date,
+        "by": args.by,
+        "sha256": args.sha256,
+        "scope": args.scope,
+    }
+    entry["status"] = "approved"
+    # An image that is approved is one that has not been written yet.
+    entry["written"] = None
+    if args.status_note:
+        entry["status_note"] = args.status_note
+
+    save_manifest(manifest)
+    print(f"==> manifest: {MANIFEST}")
+    print(f"==> {args.id}: approved {args.date} by {args.by}")
+    print(f"==> sha256 {args.sha256} — the approval is bound to this hash (E-271)")
+    print(f"==> scope: {args.scope}")
     return 0
 
 
@@ -257,10 +390,26 @@ def main() -> int:
     sub.add_parser("list", help="print the manifest")
     sub.add_parser("verify", help="check every entry against the files on the disk")
 
+    approve = sub.add_parser(
+        "approve",
+        help="record the owner's approval of an image, bound to its hash",
+    )
+    approve.add_argument("--id", required=True, help="the image's short name")
+    approve.add_argument("--sha256", required=True,
+                         help="the hash the approval is bound to — the image's own bytes")
+    approve.add_argument("--by", required=True, help="who gave the approval")
+    approve.add_argument("--date", required=True, help="the day it was given (YYYY-MM-DD)")
+    approve.add_argument("--scope", default="",
+                         help="what the approval covers, in words")
+    approve.add_argument("--status-note", default="",
+                         help="what the status now means, in words")
+
     args = ap.parse_args()
     try:
         if args.command == "add":
             return add_entry(args)
+        if args.command == "approve":
+            return approve_entry(args)
         if args.command == "verify":
             return verify_manifest()
         return list_manifest()

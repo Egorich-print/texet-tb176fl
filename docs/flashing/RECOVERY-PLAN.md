@@ -687,6 +687,19 @@ first store, in silence"*.
 
 It reads; it never writes. The write stays a human decision.
 
+**⇒ and since 2026-11-12 the preflight asks the register too** (`E-343`).
+Everything above is the image's **own account of itself**, and the same build
+wrote that account — so all of it can hold for an image that was never
+prepared and never approved. The preflight therefore also reads
+`research/device/prepared-images.json` and refuses unless the file is **in the
+register**, its entry says **`approved`**, and the owner's approval is bound to
+**this hash** (`E-271` — the approval covers the archived file, not the
+recipe). The refusal names which of the three is missing. The approval itself
+is recorded by `scripts/prepared-images.py approve`, and a routine
+`prepared-images.py add` cannot erase it. **⇒ the way back to the factory's
+reader is a different road**: the restore writes the *factory's own* bytes and
+has its own preflight (`docs/flashing/FACTORY-RESTORE.md`, `E-338`).
+
 **There is no cheaper way to try the image.** The RAM boot (`M`/`B`) looks
 like a flash-free rehearsal, but it was **already tried on 2026-11-09 and did
 not boot**: the loader's `EXECUTESDRAM` arm parks the two addresses and

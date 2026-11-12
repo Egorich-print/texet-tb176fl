@@ -6919,3 +6919,74 @@ now written that way, and the cross-check with CoreGraphics is what shows it
 **Record:** `crates/document-formats/src/jpeg.rs`; `scripts/check-jpeg-reference.py`;
 `tests/fixtures/photo.jpg`; `crates/document-formats/tests/properties.rs` ·
 **Evidence:** `E-342`.
+
+## 94. The write's last guard never read the register — and the owner's approval could be erased by a routine command (2026-11-12, offline)
+
+**The preflight asked the image about itself, and never asked the project.**
+`scripts/board-write-preflight.py` checked the loader's own nine rules, the
+kernel's layout (the board address, not the QEMU model's — `E-266`), the
+stamp beside the file, the hash the owner approved and the rollback's
+coverage. All of that is the image's **own account of itself**, and it is
+written by the same build that writes the image — so all of it can be true of
+an image that was never prepared and never approved. The rule *"the flash is
+only written from a prepared image"* was therefore held by the agent's
+attention. Attention is exactly what an audit cannot check.
+
+**⇒ and here is the hole, shown.** The **rehearsal** panel image of
+2026-11-12 (`4505e046…226ff`, 832 sectors — built to rehearse the build path,
+never registered, never approved) passes **every other line** of the preflight:
+the loader's rules, the layout (`stack=0x61479ca0`, a board address), the
+stamp (`our-boot.bin matches the stamp`), the voltage (1490 mV, code 149).
+Before this change it would have been **writable**.
+
+**⇒ the rule.** `check_prepared()` asks the register
+(`research/device/prepared-images.json`) about the file's hash, and the refusal
+says **which** fact is missing:
+
+* *not in the register* — the image was never prepared;
+* *the entry is not `approved`* — `written` says it went in once,
+  `superseded` says a later image replaced it, and the owner's word has to be
+  given again;
+* *the approval is bound to another hash* — the image was rebuilt, and a
+  rebuild hashes differently: the approval covers the **archived file**, not
+  the recipe (`E-271`);
+* *no approval is bound to this hash* — nobody approved this build;
+* *the register is missing* — a check against a register that is not there
+  cannot pass.
+
+The real board14 image passes it (`approved 2026-11-12 by the owner`); the
+rehearsal image is refused on it alone.
+
+**⇒ and the approval itself could be taken away by a routine command.**
+`prepared-images.py add` built every entry from scratch, so re-registering an
+image **dropped the approval block with it** — and that block was the one
+thing the preflight stands on. Now the approval is **carried over when the
+bytes are the same ones it was given for**, and the command **refuses** when
+they are not; the refused command leaves the manifest untouched, and the test
+proves both.
+
+**⇒ and it could only be recorded by hand.** The approval was written by
+editing the manifest's JSON — which is exactly what the previous paragraph
+says a routine command used to throw away. Now
+`prepared-images.py approve --id … --sha256 … --by … --date …` records it, and
+refuses an approval whose hash is **not one of the files the image
+describes**, whose day is **not a day** (`E-335`), or that says **nobody**
+gave it. An image cannot be registered as `approved` with no approval on it.
+
+**⇒ and the manifest's own check now agrees with the preflight.**
+`scripts/check-prepared-images.py` refuses an entry that says `approved` and
+carries no approval, an approval whose hash is not among the files the image
+describes, and an approval that names no day — with six self-test cases, so
+the rule is seen to fire. The real manifest passes all of it (12 images, 5
+written, 7 not written yet).
+
+**⇒ what this does not cover, said plainly.** The register is the index of the
+**project's own** images. The way back to the factory's reader (`E-338`) is
+the **factory's own bytes**, and it has its own preflight
+(`scripts/factory-boot-preflight.py`) — unchanged, and deliberately separate.
+
+**Record:** `scripts/board-write-preflight.py` (`check_prepared`);
+`scripts/prepared-images.py` (`add`, `approve`);
+`scripts/check-prepared-images.py` (`approval_failures`);
+`scripts/tests/test-write-preflight.py`; `scripts/tests/test-prepared-images.py` ·
+**Evidence:** `E-343`.

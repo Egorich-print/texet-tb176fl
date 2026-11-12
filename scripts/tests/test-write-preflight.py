@@ -41,6 +41,7 @@ import importlib.util
 import json
 import pathlib
 import struct
+import subprocess
 import sys
 import tempfile
 
@@ -222,6 +223,121 @@ def main() -> int:
         check(
             "a covering backup is accepted",
             chosen.stat().st_size >= sectors * 512,
+        )
+
+        print("the preflight asks the register of prepared images")
+        # A register with the four states the preflight must tell apart: an
+        # approved image, one that is only prepared, one whose entry says
+        # approved but whose approval names another hash (the rebuild), and one
+        # that was superseded. The hash is the identity (E-271).
+        register = root / "prepared-images.json"
+        register.write_text(
+            json.dumps(
+                {
+                    "schema": 1,
+                    "status_vocabulary": ["prepared", "approved", "written", "superseded"],
+                    "images": [
+                        {
+                            "id": "approved-one",
+                            "status": "approved",
+                            "approval": {
+                                "date": "2026-11-12",
+                                "by": "the owner",
+                                "sha256": digest,
+                                "scope": "the write of this file",
+                            },
+                            "stamp": {"files": [{"name": good.name, "sha256": digest}]},
+                        },
+                        {
+                            "id": "registered-but-not-approved",
+                            "status": "prepared",
+                            "stamp": {
+                                "files": [
+                                    {"name": "other.bin", "sha256": "a" * 64},
+                                ]
+                            },
+                        },
+                        {
+                            "id": "approved-for-another-build",
+                            "status": "approved",
+                            "approval": {
+                                "date": "2026-11-12",
+                                "by": "the owner",
+                                "sha256": "c" * 64,
+                                "scope": "the write of that file",
+                            },
+                            "stamp": {"files": [{"name": "rebuilt.bin", "sha256": "e" * 64}]},
+                        },
+                        {
+                            "id": "superseded-one",
+                            "status": "superseded",
+                            "approval": {
+                                "date": "2026-11-11",
+                                "by": "the owner",
+                                "sha256": "d" * 64,
+                                "scope": "the write of that file",
+                            },
+                            "stamp": {"files": [{"name": "old.bin", "sha256": "d" * 64}]},
+                        },
+                    ],
+                }
+            ),
+            encoding="utf-8",
+        )
+        check(
+            "an approved image is accepted",
+            "approved-one" in pre.check_prepared(digest, register),
+        )
+        expect_problem(
+            "an image that is not in the register is refused",
+            "not in the register",
+            lambda: pre.check_prepared("b" * 64, register),
+        )
+        expect_problem(
+            "a registered image with no approval for this hash is refused",
+            "no approval is bound to this hash",
+            lambda: pre.check_prepared("a" * 64, register),
+        )
+        expect_problem(
+            "an approved entry whose approval names another hash is refused",
+            "bound to another hash",
+            lambda: pre.check_prepared("e" * 64, register),
+        )
+        expect_problem(
+            "a superseded image is refused, even with an approval on file",
+            "superseded",
+            lambda: pre.check_prepared("d" * 64, register),
+        )
+        expect_problem(
+            "a missing register is refused",
+            "missing",
+            lambda: pre.check_prepared(digest, root / "no-such-register.json"),
+        )
+
+        print("and the register is asked even when the expected hash is wrong")
+        # The two facts are different: a file with the wrong hash is not the
+        # approved one, and a file that is not in the register was never
+        # prepared. The operator who passed the wrong hash needs to be told
+        # both — so the register is asked whatever the hash check said.
+        ran = subprocess.run(
+            [sys.executable, str(ROOT / "scripts" / "board-write-preflight.py"),
+             "--image", str(good), "--expect-sha256", "0" * 64],
+            capture_output=True, text=True, cwd=str(ROOT), timeout=120,
+        )
+        check(
+            "the run fails",
+            ran.returncode != 0,
+            f"returncode={ran.returncode}",
+        )
+        check(
+            "it names the wrong hash",
+            "FAIL  image sha256" in ran.stdout,
+            ran.stdout.strip()[-300:],
+        )
+        check(
+            "and it asks the register anyway",
+            "FAIL  prepared image" in ran.stdout,
+            ran.stdout.strip()[-300:],
         )
 
     print()

@@ -60,6 +60,10 @@ PANEL_VCOM_MV_MAX = 2500
 # script refuses the same string (`scripts/build-board-image.sh`), and
 # `scripts/vcom-from-meter.py` always writes a date first (`E-335`).
 MEASUREMENT_DATE = re.compile(r"^\d{4}-\d{2}-\d{2}\b")
+# And an approval must name its day for the same reason: a decision that
+# cannot be traced back to the session it was taken in is a claim without a
+# witness (`E-335`).
+APPROVAL_DATE = re.compile(r"^\d{4}-\d{2}-\d{2}\b")
 
 
 def sha256_of(path: pathlib.Path) -> str:
@@ -125,6 +129,74 @@ def voltage_failures(image_id: str, variant: str, vcom: dict) -> list[str]:
     return failures
 
 
+def approval_failures(image_id: str, entry: dict) -> list[str]:
+    """The rules about the **owner's approval** of an image.
+
+    The write is owner-gated, and the preflight stands on one thing: the image
+    must be in the register **and** carry the owner's approval for exactly
+    these bytes (`scripts/board-write-preflight.py`). So the manifest has to
+    say the same thing, or the two disagree and nobody can tell which one the
+    write actually followed.
+
+    * an entry that says `approved` **must** carry an approval — the word is
+      what the preflight reads, and a word nobody can back is a word that
+      means nothing;
+    * the approval must name a day, like the voltage's provenance (`E-335`);
+    * the approval's hash must be **one of the files the image's own stamp
+      describes** — the approval is bound to the bytes, not to the recipe
+      (`E-271`), and a hash that belongs to another build says nothing about
+      this one.
+    """
+    failures: list[str] = []
+    status = entry.get("status")
+    approval = entry.get("approval")
+
+    if status == "approved" and not approval:
+        failures.append(
+            f"{image_id} is approved but carries no approval — the word the preflight "
+            "reads has to be backed by the owner's decision"
+        )
+        return failures
+
+    if not approval:
+        return failures
+
+    if not isinstance(approval, dict):
+        failures.append(f"{image_id} has an approval that is not a record of one")
+        return failures
+
+    for field in ("date", "by", "sha256"):
+        if not approval.get(field):
+            failures.append(f"{image_id} has an approval with no {field}")
+
+    digest = str(approval.get("sha256", ""))
+    if digest and not SHA256.match(digest):
+        failures.append(f"{image_id} has an approval with a malformed hash")
+    elif digest:
+        stamp = entry.get("stamp") or {}
+        hashes = {
+            str(file.get("sha256"))
+            for file in (stamp.get("files") or [])
+            if isinstance(file, dict)
+        }
+        if digest not in hashes:
+            failures.append(
+                f"{image_id} has an approval bound to {digest}, which is not one of the "
+                "files the image describes — the approval is bound to the bytes, not to "
+                "the recipe (E-271)"
+            )
+
+    day = str(approval.get("date", ""))
+    if day and not APPROVAL_DATE.match(day):
+        failures.append(
+            f"{image_id} has an approval whose day is not a day: '{day}' — the "
+            "approval must begin with the date (YYYY-MM-DD), so that it can be traced "
+            "back to the session it was given in (E-335)"
+        )
+
+    return failures
+
+
 def self_test() -> int:
     """The rules, asked of states they must refuse.
 
@@ -172,6 +244,104 @@ def self_test() -> int:
     failures: list[str] = []
     for name, vcom, must_fail, needle in cases:
         found = voltage_failures("the image", "panel", vcom)
+        if must_fail:
+            if not found:
+                failures.append(f"{name}: the check accepted it")
+                print(f"    FAIL: {name} — the check accepted it")
+                continue
+            if not any(needle in text for text in found):
+                failures.append(f"{name}: refused, but not for the right reason: {found}")
+                print(f"    FAIL: {name} — refused, but not for the right reason")
+                continue
+            print(f"    PASS: {name} is refused")
+        else:
+            if found:
+                failures.append(f"{name}: the check refused a good image: {found}")
+                print(f"    FAIL: {name} — the check refused a good image")
+                continue
+            print(f"    PASS: {name} is accepted")
+
+    # And the same for the **owner's approval**: the word `approved` is what
+    # the write's preflight reads, so it has to be backed by a record — and
+    # the record has to be about *these* bytes.
+    good_hash = "b" * 64
+    approval_cases: list[tuple[str, dict, bool, str]] = [
+        (
+            "an approved image with the owner's approval on its own bytes",
+            {
+                "status": "approved",
+                "stamp": {"files": [{"name": "our-boot.bin", "sha256": good_hash}]},
+                "approval": {
+                    "date": "2026-11-12",
+                    "by": "the owner",
+                    "sha256": good_hash,
+                    "scope": "the write of this file",
+                },
+            },
+            False,
+            "",
+        ),
+        (
+            "an approved image with no approval at all",
+            {
+                "status": "approved",
+                "stamp": {"files": [{"name": "our-boot.bin", "sha256": good_hash}]},
+            },
+            True,
+            "carries no approval",
+        ),
+        (
+            "an approval bound to another build's hash",
+            {
+                "status": "approved",
+                "stamp": {"files": [{"name": "our-boot.bin", "sha256": good_hash}]},
+                "approval": {
+                    "date": "2026-11-12",
+                    "by": "the owner",
+                    "sha256": "c" * 64,
+                    "scope": "the write of that file",
+                },
+            },
+            True,
+            "not one of the files the image describes",
+        ),
+        (
+            "an approval with no day",
+            {
+                "status": "approved",
+                "stamp": {"files": [{"name": "our-boot.bin", "sha256": good_hash}]},
+                "approval": {"by": "the owner", "sha256": good_hash, "scope": "the write"},
+            },
+            True,
+            "with no date",
+        ),
+        (
+            "an approval whose day is not a day",
+            {
+                "status": "approved",
+                "stamp": {"files": [{"name": "our-boot.bin", "sha256": good_hash}]},
+                "approval": {
+                    "date": "yesterday",
+                    "by": "the owner",
+                    "sha256": good_hash,
+                    "scope": "the write",
+                },
+            },
+            True,
+            "not a day",
+        ),
+        (
+            "an image that is only prepared, with no approval",
+            {
+                "status": "prepared",
+                "stamp": {"files": [{"name": "our-boot.bin", "sha256": good_hash}]},
+            },
+            False,
+            "",
+        ),
+    ]
+    for name, entry, must_fail, needle in approval_cases:
+        found = approval_failures("the image", entry)
         if must_fail:
             if not found:
                 failures.append(f"{name}: the check accepted it")
@@ -286,6 +456,8 @@ def main() -> int:
         if millivolts is not None:
             failures.extend(voltage_failures(image_id, entry.get("variant", ""), vcom))
 
+        failures.extend(approval_failures(image_id, entry))
+
         files = stamp.get("files") or []
         names = [f.get("name") for f in files]
         if len(names) != len(set(names)):
@@ -328,6 +500,10 @@ def main() -> int:
     check(
         not [f for f in failures if "panel image" in f],
         "a panel image carries a measured voltage — the kernel's own rule",
+    )
+    check(
+        not [f for f in failures if "approval" in f],
+        "every approved image carries the owner's approval, bound to its own bytes",
     )
     check(
         not [f for f in failures if "written" in f],

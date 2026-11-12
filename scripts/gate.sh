@@ -448,6 +448,11 @@ step "prepared images (the manifest)" python3 scripts/check-prepared-images.py
 # refuse — a check that has never been seen to fire is not a check.
 step "prepared images (the rules)" python3 scripts/check-prepared-images.py --self-test
 
+# The manifest's own commands. The owner's approval is what the write's
+# preflight stands on, so it must be recordable by a command and impossible
+# to erase by one — the test watches both.
+step "prepared images (the commands)" python3 scripts/tests/test-prepared-images.py
+
 echo
 if [ "$FAILED" -ne 0 ]; then
     echo "==> [gate] FAILED" >&2

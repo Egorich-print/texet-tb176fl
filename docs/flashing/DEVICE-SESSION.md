@@ -202,7 +202,8 @@ rkflashtool v
 python3 scripts/nand-partition-backup.py --offset-sector 0x8000 \
     --size-sectors 768 --out "$HOME/backups/<date>-nand-boot-write-<slug>"
 
-# 4. the preflight — it refuses a stale stamp and names the voltage
+# 4. the preflight — it refuses a stale stamp, names the voltage,
+#    and asks the register whether the owner approved these bytes
 python3 scripts/board-write-preflight.py --image <image> --backup <backup> \
     --expect-sha256 <sha256>
 
@@ -227,6 +228,31 @@ preflight about it: it must refuse. It proves the rails around it too — the
 approved sha256, the stamp's freshness (`E-271`) and the rollback's coverage
 (`python3 scripts/tests/test-write-preflight.py`, in the gate). A check that
 has never been seen to fire is not a check.
+
+**⇒ and the preflight asks the project's register, not only the image.**
+Everything else it checks is the image's **own account of itself** — and the
+same build wrote that account, so all of it can be true of an image that was
+never prepared and never approved. So the preflight also reads
+`research/device/prepared-images.json` and refuses unless the file is **in the
+register**, its entry says **`approved`**, and the owner's approval is bound
+to **this hash** (`E-271`); the refusal says which of those is missing
+(`E-343`). The owner's approval is recorded by a command, not by hand:
+
+```sh
+python3 scripts/prepared-images.py approve --id <image-id> \
+    --sha256 <the image's own hash> --by "the owner" --date 2026-11-12 \
+    --scope "the write of this file into the boot partition"
+```
+
+A routine `prepared-images.py add` cannot take that approval away — the
+approval is carried over when the bytes are the same ones it was given for,
+and the command refuses when they are not.
+
+**⇒ the way back to the factory's reader is a different road.** The register
+above indexes the **project's own** images. The restore writes the
+**factory's own bytes**, and it has its own preflight
+(`scripts/factory-boot-preflight.py`, `docs/flashing/FACTORY-RESTORE.md`) —
+deliberately separate (`E-338`, `E-343`).
 
 **⇒ everything after the write is one command**
 (`scripts/session-after-write.sh --image <image> --fill --plan` — and
