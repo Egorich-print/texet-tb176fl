@@ -397,6 +397,20 @@ export interface PreparedFile {
 }
 
 /**
+ * The owner's approval of one image.
+ *
+ * An approval is bound to a **hash**, not to a name: a rebuild hashes
+ * differently and needs a new approval (`E-271`). `sha256` is the number the
+ * write's preflight checks against the file on the disk.
+ */
+export interface PreparedApproval {
+	date: string;
+	by: string;
+	sha256: string;
+	scope: string;
+}
+
+/**
  * One prepared board image, as the project's manifest states it.
  *
  * The manifest (`research/device/prepared-images.json`) is the single source
@@ -425,6 +439,8 @@ export interface PreparedImage {
 	files: PreparedFile[];
 	/** Whether the archive is on this machine at all. */
 	archive_present: boolean;
+	/** The owner's approval, when the image has one. */
+	approval: PreparedApproval | null;
 }
 
 /** True when the page is running inside a Tauri webview. */

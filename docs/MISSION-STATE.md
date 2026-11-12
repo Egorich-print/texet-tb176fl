@@ -6135,3 +6135,85 @@ per-id meaning of modes `0…12` on this board; and the **absolute** panel
 behaviour, still `BLOCKED_HARDWARE` for the same reason as ever.
 
 **Record:** `research/eink/EPD-USERSPACE-MODE-CHAIN.md` · **Evidence:** `E-329`.
+
+## 80. The browser's copy of the images had rotted — and the rule that holds it (2026-11-12, offline)
+
+**⇒ what the owner asked for was a screen; what got looked at was a copy.**
+The owner's words were *"I approve the new image and its write, and I would
+like to finally see something on the screen, or at least play with the
+simulator in its new version."* The write is owner-gated and the book was
+**not connected** (no CH341A in the USB tree), so the write waits for the
+book; the **simulator** was the part that could be delivered offline — and
+delivering it meant opening the console and looking at what it shows.
+
+**⇒ the console was opened, and the browser's half of it was lying.** The
+desktop companion answers from its **Rust backend** in the native shell and
+falls back to a **mock dataset** in a browser. The mock of the prepared
+images is a **dump** of the manifest — and the dump had gone **nine images
+out of date**:
+
+| | the manifest | the browser's mock |
+|---|---|---|
+| images | **11** | **3** |
+| `board13-sclladder` (approved 2026-11-12) | present | **absent** |
+| `board7-i2c-event` | `written`, read back byte-for-byte | `approved`, "waiting for the book" |
+
+Eight images were missing outright, and the ninth still said *waiting* for a
+book that had been written, read back and reported since 2026-11-11. The
+**native** window showed all eleven — it reads the manifest **live** — so the
+rot was invisible there and visible only in the **browser**, which is the
+path `pnpm build` ships and the path a newcomer opens first.
+
+**⇒ why nothing caught it.** A dump is a **copy of a source**, and copies
+rot. Nothing in the gate compared the two: the manifest was checked, the
+dumpers' own crates were checked, the **dump** was not. Regenerating it was
+a **habit** in the README, and habits do not fail loudly — the same lesson
+as `E-327`: **a hole is closed by a rule, not by a string**.
+
+**⇒ the rule.** `scripts/check-companion-mocks.py` (no dependencies,
+read-only) ties the copies to their sources:
+
+* `--images` — the mock must be **the manifest projected exactly the way
+  the backend's `PreparedImage` projects it** (the stamp flattened, `kind`
+  renamed `stamp_kind`, the optional fields always present, the approval
+  block carried), minus the two **machine-dependent** flags
+  (`archive_present`, each file's `present`) — those describe *this
+  machine*, not the data. **No cargo needed**, so it runs everywhere;
+* `--dumps` — the other three mocks must be **byte-for-byte** what their
+  dumpers print today.
+
+Both are in `scripts/gate.sh`; the images half runs **always**, the dumps
+half where the companion builds. The check was proved to fail in both
+directions before it was believed: the stale mock reported the eight missing
+images and `board7`'s disagreement, and an edited `eink-facts.mock.json` made
+the dumps half fail with the command that regenerates it.
+
+**⇒ and the console now shows the owner's approval.** The manifest carries
+an `approval` block per image — the date, who gave it, **the hash it is
+bound to** and its scope — and `E-271` makes that hash the thing: *an
+approval is bound to a hash, not to a name*. The backend **dropped** the
+block, so the console showed an image's status (`approved`) but never *who
+approved it, and for which bytes*. It is carried end to end now
+(`PreparedImage.approval` → `api.ts` → the **Images** view), and the browser
+shows the same approval the native shell does.
+
+**⇒ what the owner can see today, offline.** The native window
+(`cargo tauri dev`, `BACKEND: LIVE`) draws the **session glass**: the real
+600×800 panel, the real paginator, rasteriser and scheduler — the
+`Partial` waveform, the dirty region, the changed pixels, the ghost left
+behind, the refresh's cost in memory, and a refresh queue that runs its steps
+in order against the same glass. The CLI renders the same frames to files:
+`tb176fl-sim tests/fixtures/sample.docx` (one page), `cyrillic-doc.md`
+(two pages, Cyrillic in the project's own bitmap font), `picture.png`, and
+`--search "Подзаголовок"` (one hit). **Bold is drawn by inversion** — the
+raster font has no bold face, so bold text is a white-on-black block; that
+is a documented decision, not a defect.
+
+**⇒ what still waits for the book.** The write of image №13
+(`8603a9ad…c3e0`, approved 2026-11-12, preflight green on every line but
+`loader mode` — the book is absent), then the three numbers no simulator can
+invent: the **rail's voltage**, the **price of a refresh phase** and the
+**three photographs** of the glass.
+
+**Record:** `research/quality/COMPANION-MOCK-DRIFT.md` ·
+**Evidence:** `E-330`.

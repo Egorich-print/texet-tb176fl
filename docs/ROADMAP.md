@@ -280,6 +280,20 @@ Legend: **✅** done · **▶** in progress · **○** not started · **🔒** b
   4-entry outline, 3 find hits and 68 277 ink pixels, and the storage
   milestone says `ram-fs=ok,nand=absent` — the store is real, the NAND
   driver is not (`Q-002`).
+* ✅ **The companion's fallback data is tied to its sources by the gate** — the
+  browser path falls back to a **mock dataset**, and the mock of the prepared
+  images had gone **nine images out of date**: it held 3 of the manifest's 11,
+  and the image the owner had just approved was not among them. The native
+  shell reads the manifest **live**, so the rot was invisible in the window
+  and visible only in the browser — the path `pnpm build` ships. A dump is a
+  **copy of a source**, and copies rot, so the gate now says so
+  mechanically: `scripts/check-companion-mocks.py --images` requires the mock
+  to be **the manifest projected the way the backend projects it** (and needs
+  no cargo, so it runs everywhere), `--dumps` requires the other three mocks
+  to be **byte-for-byte** what their dumpers print. The console also shows
+  the **owner's approval** now — date, who gave it and the **hash it is bound
+  to** (`E-271`) — because a status of `approved` without the approval is
+  half the fact. (`E-330`, `research/quality/COMPANION-MOCK-DRIFT.md`.)
 * 🔒 On-device UI validation.
 
 ## M7 — Goose experiment · ✅ done

@@ -16,7 +16,7 @@ depend on this app.
 | **E-Ink preview** | The **session glass**: the simulated 600×800 panel, drawn by the reader application the firmware uses — the status bar, the panels and the book's own page, laid out for the page panel and rasterised by the real rasteriser. The console shows **two** pictures: the **glass** (what the panel shows, the ghost included) and the **target** (what the page asked for) — the difference between them *is* the ghost. Grayscale / threshold / dithered views; a dirty-region overlay of the area the scheduler would drive; the scheduler's mode, waveform, region, changed-pixel count, the pixels the panel's own table moved, the ghost left behind and the refresh's **cost in memory** for each refresh intent. A **refresh queue** (steps run one after another against the same glass), a **timed refresh** (an idle refresh every N seconds), a **clean glass** button, and an **export** of the two frames as test frames. | `texet-reader-app`, `texet-eink-raster`, `texet-eink-compositor`, `texet-eink-simulator`, `texet-platform-rk29` |
 | **E-Ink panel** | **This board's own E-Ink facts**: the panel's model and code (`ED060SCET1` / `V220_C200_60_WN8231_ED060SCET1_B`), the waveform container's version, size and SHA-256, the EBC window and its second copy — and the **measured phase table** of that container: every refresh mode against every one of the fourteen temperature bands, with the empty `Mode3` path marked (`EPD_PART_GLD16` is not selectable on this panel). | `texet-platform-rk29` |
 | **Registers** | **The EBC's register map**: the block (base, size, IRQ), the DSP RAM aperture and the two RAM windows; all 18 registers with their offsets, absolute addresses, what each is, its confidence, **when the factory writes it** (bring-up, power-up, per frame — or never, for the border) and where that claim comes from; and the **31 writes our own driver makes**, in order, with their values. The map is the firmware's own table (each row's offset *is* the constant, so the address cannot drift); the sequence is the **driver's own recording**, pinned in `tests/golden/panel-sequence.txt` and checked against the driver by the gate — not a second copy of the list. | `texet-platform-rk29` (`regs`), the pinned driver recording |
-| **Images** | **The prepared board images**: what each one is for, its status (`prepared` / `approved` / `written` / `superseded`), the **voltage it carries and whether that voltage was measured** — the number the decision stands on — the source it was built from, the files it describes and whether they are on this machine. Every image carries a **stamp** (the variant, the VCOM, the source, the hashes), and the stamp is what the manifest is built from; the gate checks the manifest, including the kernel's own rule that a panel image may not carry an unmeasured voltage. | `research/device/prepared-images.json` (the manifest, with the stamps embedded) |
+| **Images** | **The prepared board images**: what each one is for, its status (`prepared` / `approved` / `written` / `superseded`), the **voltage it carries and whether that voltage was measured** — the number the decision stands on — the source it was built from, the files it describes and whether they are on this machine, and the **owner's approval**: the date, who gave it, its scope and the **SHA-256 it is bound to** — an approval is bound to a hash, not to a name (`E-271`), so the hash *is* the fact. Every image carries a **stamp** (the variant, the VCOM, the source, the hashes), and the stamp is what the manifest is built from; the gate checks the manifest, including the kernel's own rule that a panel image may not carry an unmeasured voltage. | `research/device/prepared-images.json` (the manifest, with the stamps and the approvals embedded) |
 | **Reader** | The parsed DocumentIR (block kinds and text) and the paginated page list, with page navigation. | `texet-document-formats`, `texet-text-layout` |
 | **Interface** | The device's own twelve screens, their panels, where they sit on the 600×800 panel and which may take a partial update — plus a touch emulation that asks the *model* which panel is under the point. | `texet-ui-model` |
 | **System** | The hardware facts with their confidence labels, read from the research documents and the factory parameter block — real data, not hard-coded strings. | `research/hardware/`, `research/factory-firmware/extracted/parameter.txt` |
@@ -90,6 +90,27 @@ browser and the native shell show the same images:
 cargo run -p desktop-companion --bin dump-prepared-images \
     > apps/desktop-companion/src/lib/prepared-images.mock.json
 ```
+
+#### The mocks are checked by the gate
+
+A dump is a **copy of a source**, and copies rot. These four once did: the
+prepared-images mock held **3 of the manifest's 11** images, and the image
+the owner had just approved was not among them. The native shell reads the
+manifest **live**, so the rot was invisible in the window and visible only in
+the browser — the path `pnpm build` ships.
+
+So the gate ties each mock to its source mechanically
+(`scripts/check-companion-mocks.py`):
+
+```bash
+python3 scripts/check-companion-mocks.py --images   # the manifest, projected as the backend projects it
+python3 scripts/check-companion-mocks.py --dumps    # the other three, byte-for-byte what their dumpers print
+```
+
+`--images` needs **no cargo** and runs in the gate everywhere; `--dumps`
+needs the companion in scope and runs where the companion is built. Both
+were proved to fail before they were believed (`E-330`,
+`research/quality/COMPANION-MOCK-DRIFT.md`).
 
 The one number the crate does not carry is the container's **SHA-256** — it
 is a property of the recovered *file*, not of the board — so it lives in the

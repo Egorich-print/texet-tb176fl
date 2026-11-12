@@ -99,6 +99,20 @@
 				</div>
 			</div>
 
+			{#if image.approval}
+				<div class="approval">
+					<div class="k">the owner's approval</div>
+					<p class="v">
+						{image.approval.by} · {image.approval.date}
+						<span class="dim">· bound to the hash below</span>
+					</p>
+					<p class="v scope">{image.approval.scope}</p>
+					<p class="v hash">
+						sha-256 <code>{image.approval.sha256}</code>
+					</p>
+				</div>
+			{/if}
+
 			<p class="note">
 				<b>status:</b> {image.status_note}
 				{#if image.written}· written {image.written}{/if}
@@ -197,6 +211,32 @@
 	}
 	.block .v.unconfirmed {
 		color: #d6b237;
+	}
+	.approval {
+		margin-top: 12px;
+		border-left: 2px solid #1f6b43;
+		padding: 1px 0 1px 10px;
+	}
+	.approval .k {
+		color: #5d6b7a;
+		font-size: 9px;
+		letter-spacing: 0.1em;
+		text-transform: uppercase;
+		margin-bottom: 3px;
+	}
+	.approval .v {
+		margin: 0 0 4px;
+		color: #c8d2dc;
+		font-size: 11px;
+		line-height: 1.5;
+		word-break: break-word;
+	}
+	.approval .scope {
+		color: #8fa0b0;
+	}
+	.approval .hash {
+		color: #44505e;
+		font-size: 10px;
 	}
 	.warn {
 		color: #9a6a60;

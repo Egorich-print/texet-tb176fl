@@ -1963,6 +1963,21 @@ pub struct PreparedImage {
     pub files: Vec<PreparedFile>,
     /// Whether the archive is on this machine at all.
     pub archive_present: bool,
+    /// The owner's approval, when the image has one.
+    ///
+    /// An approval is bound to a **hash**, not to a name: a rebuild hashes
+    /// differently and needs a new one (`E-271`). So the block carries the
+    /// hash it was given for — the number the write's preflight checks.
+    pub approval: Option<PreparedApproval>,
+}
+
+/// The owner's approval of one image.
+#[derive(Serialize)]
+pub struct PreparedApproval {
+    pub date: String,
+    pub by: String,
+    pub sha256: String,
+    pub scope: String,
 }
 
 /// The voltage the image carries — and whether it is a measurement.
@@ -2014,6 +2029,22 @@ struct ManifestImage {
     #[serde(default)]
     record: String,
     stamp: ManifestStamp,
+    /// The owner's approval — absent for an image nobody approved yet.
+    #[serde(default)]
+    approval: Option<ManifestApproval>,
+}
+
+/// The manifest's own approval block.
+#[derive(Deserialize, Default)]
+struct ManifestApproval {
+    #[serde(default)]
+    date: String,
+    #[serde(default)]
+    by: String,
+    #[serde(default)]
+    sha256: String,
+    #[serde(default)]
+    scope: String,
 }
 
 #[derive(Deserialize)]
@@ -2115,6 +2146,12 @@ pub fn prepared_images() -> Result<Vec<PreparedImage>, String> {
                 },
                 files,
                 archive_present,
+                approval: image.approval.map(|approval| PreparedApproval {
+                    date: approval.date,
+                    by: approval.by,
+                    sha256: approval.sha256,
+                    scope: approval.scope,
+                }),
             }
         })
         .collect())

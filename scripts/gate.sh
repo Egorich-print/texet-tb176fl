@@ -224,9 +224,23 @@ if [ "${#WORKSPACE_ARGS[@]}" -eq 0 ]; then
     # because building and checking every binary succeeds. The config has to
     # name the app's binary; this step keeps that name honest.
     step "companion launch (the window can start)" python3 scripts/check-tauri-launch.py
+    # The companion's browser fallback data is a dump of the project's own
+    # sources, so it cannot carry a number the project does not have — as long
+    # as it is regenerated when a source moves. Nothing checked that, and the
+    # mock of the prepared images went eight images out of date: the browser
+    # showed three while the manifest held eleven, and the image the owner had
+    # just approved was not among them. The native shell reads the manifest
+    # live, so the rot was invisible in the window and visible only in the
+    # browser.
+    step "companion mocks (the browser's fallback data)" python3 scripts/check-companion-mocks.py --dumps
 else
     skip "desktop companion" "pnpm or WebKit/Tauri system libraries not found"
 fi
+
+# The prepared-images mock needs no cargo: it is the manifest projected the way
+# the backend projects it, so this half of the check runs everywhere — including
+# on the machines where the companion itself cannot be built.
+step "companion mock (the prepared images)" python3 scripts/check-companion-mocks.py --images
 
 # The E-Ink benchmark suite (mission §10.5) must run and must still measure
 # work. The *timings* are the machine's and are never asserted — only that
