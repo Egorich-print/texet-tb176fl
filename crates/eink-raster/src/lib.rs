@@ -51,8 +51,9 @@ pub struct RasterPage {
 /// it, or a heading is laid out for twice the glyphs and drawn at half the
 /// size.
 ///
-/// `bold` spans are rendered inverted, which is a legible stand-in for
-/// weight in a bitmap face.
+/// `bold` spans are drawn **fake bold** — the same glyph with its strokes
+/// thickened by one base pixel, which is how the factory reader makes a
+/// face bold (`Paint.setFakeBoldText(true)`).
 pub fn rasterize_page(page: &Page, dims: Dimensions) -> RasterPage {
     let mut frame = Frame::new(dims, PixelFormat::Gray4);
     frame.fill(Gray::WHITE);
@@ -76,15 +77,6 @@ pub fn rasterize_page(page: &Page, dims: Dimensions) -> RasterPage {
     RasterPage { frame, glyphs }
 }
 
-/// The opposite tone — white on black, black on white.
-fn invert(tone: Gray) -> Gray {
-    if tone == Gray::WHITE {
-        Gray::BLACK
-    } else {
-        Gray::WHITE
-    }
-}
-
 /// Draws a run of spans at `(x, y)`, returning the glyph boxes it drew.
 fn draw_spans(
     frame: &mut Frame,
@@ -98,44 +90,34 @@ fn draw_spans(
     let mut glyphs = Vec::new();
     let mut x = x;
     for span in spans {
+        let bold = span.style.bold;
         for ch in span.text.chars() {
             let g = font::glyph(ch);
-            let inverted = span.style.bold;
-            // A bold span is **the glyph knocked out of a filled cell**:
-            // the cell takes the ink tone and the glyph is drawn in the
-            // opposite one - white on black on a white page.
-            //
-            // It used to be the other way round: the cell was filled with
-            // the *opposite* tone (white) and the glyph was drawn in the
-            // ink (black). On a white page that is **nothing at all** - a
-            // white block under a black glyph - and the rendered page came
-            // out byte-for-byte the page of the same text without the
-            // bold. The test that pinned it only asked for "some black and
-            // some white", which every page has, so the no-op passed the
-            // gate.
-            let ink = if inverted { invert(tone) } else { tone };
-            if inverted {
-                // The cell is the glyph's **advance**, not just its ink: the
-                // extra column is the gap after the letter, and filling it
-                // makes a bold *word* one continuous band instead of a row
-                // of separate badges.
-                for col in 0..g.width + 1 {
-                    for row in 0..font::GLYPH_HEIGHT {
-                        let px = x + col * scale;
-                        let py = y + row * scale;
-                        for sy in 0..scale {
-                            for sx in 0..scale {
-                                let p = Point::new(px + sx, py + sy);
-                                if p.x < dims.width && p.y < dims.height {
-                                    frame.set(p, tone);
-                                }
-                            }
-                        }
-                    }
-                }
-            }
             for col in 0..g.width {
-                let bits = g.cols[col as usize];
+                // A bold run is **fake bold** — the way the factory reader
+                // makes a face bold: the *same* glyph with its strokes
+                // thickened by one base pixel (`Paint.setFakeBoldText(true)`,
+                // `research/simulator/FACTORY-READER-RESOURCES.md`). The
+                // letters stay black on white, so the word stays readable.
+                //
+                // It used to be a **knock-out** instead — the glyph drawn
+                // white inside a filled black cell. That was our own
+                // invention, and the factory reader does not do it: the
+                // knock-out made a word one solid black band, and at the
+                // body's scale the white letters inside it were too thin to
+                // read — a Russian word came out as a black blob
+                // (E-334).
+                //
+                // Before the knock-out, the bold was a **no-op**: the cell
+                // was filled with the opposite tone and the glyph was drawn
+                // in the ink, which on a white page is exactly the plain
+                // text, byte for byte (E-285).
+                let extra = if bold && col > 0 {
+                    g.cols[col as usize - 1]
+                } else {
+                    0
+                };
+                let bits = g.cols[col as usize] | extra;
                 for row in 0..font::GLYPH_HEIGHT {
                     if bits & (1 << row) != 0 {
                         let px = x + col * scale;
@@ -144,7 +126,7 @@ fn draw_spans(
                             for sx in 0..scale {
                                 let p = Point::new(px + sx, py + sy);
                                 if p.x < dims.width && p.y < dims.height {
-                                    frame.set(p, ink);
+                                    frame.set(p, tone);
                                 }
                             }
                         }
@@ -347,58 +329,88 @@ mod tests {
         assert_eq!(pgm.len(), 13 + 400);
     }
 
-    /// The bold text must be **visible as bold**.
+    /// The bold text must be **visible as bold** — and it must stay readable.
     ///
-    /// Bold is a legible stand-in for weight in a bitmap face: the glyph's
-    /// cell is filled with the ink tone and the glyph itself is drawn in the
-    /// opposite one — white on black on a white page.
+    /// Bold is a **fake bold**: the same glyph with its strokes thickened by
+    /// one base pixel, which is how the factory reader makes a face bold
+    /// (`Paint.setFakeBoldText(true)`, `research/simulator/FACTORY-READER-RESOURCES.md`).
     ///
     /// The test used to ask only for "some black and some white" in the
     /// frame. Every page has both — the paper is white and the text is
     /// black — so the assertion held while the bold was a **no-op**: the
     /// cell was filled white and the glyph drawn black, which on a white
-    /// page is exactly the plain text, byte for byte. The two checks below
-    /// are the ones that can fail.
+    /// page is exactly the plain text, byte for byte (`E-285`).
+    ///
+    /// The knock-out that replaced the no-op (`E-285`) was legible only
+    /// under a magnifier: the word became one solid black band with the
+    /// letters knocked out of it in white, and at the body's scale the
+    /// letters were too thin to read — a Russian word came out as a black
+    /// blob (`E-334`). The four checks below are the ones that can fail.
     #[test]
-    fn bold_is_white_on_a_black_block() {
+    fn bold_is_a_thicker_glyph_not_a_knocked_out_block() {
         let mut page = page_with("A");
         page.lines[0].spans[0].style.bold = true;
         let bold = rasterize_page(&page, Dimensions::new(40, 40));
         let plain = rasterize_page(&page_with("A"), Dimensions::new(40, 40));
 
+        // 1. It is not the plain text.
         assert_ne!(
             bold.frame.data(),
             plain.frame.data(),
             "the bold text must not be drawn exactly like the plain text"
         );
 
-        // Inside the glyph's cell the bold frame is exactly the **inverse**
-        // of the plain one: the cell is filled with the ink and the glyph's
-        // own strokes are knocked out of it. The cell is the glyph's box,
-        // which is narrower than its advance - the gap after the letter
-        // stays paper.
-        let glyph = font::glyph('A');
-        let scale = 2;
-        // The cell is the glyph's advance: the ink plus the gap after it,
-        // so a bold word is one continuous band.
-        let cell_width = (glyph.width + 1) * scale;
-        let cell_height = font::GLYPH_HEIGHT * scale;
-        for y in 2..2 + cell_height {
-            for x in 0..cell_width {
+        // 2. The bold never **lightens** a stroke. The knock-out did: it
+        //    painted the cell black and the letters white, so every stroke
+        //    of the plain text became paper in the bold one.
+        for y in 0..40u32 {
+            for x in 0..40u32 {
                 let point = Point::new(x, y);
-                let bold_tone = bold.frame.get(point).unwrap();
-                let plain_tone = plain.frame.get(point).unwrap();
-                let expected = if plain_tone == Gray::BLACK {
-                    Gray::WHITE
-                } else {
-                    Gray::BLACK
-                };
-                assert_eq!(
-                    bold_tone, expected,
-                    "the bold cell must be the inverse of the plain text at ({x}, {y})"
-                );
+                if plain.frame.get(point) == Some(Gray::BLACK) {
+                    assert_eq!(
+                        bold.frame.get(point),
+                        Some(Gray::BLACK),
+                        "the bold must not lighten the stroke at ({x}, {y})"
+                    );
+                }
             }
         }
+
+        // 3. The added ink is exactly **one base pixel to the right** of ink
+        //    that was already there — that is what a fake bold is.
+        let scale = 2;
+        for y in 0..40u32 {
+            for x in 0..40u32 {
+                let point = Point::new(x, y);
+                if bold.frame.get(point) == Some(Gray::BLACK)
+                    && plain.frame.get(point) == Some(Gray::WHITE)
+                {
+                    let source = Point::new(x.saturating_sub(scale), y);
+                    assert_eq!(
+                        plain.frame.get(source),
+                        Some(Gray::BLACK),
+                        "the extra ink at ({x}, {y}) must come from the pixel to its left"
+                    );
+                }
+            }
+        }
+
+        // 4. The letter is still a **letter**: the counter of the 'A' —
+        //    the hole inside it — is still paper. A letter that had become
+        //    a solid block would have no paper left inside its own box.
+        let glyph = font::glyph('A');
+        let mut paper_inside = 0;
+        for y in 2..2 + font::GLYPH_HEIGHT * scale {
+            for x in 0..glyph.width * scale {
+                if bold.frame.get(Point::new(x, y)) == Some(Gray::WHITE) {
+                    paper_inside += 1;
+                }
+            }
+        }
+        assert!(
+            paper_inside > 0,
+            "the bold 'A' has no counter left — it is a block, not a letter"
+        );
     }
 
     /// The whole document path: a parsed document -> drawable pages -> pixels.

@@ -552,15 +552,21 @@ This is also why the golden corpus is compared with **zero** tolerance: the
 renderer is fully deterministic (a fixed bitmap face, integer metrics, no
 floating point), so any differing pixel is a real change.
 
-**Bold is reverse video, not a heavier stroke.** A bitmap face has no bold
-weight to draw, so a bold run is the glyph **knocked out of a filled cell** —
-white on black on a white page, one continuous band over the word. It used to
-be a **no-op**: the cell was filled with the opposite tone and the glyph was
+**Bold is a thickened stroke, not a heavier face.** A bitmap face has no bold
+weight to draw, so a bold run is the **same glyph with its strokes thickened
+by one base pixel** — a *fake bold*, which is what the factory reader does
+(`Paint.setFakeBoldText(true)`,
+`research/simulator/FACTORY-READER-RESOURCES.md` §4.3). It used to be a
+**no-op**: the cell was filled with the opposite tone and the glyph was
 drawn in the ink, which on a white page is exactly the plain text, byte for
 byte — and the test that pinned it only asked for "some black and some
-white", which every page has. The test now asks for the bold frame to
-*differ* from the plain one and for the cell to be the plain frame's
-inverse.
+white", which every page has (`E-285`). The **knock-out** that replaced the
+no-op — the glyph in white inside a filled black cell — was legible only
+under a magnifier: a word became one solid black band, and at the body's
+scale a Russian word was a blob (`E-334`). The test now asks for the bold
+frame to *differ* from the plain one, to **never lighten** a stroke, to add
+every pixel exactly one base pixel to the right of an ink pixel, and to keep
+the letter's counter.
 
 What is still missing:
 

@@ -6438,3 +6438,53 @@ visit runs without another word.
 **Record:** `research/EVIDENCE-INDEX.md` (the corrections to `E-310`, `E-323`
 and `E-150`) · **Evidence:** `E-310`, `E-323`, `E-150` · **Note:**
 `docs/flashing/DEVICE-SESSION.md` §2.
+
+## 85. The simulator became something you can play with — and a bold word stopped being a black blob (2026-11-12, offline)
+
+The owner asked to see something on the screen, or at least to play with the
+simulator in its new version. The simulator could already *render* — it
+printed the scheduler's decision for every page — but the page itself came
+out as a **PGM**, the panel's own framebuffer format, and the reader had to
+be read as text.
+
+**⇒ `scripts/sim-play.py` — one command, a document in and the glass's pages
+out.** It renders **every** page of a document, converts each frame to PNG
+with the project's own writer (`scripts/golden-to-png.py`), and prints the
+model's own numbers per page: the refresh mode, the waveform, the region,
+the changed pixels, the ghost, the phases and the price in milliseconds. It
+has a `--list` (the sample documents), `--ascii` (the page as terminal art),
+`--intent`, `--size` and `--temp`, and a `--self-test` that checks the
+frames are PNGs at the panel's own geometry — the same self-test convention
+the other tools follow.
+
+**⇒ two sample documents, so there is something to open.** `tests/fixtures/sample.epub`
+(a real EPUB: two chapters, a table of contents, read through the EPUB
+pipeline) and `tests/fixtures/sample.fb2` (the same text as FB2, in
+windows-1251). Both are parsed by the simulator and both come out as two
+pages with a table of contents.
+
+**⇒ and the first page the owner would have read had a defect in it.**
+The Cyrillic sample's bold run came out as **one filled black rectangle**: the
+knock-out drew the letters in white inside a black cell, and at the body's
+scale (a 12 px face at 2×) those white letters are two to four pixels wide —
+the word was a blob. **Measured** in the word's own box: **920 black pixels**
+for the knock-out against **388** for the strokes of a real fake bold. The
+factory's own reader does not do it that way either — it makes a face bold
+with **`Paint.setFakeBoldText(true)`**, a thickened stroke, and forces
+anti-aliasing on for any non-zero weight. ⇒ **a bold run is now the same
+glyph with its strokes thickened by one base pixel**: black on white, the
+counters survive, the word reads. The corpus saw it and nothing else did —
+`markdown` moved by **439** pixels, `cyrillic-markdown` by **261** and
+`docx-sample` by **511**, every one of them a bold run. The test now asks
+four things of a bold frame: it differs from the plain one, it **never
+lightens** a stroke, every added pixel has an ink pixel exactly one base
+pixel to its left, and the letter still has a counter (`E-334`).
+
+**⇒ the write is still armed and still waiting.** The fourteenth image is
+approved, the preflight passes, the bus has no book on it, and the loader's
+USB function does not come up without a power edge under the owner's thumb
+(`E-251`). Everything else the visit needs is ready.
+
+**Record:** `scripts/sim-play.py`; `crates/eink-raster/src/lib.rs`;
+`tests/golden/*.pgm` · **Evidence:** `E-334` (and the correction to
+`E-285`) · **Note:** `research/simulator/FACTORY-READER-RESOURCES.md` §4.3.

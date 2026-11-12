@@ -97,10 +97,12 @@ Legend: **✅** done · **▶** in progress · **○** not started · **🔒** b
   its tallest cell.
 * ✅ **Bold text is legible** — a bold span used to be drawn by inverting
   the *glyph* alone, which is white on a white page: the text was simply
-  **invisible**. A bold run is now white on a black block — the block is
-  the glyph's own cell — and the test that pinned the old behaviour
-  asserted that no black was painted, so it had to be rewritten rather
-  than re-blessed.
+  **invisible**. A bold run is now drawn as a **fake bold** — the same glyph
+  with its strokes thickened by one base pixel, which is how the factory
+  reader makes a face bold (`Paint.setFakeBoldText(true)`). It used to be a
+  *knock-out* instead — the letters in white inside a filled black cell —
+  which made a word one solid black band and a Russian word a blob at the
+  body's scale (`E-334`).
 * ✅ **The benchmark suite** (mission §10.5) — `apps/eink-bench`: ten
   scenarios, six quantities measured separately, over the **real** driver
   path. The host numbers are the host's, and the suite says so; what they

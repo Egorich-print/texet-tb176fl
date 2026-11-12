@@ -303,6 +303,15 @@ the font's own metrics (`Paint.FontMetrics`), rounded with `+0.5`:
 
 **VERIFIED** for every row.
 
+> **Our renderer now does the same thing.** The `emulated_bold` row is the
+> one we act on: a bold run is drawn as **the same glyph with its strokes
+> thickened by one base pixel** — a fake bold, not a reversed cell. It used
+> to be a knock-out, which made a word one solid black band (`E-334`). The
+> difference from the factory is the anti-aliasing: the factory forces AA on
+> for any non-zero weight (`AlFont.smali:1551-1569`), so its fake bold is
+> grey-shaded, while ours is 1-bit and the counters have to survive the
+> thickening on their own.
+
 ### 4.4 Page furniture
 
 | JSON key | item | fact | source |
