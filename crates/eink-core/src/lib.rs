@@ -4,7 +4,9 @@
 //! does with it:
 //!
 //! * a framebuffer with a known pixel format,
-//! * the residual image the panel is currently showing,
+//! * the **last desired image** — what the device last asked the glass to
+//!   show, which is what a refresh plan is computed against (the glass
+//!   itself cannot be read back, `E-310`),
 //! * the set of pixels that changed since the last accepted refresh,
 //! * a scheduler that decides *how* to refresh (full / partial / fast mono)
 //!   given an intent and the panel's history.
@@ -646,16 +648,24 @@ impl WaveformAvailability {
     }
 }
 
-/// The residual image the panel is currently showing.
+/// The **last desired image** — what the device last asked the glass to show.
 ///
 /// The scheduler needs this to decide whether a partial update is safe: a
 /// panel that has only ever seen partial updates accumulates ghosting, and at
 /// some point a full update is required regardless of what the application
 /// asked for.
+///
+/// ⇒ **this is not what the glass shows.** The device cannot read the glass
+/// back, so the plan is a difference between two *desired* images, never a
+/// comparison against the glass's residual (`E-310`). The residual — the
+/// ghost — belongs in the *picture*, and the compositor's backend models it
+/// there.
 #[derive(Clone, PartialEq, Eq)]
 pub struct PanelState {
     dims: Dimensions,
-    /// The tone the panel is believed to be showing.
+    /// The **last desired image** — the tones the device last asked the glass
+    /// to show. Not what the glass shows: the glass cannot be read back
+    /// (`E-310`).
     pixels: Vec<Gray>,
     /// Milliseconds since boot when the last full refresh happened.
     last_full_refresh_ms: u64,
@@ -730,11 +740,13 @@ impl PanelState {
         self.dims
     }
 
-    /// The panel shows exactly this frame.
+    /// The device's memory of what it last asked the glass to show.
     ///
-    /// The residual image is the panel's own memory of what it is showing;
-    /// setting it wholesale is what a completed full refresh does, and what
-    /// a caller needs when it is setting up a state to measure against.
+    /// This is the **last desired image**, not the glass's residual: the
+    /// device cannot read the glass back, so the plan is computed against the
+    /// desired images and never against the ghost (`E-310`). Setting it
+    /// wholesale is what a completed refresh does, and what a caller needs
+    /// when it is setting up a state to measure against.
     pub fn set_image(&mut self, desired: &Frame) {
         for y in 0..desired.dims().height {
             for x in 0..desired.dims().width {
@@ -1013,8 +1025,13 @@ impl RefreshScheduler {
         panel.consecutive_failures = 0;
     }
 
-    /// Compares `desired` against the panel's residual image and produces a
-    /// refresh plan.
+    /// Compares `desired` against the panel's **last desired image** and
+    /// produces a refresh plan.
+    ///
+    /// The plan is the **device's** plan: the glass cannot be read back, so
+    /// the difference is between two *desired* images — never between a
+    /// desired image and the glass's residual (`E-310`). The residual belongs
+    /// in the *picture*, and the compositor's backend models it there.
     ///
     /// `now_ms` is a monotonic millisecond counter supplied by the caller; the
     /// scheduler never reads a clock itself, which keeps it testable and
@@ -1815,7 +1832,7 @@ mod tests {
     }
 
     #[test]
-    fn commit_updates_residual_image() {
+    fn commit_records_the_last_desired_image() {
         let mut p = panel();
         let mut f = Frame::new(Dimensions::new(600, 800), PixelFormat::Gray4);
         f.fill(Gray::WHITE);
