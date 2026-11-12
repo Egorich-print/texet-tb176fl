@@ -94,7 +94,7 @@ cargo run -p simulator-cli -- tests/fixtures/sample.md --format md --ascii --siz
 # 3a. The same thing you can *look at*: every page as a PNG, with the
 #     scheduler's numbers per page
 python3 scripts/sim-play.py --list
-python3 scripts/sim-play.py tests/fixtures/sample.epub
+python3 scripts/sim-play.py tests/fixtures/tb176fl.epub
 
 # 3b. The same thing as a book: the whole shelf in a browser, every
 #     document rendered, every page turned with the mouse

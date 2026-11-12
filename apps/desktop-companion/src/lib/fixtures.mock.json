@@ -24,10 +24,6 @@
     "format": "docx"
   },
   {
-    "name": "sample.epub",
-    "format": "epub"
-  },
-  {
     "name": "sample.fb2",
     "format": "fb2"
   },
@@ -42,5 +38,9 @@
   {
     "name": "sample.txt",
     "format": "txt"
+  },
+  {
+    "name": "tb176fl.epub",
+    "format": "epub"
   }
 ]

@@ -13,11 +13,11 @@ converts each frame to PNG (the format a human can look at) and prints the
 model's own numbers per page.
 
     python3 scripts/sim-play.py --list
-    python3 scripts/sim-play.py tests/fixtures/sample.epub
-    python3 scripts/sim-play.py tests/fixtures/sample.epub --html --open
+    python3 scripts/sim-play.py tests/fixtures/tb176fl.epub
+    python3 scripts/sim-play.py tests/fixtures/tb176fl.epub --html --open
     python3 scripts/sim-play.py --all --open
     python3 scripts/sim-play.py tests/fixtures/sample.fb2 --out ~/Desktop
-    python3 scripts/sim-play.py tests/fixtures/sample.epub --ascii --page 1
+    python3 scripts/sim-play.py tests/fixtures/tb176fl.epub --ascii --page 1
 
 The pages it writes are what the glass **would** show: the model's frame, at
 the panel's own geometry (600x800, 1 bpp). They are **not** a photograph of
@@ -664,7 +664,7 @@ def self_test() -> int:
     or a page that was not written at all, is a silent failure — this check
     asks the questions a look at the PNG would ask.
     """
-    document = ROOT / "tests" / "fixtures" / "sample.epub"
+    document = ROOT / "tests" / "fixtures" / "tb176fl.epub"
     if not document.is_file():
         print("FAIL: the sample document is missing")
         return 1
