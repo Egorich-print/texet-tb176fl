@@ -6068,10 +6068,70 @@ later one.
 
 **⇒ what stays open.** The decomposition of `98` (a later framework's contract);
 the native translation of the mode id between the SurfaceFlinger transaction and
-the driver's mode id (`libsurfaceflinger.so` is in the carve, not yet
-disassembled); and the **absolute** panel behaviour — the residue and this
+the driver's mode id (**closed 2026-11-12 — `E-329`, §79 below**); and the
+**absolute** panel behaviour — the residue and this
 glass's own refresh durations — which stay `BLOCKED_HARDWARE` for the same
 reason as ever: they are the glass's property, and the meter and the camera are
 the only witnesses.
 
 **Record:** `research/eink/ALREADER-FACTORY-EPD-CHAIN.md` · **Evidence:** `E-328`.
+
+---
+
+## 79. The mode id's own road — and the carve that was hiding it (2026-11-12, offline)
+
+**⇒ the open item was open for the wrong reason.** `E-328` left one thing
+unread: *"the native translation of the mode id between the SurfaceFlinger
+transaction `0x401` and the driver's mode id (`libsurfaceflinger.so` is in the
+carve, not yet disassembled)"*, and `EPD-ABI-AND-MODES.md` §9 named the remedy
+as a **device-day** method — *"pull `/system/framework` + `/system/lib` from the
+running device"*. **The device was never needed.** The carve's `elf_*.so` are
+fixed **131 072-byte windows** with destroyed section headers and their
+**neighbours' strings bleeding in**; that is why the item looked unreadable.
+But the RKAF payload `Image/system.img` (offset `0x1053E40`, length
+`0x8AA2800`, 145 369 088 B, SHA-256 `d1b4fe25…a64aa2`) is an ext2+journal
+filesystem whose root **is** `/system` — so the whole userland is at `/lib`
+inside it: **127 files, 46 638 999 B**, with intact symbol tables. The new
+reader `tools/kernel-recover/extract-system-libs.py` pulls `/lib` out in one
+pass and prints each library's identity and the markers it carries.
+
+**⇒ the answer: there is no translation, anywhere.** The mode id is carried
+**verbatim** at every hop:
+
+```
+View.requestEpdMode(1)                = EPD_FULL
+  → ViewRoot.mDefaultMode / mRequestEpdFull
+  → applyEpdMode → SurfaceFlinger transact 0x401 (surfaceId, mode)
+  → SurfaceFlinger::onTransact 0x26106: str r7, [r3, 8]   ← layer->mode, unchanged
+  → DisplayHardware::requestEpdMode  (6 bytes, tail call) → FramebufferNativeWindow
+  → FramebufferNativeWindow::requestEpdMode (20 bytes): blx the vendor callback,
+    the int untouched; −ENOSYS if the callback is absent
+  → gralloc.rk29board.so: str r0, [sp, 4]   ← the EBC descriptor's +0x04 = the mode
+  → ioctl(fd, 0x7001, sp)                   ← EBC_SEND_BUFFER, a RAW command word
+  → the kernel's dispatcher: the mode id, checked against 0..12
+```
+
+**⇒ and the two number spaces agree.** The framework's `packed-switch` in
+`ViewRoot.requestEpdMode(View;I)Z` has **eleven** cases (modes `0..10`); the
+driver's dispatcher accepts **thirteen** (`0..12`). The framework's space is a
+**subset** of the driver's, and the reader's `EPD_FULL = 1` is the number the
+one-shot path asks for (from a pending byte at `0x2FD48`); the idle loop asks
+for **3** (a global at `0x2FD10`). The numbers in flight are **1, 2, 3, 6, 8**
+— all inside the driver's range.
+
+**⇒ two earlier claims are corrected by the same reading.** The EPD **HAL stub**
+`epd.rk29board.so` opens **`/dev/graphics/fb0`** and drives it with the fb
+driver's own commands (`0x6004` repaint, `0x6005` reset, `0x6006` status); it is
+**`gralloc.rk29board.so`** that opens **`/dev/ebc`** (and owns the descriptor
+and its mode field), and `FullScreenSubDityFlag` belongs to
+**`copybit.rk29board.so`**. And the working hypothesis *"the int EPD argument is
+the raw ioctl command"* (`EPD-ABI-AND-MODES.md` §3) is **`REJECTED`** — the
+numbers the vendor's own code passes are **1, 2, 6, 8**: mode ids, not
+commands.
+
+**⇒ what stays open.** The last hop — which function carries the layer's mode
+field into the buffer handle; the vendor callback's own implementation; the
+per-id meaning of modes `0…12` on this board; and the **absolute** panel
+behaviour, still `BLOCKED_HARDWARE` for the same reason as ever.
+
+**Record:** `research/eink/EPD-USERSPACE-MODE-CHAIN.md` · **Evidence:** `E-329`.

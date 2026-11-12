@@ -43,6 +43,19 @@ Legend: **✅** done · **▶** in progress · **○** not started · **🔒** b
   (`EPD_FULL = 1`, `EPD_A2 = 2`, `EPD_PART = 3`, …), the reader's own call
   (`requestEpdMode(1)` = **`EPD_FULL`**) and the native end of the chain
   (`epd.rk29board.so` → **`/dev/ebc`**) were read without the device.
+* ✅ **The mode id's own road, end to end** (`E-329`) — the last open item of that
+  chain, and it closed **offline** too, because the whole Android userland is
+  *inside* the factory image (`/lib` in `system.img`; the carve's 131 072-byte
+  windows were the wrong source and had been leaking their neighbours' strings).
+  The mode id is **never translated**: parcel `0x401` → the layer's mode field
+  (`+0x08`) → the vendor callback → the EBC descriptor's **`+0x04`** → the
+  driver's mode id. The framework's `packed-switch` covers **eleven** ids
+  (`0..10`), the driver's dispatcher accepts **thirteen** (`0..12`) — the
+  framework's space is a subset of the driver's. Two earlier claims were
+  corrected by the same reading: the EPD **HAL stub opens `/dev/graphics/fb0`**
+  (it is **gralloc** that opens `/dev/ebc`), and the working hypothesis *"the int
+  is the raw ioctl command"* is **`REJECTED`**. See
+  `research/eink/EPD-USERSPACE-MODE-CHAIN.md`.
 
 ## M2 — Build and boot infrastructure · ✅ done
 

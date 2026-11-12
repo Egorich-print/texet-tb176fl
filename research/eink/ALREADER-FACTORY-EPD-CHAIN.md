@@ -176,12 +176,10 @@ The native half is in the factory image as well. Rockchip's EPD HAL for this boa
 `epd.rk29board.so`, strings `"Rockchip EPD HAL Stub"` and `"EpdHalStub"` — carries:
 
 ```
-/dev/ebc
 /dev/graphics/fb0
 Successfully opened %s, read/write
 EPD is not busy  ·  EPD is still busy painting
 Display repainted successfully  ·  Display reset successfully
-fb_setA2Region.  ·  newA2Region  ·  FullScreenSubDityFlag
 ```
 
 **`/dev/ebc`** is the character device this project already recovered from the factory
@@ -197,6 +195,29 @@ AlReader (factory APK, device 6)
   → epd.rk29board.so                 → open("/dev/ebc")
   → the EBC ioctls this project recovered (E-043)
 ```
+
+### 6.1 Correction 2026-11-12 (`E-329`) — which library opens which device
+
+The string list above was read out of a **131 072-byte carve window**, and such a
+window carries the strings of its **neighbours**. Read out of the **real files**
+(`/lib` inside the factory image), the owners are:
+
+| string | really in |
+|---|---|
+| `/dev/ebc`, `ebc_fd`, `GET_EBC_BUFFER`, `SET_EBC_SEND_BUFFER`, `newA2Region`, `fb_setA2Region` | **`hw/gralloc.rk29board.so`** |
+| `FullScreenSubDityFlag` | **`hw/copybit.rk29board.so`** |
+| `EpdHalStub`, `Rockchip EPD HAL Stub`, `/dev/graphics/fb0` | **`hw/epd.rk29board.so`** |
+
+So the sentence *"the EPD HAL opens `/dev/ebc`"* is **wrong as written**: the EPD
+**HWC stub** opens **`/dev/graphics/fb0`** and drives it with the fb driver's own
+commands (`0x6004` repaint, `0x6005` reset, `0x6006` status), while **`/dev/ebc`**
+is opened by **gralloc**, which is the layer that owns the 56-byte EBC descriptor
+and the mode field in it. The chain still ends at the device our kernel drives —
+but it ends there through **gralloc**, not through the HAL stub.
+
+`tools/kernel-recover/extract-system-libs.py` prints this attribution directly.
+The full native chain, with addresses, is in
+`research/eink/EPD-USERSPACE-MODE-CHAIN.md`.
 
 **And the mode numbers line up**: the framework's `EPD_FULL = 1` is the *Java*
 vocabulary; the kernel's thirteen modes (`EPD_AUTO = 0 … EPD_A2 = 12`) are the *driver*

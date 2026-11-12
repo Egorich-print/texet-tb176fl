@@ -124,6 +124,31 @@ passes for which transition) are an open item, closable by disassembling the
 carved `elf_10`/`elf_15` (their section headers are nonstandard; method noted
 in the reverse-method doc).
 
+**Correction 2026-11-12 (`E-329`) — the hypothesis above is `REJECTED`, and the
+open item is closed.** The carved windows were the wrong source: the **whole**
+userland is inside the factory image (`/lib` in `system.img`; see
+`tools/kernel-recover/extract-system-libs.py`). Read out of the real files:
+
+* **`requestEpdMode` issues no ioctl at all.** `DisplayHardware::requestEpdMode(int)`
+  is 6 bytes (`ldr r0,[r0,#0x48]` + a tail call) and
+  `FramebufferNativeWindow::requestEpdMode(int)` is 20 bytes: it reads a vendor
+  callback at `[object+0x98]` and calls it with the int **unchanged**, returning
+  `-ENOSYS` if the callback is absent. The int is a **mode id**, not a command.
+* **The numbers the vendor's own code passes are `1`, `2`, `6` and `8`** — mode
+  ids, not ioctl commands (`0x7000`…`0x7003`).
+* **The number is never transformed**: parcel `0x401` → `layer->mode` (`+0x08`,
+  `str r7, [r3, 8]`) → the vendor callback → the EBC descriptor's **`+0x04`**
+  field (`gralloc.rk29board.so`, `fcn.0000345C`), which the kernel's dispatcher
+  consumes as the mode id. The ioctl command (`0x7000`/`0x7001`, **raw words**,
+  no `_IOC` encoding) is chosen by the submitting layer, independently of the
+  mode.
+* The framework's `packed-switch` in `ViewRoot.requestEpdMode(View;I)Z` covers
+  **11** cases (`0..10`); the driver's dispatcher accepts **13** (`0..12`) — the
+  framework's space is a subset of the driver's, and the ids are shared.
+
+Full chain, addresses and reproduction:
+`research/eink/EPD-USERSPACE-MODE-CHAIN.md`.
+
 ---
 
 ## 4. Refresh modes
@@ -449,7 +474,7 @@ mode are partially recovered (§5) and constitute the continuing work.
 | ~~Exact checksum constant of the `rkf:v` header~~ **CLOSED 2026-11-03:** **re-derived** from the raw instruction encodings by `tools/kernel-recover/derive_lut_checksum.py` — `0xE2433D53` = A32 `SUB (immediate)`, imm12 field **`0xD53`** (rotate_imm=13, imm8=0x53) → `0x53 ROR 26 = 0x14C0`; `0xE2433010` → `0x10`; total **K = 0x14D0**. *(The earlier note said the imm12 field was `0x3D5`; that was a nibble-order slip — the field is `0xD53`, rotate_imm in the high nibble. The value `0x14D0` was correct.)* |
 | Full bit meanings of `REG 0x04/0x08/0x0C..0x38` | Finish the per-function annotation of `ebc_panel_scan_set`, `ebc_win_dsp_set`, `set_epd_info` register-init block; cross-check against the RK2918 datasheet EPD chapter. |
 | ~~`zip_decode` algorithm~~ **CLOSED 2026-11-02 (R1):** byte-level static Huffman; full recovery with Unicorn cross-validation in `research/eink/VENDOR-LUT-CODEC.md`, Python reference in `tools/kernel-recover/zip_ref.py`, Rust decoder in `crates/platform-rk29/src/lutcodec.rs` (tested against reference vectors). |
-| Userspace `requestEpdMode` call sites | **Partially closed 2026-11-02 (R1)** — the native surface is `requestEpdMode(int)` + `setA2Region(Region)` + `setUpdateRegion(Region)` (`ALREADER-EINK-STACK.md` §2). Exact ioctl integers stay `UNKNOWN`: the carrying ELFs have destroyed section headers and a truncated PT_DYNAMIC (anti-RE), and the reflection target `android.hardware.EpdController` is not in the image. Device-day method: pull `/system/framework` + `/system/lib` from the running device. |
+| Userspace `requestEpdMode` call sites | ~~**Partially closed 2026-11-02 (R1)** — the native surface is `requestEpdMode(int)` + `setA2Region(Region)` + `setUpdateRegion(Region)` (`ALREADER-EINK-STACK.md` §2). Exact ioctl integers stay `UNKNOWN`: the carrying ELFs have destroyed section headers and a truncated PT_DYNAMIC (anti-RE), and the reflection target `android.hardware.EpdController` is not in the image. Device-day method: pull `/system/framework` + `/system/lib` from the running device.~~ **CLOSED 2026-11-12 (`E-329`):** the device-day method was unnecessary — `/system/lib` is **in the factory image**, and the whole of `/lib` (127 files) reads out of it with intact symbol tables (`tools/kernel-recover/extract-system-libs.py`). The chain is now mapped end to end and **the mode id is never transformed**: parcel `0x401` → `layer->mode` → the vendor callback → the EBC descriptor's `+0x04` → the driver's mode id. The ioctl commands are separate, **raw** words (`0x7000`/`0x7001`) chosen by the submitting layer. See `research/eink/EPD-USERSPACE-MODE-CHAIN.md`. |
 | ~~`/dev` node name of the EBC char device~~ **CLOSED 2026-10-31 (R1):** the `device_create` name argument is the string `"ebc"` (pool at `0xC0863454`) — the node is **`/dev/ebc`**. |
 | Waveform contents | Requires the device (NAND dump / `/dev/mem` of `0x6BE00000`) — `BLOCKED_HARDWARE`. *(The waveform file is NOT anywhere in the factory update image — verified 2026-10-31 by scanning the full package for the `rkf:v` magic and waveform-related strings; all hits were Android media-framework false positives.)* |
 
