@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FictionBook xmlns="http://www.gribuser.ru/xml/fictionbook/2.0"
+             xmlns:l="http://www.w3.org/1999/xlink">
+<description><title-info><genre>other</genre>
+<author><first-name>M.</first-name><last-name>Fixture</last-name></author>
+<book-title>TeXet TB-176FL</book-title>
+<lang>en</lang></title-info></description>
+<body>
+<section><title><p>TeXet TB-176FL</p></title>
+<title><p>Chapter 1: The Slow Display</p></title>
+<p>An e-paper panel does not scroll. It is <emphasis>re-drawn</emphasis>, one waveform at a
+time, and the panel keeps a memory of what it showed before. That memory is called a
+residual image, and it is the single most important fact about this device.</p>
+<p><empty-line/></p>
+<p>Partial refreshes are fast. Full refreshes clear ghosting. Greyscale costs time
+and power.</p>
+</section>
+<section><title><p>Chapter 2: The Same Book, Seven Ways</p></title>
+<p>The reader does not care whether the words arrived in Markdown, in a Word document, in
+a book, or in a column of text: it lays them out the same way and the panel is driven the
+same way.</p>
+</section>
+</body>
+</FictionBook>

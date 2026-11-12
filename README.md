@@ -91,6 +91,11 @@ scripts/run-qemu-smoke.sh
 # 3. Host simulator: parse -> paginate -> raster -> schedule -> panel
 cargo run -p simulator-cli -- tests/fixtures/sample.md --format md --ascii --size normal
 
+# 3a. The same thing you can *look at*: every page as a PNG, with the
+#     scheduler's numbers per page
+python3 scripts/sim-play.py --list
+python3 scripts/sim-play.py tests/fixtures/sample.epub
+
 # 4. Recover the factory firmware partition map (needs the vendor archive)
 python3 tools/firmware-extract/extract_firmware.py \
     research/factory-firmware/original/teXet_TB-176FL_firmware_v1.0.img \

@@ -343,6 +343,11 @@ step "panel measurement filling (on copies)" python3 scripts/fill-panel-measurem
 # written the way the adapter writes it.
 step "console report (a capture the adapter wrote)" python3 scripts/session-report.py --self-test
 
+# The simulator's own play tool — the document in, the glass's pages out. It
+# is what a reader looks at, so a frame that is not a PNG, or not at the
+# panel's own geometry, has to fail here rather than in front of the reader.
+step "the simulator's pages (a document rendered)" python3 scripts/sim-play.py --self-test
+
 step "console decoder (a synthetic capture)" python3 scripts/decode-uart-capture.py --self-test
 
 # The meter's reading → the voltage the next image carries. The arithmetic is
