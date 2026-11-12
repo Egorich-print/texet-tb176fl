@@ -6217,3 +6217,59 @@ invent: the **rail's voltage**, the **price of a refresh phase** and the
 
 **Record:** `research/quality/COMPANION-MOCK-DRIFT.md` ·
 **Evidence:** `E-330`.
+
+## 81. The book's console said one thing — and only its tail survived (2026-11-12, offline)
+
+**⇒ the owner approved the write and went to sleep; the write still needs
+their hands.** The thirteenth image's approval is on the same sha
+(`8603a9ad…c3e0`), the preflight passes every line, and the CH341A adapter
+**is** plugged in — but the book is **not on the USB bus**: neither the
+loader (`0x2207`) nor the Android (`0x0BB4`). `rkflashtool` can only talk to
+a board in loader mode, and that needs the owner's gesture (**power off →
+hold HOME → plug the micro-USB**), or the battery disconnected so the
+loader's recovery pin floats low (`E-250`, `E-251`). A watcher is running:
+the moment the loader enumerates, the write goes.
+
+**⇒ the book is powered, and its console is alive.** Opening
+`/dev/cu.wchusbserial110` at **04:40:31** delivered exactly **32 bytes**:
+`=0x6025aec4 cpsr=0x6040ab08 sp=0`. The format is **our own kernel's**
+exception print (`EXCEPTION slot=N pc=0x… cpsr=0x… sp=0x… insn=0x…`,
+`firmware/kernel/src/main.rs:294-314`), and the **eighth** image's handler
+printed **no `sp=`** field at all — so the board ran **one of our own
+images** and took an exception. A second capture delivered **0 bytes**: the
+board is in `EXCEPTION_HALT`, exactly where it has been since 2026-11-11.
+
+**⇒ but the two numbers do not name a place.** `0x6025aec4` is a
+word-aligned address **below** the kernel's own image (the loader hands over
+at `0x60408000`); it is **not** in the factory's SRAM stub (that block is
+copied to physical `0x0000_0000`, entered at `0x1013_1760`) and **not** in
+our text. And `0x6040ab08` — printed as the `cpsr` — is a **code address
+inside our own text**, not a plausible CPSR. ⇒ **the frame's words do not
+read as a frame**, which is the reading `SRAM-STUB-ANALYSIS.md` §6.2 already
+left open. **The fault's place in the code is not established, and neither
+is the boot's stage** — the hand-over and the probe both stay `UNKNOWN`.
+
+**⇒ and the relay does not reach the book.** The project's own gesture
+(hold 15 s → gap 3 s → press 1 s, driven by the adapter's DTR) was run
+**with the console open for reading** — the earlier attempt could not
+separate *"the relay is not wired"* from *"the board says nothing"*, because
+the capture and the relay fight over the same line. This time: **no console
+output** over 180 s and **no Rockchip device** on the bus, while the same
+console carried the loader's banner on 2026-10-10. ⇒ the relay is not across
+the power button.
+
+**⇒ ⇒ the rule.** A serial console has **no framing**, so a capture that
+opens on a board that is already printing begins **mid-line**, and the
+adapter's FIFO overflows on a burst nobody was reading, so the capture's
+**last** line can be **cut** in the middle of a number. Tonight's 32 bytes
+are **one cut line** — the whole capture. ⇒ the tools say so themselves:
+`capture_lines.start_marker()` writes a marker into the capture's log (a
+first chunk that arrives **with** the open came from the adapter's buffer —
+that is the proof; a later first chunk is the board talking live, and the
+first line is only *possibly* a fragment), `capture_lines.rebuild()` reports
+whether the last line was cut, both capture tools write the marker, and
+`scripts/session-report.py` prints both verdicts — the mirror of the rule it
+already had for a capture that began **too late**. Both cases are rehearsed
+in the tool's own self-test.
+
+**Record:** `research/EVIDENCE-INDEX.md` `E-331` · **Evidence:** `E-331`.

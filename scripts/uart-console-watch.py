@@ -42,6 +42,8 @@ from __future__ import annotations
 
 import console_lines
 
+from capture_lines import start_marker
+
 import argparse
 import fcntl
 import os
@@ -149,6 +151,7 @@ def main(argv: list[str]) -> int:
     port = args.port
     total = 0
     opened_at = None
+    first_chunk = False
 
     while not STOP:
         if deadline and time.time() > deadline:
@@ -193,6 +196,14 @@ def main(argv: list[str]) -> int:
                 log.write(chunk)
                 sys.stdout.write(chunk.decode("latin-1"))
                 sys.stdout.flush()
+                if not first_chunk:
+                    # The first chunk decides what the capture's **first
+                    # line** is: a console has no framing, so bytes that the
+                    # adapter hands over with the open are the *tail* of a
+                    # line the board was already printing (`E-331`). The
+                    # note says so, in the log, next to the bytes.
+                    first_chunk = True
+                    note(start_marker(0.0, time.time() - opened_at))
                 note(f"{len(chunk)} bytes (total {total})")
         if fd is not None and opened_at and time.time() - opened_at > 3600:
             note("an hour on this port — reopening it")

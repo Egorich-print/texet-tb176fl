@@ -61,7 +61,8 @@ import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 
-from capture_lines import parse_capture, read_lines, render_capture
+from capture_lines import parse_capture, read_capture, read_lines, render_capture
+from capture_lines import read_start_marker, start_marker
 
 # The board's lines this report reads. Each item is a **search** (which line
 # carries the reading) and, where the line says more than the number does, a
@@ -150,7 +151,7 @@ def report(path: Path) -> int:
         print(f"session-report: {path} does not exist", file=sys.stderr)
         return 1
 
-    lines = read_lines(path)
+    lines, last_line_cut = read_capture(path)
     if not lines:
         size = path.stat().st_size
         print("session-report: the capture carries NO console lines.", file=sys.stderr)
@@ -243,6 +244,36 @@ def report(path: Path) -> int:
         out.append("      the clock's own rate, the bootinfo) were never captured.")
         out.append("      A number that reads as absent above may simply be too early")
         out.append("      in the boot — start the capture BEFORE the board boots.")
+
+    # The other end of the capture: a capture that **began mid-line**. A
+    # console has no framing, so a capture that opens on a board that is
+    # already printing starts in the middle of a line, and the first line it
+    # shows is a **fragment** — a tail whose beginning was never captured
+    # (`E-331`: a capture that delivered 32 bytes, the tail of our own
+    # kernel's exception line, cut after `sp=0`). The capture's own marker
+    # says which case it is (`capture_lines.start_marker`), and the report
+    # repeats it, so a reader of the numbers knows that the first line is
+    # not a whole line.
+    marker = read_start_marker(path)
+    if marker:
+        out.append("")
+        out.append(f"    {marker}")
+        out.append("      A console has no framing: the capture's FIRST line may be the")
+        out.append("      tail of a line the board was already printing — a FRAGMENT,")
+        out.append("      not a whole line. Quote it only as a fragment.")
+
+    # The other end of the same fact: a line the adapter **cut**. The CH341A
+    # has a small FIFO; a burst that nobody was reading overflows it, and the
+    # missing bytes are gone for good. A capture whose last line has no
+    # newline was cut that way — and a number inside it may be truncated
+    # (`E-331`: 32 bytes, the tail of our own kernel's exception line, cut in
+    # the middle of a hex number).
+    if last_line_cut:
+        out.append("")
+        out.append("    the capture's LAST line was CUT — it has no newline.")
+        out.append("      The adapter's FIFO overflowed while nobody was reading, and")
+        out.append("      the rest of that line is gone. A number in it may be truncated:")
+        out.append("      quote it as a fragment, never as a whole value.")
 
     for line in out:
         print(line)
@@ -393,6 +424,74 @@ def self_test() -> int:
             True,
         )
 
+        # The other end of the capture: one that **began mid-line**. A
+        # console has no framing, so a capture that opens on a board that is
+        # already printing starts in the middle of a line, and its first line
+        # is a **fragment** — a tail whose beginning was never captured
+        # (`E-331`: 32 bytes, the tail of our own kernel's exception line,
+        # cut after `sp=0`). The capture's own marker says so, and the
+        # report has to repeat it — a fragment quoted as a whole line reads
+        # as a fact.
+        fragment = Path(folder) / "fragment.log"
+        fragment.write_text(
+            start_marker(0.0, 0.004) + "\n" + render_capture(SYNTHETIC_LINES),
+            encoding="utf-8",
+        )
+        fragment_text = _report_text(fragment)
+        check(
+            "a capture that began mid-line is named as such",
+            "BEGAN MID-LINE" in fragment_text,
+            True,
+        )
+        check(
+            "the first line is called a fragment",
+            "FRAGMENT" in fragment_text,
+            True,
+        )
+        check(
+            "a complete capture raises no fragment warning",
+            "BEGAN MID-LINE" in complete,
+            False,
+        )
+        check(
+            "a capture that began mid-line still finds the price",
+            "11 ms over 54 phases" in fragment_text,
+            True,
+        )
+
+        # A capture whose **last** line was **cut**: the adapter's FIFO
+        # overflowed while nobody was reading and the rest of that line is
+        # gone (`E-331`: 32 bytes, the tail of our own kernel's exception
+        # line, cut in the middle of a hex number). A number inside a cut
+        # line may be truncated, so the report has to say the line is cut.
+        cut = Path(folder) / "cut.log"
+        # The last chunk carries the line's bytes **without** the newline
+        # that ends it — that is what a cut line looks like on the wire.
+        cut_data = SYNTHETIC_LINES[-1][1].encode("utf-8")
+        cut_preview = "".join(chr(b) if 32 <= b < 127 else "." for b in cut_data)
+        cut.write_text(
+            render_capture(SYNTHETIC_LINES[:-1])
+            + f"[{SYNTHETIC_LINES[-1][0]:9.3f}s] {cut_data.hex(' ')} | {cut_preview}|"
+            + "\n",
+            encoding="utf-8",
+        )
+        cut_text = _report_text(cut)
+        check(
+            "a cut last line is named as cut",
+            "LAST line was CUT" in cut_text,
+            True,
+        )
+        check(
+            "a complete capture raises no cut warning",
+            "LAST line was CUT" in complete,
+            False,
+        )
+        check(
+            "a cut capture still finds the price",
+            "11 ms over 54 phases" in cut_text,
+            True,
+        )
+
         # A capture that ended **too early**: the first two cues are there
         # and the third is not. The experiment waits 120 s per photograph, so
         # a short capture loses the last cue — and a photograph without its
@@ -429,6 +528,8 @@ def self_test() -> int:
     print("    and the raw log does NOT carry the price — that is the defect")
     print("    this tool exists to keep fixed")
     print("    a capture that began too late is named as late, not as empty")
+    print("    and a capture that began MID-LINE says so — its first line is a fragment")
+    print("    and a capture whose last line was CUT says so too")
     return 0
 
 

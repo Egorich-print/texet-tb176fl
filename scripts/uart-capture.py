@@ -71,6 +71,8 @@ from __future__ import annotations
 
 import console_lines
 
+from capture_lines import start_marker
+
 import argparse
 import errno
 import fcntl
@@ -266,6 +268,10 @@ def main(argv: list[str]) -> int:
               file=sys.stderr)
         return EXIT_DEVICE
 
+    # The clock the log's timestamps are relative to is the moment the port
+    # was **opened** — not the moment the log file was created. The gap
+    # between the two is what tells a reader whether the capture began
+    # mid-line (`capture_lines.start_marker`).
     started = time.monotonic()
     deadline = started + args.duration
     total = 0
@@ -342,6 +348,12 @@ def main(argv: list[str]) -> int:
             total += len(chunk)
             if not first:
                 first = chunk[:120]
+                # The note about **how the capture began**: the first chunk
+                # may be the tail of a line the board was already printing —
+                # a console has no framing, so a capture that opens on a
+                # talking board begins mid-line (`E-331`). The note goes
+                # into the log before the chunk it describes.
+                log_file.write(start_marker(0.0, time.monotonic() - started) + "\n")
             last = (last + chunk)[-120:]
             raw_file.write(chunk)
             line = chunk.hex(" ") + " | " + preview(chunk) + "|"

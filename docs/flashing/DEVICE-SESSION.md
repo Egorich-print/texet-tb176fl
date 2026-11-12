@@ -256,6 +256,20 @@ seconds** into the boot and lost exactly those lines (`E-317`). The report
 the kernel prints the clock's line a second time at the end of the boot, so
 the rate survives a late capture either way.
 
+**⇒ and the capture's FIRST and LAST lines may be fragments.** A console has
+**no framing**: a capture that opens on a board that is already printing
+begins **in the middle of a line**, and the adapter's small FIFO **overflows**
+on a burst nobody was reading, so the capture's last line can be **cut** in
+the middle of a number. Both happened on 2026-11-12: a capture opened on a
+halted book and delivered exactly **32 bytes** — the tail of our own kernel's
+exception line, cut after `sp=0` — and the whole of it was one **cut** line
+(`E-331`). ⇒ the capture tools say so themselves: `uart-capture.py` and
+`uart-console-watch.py` write a **marker** into the log saying how the
+capture began, and `scripts/session-report.py` prints the marker's verdict
+and names a cut last line. **⇒ quote a first or last line as a fragment,
+never as a whole line** — and a number that reads as complete in one may be
+truncated.
+
 ## 4. The rail, and the owner's multimeter
 
 The rail comes up in the **probe** image and is **held** while the probe
