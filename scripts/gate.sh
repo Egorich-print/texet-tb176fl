@@ -300,6 +300,13 @@ step "RAM-boot loader payloads (hash-pinned)" python3 scripts/check-loader-paylo
 # machine-checked instead of editorial.
 step "documentation agrees with the code" python3 scripts/check-docs.py
 
+# Every file path the documentation cites must exist. A citation that points
+# at nothing is worse than none: the reader follows it, finds nothing, and
+# cannot tell whether the fact is missing or the path is wrong. Two such
+# paths survived in the tree until this check existed (the multimeter step's
+# photo, and a note the evidence index cited that was never written).
+step "the documentation's paths exist" python3 scripts/check-doc-links.py
+
 # The panel measurements and the constants that consume them. A measured
 # number and a provenance string that has drifted apart is a number without
 # a source — and it would be printed as a measurement. The record

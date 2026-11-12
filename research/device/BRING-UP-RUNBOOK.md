@@ -221,12 +221,12 @@ All four are running now. Nothing needs to be started by hand.
 ## 5. How to read the result
 
 * `research/device/adb/SUMMARY.md` — the board's own `/proc` data, summarised.
-* `research/device/rkflashtool/waveform-hits.json` — every candidate
-  waveform container found in the NAND, each **validated by the kernel's own
+* `research/device/rkflashtool/live-20261109/container-pull-report.json` — the
+  container pull's own report: every candidate **validated by the kernel's
   rules** (size field, `Einks` tag, trailing CRC-32), so a hit is proof, not
-  a guess.
-* `research/device/adb/waveform-hits.txt` — the same, from the adb route
-  (partition heads only; the full scan is route A).
+  a guess. ⇒ **the hunt ran and it found nothing**: the container is not in
+  the NAND (`E-150`), and the file with the hits never appeared because there
+  were no hits. The negative scan itself is `scripts/scan-flash-waveform.py`.
 
 If the waveform turns up, the mission can compare it against the reference
 blob we already validated (`research/eink/artifacts/README.md`) — same

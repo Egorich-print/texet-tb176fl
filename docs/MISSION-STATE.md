@@ -6378,3 +6378,63 @@ not describe what was on the board. `UNKNOWN`.
 **Record:** `research/EVIDENCE-INDEX.md` `E-333` (and the corrections to
 `E-137`, `E-293`, `E-331`) · **Evidence:** `E-333` · **Note:**
 `research/boot/EXCEPTION-FRAME.md`.
+
+## 84. The fourteenth image is approved and armed — and the documentation's paths are now checked (2026-11-12, offline)
+
+The owner approved the **fourteenth** image — sha256
+`761b178c64dec85b000d108ef59fbcc892283618f9b29bc99683a7a9d538130d` — and the
+manifest says `approved`, with the approval bound to that hash (`E-271`). The
+**thirteenth** becomes `superseded`: it was approved too, but it still carried
+the handler with both defects, so a fault on the board would have become a
+storm instead of a verdict. The write preflight passes every line of the
+fourteenth — the sha, the loader's own eight rules, the layout (stack
+`0x61472508` inside System RAM), the stamp, the write range.
+
+**⇒ and the visit's own runbook was naming the wrong image.**
+`docs/flashing/DEVICE-SESSION.md` §2 — the document the visit follows — still
+said the thirteenth was the one to write, and its backup and read-back covered
+**704** sectors, the fifth write's length. The current image is **768**
+sectors, so the rollback would not have covered the range that was written.
+Both fixed: the section now names the fourteenth image, its hash, its archive
+and what it adds, and says plainly that the thirteenth was approved and never
+written.
+
+**⇒ and the multimeter step pointed at a photo that was not there.** Five
+documents cited the photo as `vcom-signal-pad.jpg`; the file in the
+tree is `vcom-signal-pads.jpg`, plural. The reader following the
+step would have found nothing — and the step is the one that closes the last
+gate before the glass. Fixed in all five, with a dated correction in `E-323`
+and the photo read again: the **top two** pads of the right-hand column are
+`VCOM` and `GND`, side by side.
+
+**⇒ and now the gate checks that a cited path exists.**
+`scripts/check-doc-links.py` walks every tracked markdown file, takes the
+backticked tokens that look like repository-relative paths, and asks whether
+the file is there. A glob, a range (`docs/adr/0001..0010`) and a bare file
+name in prose are not paths and are skipped; a **git-ignored** blob is not the
+tree's fault either. ⇒ **3 260 citations, every one now resolves.** It found
+three more broken ones the way it found the photo: the evidence index cited a
+note that was **never written** — the surviving content lives in
+`research/eink/EBC-PANEL-INTERFACE.md` §9; the runbook promised two "hits"
+files that the hunt never produced, because **there were no hits** (`E-150`),
+and it now points at the container pull's own report; and a built bundle was
+cited by the content hash the build gives it, which the next build changes.
+
+**⇒ and the scheduler's own documentation said the opposite of what it does.**
+`E-310` fixed two documents that lied about the ghost — the plan is the
+device's plan, a difference between two *desired* images — and the correction
+reached two of the five places it had to. `crates/eink-core/src/lib.rs` still
+called the panel's state *"the residual image the panel is currently
+showing"*. The **code** was always right (`commit` writes the desired frame);
+the words were wrong, in the crate the device's own compositor is built on.
+Fixed, with a dated correction in `E-310`.
+
+**⇒ and the book has still not come to the loader.** The bus carries the
+CH341A adapter and the Netac SSD's bridge, and nothing else; the watcher is
+alive and the write is armed — backup, preflight, write, read-back, reset,
+capture, report — so the moment the owner does the cold-boot gesture, the
+visit runs without another word.
+
+**Record:** `research/EVIDENCE-INDEX.md` (the corrections to `E-310`, `E-323`
+and `E-150`) · **Evidence:** `E-310`, `E-323`, `E-150` · **Note:**
+`docs/flashing/DEVICE-SESSION.md` §2.

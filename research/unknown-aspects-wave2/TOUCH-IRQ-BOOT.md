@@ -249,6 +249,6 @@ behaviour; trimming them is an unvalidated optimization.
 - `research/hardware/POWER-TREE.md` — E-Ink / PMIC power context
 - `docs/hardware/HARDWARE-UNKNOWNS.md` — Q-006
 - `crates/platform-rk29/src/touch.rs`, `crates/platform-rk29/src/board.rs`
-- `docs/hardware/HARDWARE-BRINGUP.md` — bring-up sequencing (in-progress)
+- `research/device/BRING-UP-RUNBOOK.md` — bring-up sequencing
 
 No code was modified by this pass.

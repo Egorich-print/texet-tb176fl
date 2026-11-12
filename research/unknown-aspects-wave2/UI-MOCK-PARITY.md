@@ -13,7 +13,7 @@ desktop companion's fallback/mock representations of that model:
   `navigate`)
 * `apps/desktop-companion/src/lib/api.ts` (DTOs, mock wiring, `mockPgmBase64`)
 * `apps/desktop-companion/src/lib/Interface.svelte` (rendering + touch emulation)
-* `apps/desktop-companion/dist/assets/index-DKnQqGaY.js` (built bundle)
+* `apps/desktop-companion/dist/assets/index-*.js` (built bundle)
 
 Hardware facts, reader document mocks and the PGM preview are adjacent but are not
 the UI model; Section 5 states where this report stops.
@@ -42,7 +42,7 @@ Confidence for the above: `VERIFIED` for the diff/evaluations in Section 2;
 | Check | Command / method | Result |
 |---|---|---|
 | Regenerate and compare | `cargo run -q -p ui-layout-dump` diffed against `apps/desktop-companion/src/lib/ui-layout.mock.json` | identical (no output from `diff`) |
-| Bundle vs source mock | Node `eval` of the `Za=[...]` literal in `dist/assets/index-DKnQqGaY.js`, compared with parsed JSON | both 12 screens, string-equal |
+| Bundle vs source mock | Node `eval` of the `Za=[...]` literal in the built bundle (`dist/assets/index-*.js`), compared with parsed JSON | both 12 screens, string-equal |
 | Frontend type check | `pnpm exec svelte-check --threshold error` | 0 errors, 0 warnings |
 | Backend + model tests | `cargo test -p texet-ui-model`, `cargo test -p desktop-companion` | 23 + 19 passed |
 | Mission rules | `scripts/check-mission-rules.sh` | all passed |

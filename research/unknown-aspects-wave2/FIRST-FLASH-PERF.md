@@ -10,7 +10,7 @@ Related files:
 - `firmware/kernel/src/heap.rs` (`HEAP_SIZE = 16 * 1024 * 1024`; 5 086 984 bytes measured over boot + render + refresh)
 - `firmware/kernel/linker/qemu.ld` (`_stack_size = 0x10000`, 64KiB stack)
 - `research/hardware/MEMORY-MAP.md` (DRAM 256 MiB @ `0x60000000`)
-- `research/kernel/KERNEL-MEMORYMAP-DEEP.md` (`win1 buf` 9 MiB, `ebc buf` 1 MiB)
+- `research/hardware/BOARD-DATA-RESOURCES.md` (`win1 buf` 9 MiB, `ebc buf` 1 MiB)
 - `research/eink/EBC-REFRESH-SEQUENCE.md` (600×800, 10 phases at 22 °C, 1.2 MB codes)
 - `docs/architecture/SYSTEM-DESIGN.md` (240 000 bytes/frame at 4 bpp)
 

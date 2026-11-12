@@ -216,6 +216,17 @@ working figure:
 nohup python3 scripts/uart-capture.py --out /tmp/tb176/boot.log --duration 240 &
 ```
 
+**⇒ and 240 s is not a habit — it is a measurement.** The board's own capture
+of 2026-11-11, read as lines, says the boot reached `TB176FL_BOOT_OK` at
+**32.2 s** (the capture opened at 26.3 s, so the boot began earlier and its
+own start is not known), and the **failed** I²C transfer that followed cost
+about five seconds in total. The **speed ladder** (`E-325`) adds one reset and
+one transfer per rate — four rates at most — and the probe's own hold is
+nominally 30 s and really 10–40 s (`E-261`). ⇒ the whole boot, probe included,
+fits inside 240 s with room to spare. The **panel** image is the one that
+needs longer: its photograph experiment waits 120 s per picture, so that
+capture is 600 s (`--capture 600`).
+
 What the capture must carry:
 
 * `TB176FL_BOOT_OK` — the kernel's own verdict that it reached the UI;
