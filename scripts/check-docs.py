@@ -271,6 +271,9 @@ def check_accepted_formats() -> None:
         "epub": "epub",
         "fb2": "fb2",
         "png": "png",
+        # The JPEG is stored under `jpg` — the extension the parsers' own
+        # `Format::extension()` returns; `jpeg` is accepted as an alias.
+        "jpeg": "jpg",
     }
     missing = []
     for fmt in formats_from_code():

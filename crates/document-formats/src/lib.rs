@@ -27,6 +27,7 @@ pub mod csv;
 pub mod docx;
 pub mod epub;
 pub mod fb2;
+pub mod jpeg;
 pub mod png;
 
 use alloc::format;
@@ -82,12 +83,19 @@ pub enum Format {
     /// It is not reflowable: the page *is* the picture's pixels, so it
     /// produces a [`DocumentModel::Fixed`] rather than a [`Document`].
     Png,
+    /// A JPEG photograph — the other **fixed-layout** format.
+    ///
+    /// The same shape as [`Format::Png`]: the page *is* the picture's
+    /// pixels, so it produces a [`DocumentModel::Fixed`]. The panel is grey,
+    /// and a JPEG's luma channel is the luminance, so the chroma planes are
+    /// decoded (the entropy stream needs them) and then discarded.
+    Jpeg,
     Unknown,
 }
 
 impl Format {
     /// Every format the project can read.
-    pub const ALL: [Format; 8] = [
+    pub const ALL: [Format; 9] = [
         Format::PlainText,
         Format::Markdown,
         Format::Json,
@@ -96,6 +104,7 @@ impl Format {
         Format::Fb2,
         Format::Docx,
         Format::Png,
+        Format::Jpeg,
     ];
 
     /// The format a name or an extension names.
@@ -115,6 +124,7 @@ impl Format {
             "fb2" => Format::Fb2,
             "docx" => Format::Docx,
             "png" => Format::Png,
+            "jpg" | "jpeg" => Format::Jpeg,
             _ => Format::Unknown,
         }
     }
@@ -135,13 +145,14 @@ impl Format {
             Format::Fb2 => "fb2",
             Format::Docx => "docx",
             Format::Png => "png",
+            Format::Jpeg => "jpg",
             Format::Unknown => "bin",
         }
     }
 
     /// Whether the format is reflowable text, or a fixed-layout picture.
     pub const fn is_reflowable(self) -> bool {
-        !matches!(self, Format::Png)
+        !matches!(self, Format::Png | Format::Jpeg)
     }
 }
 
@@ -163,7 +174,7 @@ pub fn parse(input: &[u8], format: Format) -> Result<Document, ParseError> {
         Format::Docx => docx::parse_docx(input),
         // A picture has no blocks to reflow into. `parse_model` is the entry
         // point that can take it.
-        Format::Png => Err(ParseError::InvalidFormat(
+        Format::Png | Format::Jpeg => Err(ParseError::InvalidFormat(
             "a picture is a fixed-layout document; use parse_model".into(),
         )),
         Format::Unknown => Err(ParseError::InvalidFormat("unknown format".into())),
@@ -185,6 +196,17 @@ pub fn parse_model(input: &[u8], format: Format) -> Result<DocumentModel, ParseE
         });
     }
     match format {
+        Format::Jpeg => {
+            let image = jpeg::decode_jpeg(input)?;
+            let dims = Dimensions::new(image.width, image.height);
+            Ok(DocumentModel::Fixed(FixedDocument {
+                title: "photograph".into(),
+                pages: vec![FixedPage {
+                    dims,
+                    content: FixedContent::Image(image.pixels),
+                }],
+            }))
+        }
         Format::Png => {
             let image = png::decode_png(input)?;
             let dims = Dimensions::new(image.width, image.height);
@@ -1133,11 +1155,18 @@ mod tests {
                         .join("../../tests/fixtures/picture.png");
                     std::fs::read(&path).expect("the PNG fixture must exist")
                 }
+                Format::Jpeg => {
+                    // The real fixture, so the photograph path is exercised on
+                    // the same bytes a camera would produce.
+                    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                        .join("../../tests/fixtures/photo.jpg");
+                    std::fs::read(&path).expect("the JPEG fixture must exist")
+                }
                 Format::Unknown => continue,
             };
             let model = parse_model(&bytes, format).expect("the format must parse");
             match format {
-                Format::Png => {
+                Format::Png | Format::Jpeg => {
                     assert!(matches!(model, DocumentModel::Fixed(_)));
                 }
                 _ => {

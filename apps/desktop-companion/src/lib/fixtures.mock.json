@@ -8,6 +8,10 @@
     "format": "md"
   },
   {
+    "name": "photo.jpg",
+    "format": "jpg"
+  },
+  {
     "name": "picture.png",
     "format": "png"
   },

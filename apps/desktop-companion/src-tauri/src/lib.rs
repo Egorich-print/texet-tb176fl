@@ -2497,6 +2497,7 @@ mod tests {
         for (name, format) in [
             ("sample.csv", "csv"),
             ("picture.png", "png"),
+            ("photo.jpg", "jpg"),
             ("sample.md", "md"),
             ("sample.json", "json"),
             ("sample.txt", "txt"),
@@ -2504,7 +2505,7 @@ mod tests {
         ] {
             let summary = load_document(name.to_string(), format.to_string())
                 .unwrap_or_else(|e| panic!("{name} ({format}) must open: {e}"));
-            if format == "png" {
+            if matches!(format, "png" | "jpg") {
                 // A picture has no text blocks — but it must still open.
                 assert_eq!(summary.block_count, 0);
             } else {

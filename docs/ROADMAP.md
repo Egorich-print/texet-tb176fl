@@ -174,7 +174,22 @@ Legend: **✅** done · **▶** in progress · **○** not started · **🔒** b
   no new decompressor was written — only the container, the filters and
   the colour handling. A real PNG file is decoded and drawn on the panel
   end-to-end and pinned by a golden frame.
-* ○ JPEG, HTML, RTF.
+* ✅ **JPEG** — the format every camera and every phone writes, and the
+  one a reader that cannot show pictures cannot be called without. A
+  hand-written **baseline** decoder (SOF0): Huffman, dequantisation, the
+  inverse transform, the zig-zag, restart markers. Progressive,
+  arithmetic-coded and 12-bit files are **refused** with a clear error
+  rather than decoded wrongly. The panel is grey, so the chroma planes are
+  decoded — the entropy stream needs them in step — and then dropped: on
+  this panel the luma channel *is* the luminance. The decoder produces the
+  panel's **own four-bit grey**, exactly as the PNG path does, so a
+  photograph goes straight onto the screen without another pass. **And it
+  is checked against the system's own decoder, constant by constant and
+  pixel by pixel** (`E-342`) — because a hand-written decoder fails in the
+  one way no test of our own can see: it produces a picture that is
+  *almost* right, and three of the inverse transform's sixty-four cosine
+  constants were.
+* ○ HTML, RTF.
 * ✅ **DOCX** — a zip + XML path, exactly as the roadmap said it would be:
   the *same* bounded ZIP reader and XML pull-parser the EPUB path already
   had, pointed at `word/document.xml`. Paragraphs, headings (resolved

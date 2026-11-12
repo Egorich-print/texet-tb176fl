@@ -6861,3 +6861,61 @@ still worth taking (and now is), but the consequence is smaller than it looked.
 `scripts/boot-readback-verify.py`; `scripts/check-board-partitions.py`; `scripts/tests/test-boot-readback.py`;
 `scripts/loader-reset.sh`; `scripts/session-after-write.sh`;
 `docs/flashing/FACTORY-RESTORE.md` · **Evidence:** `E-341`.
+
+## 93. The reader can show a photograph — and its decoder was wrong in a way none of our own tests could see (2026-11-12, offline)
+
+**The document engine reads JPEG.** A photograph is the one thing a reader
+that cannot show pictures cannot be called, and every camera writes JPEG. The
+decoder is a hand-written baseline (SOF0) path: Huffman, dequantisation, the
+inverse transform, the zig-zag, restart markers. Progressive, arithmetic-coded
+and 12-bit files are **refused** with a clear error rather than decoded
+wrongly. The panel is grey, so the chroma planes are decoded (the entropy
+stream needs them to stay in step) and then thrown away: on this panel the
+luma channel *is* the luminance. A JPEG is a **fixed-layout** document — the
+page is the picture's pixels — so it goes through the same
+`DrawOp::Image` path the PNG does.
+
+**⇒ and it was wrong.** The inverse transform's cosine table — sixty-four
+constants, typed by hand — carried **three** wrong values: one in the row
+`u=3` and two in the row `u=7`. The decoder still produced a picture that
+looked like a photograph; only its texture was subtly off. **Every test in
+the crate passed.** The hash of the frame was pinned *after* the fix, so it
+agreed with the broken decoder as happily as with the fixed one; and a
+self-consistency test — *is this table orthogonal?* — cannot see a typo that
+keeps the table self-consistent.
+
+**⇒ two oracles, of different kinds, now answer for it.**
+
+* **The constants, exactly.** Each of the sixty-four entries is compared with
+  the **system's own cosine** (`f64::cos`), to within 1e-6. This is the
+  oracle that found the third wrong value: the orthogonality test had
+  stopped at the first broken entry, and the exact comparison found the one
+  behind it.
+* **The picture, end to end.** `scripts/check-jpeg-reference.py` decodes the
+  same photograph with **CoreGraphics** (macOS's own decoder, through
+  `sips`) and compares the two renderings **pixel by pixel on the panel's own
+  sixteen grey levels**: **10 795 of 10 800** picture pixels are identical
+  (99.9537 %), and the five that are not differ by **exactly one level**.
+  The picture's own area is compared, not the panel: a 120×90 photograph on a
+  600×800 panel is 2 % of the surface, and a comparison over the whole panel
+  would be decided by the white background.
+
+**⇒ the rule has teeth, and the teeth are shown.** With **one** wrong
+constant put back, the two decoders agree on 10 759 of 10 800 pixels
+(99.6204 %) and the rule refuses the picture — the threshold sits between the
+two, nearer the correct one. The self-test also refuses a picture moved by a
+single pixel, a region shifted by two levels, and a **blank** picture (which
+would otherwise agree with a blank reference perfectly). Where the system's
+decoder is absent, the gate **skips the stage loudly**: the JPEG decoder then
+has no independent check on that machine, and the gate says so rather than
+reporting a pass it did not earn.
+
+**⇒ and one more defect of the same kind is gone.** The decoder's
+Huffman-extension step had the wrong sign: the range is
+`−(2^n−1) … (2^n−1)`, and the extension is `v − (2·threshold − 1)`. It is
+now written that way, and the cross-check with CoreGraphics is what shows it
+(`E-342`).
+
+**Record:** `crates/document-formats/src/jpeg.rs`; `scripts/check-jpeg-reference.py`;
+`tests/fixtures/photo.jpg`; `crates/document-formats/tests/properties.rs` ·
+**Evidence:** `E-342`.

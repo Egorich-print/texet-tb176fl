@@ -394,6 +394,24 @@ step "console report (a capture the adapter wrote)" python3 scripts/session-repo
 # panel's own geometry, has to fail here rather than in front of the reader.
 step "the simulator's pages (a document rendered)" python3 scripts/sim-play.py --self-test
 
+# The JPEG decoder against the **system's** JPEG decoder. Our decoder is
+# hand-written, and a hand-written decoder fails in the one way no unit test
+# can see: it produces a picture that is *almost* right. It did — the
+# decoder's cosine table carried two wrong constants, and the photograph
+# still looked like a photograph (E-342). So the picture is compared with
+# CoreGraphics' own decoding of the same file, pixel by pixel, on the
+# panel's own sixteen levels. Where the system's decoder is not available
+# the stage is **skipped loudly**: the JPEG decoder then has no independent
+# check on that machine, and the gate must say so rather than report a pass
+# it did not earn.
+if command -v sips >/dev/null 2>&1; then
+    step "JPEG decoder (against the system's own decoder)" \
+        python3 scripts/check-jpeg-reference.py --self-test
+else
+    skip "JPEG decoder (against the system's own decoder)" \
+        "macOS's sips is not installed — the JPEG decoder has no independent check on this machine"
+fi
+
 step "console decoder (a synthetic capture)" python3 scripts/decode-uart-capture.py --self-test
 
 # The meter's reading → the voltage the next image carries. The arithmetic is

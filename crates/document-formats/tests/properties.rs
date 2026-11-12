@@ -312,6 +312,13 @@ fn sample_png() -> Vec<u8> {
     std::fs::read(&path).expect("the PNG fixture must exist")
 }
 
+/// The JPEG fixture: a real photograph, encoded by CoreGraphics.
+fn sample_jpeg() -> Vec<u8> {
+    let path =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/photo.jpg");
+    std::fs::read(&path).expect("the JPEG fixture must exist")
+}
+
 /// The PNG chunk checksum — the standard CRC-32 (IEEE 802.3).
 ///
 /// The decoder verifies it, so a hand-built chunk has to carry a real one.
@@ -358,7 +365,7 @@ const REFLOWABLE: [Format; 7] = [
 ];
 
 /// Every format the crate can read.
-const ALL_FORMATS: [Format; 8] = [
+const ALL_FORMATS: [Format; 9] = [
     Format::PlainText,
     Format::Markdown,
     Format::Json,
@@ -367,6 +374,7 @@ const ALL_FORMATS: [Format; 8] = [
     Format::Fb2,
     Format::Docx,
     Format::Png,
+    Format::Jpeg,
 ];
 
 // --- Mutations --------------------------------------------------------------
@@ -509,10 +517,12 @@ fn random_bytes_never_make_a_parser_panic() {
 fn mutated_documents_never_make_a_parser_panic() {
     let docx = sample_docx();
     let png = sample_png();
-    let documents: [(&str, &[u8], Format); 8] = [
+    let jpeg = sample_jpeg();
+    let documents: [(&str, &[u8], Format); 9] = [
         ("epub", SAMPLE_EPUB, Format::Epub),
         ("docx", &docx, Format::Docx),
         ("png", &png, Format::Png),
+        ("jpeg", &jpeg, Format::Jpeg),
         ("fb2", SAMPLE_FB2, Format::Fb2),
         ("csv", SAMPLE_CSV, Format::Csv),
         ("json", SAMPLE_JSON, Format::Json),
@@ -547,7 +557,12 @@ fn mutated_documents_never_make_a_parser_panic() {
 fn every_truncation_of_the_real_fixtures_is_refused_rather_than_crashed_on() {
     let epub = SAMPLE_EPUB.to_vec();
     let png = sample_png();
-    for (name, document, format) in [("epub", epub, Format::Epub), ("png", png, Format::Png)] {
+    let jpeg = sample_jpeg();
+    for (name, document, format) in [
+        ("epub", epub, Format::Epub),
+        ("png", png, Format::Png),
+        ("jpeg", jpeg, Format::Jpeg),
+    ] {
         for cut in 0..document.len() {
             let bytes = &document[..cut];
             let context = format!("document {name}, truncated to {cut} bytes");

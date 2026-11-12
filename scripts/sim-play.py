@@ -35,6 +35,7 @@ import argparse
 import importlib.util
 import json
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -44,7 +45,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 
 # The formats the simulator's parser knows.
-FORMATS = ("txt", "md", "json", "csv", "epub", "fb2", "docx", "png")
+FORMATS = ("txt", "md", "json", "csv", "epub", "fb2", "docx", "png", "jpg")
 
 # Where the frames land when the caller names no directory. The book's own
 # namespace under /tmp — this machine's /tmp is shared with other projects.
@@ -67,15 +68,31 @@ def load_png_tools():
 
 
 def simulator_path() -> Path:
-    """The simulator binary, release first — the release is the fast one."""
-    for profile in ("release", "debug"):
-        candidate = ROOT / "target" / profile / "tb176fl-sim"
-        if candidate.is_file() and candidate.stat().st_mode & 0o111:
-            return candidate
-    raise SystemExit(
-        "the simulator binary is not built yet.\n"
-        "  cargo build --release -p simulator-cli"
+    """The simulator binary — **built from this tree**, not found lying about.
+
+    A binary older than the sources would render the pages with a decoder the
+    tree no longer has, and the owner would be looking at a picture the
+    project cannot produce today. The build is the one the gate uses, so the
+    gallery and the gate's checks are the same binary; cargo does nothing
+    when it is already up to date.
+    """
+    cargo = shutil.which("cargo")
+    if cargo is None:
+        raise SystemExit("cargo is not on the PATH, so the simulator cannot be built")
+    done = subprocess.run(
+        [cargo, "build", "-q", "-p", "simulator-cli"],
+        cwd=str(ROOT),
+        capture_output=True,
+        text=True,
     )
+    if done.returncode != 0:
+        raise SystemExit(
+            "the simulator did not build:\n" + (done.stderr.strip() or done.stdout.strip())
+        )
+    candidate = ROOT / "target" / "debug" / "tb176fl-sim"
+    if not (candidate.is_file() and candidate.stat().st_mode & 0o111):
+        raise SystemExit(f"the simulator binary is missing after the build: {candidate}")
+    return candidate
 
 
 def fixture_list() -> list[tuple[str, str, int]]:
