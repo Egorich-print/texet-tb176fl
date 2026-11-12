@@ -83,6 +83,7 @@ extern crate std;
 pub mod bootinfo;
 pub mod clock;
 pub mod display;
+pub mod frame;
 pub mod heap;
 pub mod loader_reboot;
 #[cfg(feature = "panel-hw")]

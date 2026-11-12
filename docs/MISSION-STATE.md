@@ -6327,3 +6327,54 @@ CPU-SRAM stub (`0x0000_0000` / `0x1013_0000`). ⇒ the search for the fault is
 now bounded to the loader's own image — which is where a hand-over fault
 lives — and **what** is there, and whether the frame is faithful at all,
 stays `UNKNOWN` until a capture that begins with the board says so.
+
+## 83. The board booted. The hand-over is what failed — and the handler read the frame at the wrong offsets (2026-11-12, offline)
+
+**⇒ the capture of 2026-11-11 was never read as lines.** It was 9 714 413 B
+and 65 613 chunks; read through `scripts/capture_lines.py` it is **27 934
+lines** — and they say something the raw log could not:
+
+* `vcom-probe: FAILED: the rail did not come up: Bus(Timeout)` — with the
+  probe's own diagnostics (the pads, the pull register, the controller's
+  `ENABLE`/`STATUS`/`EVENTS`/`CMD`);
+* `panel: hw=mmio mode=0 chunks=0 … refresh=unmeasured error=the VCOM rail
+  failed` — the probe image never drives the glass, so the price is honestly
+  **absent** rather than missing;
+* the boot trace, **all twelve milestones**, **`TB176FL_BOOT_OK`**;
+* then the loader hand-over: the banner, the factory's SRAM stub installed
+  (`0x2600 bytes -> 0x00000000, 0x228 bytes -> 0x00003000`) and **verified in
+  both aliases**, and `entering the factory's reset routine at 0x10131760`;
+* and **then 27 888 data aborts**, with **not one** `dfar=` and **not one**
+  `EXCEPTION_HALT` — the handler printed its line and never finished, so the
+  board **spun** instead of halting.
+
+**⇒ the kernel boots on the real board.** The fault is **after** the boot, in
+the **hand-over** — and `E-331`'s 32-byte fragment is the **tail of one of
+those 27 888 lines**, not the board's last word.
+
+**⇒ and the frame the handler read was not a frame.** In every one of those
+lines the field printed as `cpsr` holds a **code address** (`0x6040ab08` —
+inside the handler itself) and the field printed as `pc` holds a **stack
+address** — the two are exactly swapped. The mechanism is now established:
+this kernel **enables the FPU** (`CPACR = 0x00f0_0000`, `FPEXC.EN = 1`), so
+the CPU pushes the **extended** frame, whose word 14 is `sp_irq` and word 15
+is `lr_svc`. ⇒ `E-137`'s claim that the offsets are the same in both frames
+is **false**, and the board's own capture is the proof.
+
+**⇒ the handler is fixed** (`firmware/kernel/src/frame.rs`): it reads **both**
+layouts, keeps the one whose `CPSR` carries a valid mode, **says which layout
+it used**, prints both candidates raw when neither qualifies, and **refuses to
+re-enter** — a fault inside the handler prints one line and stops. The
+decision is a library module with unit tests whose cases include the board's
+own captured numbers.
+
+**⇒ and one thing is still missing from the record.** In 27 883 lines
+`pc − sp = 0x48` exactly, while **every** archived image reads `frame+0x38`
+and `frame+0x3c` (checked by disassembling the vector table → `Vector04` →
+`exception_entry` in ten archived kernels) and would print `0x38`. ⇒ **the
+image that ran on 2026-11-11 is not in `~/backups`**, and the manifest does
+not describe what was on the board. `UNKNOWN`.
+
+**Record:** `research/EVIDENCE-INDEX.md` `E-333` (and the corrections to
+`E-137`, `E-293`, `E-331`) · **Evidence:** `E-333` · **Note:**
+`research/boot/EXCEPTION-FRAME.md`.

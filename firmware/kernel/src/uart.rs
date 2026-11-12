@@ -106,6 +106,17 @@ pub fn console_raw() -> Console {
     }
     #[cfg(not(feature = "rk2918"))]
     {
+        // The model's PL011 keeps its registers: they are the model's hardware
+        // state, and the boot brought the port up once, early — exactly like
+        // the board's port, which the loader configured before it jumped.
+        //
+        // ⚠ **The handler's report does not reach the model's console** — not
+        // with the port as the boot left it, and not with the port brought up
+        // again here. The model's PL011 takes the writes and shows nothing;
+        // the machine ends in the model's watchdog reset loop. The board's own
+        // port has no such problem (the capture of 2026-11-11 carries the
+        // handler's lines). ⇒ the reason is `UNKNOWN` (`E-333`), and the
+        // handler's report can only be read **on the board**.
         Pl011Uart::new()
     }
 }

@@ -39,7 +39,7 @@ use core::fmt::Write;
 use core::panic::PanicInfo;
 use core::ptr::addr_of;
 use core::ptr::addr_of_mut;
-use core::sync::atomic::{AtomicU32, Ordering};
+use core::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
 use texet_diagnostics::{BootLog, CollectingSink, Milestone};
 use texet_eink_core::RefreshMode;
@@ -263,14 +263,53 @@ vec_handler!(Vector13, 13);
 vec_handler!(Vector14, 14);
 vec_handler!(Vector15, 15);
 
+/// Whether the handler is **already** running.
+///
+/// A fault **inside** the handler must not start another one. The CPU pushes a
+/// new frame, the handler runs again, faults at the same place, and the board
+/// spins in a **storm** instead of reporting the fault that started it: the
+/// board's own capture of 2026-11-11 holds **27 888** exception lines and not
+/// one `dfar=` and not one `EXCEPTION_HALT` (`E-333`). With this flag the
+/// second entry prints one line and stops — the first fault is already on the
+/// screen.
+static IN_HANDLER: AtomicBool = AtomicBool::new(false);
+
+/// The word offsets of `PC` and `CPSR` in the two frames ARMv7-A can push.
+///
+/// **Basic** (16 words): `r0-r12`, `lr`, `pc`, `cpsr` — `pc` is word 14 and
+/// `cpsr` is word 15.
+///
+/// **Extended** (42 words): the same registers, then the banked ones
+/// (`lr_irq`, `sp_irq`, `lr_svc`, `sp_svc`, `sp_usr`, `lr_usr`), then `cpsr`
+/// at word **19** and `pc` at word **23**.
+///
+/// ⚠ The offsets are **not** the same in the two frames, and this kernel
+/// **enables the FPU** (`enable_fpu`: `CPACR = 0x00f0_0000`, `FPEXC.EN = 1`),
+/// so the CPU pushes the **extended** frame — while word 14 there is `sp_irq`
+/// and word 15 is `lr_svc`. The board's own capture shows exactly that
+/// confusion: the field printed as `cpsr` holds a **code address** and the
+/// field printed as `pc` holds a **stack address** (`E-333`), and the old
+/// claim that the offsets are the same in both frames (`E-137`) is wrong.
+///
+/// The reading itself lives in the **library** (`texet_kernel::frame`), where
+/// it is unit-tested against the board's own captured numbers.
+const BASIC_PC: usize = texet_kernel::frame::BASIC_PC;
+const BASIC_CPSR: usize = texet_kernel::frame::BASIC_CPSR;
+const EXTENDED_PC: usize = texet_kernel::frame::EXTENDED_PC;
+const EXTENDED_CPSR: usize = texet_kernel::frame::EXTENDED_CPSR;
+
 /// The common exception entry point.
 ///
-/// `frame` points at the block the CPU pushed on exception entry. In ARMv7-A
-/// the layout is `R0-R12, R14, PC, CPSR` with `R0` at the *lowest* address —
-/// the frame is pushed downwards and the stack pointer ends up on the frame's
-/// base. The faulting instruction address is therefore word 14 and the
-/// interrupted `CPSR` is word 15, the same offsets in the basic and in the
-/// extended (FPU-enabled) frame.
+/// `frame` points at the block the CPU pushed on exception entry. ARMv7-A
+/// pushes the **basic** frame unless the FPU is enabled in the interrupted
+/// context, in which case it pushes the **extended** one — and this kernel
+/// enables the FPU, so the extended frame is the normal case here.
+///
+/// ⇒ the handler reads **both** layouts and keeps the one that is
+/// self-consistent: an ARM `CPSR` has a valid mode in its low five bits. If
+/// neither or both candidates qualify, the handler **says so** rather than
+/// print a number it cannot stand behind — a wrong `pc` is worse than no
+/// `pc`.
 ///
 /// The report is deliberately allocation-free: an exception can arrive when the
 /// heap is exhausted, and a panic inside a panic handler is not a diagnosis.
@@ -283,16 +322,55 @@ vec_handler!(Vector15, 15);
 /// (`firmware/kernel/src/vectors.rs`).
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn exception_entry(frame: *const u32, slot: u32) -> ! {
+    // **First**: the re-entrancy guard. A fault in the code below must not
+    // start another round of it — and the nested branch reads **nothing**,
+    // because reading the nested frame could fault again.
+    if IN_HANDLER.swap(true, Ordering::Relaxed) {
+        let mut console = make_console_raw();
+        let mut w = UartWriter::new(&mut console);
+        let _ = w.write_str("EXCEPTION nested — the handler faulted; the board stops\n");
+        halt()
+    }
     LAST_EXCEPTION.store(slot, Ordering::Relaxed);
-    // Word 14 is the return address — for a fault, the address of the
-    // instruction that faulted.
-    let pc = unsafe { core::ptr::read_volatile(frame.add(14)) };
-    let cpsr = unsafe { core::ptr::read_volatile(frame.add(15)) };
+
+    // The two candidates: the same frame read the two ways.
+    let basic_pc = unsafe { core::ptr::read_volatile(frame.add(BASIC_PC)) };
+    let basic_cpsr = unsafe { core::ptr::read_volatile(frame.add(BASIC_CPSR)) };
+    let extended_pc = unsafe { core::ptr::read_volatile(frame.add(EXTENDED_PC)) };
+    let extended_cpsr = unsafe { core::ptr::read_volatile(frame.add(EXTENDED_CPSR)) };
+
+    let (pc, cpsr, layout) = {
+        let reading = texet_kernel::frame::read(
+            basic_pc,
+            basic_cpsr,
+            extended_pc,
+            extended_cpsr,
+        );
+        (reading.pc, reading.cpsr, reading.layout.name())
+    };
 
     let mut console = make_console_raw();
     let mut w = UartWriter::new(&mut console);
     let _ = w.write_str("EXCEPTION slot=");
     let _ = write_dec(&mut w, slot);
+    let _ = w.write_str(" frame=");
+    let _ = w.write_str(layout);
+    if layout == "ambiguous" {
+        // **No number is printed that the handler cannot stand behind.** The
+        // frame did not read as a frame: both candidates look wrong, so both
+        // are shown raw and the reader decides.
+        let _ = w.write_str(" basic=");
+        let _ = write_hex(&mut w, basic_pc);
+        let _ = w.write_str("/");
+        let _ = write_hex(&mut w, basic_cpsr);
+        let _ = w.write_str(" extended=");
+        let _ = write_hex(&mut w, extended_pc);
+        let _ = w.write_str("/");
+        let _ = write_hex(&mut w, extended_cpsr);
+        let _ = w.write_str("\n");
+        let _ = w.write_str("EXCEPTION_HALT\n");
+        halt()
+    }
     let _ = w.write_str(" pc=0x");
     let _ = write_hex(&mut w, pc);
     let _ = w.write_str(" cpsr=0x");
