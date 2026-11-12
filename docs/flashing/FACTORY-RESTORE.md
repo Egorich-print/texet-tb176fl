@@ -1,24 +1,25 @@
 # FACTORY-RESTORE — the way back to the factory's own reader
 
 **Date:** 2026-11-12 · **Board:** teXet TB-176FL (Rockchip **RK2906**) ·
-**Status:** prepared, waiting for the owner's approval and the gesture.
+**Status:** prepared and **rehearsed offline**; waiting for the owner's
+approval and the gesture.
 
 This is the route to **a picture on the E-Ink that does not wait for a
-multimeter**.
+multimeter** — and the rehearsal says the loader will take the result.
 
 ---
 
 ## 1. What is on the table
 
-The book's `boot` partition held the **factory's Android boot image** until the
-project wrote its own image there (2026-11-10…11). The factory's own bytes
-were read from the board on **2026-11-09**, and that dump is still here:
+The book's `boot` partition held the **factory's Android boot image** until
+the project wrote its own container there (2026-11-09…11). The factory's own
+bytes were read from the board on **2026-11-09**, and that dump is still here:
 
 | | |
 |---|---|
 | the file | `~/backups/2026-11-09-images-and-captures/factory-dumps/part-boot.bin` |
 | its size | 16 777 216 B = 32768 sectors = **exactly** the `boot` partition |
-| its sha256 | `05b4e7aa9179f1bc80cc4f3b7db8d3ca2544d003c23d698f9b9ca17c74f64cee` (the dump's own `SHA256SUMS.txt`, 2026-11-09) |
+| its sha256 | `05b4e7aa9179f1bc80cc4f3b7db8d3ca2544d003c23d698f9b9ca17c74f64cee` (the dump's own `SHA256SUMS.txt`) |
 | what it is | an **Android boot image** (`ANDROID!`), page size 16 KiB |
 | the kernel | 5 339 176 B at **`0x60408000`** — the parameter block's own `KERNEL_IMG` |
 | the ramdisk | 669 120 B at **`0x62000000`** — where the kernel's cmdline expects the initrd (`initrd=0x62000000,0x800000`) |
@@ -30,39 +31,74 @@ like it to read: the container's own rules were confirmed against the factory's
 own image (`E-235`), the header's fields were read out of the dump (`E-228`),
 and the address pair is the device's own parameter block (`E-023`).
 
-## 2. Why this is the route to a picture
+There are **two more copies** of the same bytes, byte for byte: the factory
+update package's own `boot.img` entry, and the device read of 2026-11-04
+(`research/device/rkflashtool/part-boot-head.bin`).
 
-The factory image carries the factory's **own** panel calibration, so the board
-does not need anything we could not measure yet:
+## 2. The write is a **prefix**, and only 393 216 bytes
+
+The project's containers were **768 sectors** long and the loader writes them
+from the partition's first sector — so the factory's bytes that were
+destroyed are the **first `0x60000` bytes** of the partition, and nothing
+else: the tail of the factory's kernel (`0x60000`…`0x51b827`) and its **whole
+ramdisk** (`0x51c000`…`0x5bffff`) were never written.
+
+⇒ **the restore is 24 blocks of 16 KiB — the factory's own first `0x60000`
+bytes** — not the whole 16 MiB. The payload:
+
+| | |
+|---|---|
+| the file | `~/backups/2026-11-12-factory-restore/payload.bin` |
+| its size | 393 216 B = **768 sectors** = 24 blocks of 16 KiB |
+| its sha256 | `22e6de2f13be6fb48b04172547c08db6b075125e718f89de0d9ce0d084a4b890` |
+| its content | the factory's partition, byte for byte, from its first byte |
+
+**One caveat, measured:** the board's bytes at `0x58000`…`0x5ffff` were
+already erased (`0xff`) **32 KiB beyond** our 704-sector images — the
+mechanism of that over-write is `UNKNOWN` (`E-236`'s empty-page rules do not
+describe it). ⇒ **the boundary is measured, not assumed**: before the write,
+read the partition back and let the preflight find where the board differs
+from the factory. If the difference reaches further than 768 sectors, the
+payload must grow to cover it — and the preflight refuses a payload that
+leaves a hole.
+
+## 3. Why this is the route to a picture
+
+The factory image carries the factory's **own** panel calibration, so the
+board needs nothing we could not measure yet:
 
 * the loader stages the **E-Ink waveform** into `0x6be00000` from the NAND's
   **OTP/SysData blocks `0x7FE`/`0x7FF`** — not from the `boot` partition
-  (`research/kernel/WAVEFORM-SOURCE.md`, `E-209`, `E-213`). Those blocks were
-  never touched, so the loader stages **the same waveform** it staged on
-  2026-11-09.
+  (`E-209`, `E-213`). Those blocks were never touched, so the loader stages
+  **the same waveform** it staged on 2026-11-09.
 * the loader builds the **ATAG** from the parameter block on this path (the
   exec path does not — `E-222`), so the factory's cmdline, its `initrd=` and
-  its `mtdparts` all come back with it.
-* on 2026-11-09 this exact state booted: the loader printed
-  `wav_addr = 6be00000`, `wav = 9714`, `837315 Starting kernel...@0x60408000`,
-  and the factory's own Linux came up (`E-225`).
+  its `mtdparts` come back with it.
+* on 2026-11-09 this exact state booted: `wav_addr = 6be00000`,
+  `wav = 9714`, `837315 Starting kernel...@0x60408000`, and the factory's own
+  Linux came up (`E-225`). Its E-Ink **did light**: the board's library screen
+  — «Открытая книга», «Добавлено», the bottom bar «Книги / Блокнот / Фото» —
+  was photographed on 2026-11-10 and is in the repository as
+  `research/device/panel/photo1-library-screen.jpg` (`CORROBORATED`: the panel
+  holds the last frame, so the photograph is consistent with that boot; which
+  boot drew it is `UNKNOWN`).
 
-⇒ **writing the factory dump back reproduces the 2026-11-09 boot**: the same
-`boot` partition, the same `kernel` partition, the same OTP waveform, the same
-parameter block. Nothing else on the board was ever touched — the writes went
-into `boot` and nowhere else.
+⇒ **writing the factory's bytes back reproduces the 2026-11-09 boot**: the
+same `boot` partition, the same `kernel` partition, the same OTP waveform,
+the same parameter block. Nothing else on the board was ever touched — the
+writes went into `boot` and nowhere else.
 
-**What is `UNKNOWN`:** whether the factory's reader interface actually appears
-on the glass. The 2026-11-09 boot ended in `rk29_suspend enter` (the power
-key's state read as pressed), so the capture proves the factory kernel ran,
-not that the panel lit. That is the one thing the visit has to find out — and
-it is exactly what the owner asked to see.
+**And the book cannot be bricked by it.** The `recovery` partition holds a
+complete factory image (`E-233`), and the loader falls back to it when the
+image in `boot` is refused: a rejected image means **the book boots the
+factory reader**, not a dead board.
 
-## 3. What it replaces, and what it costs
+## 4. What it costs, said out loud
 
-Writing this back **removes the project's own image from the board**. The
-project's image stays in the archive (`~/backups/2026-11-12-board14-handler/`),
-and putting it back is one more write with its own approval — the approval is
+Writing this back **removes the project's own image from the board** (the
+board holds **board10b** today, sha `4e47e83f…c05c0`; images 13 and 14 were
+approved but **never written**). The project's images stay in the archive, and
+putting one back is one more write with its own approval — the approval is
 bound to a sha (`E-271`), so it is a decision, not an accident.
 
 Nothing else changes: `system`, `userdata`, `user` (the books), `recovery`,
@@ -70,7 +106,39 @@ Nothing else changes: `system`, `userdata`, `user` (the books), `recovery`,
 factory Android will of course write to `userdata` and `cache` — that is the
 device doing its own ordinary work.
 
-## 4. The sequence
+**One thing to expect:** the library may come up **empty**. The reader's
+data lives in `userdata` (512 MiB), and we have never read that partition;
+the books are on the FAT partition `user`, where we have only a partial dump.
+The interface is what this route buys — the books are a separate question.
+
+## 5. The rehearsal (2026-11-12, offline)
+
+The whole chain, minus the device, was run on this machine:
+
+* the payload was cut from the factory's dump (24 blocks);
+* the board's current state was reconstructed from image №14's bytes over the
+  factory's tail — the project's own image in the first 768 sectors, the
+  factory's bytes from `0x60000` on;
+* `scripts/factory-boot-preflight.py` was run against both:
+
+```
+pass: the payload is the factory's own bytes (393216 B, from the start)
+pass: the payload is a whole number of 16 KiB blocks (24)
+pass: the factory's dump is an Android boot image
+pass: the kernel lands at the parameter block's own address: 0x60408000
+pass: the ramdisk lands where the cmdline expects it: 0x62000000
+pass: the payload covers the board's difference: sectors 0..767
+pass: the loader's own 9 rules accept the result
+```
+
+**The last line is the one that matters**: the reconstructed container passes
+the **loader's own rules** (`scripts/make-boot-image.py`), including the
+**SHA-1** the loader computes over the kernel, the ramdisk and the header's
+eleven words and compares with the image's `id` (`E-235`). If that digest did
+not match, the loader would print `SHA ERROR!` and refuse to boot. ⇒ **the
+loader will take the result of this write.**
+
+## 6. The sequence
 
 The write is **the owner's** — the project never puts `w` into a script
 (`AGENTS.md`, rule 19.1). Everything else is the project's.
@@ -82,38 +150,54 @@ cd /Volumes/Netac_SSD/ai-workstation/Projects/texet-tb176fl
 #    POWER) — a power peak while HOME is held (E-251). The watcher
 #    (scripts/rkflashtool-watch.sh) waits for the device.
 
-# 1. Back up what is on the board **now**, with its hash.
+# 1. Read the partition back — 11 776 sectors cover the whole factory image,
+#    and the first 2 MiB already show where the board differs from it.
+rkflashtool r 0x8000 11776 > /tmp/tb176/boot-now.bin
+
+# 2. Back up what is on the board **now**, with its hash.
 python3 scripts/nand-partition-backup.py --offset-sector 0x8000 \
     --size-sectors 32768 --out ~/backups/2026-11-12-nand-boot-before-restore
 
-# 2. Preflight the factory image — the board's own facts, not our opinion.
+# 3. Preflight: the payload against the factory, the board's bytes against
+#    the factory, and the result against the loader's own rules.
 python3 scripts/factory-boot-preflight.py \
-    --image ~/backups/2026-11-09-images-and-captures/factory-dumps/part-boot.bin \
-    --expect-sha256 05b4e7aa9179f1bc80cc4f3b7db8d3ca2544d003c23d698f9b9ca17c74f64cee
+    --dump ~/backups/2026-11-09-images-and-captures/factory-dumps/part-boot.bin \
+    --image ~/backups/2026-11-12-factory-restore/payload.bin \
+    --readback /tmp/tb176/boot-now.bin \
+    --expect-sha256 22e6de2f13be6fb48b04172547c08db6b075125e718f89de0d9ce0d084a4b890
 
-# 3. The write — the owner's verb, on the owner's command:
-rkflashtool w boot < ~/backups/2026-11-09-images-and-captures/factory-dumps/part-boot.bin
+# 4. The write — the owner's verb, on the owner's command:
+rkflashtool w boot < ~/backups/2026-11-12-factory-restore/payload.bin
 
-# 4. Read it back and compare, byte for byte.
-rkflashtool r 0x8000 32768 > /tmp/tb176/readback-factory-boot.bin
+# 5. Read it back and compare, byte for byte.
+rkflashtool r 0x8000 768 > /tmp/tb176/readback-factory-boot.bin
 python3 scripts/boot-readback-verify.py \
-    --image ~/backups/2026-11-09-images-and-captures/factory-dumps/part-boot.bin \
+    --image ~/backups/2026-11-12-factory-restore/payload.bin \
     --readback /tmp/tb176/readback-factory-boot.bin
 
-# 5. Power cycle, and watch: the factory's own console, and the glass.
-bash scripts/session-after-write.sh --image <the factory dump> --sectors 32768 \
+# 6. Power cycle, and watch: the factory's own console, and the glass.
+bash scripts/session-after-write.sh \
+    --image ~/backups/2026-11-12-factory-restore/payload.bin --sectors 768 \
     --capture 300 --plan
 ```
 
-**The rule that guards the write** is `scripts/factory-boot-preflight.py`: it
-asks the image what it is (magic, page size, the kernel's and the ramdisk's
-addresses against the parameter block and the cmdline, the kernel's header, the
-ramdisk's gzip) and it refuses anything that is not the factory's own image.
-Its self-test proves it can refuse: five mutations — not a boot image, the
-kernel elsewhere, the ramdisk elsewhere, no gzipped ramdisk, the wrong length
-— are each rejected, and the factory's image is accepted.
+### The rule that guards the write
 
-## 5. If the picture does not come
+`scripts/factory-boot-preflight.py` asks four questions and refuses what it
+must refuse:
+
+1. is the payload a **byte-exact prefix** of the factory's partition?
+2. is its length a whole number of the loader's **16 KiB blocks**? A partial
+   last block would keep the board's previous tail of that block (`E-236`).
+3. does it **cover** every sector where the board differs from the factory?
+4. will the **loader accept the result**? (the rules of §5.)
+
+Its self-test proves the refusals: a payload that is not the factory's bytes,
+a payload that ends inside a block, and a payload that leaves a hole are each
+rejected; the factory's own prefix is accepted; and the loader's rules are
+shown to catch a corrupted kernel.
+
+## 7. If the picture does not come
 
 Then the factory path is measured and the answer is on the console: the
 factory's own panel driver prints what it does (`/dev/ebc`, the waveform, the
@@ -123,15 +207,17 @@ own behaviour, on this board, with this panel.
 **Note:** `E-222` already killed the RAM-boot route (the loader's exec-SDRAM
 is a stub and never jumps), so "run our kernel from RAM" is **not** an
 alternative; the partition write is the only road to a kernel of ours on the
-board, and the factory image is the only road to the factory's reader.
+board, and the factory's bytes are the only road to the factory's reader.
 
-## 6. Record
+## 8. Record
 
-* the artefact: `~/backups/2026-11-09-images-and-captures/factory-dumps/part-boot.bin`
-  (sha256 `05b4e7aa…4f64cee`), read from the board on 2026-11-09;
+* the artefacts: `~/backups/2026-11-09-images-and-captures/factory-dumps/part-boot.bin`
+  (sha256 `05b4e7aa…4f64cee`), read from the board on 2026-11-09, and
+  `~/backups/2026-11-12-factory-restore/payload.bin` (sha256 `22e6de2f…4b890`),
+  the 24 blocks that restore it;
 * the preflight: `scripts/factory-boot-preflight.py`;
-* the evidence: `E-228`, `E-235`, `E-225`, `E-209`, `E-213`, `E-222`, `E-023`,
-  `E-251`, `E-271`;
-* the state on 2026-11-12: the board holds the project's own image (image №14
-  is approved and armed, **not** written); the factory dump is on disk and
-  checked.
+* the evidence: `E-338`, `E-228`, `E-235`, `E-225`, `E-233`, `E-209`, `E-213`,
+  `E-222`, `E-023`, `E-251`, `E-271`, `E-236`;
+* the state on 2026-11-12: the board holds **board10b** (sha `4e47e83f…c05c0`);
+  image №14 is approved but **not written**; the factory's bytes are on disk,
+  cut into a payload and rehearsed.

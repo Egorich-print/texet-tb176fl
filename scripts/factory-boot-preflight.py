@@ -1,24 +1,43 @@
 #!/usr/bin/env python3
-"""Checks a factory `boot` partition dump before it is written back to the book.
+"""Preflights the write that puts the factory's own image back on the board.
 
-The book's own `boot` partition held the factory's **Android boot image**
-until the project wrote its own image there (2026-11-10…11). The dump of the
-factory's bytes — read from the board itself on 2026-11-09, with its SHA-256
-beside it — is the way back to a board that boots the factory's own reader.
+The book's `boot` partition held the factory's **Android boot image** until
+the project wrote its own container there (2026-11-09…11). The factory's
+bytes were read from the board on 2026-11-09 and that dump is still on this
+machine (`E-338`) — so the way back to the factory's own reader is a file,
+not a hope, and it is the one route to a picture on the E-Ink that does
+**not** wait for a multimeter.
 
-That matters for a reason the project knows only too well: the factory image
-carries the factory's **own** panel calibration, so it is the one route to a
-picture on the E-Ink that does **not** wait for a multimeter.
+Only the **first `0x60000` bytes** of that partition were ever destroyed: the
+project's containers were 768 sectors long and the loader writes them from
+the partition's first sector. Everything after that — the tail of the
+factory's kernel and its whole ramdisk — is still on the board. So the write
+that restores the book is a **prefix**: the factory's own first 24 blocks of
+16 KiB.
 
-Writing it back is **the owner's call**, and like every approval it is bound
-to a sha (`E-271`). This script is the preflight: it says what the file is,
-where it would land and what it would replace — and it refuses anything that
-is not the factory's own image.
+This script is the preflight, and it asks four questions:
+
+1. is the payload a **byte-exact prefix** of the factory's partition?
+2. is its length a whole number of the loader's **16 KiB blocks**? A partial
+   last block would keep the previous tail of that block (`E-236`).
+3. does it **cover** everything that differs from the factory right now? The
+   board's current bytes are the witness, so the destroyed region is
+   **measured**, not assumed.
+4. will the **loader accept the result**? The reconstructed container — the
+   payload over the board's own bytes — is put through the loader's own ten
+   rules (`scripts/make-boot-image.py`), including the **SHA-1** the loader
+   computes over the kernel, the ramdisk and the header's eleven words and
+   compares with the image's own `id` (`E-235`). If that digest does not
+   match, the loader prints `SHA ERROR!` and refuses to boot.
+
+The write itself is **the owner's** — the project never puts `w` into a
+script (`AGENTS.md`, rule 19.1) — and the approval is bound to a sha
+(`E-271`), so the payload's hash is printed and can be compared.
 
 Usage:
-  python3 scripts/factory-boot-preflight.py --image <part-boot.bin>
-  python3 scripts/factory-boot-preflight.py --image <part-boot.bin> \
-      --expect-sha256 <sha>
+  python3 scripts/factory-boot-preflight.py --dump <part-boot.bin> \\
+      --image <payload.bin> [--readback <what the board holds now>] \\
+      [--expect-sha256 <sha>]
   python3 scripts/factory-boot-preflight.py --self-test
 """
 
@@ -26,9 +45,12 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import importlib.util
 import re
 import struct
+import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -47,7 +69,11 @@ ROCKCHIP_KERNEL_MAGIC = bytes.fromhex("d3f021e3")
 #: The gzip magic — the factory's ramdisk is a gzipped cpio.
 GZIP_MAGIC = bytes.fromhex("1f8b")
 
+#: The loader's write granularity: 16 KiB blocks (`E-226`, `E-236`).
+BLOCK = 0x4000
+
 failures: list[str] = []
+QUIET = False
 
 
 def fail(message: str) -> None:
@@ -56,12 +82,25 @@ def fail(message: str) -> None:
         print(f"FAIL: {message}")
 
 
-QUIET = False
-
-
 def pass_(message: str) -> None:
     if not QUIET:
         print(f"pass: {message}")
+
+
+def load_loader_rules():
+    """The project's own implementation of the loader's ten rules.
+
+    `make-boot-image.py` is a script with a dash in its name, so it is loaded
+    by path. The rules are the loader's, not ours — they were read out of the
+    loader's own code and confirmed against the factory's container (`E-235`).
+    """
+    path = ROOT / "scripts" / "make-boot-image.py"
+    spec = importlib.util.spec_from_file_location("make_boot_image", path)
+    if spec is None or spec.loader is None:  # pragma: no cover - a broken tree
+        raise RuntimeError(f"cannot load the loader's rules: {path}")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
 
 
 def parameter() -> dict[str, str]:
@@ -121,39 +160,65 @@ def align(value: int, page: int) -> int:
     return (value + page - 1) // page * page
 
 
-def check_image(
-    data: bytes, expect_sha: str | None, quiet: bool = False
-) -> dict[str, object]:
-    """Asks the image what it is. Every answer is a check, not a description."""
+def differing_sectors(readback: bytes, dump: bytes) -> list[int]:
+    """The sectors where the board's bytes differ from the factory's."""
+    limit = min(len(readback), len(dump))
+    sectors: list[int] = []
+    for offset in range(0, limit - 511, 512):
+        if readback[offset : offset + 512] != dump[offset : offset + 512]:
+            sectors.append(offset // 512)
+    return sectors
+
+
+def check_payload_is_prefix(payload: bytes, dump: bytes) -> None:
+    """The payload must be the factory's own bytes, from the start."""
+    if len(payload) > len(dump):
+        fail(f"the payload ({len(payload)} B) is longer than the factory's partition")
+        return
+    if payload != dump[: len(payload)]:
+        first = next(
+            (i for i in range(len(payload)) if payload[i] != dump[i]),
+            len(payload),
+        )
+        fail(
+            f"the payload is not the factory's own bytes: it differs at byte "
+            f"0x{first:x}"
+        )
+        return
+    pass_(
+        f"the payload is the factory's own bytes ({len(payload)} B, from the start)"
+    )
+
+
+def check_block_alignment(payload: bytes) -> None:
+    """A partial last block would keep the previous tail of that block."""
+    if len(payload) % BLOCK:
+        fail(
+            f"the payload is {len(payload)} B — not a whole number of the loader's "
+            f"16 KiB blocks ({len(payload) % BLOCK} B over); the last block would "
+            "keep the board's previous bytes"
+        )
+        return
+    if len(payload) % 512:
+        fail("the payload is not a whole number of 512-byte sectors")
+        return
+    pass_(
+        f"the payload is a whole number of 16 KiB blocks ({len(payload) // BLOCK})"
+    )
+
+
+def check_dump(dump: bytes) -> dict[str, int]:
+    """The factory's own image, asked what it is."""
     values = parameter()
     cmdline = values.get("CMDLINE", "")
     kernel_img = int(values.get("KERNEL_IMG", "0x60408000"), 16)
 
-    digest = hashlib.sha256(data).hexdigest()
-    if expect_sha and digest != expect_sha:
-        fail(f"the image's sha256 is {digest}, not the approved {expect_sha}")
-    elif expect_sha:
-        pass_(f"the image carries the approved sha256: {digest}")
-    elif not quiet:
-        print(f"sha256         : {digest}   (no approval given — this is the hash to approve)")
-
-    partition = mtd_partition(cmdline, "boot")
-    if partition is None:
-        fail("the kernel's cmdline names no `boot` partition")
+    if dump[:8] != BOOT_MAGIC:
+        fail(f"the factory's dump is not an Android boot image (magic {dump[:8]!r})")
         return {}
-    offset, size = partition
-    expected = size * 512
-    if len(data) != expected:
-        fail(f"the image is {len(data)} bytes, the `boot` partition is {expected} ({size} sectors)")
-    else:
-        pass_(f"the image is exactly the `boot` partition: {size} sectors at 0x{offset:x}")
+    pass_("the factory's dump is an Android boot image")
 
-    if data[:8] != BOOT_MAGIC:
-        fail(f"the image is not an Android boot image (magic {data[:8]!r})")
-        return {}
-    pass_("the image is an Android boot image")
-
-    header = boot_header(data)
+    header = boot_header(dump)
     page = header["page_size"]
     if page < 2048 or page & (page - 1):
         fail(f"the header's page size is {page}, which is not a usable page")
@@ -166,7 +231,9 @@ def check_image(
             f"parameter block says 0x{kernel_img:08x}"
         )
     else:
-        pass_(f"the kernel lands at the parameter block's own address: 0x{kernel_img:08x}")
+        pass_(
+            f"the kernel lands at the parameter block's own address: 0x{kernel_img:08x}"
+        )
 
     ramdisk_at = initrd_address(cmdline)
     if ramdisk_at is None:
@@ -180,136 +247,232 @@ def check_image(
         pass_(f"the ramdisk lands where the cmdline expects it: 0x{ramdisk_at:08x}")
 
     kernel_at = page
-    if data[kernel_at : kernel_at + 4] != ROCKCHIP_KERNEL_MAGIC:
+    if dump[kernel_at : kernel_at + 4] != ROCKCHIP_KERNEL_MAGIC:
         fail("the kernel inside does not carry the factory's kernel-image header")
     else:
         pass_("the kernel inside carries the factory's kernel-image header")
 
     ramdisk_at_offset = align(kernel_at + header["kernel_size"], page)
-    if data[ramdisk_at_offset : ramdisk_at_offset + 2] != GZIP_MAGIC:
+    if dump[ramdisk_at_offset : ramdisk_at_offset + 2] != GZIP_MAGIC:
         fail("the ramdisk inside is not gzipped — it is not the factory's initramfs")
     else:
         pass_(
             f"the ramdisk inside is the factory's gzipped initramfs "
             f"({header['ramdisk_size']} bytes)"
         )
+    return header
 
-    return {
-        "sha256": digest,
-        "offset": offset,
-        "size": size,
-        "kernel_addr": header["kernel_addr"],
-        "ramdisk_addr": header["ramdisk_addr"],
-        "tags_addr": header["tags_addr"],
-        "second_addr": header["second_addr"],
-        "kernel_size": header["kernel_size"],
-        "ramdisk_size": header["ramdisk_size"],
-    }
+
+def check_coverage(payload: bytes, readback: bytes, dump: bytes) -> None:
+    """The payload must cover everything the board lost."""
+    sectors = differing_sectors(readback, dump)
+    if not sectors:
+        pass_("the board's bytes are already the factory's — nothing to restore")
+        return
+    first, last = sectors[0], sectors[-1]
+    covered = len(payload) // 512
+    if last >= covered:
+        fail(
+            f"the board differs from the factory in sectors {first}..{last} "
+            f"({last + 1} sectors), and the payload covers only {covered} — the "
+            "restore would leave a hole"
+        )
+        return
+    pass_(
+        f"the payload covers the board's difference: sectors {first}..{last} "
+        f"({last + 1} of them), the payload covers {covered}"
+    )
+
+
+def check_loader_accepts(payload: bytes, readback: bytes) -> None:
+    """The loader's own ten rules, on the container the board would hold."""
+    rules = load_loader_rules()
+    reconstructed = bytearray(readback)
+    reconstructed[: len(payload)] = payload
+    container = bytes(reconstructed)
+    try:
+        results = rules.loader_check(container)
+    except Exception as error:  # pragma: no cover - a malformed container
+        fail(f"the reconstructed container could not be read: {error}")
+        return
+    failed = [name for name, ok, _ in results if not ok]
+    if failed:
+        fail("the loader would refuse the result: " + ", ".join(failed))
+        return
+    pass_(f"the loader's own {len(results)} rules accept the result")
+
+
+def build_container(folder: Path, kernel: bytes, out: Path) -> int:
+    """Build a container with the project's own builder.
+
+    The builder takes the ramdisk out of a **container**, so the synthetic
+    one here has none — the loader's rules are the same either way, and the
+    project's own sixteen images carried an empty ramdisk too.
+    """
+    kernel_path = folder / "kernel.bin"
+    kernel_path.write_bytes(kernel)
+    done = subprocess.run(
+        [
+            sys.executable,
+            str(ROOT / "scripts" / "make-boot-image.py"),
+            "--kernel",
+            str(kernel_path),
+            "--out",
+            str(out),
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if done.returncode != 0:
+        print(done.stdout)
+        print(done.stderr)
+    return done.returncode
 
 
 def self_test() -> int:
     """Proves the check refuses what it must refuse."""
-    page = 16384
-    kernel = ROCKCHIP_KERNEL_MAGIC + b"\x00" * 60
-    ramdisk = GZIP_MAGIC + b"\x00" * 60
-
-    def build(
-        magic: bytes = BOOT_MAGIC,
-        kernel_addr: int = 0x60408000,
-        ramdisk_addr: int = 0x62000000,
-        kernel_blob: bytes = kernel,
-        ramdisk_blob: bytes = ramdisk,
-    ) -> bytes:
-        header = struct.pack(
-            "<10I",
-            len(kernel_blob),
-            kernel_addr,
-            len(ramdisk_blob),
-            ramdisk_addr,
-            0,
-            0x60F00000,
-            0x60088000,
-            page,
-            0,
-            0,
-        )
-        body = bytearray(magic + header)
-        body += b"\x00" * (page - len(body))
-        body += kernel_blob
-        body += b"\x00" * (align(len(body), page) - len(body))
-        body += ramdisk_blob
-        body += b"\x00" * (align(len(body), page) - len(body))
-        body += b"\x00" * (0x8000 * 512 - len(body))
-        return bytes(body)
-
-    good = build()
-    cases = [
-        ("an image that is not a boot image", build(magic=b"NOTABOOT\x00"), "magic"),
-        ("an image whose kernel lands elsewhere", build(kernel_addr=0x60800000), "kernel_addr"),
-        ("an image whose ramdisk lands elsewhere", build(ramdisk_addr=0x63000000), "ramdisk_addr"),
-        ("an image with no gzipped ramdisk", build(ramdisk_blob=b"\x00" * 60), "ramdisk"),
-        ("an image of the wrong length", good[:-512], "bytes"),
-    ]
     global QUIET
-    for name, blob, expected in cases:
+    rules = load_loader_rules()
+
+    with tempfile.TemporaryDirectory() as scratch:
+        folder = Path(scratch)
+        kernel = ROCKCHIP_KERNEL_MAGIC + b"\x11" * 500_000
+        container_path = folder / "factory.bin"
+        if build_container(folder, kernel, container_path) != 0:
+            print("FAIL: the project's own builder could not make a container")
+            return 1
+        container = container_path.read_bytes()
+
+        payload = container[: 24 * BLOCK]
+        hollowed = bytearray(container)
+        for offset in range(8 * BLOCK, 16 * BLOCK):
+            hollowed[offset] = 0x99
+
+        cases: list[tuple[str, bytes, bytes]] = [
+            ("a payload that is not the factory's bytes", b"\x00" * len(payload), container),
+            ("a payload that ends inside a block", payload[:-1], container),
+            ("a payload that leaves a hole", payload[: 8 * BLOCK], bytes(hollowed)),
+        ]
+        for name, blob, readback in cases:
+            failures.clear()
+            QUIET = True
+            check_payload_is_prefix(blob, container)
+            check_block_alignment(blob)
+            check_coverage(blob, readback, container)
+            QUIET = False
+            if not failures:
+                print(f"FAIL: the check accepted {name}")
+                return 1
+            print(f"pass: the check refuses {name}")
+
         failures.clear()
         QUIET = True
-        check_image(blob, None, quiet=True)
+        check_payload_is_prefix(payload, container)
+        check_block_alignment(payload)
+        check_coverage(payload, container, container)
         QUIET = False
-        if not failures:
-            print(f"FAIL: the check accepted {name}")
+        if failures:
+            print(f"FAIL: the check refuses the factory's own prefix: {failures}")
             return 1
-        print(f"pass: the check refuses {name}")
+        print("pass: the check accepts the factory's own prefix")
 
-    failures.clear()
-    QUIET = True
-    check_image(good, None, quiet=True)
-    QUIET = False
-    if failures:
-        print(f"FAIL: the check refuses the factory's own image: {failures}")
-        return 1
-    print("pass: the check accepts the factory's own image")
+        # The loader's rules must bite: a corrupted kernel must be caught.
+        failures.clear()
+        QUIET = True
+        broken = bytearray(container)
+        # The digest covers the kernel, the ramdisk and the header — not the
+        # container's padding. So the corruption goes into the **kernel**.
+        kernel_at = align(1632, 16384)
+        broken[kernel_at : kernel_at + 16] = b"\x00" * 16
+        try:
+            caught = not all(ok for _, ok, _ in rules.loader_check(bytes(broken)))
+        except Exception:
+            caught = True
+        QUIET = False
+        if not caught:
+            print("FAIL: the loader's rules accept a corrupted container")
+            return 1
+        print("pass: the loader's rules catch a corrupted container")
 
     print("\nall checks passed")
     return 0
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Preflight a factory boot image.")
-    parser.add_argument("--image", help="the dump to write back")
+    parser = argparse.ArgumentParser(description="Preflight the factory restore.")
+    parser.add_argument("--dump", help="the factory's own partition (the reference)")
+    parser.add_argument("--image", help="the payload that would be written")
+    parser.add_argument("--readback", help="what the board holds right now")
     parser.add_argument("--expect-sha256", help="the sha the owner approved")
-    parser.add_argument("--self-test", action="store_true", help="prove the check can refuse")
+    parser.add_argument(
+        "--self-test", action="store_true", help="prove the check can refuse"
+    )
     args = parser.parse_args()
 
     if args.self_test:
         return self_test()
 
-    if not args.image:
+    if not args.dump or not args.image:
         parser.print_help()
         return 2
 
-    path = Path(args.image).expanduser()
-    if not path.is_file():
-        print(f"FAIL: no such file: {path}")
-        return 1
+    dump_path = Path(args.dump).expanduser()
+    image_path = Path(args.image).expanduser()
+    for path, what in ((dump_path, "the factory's dump"), (image_path, "the payload")):
+        if not path.is_file():
+            print(f"FAIL: no such file — {what}: {path}")
+            return 1
 
-    result = check_image(path.read_bytes(), args.expect_sha256)
+    dump = dump_path.read_bytes()
+    payload = image_path.read_bytes()
+
+    digest = hashlib.sha256(payload).hexdigest()
+    if args.expect_sha256 and digest != args.expect_sha256:
+        fail(f"the payload's sha256 is {digest}, not the approved {args.expect_sha256}")
+    elif args.expect_sha256:
+        pass_(f"the payload carries the approved sha256: {digest}")
+    else:
+        print(f"payload sha256: {digest}   (this is the hash to approve)")
+
+    check_payload_is_prefix(payload, dump)
+    check_block_alignment(payload)
+    header = check_dump(dump)
+
+    if args.readback:
+        readback_path = Path(args.readback).expanduser()
+        if not readback_path.is_file():
+            print(f"FAIL: no such file — the board's current bytes: {readback_path}")
+            return 1
+        readback = readback_path.read_bytes()
+        check_coverage(payload, readback, dump)
+        check_loader_accepts(payload, readback)
+
     if failures:
         print(f"\n{len(failures)} check(s) failed")
         return 1
 
-    if result:
+    if header:
+        partition = mtd_partition(parameter().get("CMDLINE", ""), "boot")
         print()
-        print("what it is    : the factory's own Android boot image")
-        print(f"kernel        : 0x{result['kernel_addr']:08x} ({result['kernel_size']} bytes)")
-        print(f"ramdisk       : 0x{result['ramdisk_addr']:08x} ({result['ramdisk_size']} bytes)")
-        print(f"tags (ATAG)   : 0x{result['tags_addr']:08x}")
-        print(f"second        : 0x{result['second_addr']:08x}")
-        print(f"write range   : sectors 0x{result['offset']:x}..0x{result['offset'] + result['size'] - 1:x}")
+        print("what it is    : the factory's own Android boot image, byte for byte")
+        print(
+            f"payload       : {len(payload)} B = {len(payload) // 512} sectors"
+            f" = {len(payload) // BLOCK} blocks of 16 KiB"
+        )
+        print(f"kernel        : 0x{header['kernel_addr']:08x} ({header['kernel_size']} bytes)")
+        print(
+            f"ramdisk       : 0x{header['ramdisk_addr']:08x} ({header['ramdisk_size']} bytes)"
+        )
+        if partition:
+            offset, size = partition
+            print(
+                f"write range   : sectors 0x{offset:x}.."
+                f"0x{offset + len(payload) // 512 - 1:x} of 0x{offset:x}..0x{offset + size - 1:x}"
+            )
         print()
-        print("this write **replaces the project's own image** on the board — the")
-        print("project's image stays in the archive, and writing it back is one")
-        print("more command with its own approval.")
+        print("the write itself is the owner's verb; the approval is bound to the")
+        print("payload's sha256 above.")
     print("\nall checks passed")
     return 0
 

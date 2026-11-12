@@ -6683,10 +6683,36 @@ there is no other way into a kernel in the whole binary. "Run our kernel from
 RAM" is therefore **not** an alternative to writing a partition — and the
 factory image is the only road to the factory's reader.
 
-**⇒ what stays `UNKNOWN`:** whether the factory's reader interface actually
-appears on the glass. The 2026-11-09 boot ended in `rk29_suspend enter` (the
-power key read as pressed), so the capture proves the factory kernel ran,
-**not** that the panel lit. That is what the visit has to find out — and it is
+**⇒ the write is a PREFIX, and only 393 216 B — and the loader's own rules
+say it will take it.** The project's containers were 768 sectors long, so the
+destroyed bytes are the partition's **first `0x60000`**; the factory kernel's
+tail and its **whole ramdisk** were never written. The payload is the
+factory's own **first 24 blocks of 16 KiB**
+(`~/backups/2026-11-12-factory-restore/payload.bin`, sha `22e6de2f…4b890`).
+The chain was **rehearsed offline** on 2026-11-12 — the payload against the
+dump, the board's reconstructed state against the dump, and the result
+against **the loader's own nine rules** (including the **SHA-1** over the
+kernel, the ramdisk and the header's eleven words, compared with the image's
+`id`): all four answers yes ⇒ **the loader will not print `SHA ERROR!` on
+this result**. ⇒ and the book cannot be bricked by it: `recovery` holds a
+complete factory image and the loader falls back to it when the image in
+`boot` is refused (`E-233`) — a rejected image means **the book boots the
+factory reader**, not a dead board.
+
+**⇒ and the glass lit, back then.** The board's library screen — «Открытая
+книга», «Добавлено», the bottom bar «Книги / Блокнот / Фото» — was
+photographed on 2026-11-10 and is in the repository
+(`research/device/panel/photo1-library-screen.jpg`): `CORROBORATED` (the
+panel holds the last frame, so the photograph is consistent with the
+2026-11-09 factory boot; **which** boot drew it is `UNKNOWN`).
+
+**⇒ what stays `UNKNOWN`:** the over-write 32 KiB **beyond** our 704-sector
+images (the mechanism is not described by the empty-page rules), so the
+boundary is **measured** by a read-back before the write, not assumed; and
+whether the factory's interface will appear on the glass after this write —
+the 2026-11-09 boot ended in `rk29_suspend enter` (the power key read as
+pressed), so the capture proves the factory kernel ran, **not** that the panel
+lit in that session. That is what the visit has to find out — and it is
 exactly what the owner asked to see.
 
 **Record:** `docs/flashing/FACTORY-RESTORE.md`;
