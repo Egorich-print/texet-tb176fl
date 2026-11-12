@@ -1968,6 +1968,11 @@ pub struct PreparedImage {
     /// written afterwards from the project's record, for an image that was
     /// built before stamps existed.
     pub stamp_kind: String,
+    /// Which of the files below is the **container** — the image the loader
+    /// takes. The project's own images carry `our-boot.bin`; the factory
+    /// restore's payload is the factory's own file and names itself
+    /// (`E-352`).
+    pub container: String,
     pub features: String,
     pub vcom: PreparedVcom,
     pub source: PreparedSource,
@@ -2064,6 +2069,12 @@ struct ManifestStamp {
     kind: String,
     #[serde(default)]
     features: String,
+    /// The file among the ones below that is the **container** — the image the
+    /// loader takes. The project's own images name it `our-boot.bin`; the
+    /// factory restore's payload is the **factory's** own file and names
+    /// itself (`E-352`).
+    #[serde(default)]
+    container: Option<String>,
     #[serde(default)]
     vcom: ManifestVcom,
     #[serde(default)]
@@ -2143,6 +2154,10 @@ pub fn prepared_images() -> Result<Vec<PreparedImage>, String> {
                 archive: image.archive,
                 record: image.record,
                 stamp_kind: image.stamp.kind,
+                container: image
+                    .stamp
+                    .container
+                    .unwrap_or_else(|| "our-boot.bin".to_string()),
                 features: image.stamp.features,
                 vcom: PreparedVcom {
                     mv: image.stamp.vcom.mv,
@@ -2355,7 +2370,7 @@ mod tests {
             assert!(!image.id.is_empty());
             assert!(!image.title.is_empty());
             assert!(
-                image.variant == "probe" || image.variant == "panel",
+                matches!(image.variant.as_str(), "probe" | "panel" | "factory"),
                 "{} has the variant {:?}",
                 image.id,
                 image.variant
@@ -2372,10 +2387,14 @@ mod tests {
             );
 
             // The container is among the files, and the hashes are hashes.
+            // The project's own images carry `our-boot.bin`; the factory
+            // restore's payload is the **factory's** own file and names
+            // itself in the stamp (`E-352`).
             assert!(
-                image.files.iter().any(|f| f.name == "our-boot.bin"),
-                "{} describes the loader's container",
-                image.id
+                image.files.iter().any(|f| f.name == image.container),
+                "{} describes the loader's container ({})",
+                image.id,
+                image.container
             );
             for file in &image.files {
                 assert_eq!(file.sha256.len(), 64, "{}: {}", image.id, file.name);

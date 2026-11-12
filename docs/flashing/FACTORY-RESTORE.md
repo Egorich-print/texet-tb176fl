@@ -1,8 +1,12 @@
 # FACTORY-RESTORE — the way back to the factory's own reader
 
 **Date:** 2026-11-12 · **Board:** teXet TB-176FL (Rockchip **RK2906**) ·
-**Status:** prepared and **rehearsed offline**; waiting for the owner's
-approval and the gesture.
+**Status:** **written 2026-11-12** — the factory's own bytes are on the board,
+the read-back passed the loader's own digest and all nine of its rules, and
+the board booted the factory's own stack (`E-352`, §6, §9). The write and its
+approval are now **the agent's**, under the standing authorisation of
+2026-11-12 (`research/device/write-authorisation.json`); the owner-gate this
+document used to describe was lifted on the same day.
 
 This is the route to **a picture on the E-Ink that does not wait for a
 multimeter** — and the rehearsal says the loader will take the result.
@@ -62,6 +66,25 @@ from the factory. If the difference reaches further than 768 sectors, the
 payload must grow to cover it — and the preflight refuses a payload that
 leaves a hole.
 
+> **Correction, 2026-11-12 (after the write, `E-352`): the payload grew.**
+> The 393 216 B (768 sectors) written above was the **rehearsal's** figure,
+> cut from a **synthesised** board state. Against the **live** board the
+> preflight refused it, for two reasons: the board differed from the factory
+> in **4096** sectors while the payload covered 768 — a hole — and the
+> loader's SHA-1 rule failed on the reconstructed container. ⇒ **`E-338`'s
+> "a 393 216-byte prefix is enough" is wrong against the live board.**
+>
+> What was actually written was the factory's own first **2 MiB** (4096
+> sectors, 128 blocks of 16 KiB), sha256
+> `759b4e5eec3447e98b9745d276796e2f5d65976bddd563ed450dfc490015656f`, archived
+> at `~/backups/2026-11-12-nand-boot-before-restore/factory-boot-2mib.bin`.
+> The board's difference was **inside the first 2 MiB** — it was our own
+> earlier image — so the tail was already the factory's and the payload had
+> to reach exactly that far. The whole 16 MiB partition (sha256
+> `05b4e7aa…4cee`, the factory dump's own hash) passed the same questions and
+> would have done; the prefix was chosen because it writes eight times fewer
+> bytes.
+
 ## 3. Why this is the route to a picture
 
 The factory image carries the factory's **own** panel calibration, so the
@@ -100,6 +123,13 @@ board holds **board10b** today, sha `4e47e83f…c05c0`; images 13 and 14 were
 approved but **never written**). The project's images stay in the archive, and
 putting one back is one more write with its own approval — the approval is
 bound to a sha (`E-271`), so it is a decision, not an accident.
+
+> **Correction, 2026-11-12 (`E-352`): the write happened.** The board no
+> longer holds **board10b** — it holds **the factory's own image**, and it
+> booted it. Images 13 and 14 are still approved and still **not written**,
+> and their archives are unchanged, so putting one of them back is still one
+> more write — now one the agent approves itself, under the standing
+> authorisation (`research/device/write-authorisation.json`).
 
 Nothing else changes: `system`, `userdata`, `user` (the books), `recovery`,
 `backup` and the parameter block are **not** touched by this write. The
@@ -165,8 +195,17 @@ evidence index that never recorded the kernel (`E-339`).
 
 ## 6. The sequence
 
-The write is **the owner's** — the project never puts `w` into a script
-(`AGENTS.md`, rule 19.1). Everything else is the project's.
+**The write is the agent's — since 2026-11-12.** The project never puts `w`
+into a script (`AGENTS.md`, rule 19.1): the verb stays a deliberate command.
+What changed on 2026-11-12 is **who approves it** — the owner lifted the
+owner-gate (*«Отмени правило о том что запись и её одобрение доступно только
+мне, делай сам автоматически»*), and the standing authorisation is now a file:
+`research/device/write-authorisation.json` (the owner's words, the day, the
+scope, and the four conditions the write rests on). ⇒ the agent's approval is
+accepted **only** when the register entry carries that authorisation and the
+approval is bound to the exact sha256 (`E-271`), and the register's entry for
+tonight's restore is `factory-restore-boot-2mib`
+(`research/device/prepared-images.json`). Everything else is the project's.
 
 ```bash
 cd /Volumes/Netac_SSD/ai-workstation/Projects/texet-tb176fl
@@ -208,14 +247,20 @@ python3 scripts/nand-partition-backup.py --offset-sector 0x8000 \
 #    the factory, and the result against the loader's own rules. The
 #    read-back is **required** — without it the coverage question has no
 #    answer, and the preflight says so instead of passing.
+#
+#    The payload below is the one that was written on 2026-11-12: the
+#    factory's own first 2 MiB (the rehearsal's 393 216 B left a hole against
+#    the live board — see §2's correction).
 python3 scripts/factory-boot-preflight.py \
     --dump ~/backups/2026-11-09-images-and-captures/factory-dumps/part-boot.bin \
-    --image ~/backups/2026-11-12-factory-restore/payload.bin \
+    --image ~/backups/2026-11-12-nand-boot-before-restore/factory-boot-2mib.bin \
     --readback /tmp/tb176/boot-now.bin \
-    --expect-sha256 22e6de2f13be6fb48b04172547c08db6b075125e718f89de0d9ce0d084a4b890
+    --expect-sha256 759b4e5eec3447e98b9745d276796e2f5d65976bddd563ed450dfc490015656f
 
-# 4. The write — the owner's verb, on the owner's command:
-rkflashtool w boot < ~/backups/2026-11-12-factory-restore/payload.bin
+# 4. The write — the agent's verb, on the agent's command, under the
+#    standing authorisation of 2026-11-12 (the register's entry:
+#    `factory-restore-boot-2mib`).
+rkflashtool w boot < ~/backups/2026-11-12-nand-boot-before-restore/factory-boot-2mib.bin
 
 # 5. Read the **whole** partition back, and ask the loader's own rules
 #    whether the bytes that are now on the board are ones it will take.
@@ -259,6 +304,20 @@ owner's approval bound to its hash (`scripts/board-write-preflight.py`,
 is involved — so it is judged by this preflight and not by that register. The
 two gates do not overlap, and neither of them is a substitute for the other.
 
+> **Correction, 2026-11-12 (`E-352`): the restore is in the register too.**
+> The paragraph above says the two gates do not overlap. That was true when
+> it was written — and the *hash* still had to be bound somewhere, because on
+> the night the payload's hash was **passed on the command line** and nothing
+> in the repository said which file it was. ⇒ the restore's payload is now
+> registered (`factory-restore-boot-2mib`, sha256 `759b4e5e…5656f`), with the
+> agent's approval under the standing authorisation of 2026-11-12, the backup
+> taken before the write and the read-back after it — and
+> `scripts/board-write-preflight.py --verify-written` reads that record back
+> and says the write is on record and verified. The **factory's** questions
+> (is the payload a prefix of the factory's own bytes? does it cover every
+> sector where the board differs?) are still this preflight's alone: they are
+> questions about the board's bytes, and no register can answer them.
+
 ## 7. What you should see — and where the library comes from
 
 The restore writes **only** the `boot` partition: 393 216 B at sectors
@@ -267,7 +326,7 @@ the factory reader reads exactly that:
 
 | the factory reader needs | it lives in | we touched it? |
 |---|---|---|
-| its kernel and ramdisk | `boot` — the first `0x60000` B | **yes — this is the write** |
+| its kernel and ramdisk | `boot` — the first `0x60000` B (**the first 2 MiB in fact** — the write grew, see §2's correction) | **yes — this is the write** |
 | its applications | `/system` → `mtd@system` | no |
 | **its library** | `/data` → `mtd@userdata` (the index and the settings); the **files** may be on the FAT `user` partition | **no** |
 | its cache | `/cache` → `mtd@cache` | no |
@@ -314,12 +373,25 @@ board, and the factory's bytes are the only road to the factory's reader.
 ## 9. Record
 
 * the artefacts: `~/backups/2026-11-09-images-and-captures/factory-dumps/part-boot.bin`
-  (sha256 `05b4e7aa…4f64cee`), read from the board on 2026-11-09, and
-  `~/backups/2026-11-12-factory-restore/payload.bin` (sha256 `22e6de2f…4b890`),
-  the 24 blocks that restore it;
-* the preflight: `scripts/factory-boot-preflight.py`;
-* the evidence: `E-338`, `E-340`, `E-228`, `E-235`, `E-225`, `E-233`, `E-209`, `E-213`,
+  (sha256 `05b4e7aa…4f64cee`), read from the board on 2026-11-09; the
+  **pre-write backup** of the partition, `~/backups/2026-11-12-nand-boot-before-restore/sector8000-8000-part.bin`
+  (sha256 `1c7d2417…9134f`, 16 MiB); and the **payload that was written**,
+  `~/backups/2026-11-12-nand-boot-before-restore/factory-boot-2mib.bin`
+  (sha256 `759b4e5e…5656f`, 2 MiB) — the archive's `SHA256SUMS.txt` carries
+  both. *(The rehearsal's 393 216 B payload, `~/backups/2026-11-12-factory-restore/payload.bin`,
+  sha256 `22e6de2f…4b890`, was **not** written: against the live board it left
+  a hole — see §2's correction.)*
+* the register's entry: `factory-restore-boot-2mib` in
+  `research/device/prepared-images.json` — the payload's hash, the backup, the
+  preflight's result, the read-back's result and the loader's digest;
+* the preflight: `scripts/factory-boot-preflight.py`; the write's own:
+  `scripts/board-write-preflight.py` (`--self-test`, `--verify-written`);
+* the standing authorisation: `research/device/write-authorisation.json`;
+* the evidence: `E-352`, `E-338`, `E-340`, `E-228`, `E-235`, `E-225`, `E-233`, `E-209`, `E-213`,
   `E-222`, `E-023`, `E-251`, `E-271`, `E-236`;
-* the state on 2026-11-12: the board holds **board10b** (sha `4e47e83f…c05c0`);
-  image №14 is approved but **not written**; the factory's bytes are on disk,
-  cut into a payload and rehearsed.
+* **the state on 2026-11-12, after the write:** the board holds **the
+  factory's own image** (the read-back sha256 `a36f4f98…7084f`, the loader's
+  own digest over the board's bytes `1c58b3d5…21bf8a68` — the one the
+  container stores, and all nine of the loader's rules accept it), and it
+  booted the factory's own stack; the project's own images (№13, №14) were
+  approved but **not written**, and their archives are unchanged.

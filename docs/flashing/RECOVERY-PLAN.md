@@ -131,8 +131,11 @@ container with a SHA-1 over its own bytes**, and it jumps to
 `kernel_addr = 0x60408000` — the same address the RAM boot used. The partition
 named `kernel` holds **no image this loader can use** (its first word matches
 none of the accepted magics), so it is **not** the target. **Every step below
-needs the owner's explicit approval — `w` is on the project's always-forbidden
-list (`AGENTS.md`) and only the owner may lift it.**
+needs an approval — `w` is on the project's always-forbidden list
+(`AGENTS.md`), so the write itself is never a script's unattended action.
+*(Corrected 2026-11-12, `E-352`: the approval is no longer the owner's alone —
+the write and its per-image approval are the **agent's**, under the standing
+authorisation in `research/device/write-authorisation.json`.)*
 
 ### The tool's units, first
 

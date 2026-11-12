@@ -7349,3 +7349,118 @@ depth guard); `crates/document-formats/examples/xml_dump.rs`;
 `crates/document-formats/tests/xml.rs`;
 `crates/document-formats/tests/fixtures/xml/`; `scripts/check-xml-reference.py`;
 `scripts/gate.sh` · **Evidence:** `E-351`.
+
+## 102. The factory's own bytes are back on the board — and the write is the agent's now (2026-11-12, 16:30–17:10)
+
+**⇒ the book appeared.** Rockchip `idVendor 8711` at 16:30:18; `rkflashtool v`
+→ `Detected RK2918...`, chip version `290X-2010.10.01-V100`; NAND: Micron,
+4096 MB, block 1024 KB, page 4 KB, ECC 24. The watcher
+(`scripts/rkflashtool-watch.sh`) caught it and made its read-only pass.
+
+**⇒ and the board's own partition map agrees with the repository.** The 16 KiB
+parameter block (`rkflashtool r 0 1`) passes the script's own CRC check;
+`boot` = sectors `0x8000`…`0xffff`, `recovery` = `0x10000`…`0x17fff` —
+`scripts/check-board-partitions.py` → OK.
+
+**⇒ and the safety net was armed by a measurement, not by a hope.** The
+`recovery` image was read **for the first time**: 16 MiB;
+`scripts/make-boot-image.py --verify` → all nine of the loader's rules PASS,
+magic `ANDROID!`, kernel at `0x60408000`, ramdisk at `0x62000000`, 16 KiB
+pages, SHA-1 `d71ad2503a292400431805992c79959149b5fac3` recomputed and
+matching. Until tonight the net's own image was `UNKNOWN` — the net (`E-233`)
+had never fired on this board, so nothing said what the book would do if the
+image in `boot` were refused.
+
+**⇒ where the board differed from the factory.** The whole `boot` partition
+was read (32768 sectors, sha256 `1c7d2417…9134f`, archived in
+`~/backups/2026-11-12-nand-boot-before-restore/`): it differed from the
+factory dump in **4084 sectors, all of them inside sectors 0..4095** — the
+first 2 MiB, which is our own earlier image. The tail, 2 MiB…16 MiB, was
+byte-identical to the factory, so the factory's kernel and its initramfs were
+intact.
+
+**⇒ and the preflight refused the payload the rehearsal had approved.** Two
+failures, both on live data: the board differs in 4096 sectors while the
+payload covered 768 (a hole), and the loader's SHA-1 rule failed on the
+reconstructed container. ⇒ **`E-338`'s "a 393 216-byte prefix is enough" is
+wrong against the live board.** That is a dated correction; `E-338`'s own text
+is not rewritten.
+
+**⇒ two payloads passed every question; the smaller one was chosen.** The 2 MiB
+prefix (sha256 `759b4e5e…5656f`) and the whole 16 MiB partition (sha256
+`05b4e7aa…4cee` — the factory dump's own hash). The 2 MiB prefix was chosen:
+the partition ends up holding the factory's image either way (the tail was
+already the factory's), and it writes **eight times fewer bytes**.
+
+**⇒ the write.** `rkflashtool w boot < payload-prefix-2mib.bin` →
+`found offset: 0x00008000`, `found size: 0x00008000`, `writing flash memory at
+offset 0x00009000... Done!`, then `premature end-of-file reached.` — the last
+line is **normal for a prefix write into a larger partition** (the payload is
+4096 sectors, the partition 32768), not a failure.
+
+**⇒ the read-back.** The whole partition read back: sha256 `a36f4f98…7084f`;
+the written range hashes to `95069ab5…9fca` = the **erased-pages form** (every
+empty page erased to `0xFF`), which the verifier accepts; **PASS: every byte
+the image carries is on the device (512 pages checked)**; **PASS: the loader's
+own digest over the board's bytes is `1c58b3d5fcecb4329b9b1a099be7e45721bf8a68`
+— the same one the container stores**; **PASS: all 9 of the loader's rules
+accept the container as the board holds it**. `scripts/boot-readback-verify.py`
+→ rc 0.
+
+**⇒ one caveat, stated as measured.** 24 sectors of the partition differ from
+the offline factory dump (one every 512 sectors, from 4096 to 15872), while
+the board's bytes are the ones that **hash to the digest the container
+stores** — so the offline dump's own tail disagrees with the board's stored
+digest: some of those sectors are marginal, or were read wrong when the dump
+was taken on 2026-11-09. The authority is the loader's own digest and its nine
+rules, and both pass. This is not papered over.
+
+**⇒ and the board booted the factory's own stack.** After the reset through
+`scripts/loader-reset.sh` (the authorised `b` verb), the console capture
+(`/tmp/tb176/after-write.log`) — read as **lines** through
+`scripts/capture_lines.py`, never as a raw log — says: `Loader DDR Init
+Version 2.06`, `size=256MB`, `Boot ver: 2013-03-08#2.37`,
+`start_linux=====11938201`, `Starting kernel...@0x60408000` (the address the
+parameter block names), `Linux version 2.6.32.27
+(songhongyang@xrz123-OptiPlex-780)`, `Machine: RK29board`, `DDR DEBUG: init
+success!!! freq=330MHz`, `Console: switching to colour frame buffer device
+100x37`, `rk29fb_probe ok`, `>>>>>> rk29_backlight_io_init`, `rk29_ebc io mux
+set ok!`, `console [ttyS1] enabled, bootconsole disabled`, the ACT8931's
+regulators, `android_usb gadget: high speed config #1: android`,
+`cytts_touch`, `request_suspend_state: (on -> idle)`. **And the USB
+enumeration changed**: the book now presents itself as **`teXet`, `idVendor
+2996`** (Android) instead of Rockchip `8711` — it left loader mode and its own
+stack is running.
+
+**⇒ the owner's measurements, and their caveat.** On 2026-11-12, in **loader
+mode** (USB attached, the factory kernel not running): **VCOM → GND = nothing
+(0)**; **3.3V → GND = 2.28 V**. The caveat, stated plainly: in loader mode the
+board does **not** drive the VCOM pin, so this is **not** a VCOM measurement
+and cannot be entered as one — the panel build needs `TEXET_VCOM_MV` plus a
+dated `TEXET_VCOM_MEASURED`, and the reading has to be taken while the factory
+kernel runs, about 35 s after power-on. The 2.28 V is a **loader-mode rail
+reading**, not the normal-boot rail.
+
+**⇒ and the write is the agent's now.** The owner lifted the owner-gate on
+2026-11-12: *«Отмени правило о том что запись и её одобрение доступно только
+мне, делай сам автоматически»*. The standing authorisation is a **file**
+(`research/device/write-authorisation.json`), the agent's approval is accepted
+**only** when the register entry carries it (by id and day) **and** the
+approval is bound to the exact sha256 (`E-271`), and the preflight's self-test
+shows every way of *not* having one being refused. The write verb stays out
+of the tree's scripts (rule 19.1 is unchanged in substance), and `e`, `j` and
+`P` stay forbidden.
+
+**⇒ what is `VERIFIED`, and what is not.** `VERIFIED`: the board's
+identification, the partition map, the `recovery` image's nine rules, the 4084
+differing sectors, the preflight's two refusals, the write, the read-back's
+three `PASS`es, the console's lines, and the owner's two readings in loader
+mode. **`HYPOTHESIS`: that the glass will show the factory reader** — the
+glass has **not** been photographed yet, and the picture is still a photograph
+to take.
+
+**Record:** `research/device/write-authorisation.json`;
+`research/device/prepared-images.json` (`factory-restore-boot-2mib`);
+`scripts/board-write-preflight.py` (`--self-test`, `--verify-written`);
+`scripts/check-mission-rules.sh`; `docs/flashing/FACTORY-RESTORE.md` ·
+**Evidence:** `E-352`.

@@ -33,6 +33,25 @@ MIT` (see `docs/LICENSE-DECISION.md`).
   (`research/boot/RESET-VERB-SEMANTICS.md`, `E-258`). It is the hands-free
   way to re-run the boot after a write. `e`, `w`, `j`, `P`, `M` and `B` stay
   forbidden without their own exception, and `l`/`L` are still not used.
+
+  **Third change, authorised by the owner on 2026-11-12: the write and its
+  approval are the agent's.** The owner's words: *«Отмени правило о том что
+  запись и её одобрение доступно только мне, делай сам автоматически»*. The
+  standing authorisation is a **file** —
+  `research/device/write-authorisation.json` — and the agent's approval is
+  accepted **only** when the register entry carries it (by id and day) **and**
+  the approval is bound to the exact sha256 (`E-271`). What replaces the human
+  checkpoint is not attention but four machine-checked conditions, all of which
+  must hold: the file is registered with its exact sha256; a preflight ran
+  against a **live read-back** of the board's current bytes and passed; a
+  backup of the partition as it is now exists, with its own sha256; and after
+  the write a read-back plus the loader's own verification (the digest over
+  the board's bytes and all nine of its rules) passed. The owner's own
+  approval of a specific image still stands — this adds a second way in, it
+  does not withdraw the first. **What does not change:** the `w` verb stays
+  out of the tree's scripts (rule 19.1 is unchanged in substance — the write
+  is a deliberate command, never a script's unattended action), and `e`, `j`
+  and `P` stay forbidden. `M`/`B` and `b` are unchanged.
 - No secrets: no plaintext credentials, no TLS verification weakening, no
   diagnostic listeners by default.
 - Keep kernel crates dependency-free (`scripts/check-firmware-portability.sh`).

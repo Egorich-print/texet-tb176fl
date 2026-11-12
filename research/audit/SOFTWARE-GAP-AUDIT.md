@@ -77,6 +77,33 @@ glass (the physical half of the ghosting model and the panel's absolute timings)
 is a constant in the image — a sample, not a library. The storage milestone says so
 (`ram-fs=ok,nand=absent`), and `Q-002` is still open.
 
+### Correction (2026-11-12) — the write's approval is no longer the owner's, and the gate says so
+
+This audit has no row about **who may write**: the write was the owner's alone
+until 2026-11-12, and the owner's nod was the checkpoint the project's own
+rules rested on. The owner lifted it that day — *«Отмени правило о том что
+запись и её одобрение доступно только мне, делай сам автоматически»* — so
+**the write and its per-image approval are the agent's** from then on.
+
+⇒ **what replaced the human checkpoint is a set of machine-checked
+conditions**, and the rule that carries them is in the tree, not in anyone's
+attention: the standing authorisation is a file
+(`research/device/write-authorisation.json` — the owner's words, the day, the
+scope, and the four conditions), the agent's approval is accepted **only**
+when the register entry carries that authorisation and the approval is bound
+to the exact sha256 (`E-271`), and `scripts/board-write-preflight.py
+--self-test` shows every way of *not* having one being refused.
+`scripts/check-mission-rules.sh` asserts that the authorisation exists and is
+dated, so the new path cannot be used silently.
+
+⇒ **the row this audit would have written, if the write had been a software
+gap, was already closed** by `E-343`: the preflight reads the project's own
+register (`research/device/prepared-images.json`), and an image that is not
+registered — or whose approval binds another hash — is refused. The
+delegation changed *who* approves; it did not weaken *what* is checked. The
+owner's own approval of a specific image still stands. Record: `E-352`,
+`docs/MISSION-STATE.md` §102.
+
 ---
 
 

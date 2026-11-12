@@ -10,6 +10,7 @@
     "archive": "~/backups/2026-11-10-board5-linkbase-fix",
     "record": "docs/MISSION-STATE.md §29",
     "stamp_kind": "record",
+    "container": "our-boot.bin",
     "features": "",
     "vcom": {
       "mv": 4700,
@@ -50,6 +51,7 @@
     "archive": "~/backups/2026-11-10-board6-i2c-fix",
     "record": "docs/MISSION-STATE.md §33.4",
     "stamp_kind": "record",
+    "container": "our-boot.bin",
     "features": "",
     "vcom": {
       "mv": 4700,
@@ -90,6 +92,7 @@
     "archive": "~/backups/2026-11-10-board7-i2c-event",
     "record": "docs/MISSION-STATE.md §34.4, §44",
     "stamp_kind": "record",
+    "container": "our-boot.bin",
     "features": "",
     "vcom": {
       "mv": 4700,
@@ -130,6 +133,7 @@
     "archive": "~/backups/2026-11-11-board8-power-edge",
     "record": "docs/MISSION-STATE.md §44",
     "stamp_kind": "build",
+    "container": "our-boot.bin",
     "features": "rk2918,ebc-window,atag-block,panel-hw,vcom-probe",
     "vcom": {
       "mv": null,
@@ -170,6 +174,7 @@
     "archive": "/Users/egorich/backups/2026-11-11-board9-pull-fix",
     "record": "docs/MISSION-STATE.md §44",
     "stamp_kind": "build",
+    "container": "our-boot.bin",
     "features": "rk2918,ebc-window,atag-block,panel-hw,vcom-probe",
     "vcom": {
       "mv": null,
@@ -210,6 +215,7 @@
     "archive": "~/backups/2026-11-11-board10-clock-probe",
     "record": "docs/MISSION-STATE.md §46",
     "stamp_kind": "build",
+    "container": "our-boot.bin",
     "features": "rk2918,ebc-window,atag-block,panel-hw,vcom-probe",
     "vcom": {
       "mv": null,
@@ -250,6 +256,7 @@
     "archive": "/Users/egorich/backups/2026-11-11-board10b-clock-probe",
     "record": "docs/MISSION-STATE.md §46, §52, §54",
     "stamp_kind": "build",
+    "container": "our-boot.bin",
     "features": "rk2918,ebc-window,atag-block,panel-hw,vcom-probe",
     "vcom": {
       "mv": null,
@@ -290,6 +297,7 @@
     "archive": "~/backups/2026-11-11-board11-bootstate-probe",
     "record": "docs/MISSION-STATE.md §62",
     "stamp_kind": "build",
+    "container": "our-boot.bin",
     "features": "rk2918,ebc-window,atag-block,panel-hw,vcom-probe",
     "vcom": {
       "mv": 1500,
@@ -335,6 +343,7 @@
     "archive": "~/backups/2026-11-11-board11b-bootstate-clock",
     "record": "docs/MISSION-STATE.md 67",
     "stamp_kind": "build",
+    "container": "our-boot.bin",
     "features": "rk2918,ebc-window,atag-block,panel-hw,vcom-probe",
     "vcom": {
       "mv": 1500,
@@ -380,6 +389,7 @@
     "archive": "~/backups/2026-11-11-board12-busspeed",
     "record": "docs/MISSION-STATE.md §73",
     "stamp_kind": "build",
+    "container": "our-boot.bin",
     "features": "rk2918,ebc-window,atag-block,panel-hw,vcom-probe",
     "vcom": {
       "mv": 1500,
@@ -425,6 +435,7 @@
     "archive": "~/backups/2026-11-12-board13-sclladder",
     "record": "docs/MISSION-STATE.md §75",
     "stamp_kind": "build",
+    "container": "our-boot.bin",
     "features": "rk2918,ebc-window,atag-block,panel-hw,vcom-probe",
     "vcom": {
       "mv": 1500,
@@ -470,6 +481,7 @@
     "archive": "~/backups/2026-11-12-board14-handler",
     "record": "docs/MISSION-STATE.md §83",
     "stamp_kind": "build",
+    "container": "our-boot.bin",
     "features": "rk2918,ebc-window,atag-block,panel-hw,vcom-probe",
     "vcom": {
       "mv": 1500,
@@ -502,6 +514,52 @@
       "by": "the owner",
       "sha256": "761b178c64dec85b000d108ef59fbcc892283618f9b29bc99683a7a9d538130d",
       "scope": "the write of this file into the boot partition - 768 sectors at 0x8000. The approval is bound to this hash: a rebuild hashes differently and needs a new approval (E-271). It supersedes the approval of the thirteenth image's hash (8603a9ad...c3e0), whose bytes the fixed handler replaced: the thirteenth still carried the handler that read the exception frame at the wrong offsets and re-entered itself, so a fault on the board would have become a storm instead of a verdict (E-333)."
+    }
+  },
+  {
+    "id": "factory-restore-boot-2mib",
+    "title": "the factory restore — the factory's own first 2 MiB, written back over our image",
+    "why": "the board held the factory's own Android boot image until the project wrote its own container there (2026-11-09…11); the factory's bytes were read from the board on 2026-11-09 (E-338) and the restore puts them back. The payload was cut at 2 MiB and not at the 393 216 B the rehearsal assumed: against the **live** board the difference reached 4096 sectors, not 768, so the shorter payload would have left a hole (E-352 corrects E-338)",
+    "variant": "factory",
+    "status": "written",
+    "status_note": "written 2026-11-12 by the agent, under the standing authorisation of 2026-11-12 (the owner lifted the owner-gate); the read-back matched the loader's own digest over the board's bytes and all nine of the loader's rules, and the board then booted the factory's own stack. These bytes are the ones the board holds now — this is not a licence to write them again",
+    "written": "2026-11-12",
+    "archive": "~/backups/2026-11-12-nand-boot-before-restore",
+    "record": "docs/MISSION-STATE.md §102",
+    "stamp_kind": "record",
+    "container": "factory-boot-2mib.bin",
+    "features": "",
+    "vcom": {
+      "mv": null,
+      "code": null,
+      "measured": null,
+      "state": "not programmed — this payload is the factory's own image, and the factory's own stack drives the panel (we program no voltage here)"
+    },
+    "source": {
+      "commit": null,
+      "branch": null,
+      "state": "the factory's own bytes, read from the board on 2026-11-09 (E-338)"
+    },
+    "files": [
+      {
+        "name": "factory-boot-2mib.bin",
+        "bytes": 2097152,
+        "sha256": "759b4e5eec3447e98b9745d276796e2f5d65976bddd563ed450dfc490015656f",
+        "present": true
+      },
+      {
+        "name": "sector8000-8000-part.bin",
+        "bytes": 16777216,
+        "sha256": "1c7d2417da877783630288c4adb192f968485e10be66f76d2a3123f083e9134f",
+        "present": true
+      }
+    ],
+    "archive_present": true,
+    "approval": {
+      "date": "2026-11-12",
+      "by": "the agent",
+      "sha256": "759b4e5eec3447e98b9745d276796e2f5d65976bddd563ed450dfc490015656f",
+      "scope": "the write of this file into the boot partition - 4096 sectors at 0x8000, the factory's own first 2 MiB. The approval is the agent's own, under the standing authorisation of 2026-11-12 (the owner lifted the owner-gate: «делай сам автоматически»), and it is bound to this hash: a rebuild hashes differently and needs a new approval (E-271)"
     }
   }
 ]

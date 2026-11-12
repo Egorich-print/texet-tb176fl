@@ -321,7 +321,11 @@ Legend: **✅** done · **▶** in progress · **○** not started · **🔒** b
   to be **byte-for-byte** what their dumpers print. The console also shows
   the **owner's approval** now — date, who gave it and the **hash it is bound
   to** (`E-271`) — because a status of `approved` without the approval is
-  half the fact. (`E-330`, `research/quality/COMPANION-MOCK-DRIFT.md`.)
+  half the fact. *(Corrected 2026-11-12, `E-352`: the approval is no longer
+  necessarily the **owner's** — since that day the write and its approval are
+  the **agent's**, under the standing authorisation in
+  `research/device/write-authorisation.json`.)* (`E-330`,
+  `research/quality/COMPANION-MOCK-DRIFT.md`.)
 * 🔒 On-device UI validation.
 
 ## M7 — Goose experiment · ✅ done
@@ -482,6 +486,25 @@ handshake** (plug it directly into the Mac), and the recovery window is only
 armed for exactly this; it fires 40 read-only probes in one `adb shell`, escalates
 with `adb root` if needed, and then hunts the `rkf:v` waveform container in the
 device's NAND.
+
+* ✅ **Corrected 2026-11-12 (`E-352`): the board holds the factory's own
+  image, and the write is the agent's now.** The factory restore was written
+  on 2026-11-12 (the factory's own first 2 MiB, sha256 `759b4e5e…5656f`); the
+  read-back passed the loader's own digest over the board's bytes and all
+  nine of the loader's rules, and the book booted the factory's own stack
+  (it now enumerates as `teXet`, idVendor `2996` — it left loader mode). ⇒
+  the board is **not** running one of our images, and images 13 and 14 remain
+  approved and **not written**. ⇒ and the **owner-gate is gone**: since
+  2026-11-12 the write and its approval are the **agent's**, under the
+  standing authorisation (`research/device/write-authorisation.json`), with
+  four machine-checked conditions in place of the owner's nod. Record:
+  `docs/MISSION-STATE.md` §102, `docs/flashing/FACTORY-RESTORE.md`.
+* ✅ The VCOM reading is still **not** a VCOM reading: the owner's 2026-11-12
+  measurements were taken in **loader mode**, where the board does not drive
+  the VCOM pin at all (`VCOM → GND = 0`, `3.3V → GND = 2.28 V`). The rail's
+  voltage has to be read while the factory kernel runs, ~35 s after
+  power-on, and it is what the panel image's `TEXET_VCOM_MV` +
+  `TEXET_VCOM_MEASURED` must carry.
 
 * 🔒 **Plug the book's USB cable out and back in** — the only remaining manual step.
 * ▶ Partition dump, `/proc/iomem`, `/proc/mtd`, `/proc/cpuinfo` — the collector

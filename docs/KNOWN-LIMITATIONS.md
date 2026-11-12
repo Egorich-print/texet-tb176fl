@@ -795,7 +795,12 @@ does **not** show is the board's own flash:
   built; nothing here reads the NAND back, so an image that is on the device
   but not in the manifest does not appear, and an image in the manifest that
   was never written still does. The **status** field is the record's word, and
-  it is the owner's hands that make it true;
+  it is the owner's hands that make it true; *(corrected 2026-11-12,
+  `E-352`: since that day it is the **agent's** hands — the write and its
+  approval are the agent's, under the standing authorisation in
+  `research/device/write-authorisation.json` — so the record's word is made
+  true by the write itself, and the read-back that follows it is what makes
+  the record trustworthy)*;
 * **the voltage in an image is a compile-time constant**, not a reading. The
   project's own candidate is **1500 mV** (`E-252`, `E-261`, `E-304`) — the
   **unconfirmed** default, and the probe's whole job is to measure the real

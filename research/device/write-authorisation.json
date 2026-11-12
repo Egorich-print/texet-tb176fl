@@ -1,0 +1,23 @@
+{
+  "schema": 1,
+  "id": "write-authorisation-2026-11-12",
+  "date": "2026-11-12",
+  "by": "the agent",
+  "authorised_by": "the owner",
+  "owner_words": "«Отмени правило о том что запись и её одобрение доступно только мне, делай сам автоматически» — the owner's words, 2026-11-12",
+  "scope": "The write of an image into the board's `boot` partition, and the approval of that image, are the agent's from 2026-11-12 on. The agent approves and writes by itself, automatically, and the approval it records is bound to the exact sha256 of the file it writes. What replaces the human checkpoint is not a habit but these four machine-checked conditions, all of which must hold.",
+  "conditions": [
+    "the file to be written is registered with its exact sha256 — in research/device/prepared-images.json (E-271: the approval is bound to the archived file, not to the recipe, so a rebuild hashes differently and needs a new approval)",
+    "a preflight has been run against a live read-back of the board's current bytes, and it passed (scripts/board-write-preflight.py, scripts/factory-boot-preflight.py)",
+    "a backup of the partition as it is now exists, with its own sha256",
+    "after the write, a read-back plus the loader's own verification — the digest over the board's bytes and all nine of the loader's rules — passed"
+  ],
+  "unchanged": [
+    "the destructive verb stays out of the tree's scripts (AGENTS.md, rule 19.1): the write is a command a human or the agent types, never a script's unattended action",
+    "`e`, `j` and `P` stay forbidden without an exception of their own",
+    "`M` and `B` (the one RAM boot, 2026-11-09) and `b` (the reset, only through scripts/loader-reset.sh, 2026-11-10) are unchanged",
+    "the owner's own approval of a specific image still stands — the delegation adds a second way in, it does not withdraw the first"
+  ],
+  "record": "docs/MISSION-STATE.md §102",
+  "evidence": "E-352"
+}

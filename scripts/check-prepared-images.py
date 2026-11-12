@@ -462,8 +462,16 @@ def main() -> int:
         names = [f.get("name") for f in files]
         if len(names) != len(set(names)):
             failures.append(f"{image_id} names the same file twice")
-        if "our-boot.bin" not in names:
-            failures.append(f"{image_id} does not describe the loader's container (our-boot.bin)")
+        # The stamp must describe **the container** — the file the loader takes.
+        # For the project's own images that is `our-boot.bin`; a stamp may name
+        # its own container (`stamp.container`), because the factory restore's
+        # payload is the **factory's** file, and calling it `our-boot.bin`
+        # would be a lie in the record (E-352).
+        container = stamp.get("container") or "our-boot.bin"
+        if container not in names:
+            failures.append(
+                f"{image_id} does not describe the loader's container ({container})"
+            )
         for file_entry in files:
             if not SHA256.match(str(file_entry.get("sha256", ""))):
                 failures.append(f"{image_id} has a malformed hash for {file_entry.get('name')}")
@@ -503,7 +511,7 @@ def main() -> int:
     )
     check(
         not [f for f in failures if "approval" in f],
-        "every approved image carries the owner's approval, bound to its own bytes",
+        "every approved image carries an approval, bound to its own bytes",
     )
     check(
         not [f for f in failures if "written" in f],

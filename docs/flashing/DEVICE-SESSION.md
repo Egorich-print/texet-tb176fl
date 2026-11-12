@@ -203,11 +203,12 @@ python3 scripts/nand-partition-backup.py --offset-sector 0x8000 \
     --size-sectors 768 --out "$HOME/backups/<date>-nand-boot-write-<slug>"
 
 # 4. the preflight — it refuses a stale stamp, names the voltage,
-#    and asks the register whether the owner approved these bytes
+#    and asks the register whether these bytes carry an approval
 python3 scripts/board-write-preflight.py --image <image> --backup <backup> \
     --expect-sha256 <sha256>
 
-# 5. the write (the owner-gated verb; the owner's approval comes first)
+# 5. the write (the verb is the agent's to command; the approval is the
+#    agent's own, under the standing authorisation of 2026-11-12)
 rkflashtool w boot < <image>
 
 # 6. the read-back, byte for byte
@@ -234,15 +235,22 @@ Everything else it checks is the image's **own account of itself** — and the
 same build wrote that account, so all of it can be true of an image that was
 never prepared and never approved. So the preflight also reads
 `research/device/prepared-images.json` and refuses unless the file is **in the
-register**, its entry says **`approved`**, and the owner's approval is bound
+register**, its entry says **`approved`**, and the approval is bound
 to **this hash** (`E-271`); the refusal says which of those is missing
-(`E-343`). The owner's approval is recorded by a command, not by hand:
+(`E-343`). The approval is recorded by a command, not by hand:
 
 ```sh
 python3 scripts/prepared-images.py approve --id <image-id> \
-    --sha256 <the image's own hash> --by "the owner" --date 2026-11-12 \
+    --sha256 <the image's own hash> --by "the agent" --date 2026-11-12 \
     --scope "the write of this file into the boot partition"
 ```
+
+*(Corrected 2026-11-12, `E-352`: since that day the write and its approval are
+the **agent's** — the owner lifted the owner-gate — and the standing
+authorisation is a file (`research/device/write-authorisation.json`). The
+agent's approval is accepted **only** when the register entry carries that
+authorisation and the hash binding holds; `--by "the owner"` still works, and
+still means the owner's own word on those bytes.)*
 
 A routine `prepared-images.py add` cannot take that approval away — the
 approval is carried over when the bytes are the same ones it was given for,

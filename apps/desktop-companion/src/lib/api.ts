@@ -422,7 +422,7 @@ export interface PreparedImage {
 	id: string;
 	title: string;
 	why: string;
-	/** `probe` — the VCOM probe; `panel` — the panel is driven for real. */
+	/** `probe` — the VCOM probe; `panel` — the panel is driven for real; `factory` — the factory's own image, restored. */
 	variant: string;
 	/** `prepared`, `approved`, `written` or `superseded`. */
 	status: string;
@@ -433,6 +433,8 @@ export interface PreparedImage {
 	record: string;
 	/** `build` — the build's own stamp; `record` — written afterwards. */
 	stamp_kind: string;
+	/** Which of the files below is the loader's container. */
+	container: string;
 	features: string;
 	vcom: PreparedVcom;
 	source: PreparedSource;

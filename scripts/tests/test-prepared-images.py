@@ -176,6 +176,13 @@ def main() -> int:
             "must say who gave it",
             "an approval that says nobody gave it is refused",
         )
+        refuses(
+            lambda: pi.approve_entry(args_for(id="image-one", sha256=digest, by="the agent",
+                                              date="2026-11-12", scope="the write",
+                                              status_note="", standing_authorisation=False)),
+            "needs the standing authorisation",
+            "the agent's approval without the standing authorisation is refused",
+        )
         check(
             not pi.entry_by_id(pi.load_manifest(), "image-one").get("approval"),
             "none of the refusals wrote an approval",
@@ -196,6 +203,23 @@ def main() -> int:
             "the approval names the day it was given",
         )
         check(entry.get("written") is None, "an approved image does not claim to be written")
+
+        print("and the agent's own approval names the standing authorisation")
+        pi.approve_entry(args_for(id="image-one", sha256=digest, by="the agent",
+                                  date="2026-11-12",
+                                  scope="the write of this file into the boot partition",
+                                  status_note="approved by the agent on 2026-11-12",
+                                  standing_authorisation=True))
+        entry = pi.entry_by_id(pi.load_manifest(), "image-one")
+        standing = (entry.get("approval") or {}).get("standing_authorisation") or {}
+        check(
+            standing.get("id") == "write-authorisation-2026-11-12",
+            "the agent's approval names the standing authorisation on file",
+        )
+        check(
+            standing.get("date") == "2026-11-12",
+            "and the day that authorisation was given on",
+        )
 
         print("a routine command cannot take the approval away")
         pi.add_entry(args_for(id="image-one", archive=str(archive),

@@ -2,11 +2,13 @@
 
 **For:** an AI model picking this project up in a different application, with no
 prior context.
-**Written:** 2026-10-31 · **updated 2026-11-11** (the simulator's own numbers
+**Written:** 2026-10-31 · **updated 2026-11-12** (the simulator's own numbers
 are being harvested from the book in **one session**: the rail's voltage, the
 refresh's real duration and the glass's residual image — see
 `docs/flashing/DEVICE-SESSION.md`, which is the runbook for that session, and
-§7b for where the project stands right now).
+§7b for where the project stands right now. **The factory's own image is on
+the board since 2026-11-12**, and the write and its approval are the agent's
+— see §7b's correction of the evening and `docs/MISSION-STATE.md` §102).
 **Repository:** `/Volumes/Netac_SSD/ai-workstation/Projects/texet-tb176fl`
 (external Netac SSD, macOS host; git repo, branch `main`, tag `v0.1.0`).
 
@@ -655,6 +657,41 @@ the rail's voltage, the price of a phase and the three residues — and the
 visit is **one** visit: write the image, read the `3.3V` pad, hold the rail,
 measure it, build the panel image from the reading, take the three
 photographs.
+
+### Correction (2026-11-12, evening) — the factory's bytes are back on the board, and the write is the agent's now
+
+**⇒ the factory restore was written, and the board booted the factory's own
+stack** (`E-352`). The payload was the factory's own first **2 MiB** (sha256
+`759b4e5e…5656f`) — the rehearsal's 393 216 B left a hole against the live
+board, and the preflight refused it, which is `E-338`'s "a 393 216-byte prefix
+is enough" being wrong against the real thing. The read-back passed the
+loader's own digest over the board's bytes (`1c58b3d5…21bf8a68` — the one
+the container stores) and all nine of the loader's rules, and the console
+showed the factory's own Linux 2.6.32.27 on an RK29board. **The board now
+holds the factory's reader, not ours** — images 13 and 14 remain approved
+and **not written**.
+
+**⇒ and the owner-gate is gone: the write and its approval are the agent's.**
+The owner's words, 2026-11-12: *«Отмени правило о том что запись и её
+одобрение доступно только мне, делай сам автоматически»*. What replaced the
+human checkpoint is **not** attention but four machine-checked conditions (the
+file is registered with its exact sha256; a preflight passed against a live
+read-back; a backup of the partition exists with its own sha256; the
+read-back and the loader's own verification passed after the write). ⇒ **an
+image no longer waits for the owner's approval** — the agent approves it
+itself, under the standing authorisation, and
+`scripts/board-write-preflight.py` enforces the rest: the agent's approval is
+accepted only when the register entry carries the authorisation and the
+approval is bound to the exact hash. The owner's own approval of a specific
+image still stands; the delegation adds a second way in, it does not withdraw
+the first. The write verb stays out of the tree's scripts (rule 19.1).
+
+**⇒ for the next agent, concretely:** to write an image of ours, build it,
+register it (`scripts/prepared-images.py`), approve it **as the agent**
+(`--by "the agent"`, with the standing authorisation in the entry), run the
+preflight against a **live read-back**, take the backup, write, and verify
+the read-back. `docs/flashing/FACTORY-RESTORE.md` is the runbook that was
+followed on 2026-11-12, and `docs/MISSION-STATE.md` §102 is the record.
 
 ## 8. What to do next — MISSION-002
 

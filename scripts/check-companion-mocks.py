@@ -65,6 +65,10 @@ def project(image: dict) -> dict:
 
     The stamp's own `schema`, `note`, `recorded_at` and `built_at` are
     dropped **with** the stamp: the backend's entry does not carry them.
+    The stamp's `container` is **not** dropped: it is the name of the file
+    among the ones it describes that is the loader's container — the
+    project's own images call it `our-boot.bin`, and the factory restore's
+    payload names itself (`E-352`).
 
     The entry's `approval` block **is** carried — the backend has it as
     `Option<PreparedApproval>`, so it is `null` for an image nobody approved
@@ -79,6 +83,7 @@ def project(image: dict) -> dict:
     # missing key and a null are the same thing here.
     out["written"] = image.get("written")
     out["stamp_kind"] = stamp["kind"]
+    out["container"] = stamp.get("container") or "our-boot.bin"
     out["features"] = stamp["features"]
     out["vcom"] = {
         "mv": stamp["vcom"].get("mv"),

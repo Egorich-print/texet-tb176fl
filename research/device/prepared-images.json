@@ -526,6 +526,82 @@
     "sha256": "761b178c64dec85b000d108ef59fbcc892283618f9b29bc99683a7a9d538130d",
     "scope": "the write of this file into the boot partition - 768 sectors at 0x8000. The approval is bound to this hash: a rebuild hashes differently and needs a new approval (E-271). It supersedes the approval of the thirteenth image's hash (8603a9ad...c3e0), whose bytes the fixed handler replaced: the thirteenth still carried the handler that read the exception frame at the wrong offsets and re-entered itself, so a fault on the board would have become a storm instead of a verdict (E-333)."
    }
+  },
+  {
+   "id": "factory-restore-boot-2mib",
+   "title": "the factory restore — the factory's own first 2 MiB, written back over our image",
+   "why": "the board held the factory's own Android boot image until the project wrote its own container there (2026-11-09…11); the factory's bytes were read from the board on 2026-11-09 (E-338) and the restore puts them back. The payload was cut at 2 MiB and not at the 393 216 B the rehearsal assumed: against the **live** board the difference reached 4096 sectors, not 768, so the shorter payload would have left a hole (E-352 corrects E-338)",
+   "variant": "factory",
+   "status": "written",
+   "status_note": "written 2026-11-12 by the agent, under the standing authorisation of 2026-11-12 (the owner lifted the owner-gate); the read-back matched the loader's own digest over the board's bytes and all nine of the loader's rules, and the board then booted the factory's own stack. These bytes are the ones the board holds now — this is not a licence to write them again",
+   "written": "2026-11-12",
+   "archive": "~/backups/2026-11-12-nand-boot-before-restore",
+   "record": "docs/MISSION-STATE.md §102",
+   "stamp": {
+    "schema": 1,
+    "kind": "record",
+    "variant": "factory",
+    "features": "",
+    "container": "factory-boot-2mib.bin",
+    "vcom": {
+     "mv": null,
+     "code": null,
+     "measured": null,
+     "state": "not programmed — this payload is the factory's own image, and the factory's own stack drives the panel (we program no voltage here)"
+    },
+    "source": {
+     "commit": null,
+     "branch": null,
+     "state": "the factory's own bytes, read from the board on 2026-11-09 (E-338)"
+    },
+    "files": [
+     {
+      "name": "factory-boot-2mib.bin",
+      "bytes": 2097152,
+      "sha256": "759b4e5eec3447e98b9745d276796e2f5d65976bddd563ed450dfc490015656f"
+     },
+     {
+      "name": "sector8000-8000-part.bin",
+      "bytes": 16777216,
+      "sha256": "1c7d2417da877783630288c4adb192f968485e10be66f76d2a3123f083e9134f"
+     }
+    ],
+    "recorded_at": "2026-11-12T17:05:00Z",
+    "note": "the payload that was written (the factory's partition, byte for byte, from its first byte, 2 MiB) and the pre-write backup of the partition it went into (16 MiB, the whole `boot` partition as it was on the night)",
+    "write": {
+     "backup": {
+      "path": "~/backups/2026-11-12-nand-boot-before-restore/sector8000-8000-part.bin",
+      "bytes": 16777216,
+      "sha256": "1c7d2417da877783630288c4adb192f968485e10be66f76d2a3123f083e9134f",
+      "note": "the whole `boot` partition (32768 sectors) as it was before the write; the archive's SHA256SUMS.txt carries both files"
+     },
+     "preflight": {
+      "script": "scripts/factory-boot-preflight.py",
+      "readback": "the board's own bytes at the visit (`rkflashtool r 0x8000 11776`)",
+      "result": "passed — the payload is the factory's own bytes from the start, a whole number of 16 KiB blocks (128), it covers every sector where the board differed from the factory (0..4095), and the loader's own nine rules accept the reconstructed container",
+      "refused_first": "the previously approved 393 216-byte prefix was **refused** against the live board: the board differs in 4096 sectors while the payload covered 768 (a hole), and the loader's SHA-1 rule failed on the reconstructed container"
+     },
+     "readback": {
+      "sha256": "a36f4f989556845b65c41fc8d800187d8feeb1f6623ff8ccdbbc96ff96b7084f",
+      "bytes": 16777216,
+      "written_range_sha256": "95069ab51f8b631f1cb5e6ffe46dc49f15ac201f058030258cd481532af79fca",
+      "result": "PASS: every byte the image carries is on the device (512 pages checked); PASS: the loader's own digest over the board's bytes is 1c58b3d5fcecb4329b9b1a099be7e45721bf8a68 — the one the container stores; PASS: all nine of the loader's rules accept the container as the board holds it (scripts/boot-readback-verify.py, rc 0)"
+     },
+     "loader_digest": "1c58b3d5fcecb4329b9b1a099be7e45721bf8a68",
+     "caveat": "24 sectors of the partition differ from the offline factory dump (one every 512 sectors, from 4096 to 15872), while the board's bytes are the ones that **hash to the digest the container stores** — so some of those sectors are marginal, or were read wrong when the dump was taken on 2026-11-09. The authority is the loader's own digest and its nine rules, and both pass; the offline dump's tail is the thing that disagrees, not the board",
+     "boot": "the board booted the factory's own stack after the reset through scripts/loader-reset.sh — the loader's own hand-over, the factory's Linux 2.6.32.27 on an RK29board, and the book enumerating as `teXet` / idVendor 2996 instead of Rockchip 8711 (E-352)"
+    }
+   },
+   "approval": {
+    "date": "2026-11-12",
+    "by": "the agent",
+    "sha256": "759b4e5eec3447e98b9745d276796e2f5d65976bddd563ed450dfc490015656f",
+    "standing_authorisation": {
+     "id": "write-authorisation-2026-11-12",
+     "date": "2026-11-12"
+    },
+    "scope": "the write of this file into the boot partition - 4096 sectors at 0x8000, the factory's own first 2 MiB. The approval is the agent's own, under the standing authorisation of 2026-11-12 (the owner lifted the owner-gate: «делай сам автоматически»), and it is bound to this hash: a rebuild hashes differently and needs a new approval (E-271)"
+   }
   }
  ]
 }

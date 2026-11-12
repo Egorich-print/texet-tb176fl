@@ -301,6 +301,17 @@ step "boot read-back rule (empty pages)" python3 scripts/tests/test-boot-readbac
 # preflight about it: it must refuse.
 step "write preflight (the fourth write's image)" python3 scripts/tests/test-write-preflight.py
 
+# Since 2026-11-12 the write and its approval are the **agent's**, under a
+# standing authorisation (`research/device/write-authorisation.json`) — the
+# owner lifted the owner-gate. What replaced the human checkpoint is a set of
+# machine-checked conditions, so the rule that carries them has to be able to
+# refuse: an agent's approval with no standing authorisation, an approval
+# bound to another hash, a file nobody registered. The self-test asks the rule
+# of exactly those states, and of one it must accept, so that it cannot be
+# satisfied by refusing everything (`E-352`).
+step "the write's approval (the agent's standing authorisation)" \
+    python3 scripts/board-write-preflight.py --self-test
+
 # The way **back** to the factory's reader: the board's own `boot` partition,
 # dumped on 2026-11-09, is still on this machine (`E-338`), and writing it back
 # is the one route to a picture on the glass that does not wait for a

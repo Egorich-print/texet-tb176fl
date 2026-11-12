@@ -21,12 +21,18 @@ it, and the hashes come from the stamp, which the script has just checked
 against the files on the disk. Nothing here is written by hand except the
 prose (what an image is for, what its status is).
 
-The **owner's approval** is in the manifest too, bound to a hash: the write is
-owner-gated, and the write's preflight (`scripts/board-write-preflight.py`)
-stands on exactly that binding — the image must be in the register **and** be
-approved for these bytes. So the approval is recorded by a command, not by
-hand-editing the file: a hand edit is a habit, and the next `add` would
-replace it.
+The **approval** is in the manifest too, bound to a hash: the write's
+preflight (`scripts/board-write-preflight.py`) stands on exactly that binding
+— the image must be in the register **and** carry an approval for these
+bytes. So the approval is recorded by a command, not by hand-editing the
+file: a hand edit is a habit, and the next `add` would replace it.
+
+Since 2026-11-12 the write and its approval are the **agent's** — the owner
+lifted the owner-gate (`research/device/write-authorisation.json`, `E-352`) —
+so an approval by the agent records the standing authorisation it rests on,
+copied from that file, and the preflight accepts it **only** when that
+reference is there and the hash binding holds. The owner's own approval of a
+specific image still stands.
 
     python3 scripts/prepared-images.py add \\
         --id board8-panel --archive ~/backups/2026-11-11-board8-panel \\
@@ -35,6 +41,11 @@ replace it.
 
     python3 scripts/prepared-images.py approve --id board8-panel \\
         --sha256 <the image's own hash> --by "the owner" --date 2026-11-12 \\
+        --scope "the write of this file into the boot partition"
+
+    python3 scripts/prepared-images.py approve --id board8-panel \\
+        --sha256 <the image's own hash> --by "the agent" --date 2026-11-12 \\
+        --standing-authorisation \\
         --scope "the write of this file into the boot partition"
 
     python3 scripts/prepared-images.py list
@@ -54,6 +65,10 @@ import sys
 
 REPO = pathlib.Path(__file__).resolve().parent.parent
 MANIFEST = REPO / "research/device/prepared-images.json"
+
+#: The standing authorisation the **agent's** approval rests on (the owner
+#: lifted the owner-gate on 2026-11-12, `E-352`).
+AUTHORISATION = REPO / "research/device/write-authorisation.json"
 
 # A day has to be named, so that a claim can be traced back to the session it
 # was made in (`E-335` — the same rule the voltage's provenance obeys).
@@ -239,22 +254,25 @@ def add_entry(args: argparse.Namespace) -> int:
 
 
 def approve_entry(args: argparse.Namespace) -> int:
-    """Record the owner's approval of an image — bound to its hash.
+    """Record the approval of an image — bound to its hash.
 
-    The write is owner-gated, and the approval is what the preflight stands
-    on (`scripts/board-write-preflight.py`): the image must be in the register
-    **and** carry an approval for exactly these bytes. So the approval is
-    recorded here, by one command, rather than by hand-editing the manifest —
-    a hand edit is a habit, and the next `add` would have replaced it.
+    The write's preflight (`scripts/board-write-preflight.py`) stands on
+    exactly that binding: the image must be in the register **and** carry an
+    approval for exactly these bytes. So the approval is recorded here, by one
+    command, rather than by hand-editing the manifest — a hand edit is a
+    habit, and the next `add` would have replaced it.
 
-    Two things are checked, because both have been wrong before:
+    Three things are checked, because all three have been wrong before:
 
     * the hash the approval names must be **one of the files the image's own
       stamp describes** — the approval is bound to the bytes, not to the
       recipe (`E-271`);
     * the day must be named — a date that says only "approved" cannot be
       traced back to the session it was given in (`E-335`, the same rule the
-      voltage's provenance obeys).
+      voltage's provenance obeys);
+    * an approval by the **agent** must name the standing authorisation it
+      rests on — the owner lifted the owner-gate on 2026-11-12, and the
+      agent's approval is accepted only under it (`E-352`).
     """
     manifest = load_manifest()
     entry = entry_by_id(manifest, args.id)
@@ -287,12 +305,48 @@ def approve_entry(args: argparse.Namespace) -> int:
         print("prepared-images: the approval must say who gave it")
         return 1
 
+    # The **agent's** approval rests on the standing authorisation of
+    # 2026-11-12 — the owner's words, made a file. The reference is copied
+    # from that file rather than typed in, so the id and the day in the
+    # register cannot drift away from the authorisation itself (`E-352`).
+    standing: dict | None = None
+    if getattr(args, "standing_authorisation", False):
+        if not AUTHORISATION.is_file():
+            print(
+                f"prepared-images: the standing authorisation is not in the repository "
+                f"({AUTHORISATION}) — the agent's approval rests on it, and it cannot be "
+                "recorded against a file that is not there"
+            )
+            return 1
+        try:
+            with AUTHORISATION.open(encoding="utf-8") as handle:
+                record = json.load(handle)
+        except (OSError, ValueError) as error:
+            print(f"prepared-images: the standing authorisation cannot be read: {error}")
+            return 1
+        standing = {"id": record.get("id"), "date": record.get("date")}
+        if not standing["id"] or not standing["date"]:
+            print(
+                "prepared-images: the standing authorisation names no id and no day — "
+                "it cannot carry an approval"
+            )
+            return 1
+    elif args.by.strip().lower() == "the agent":
+        print(
+            "prepared-images: an approval by the agent needs the standing authorisation "
+            "it rests on — add --standing-authorisation (the owner lifted the owner-gate "
+            "on 2026-11-12, E-352)"
+        )
+        return 1
+
     entry["approval"] = {
         "date": args.date,
         "by": args.by,
         "sha256": args.sha256,
         "scope": args.scope,
     }
+    if standing:
+        entry["approval"]["standing_authorisation"] = standing
     entry["status"] = "approved"
     # An image that is approved is one that has not been written yet.
     entry["written"] = None
@@ -401,6 +455,10 @@ def main() -> int:
     approve.add_argument("--date", required=True, help="the day it was given (YYYY-MM-DD)")
     approve.add_argument("--scope", default="",
                          help="what the approval covers, in words")
+    approve.add_argument("--standing-authorisation", action="store_true",
+                         help=("this approval is the AGENT's own: record it against the "
+                               "standing authorisation on file (the owner lifted the "
+                               "owner-gate on 2026-11-12, E-352)"))
     approve.add_argument("--status-note", default="",
                          help="what the status now means, in words")
 

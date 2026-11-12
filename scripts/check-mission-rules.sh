@@ -82,6 +82,52 @@ for doc in docs/flashing/RECOVERY-PLAN.md docs/flashing/IRREVERSIBLE-FAILURES.md
     fi
 done
 
+# --- 19.1: the standing authorisation of the write exists, and is dated -------
+#
+# The owner lifted the owner-gate on 2026-11-12: the write and its approval are
+# the agent's from then on, under a **standing authorisation** — the owner's
+# own words, made a file. The agent's approval is accepted only when it names
+# that file, so the file has to be there, dated, and say what it authorises.
+# ⇒ without it the new path cannot be used at all, and it cannot be used
+# *silently* either (E-352).
+#
+# The write verb itself stays out of the tree (the check above): this
+# authorisation says who may write, not how.
+AUTHORISATION="research/device/write-authorisation.json"
+if python3 - "$AUTHORISATION" <<'PY'
+import json
+import re
+import sys
+
+path = sys.argv[1]
+try:
+    with open(path, encoding="utf-8") as handle:
+        data = json.load(handle)
+except Exception as error:  # noqa: BLE001 - the report says what went wrong
+    print(f"    (the standing authorisation cannot be read: {error})")
+    raise SystemExit(1)
+
+problems = []
+for field in ("id", "date", "by", "scope", "conditions"):
+    if not data.get(field):
+        problems.append(f"it has no {field}")
+if not re.match(r"^\d{4}-\d{2}-\d{2}\b", str(data.get("date", ""))):
+    problems.append(f"its date is {data.get('date')!r}, not a day")
+conditions = data.get("conditions")
+if not isinstance(conditions, list) or len(conditions) < 4:
+    problems.append("it does not name the four conditions the write rests on")
+if problems:
+    for problem in problems:
+        print(f"    (the standing authorisation: {problem})")
+    raise SystemExit(1)
+print(f"    ({data.get('id')} of {data.get('date')}, by {data.get('by')})")
+PY
+then
+    pass "the standing authorisation of the write exists, and is dated"
+else
+    fail "the standing authorisation of the write is missing, undated, or says nothing about what it authorises"
+fi
+
 # --- 19.3: TLS verification is never switched off ---------------------------
 if grep -rnE "danger_accept_invalid_certs|accept_invalid_certs|verify[[:space:]]*=[[:space:]]*false|no_check_hostname|rustls::danger" \
         --include="*.rs" --include="*.toml" --include="*.ts" --include="*.py" \
