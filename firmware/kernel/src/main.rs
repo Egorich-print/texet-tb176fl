@@ -794,7 +794,39 @@ pub extern "C" fn rust_boot_main(r0: u32, r1: u32, r2: u32) -> ! {
         let _ = writeln!(w);
     }
 
-    // 10. Watch for the loader command.
+    // 10. The I²C bus scan.
+    //
+    // The VCOM probe's transaction **hangs** on the board — the controller
+    // says *busy*, the **NACK** bit is clear and **no event** ever arrives
+    // (`st=0x01`, `ev=0x00`, `E-309`). One probe cannot tell a controller
+    // that cannot complete an address phase from a chip that is not in a
+    // state to answer one, so the scan asks **each** controller separately
+    // (`firmware/kernel/src/i2c_scan.rs`).
+    //
+    // It runs **after** the trace, so a capture that begins late still has
+    // the boot's own milestones, and it runs **before** the console goes
+    // quiet — the report is in the boot log, not in a reply to a command
+    // somebody has to remember to type.
+    //
+    // ⚠ The scan's last step gives the TPS65185 the factory's own **power
+    // edge**, and that clears the chip's registers — so the voltage the
+    // factory programmed must be read **before** this image runs.
+    #[cfg(all(feature = "i2c-scan", feature = "rk2918", not(feature = "qemu")))]
+    {
+        let mut console = make_console_raw();
+        let mut w = UartWriter::new(&mut console);
+        let _ = w.write_str("scan: begin\n");
+        // SAFETY: the board build. The CRU, the GRF, the four I²C
+        // controllers and the GPIO ports this scan reads are mapped in this
+        // firmware's address space (this kernel runs without an MMU), and
+        // the addresses are the board's own physical ones.
+        let mut targets = unsafe { texet_kernel::i2c_scan::BoardTarget::all() };
+        let mut delay = vcom_hw::BoardDelay;
+        texet_kernel::i2c_scan::scan(&mut targets, &mut w, &mut delay);
+        let _ = w.write_str("scan: end\n");
+    }
+
+    // 11. Watch for the loader command.
     //
     // The owner can put the book into the Rockchip loader **without touching
     // it**: the magic line on the console makes this kernel write the boot

@@ -7604,3 +7604,69 @@ authority for the rail itself (`E-252`).
 **Record:** `research/boot/live/our-kernel-loader-reboot-20261112.txt`;
 `research/boot/LOADER-HANDOVER-FIX.md`; `research/boot/LOADER-HANDOVER-FAILURE.md`;
 `docs/flashing/RECOVERY-PLAN.md` · **Evidence:** `E-355`.
+
+## 105. The I²C bus scan is built — four controllers, one question each (2026-11-12, 22:20–23:00)
+
+**What was tried.** The board is still on our own kernel and still silent
+(`rkflashtool v` → *cannot open device*; 0 bytes on the console in 30 s), so
+**nothing could be measured on the silicon**. What *could* be done without the
+silicon was done: the experiment that separates the two causes of the hung
+transaction was **written, built and checked on the host**.
+
+**The gap it closes.** The VCOM probe's transaction hangs: the controller says
+*busy*, the **NACK** bit is **clear**, **no event** arrives (`st=0x01`,
+`ev=0x00` — `E-309`, `E-354`). That answer fits **two** causes: a controller
+that cannot complete an address phase **at all**, and a chip that is not in a
+state to answer one. **One probe asks one question**, and this question has
+two answers — so the scan asks **each controller separately**, and asks three
+things the single probe could not:
+
+1. **the address phase alone** — a probe with **no data byte** (`S addr P`).
+   It writes **no register** of any chip, so it is safe on any bus, and it
+   says whether the controller can complete *a* phase at all. (The factory's
+   own `/system/bin/i2c list` does exactly this on this board.)
+2. **a control address** — `0x7F`, from the **reserved** range, where nothing
+   answers. A **NACK** there is the proof that the controller works and that
+   the bus reaches its wires; a **hang** there is the proof that the
+   controller itself is the problem.
+3. **the pads' live levels** (`EXT_PORT`) — whether SDA and SCL are actually
+   high. A bus that is **held low** by a device cannot raise its clock, and no
+   driver can fix that.
+
+**What the scan does not do.** It writes **no register** of any chip; it does
+not **mux** a pad whose function is not known (`i2c-0` — the factory has no
+`rk29_i2c0_io_init` call site, `ADR-0009`); it does not **write the pull
+register** (the factory does not write it for these pads, and in its own
+encoding a **set** bit is a pull-**down** — `E-309(d)`); and it does not
+**drive the panel** — the glass is not excited.
+
+**The map it prints** is the board's own live map (`E-181`, `E-184`):
+`i2c-0`=0x2002C000 (0x51, rtc), `i2c-1`=0x20054000 (0x68, tps65185; 0x3d,
+encrypt), `i2c-2`=0x20058000 (0x71, touch), `i2c-3`=0x2005C000 (0x5b,
+act8931), with the factory's clock-gate ids (26, 76, 77, 78) and the
+factory's own pad functions — `i2c-1` fn **1** on GPIO1a6/a7 (`0x40518`),
+`i2c-2` fn **1** on GPIO5d3/d4 (`0x404F8`), `i2c-3` fn **2** on GPIO2b4/b5
+(`0x404CC`).
+
+**The last step** gives the TPS65185 the **factory's own power edge** (GPIO
+217 low → 110 ms → high, GPIO 209 high) and walks the **settle ladder**
+0/100/300/1000 ms — so the report also says whether the chip needs **more**
+time than the factory gives it.
+
+⚠ **The power edge clears the chip's registers** — including the voltage the
+factory programmed into it. ⇒ **the VCOM number comes first**, off the
+factory's own stack (`/system/bin/i2c get id 1 addr 0x68 reg 0x03`), and only
+then may this image run.
+
+**Where it stands.** The **sixteenth** image (`board16-i2c-scan`, variant
+`scan`, `our-boot.bin` sha256
+`79d36020a5734e771ef4504f5e4c68dcc72e58eaeb9bb2fdf99dc820918e8217`) **passes
+the loader's own nine rules**; the host's **160** tests pass, and every line of
+the report is checked to be **under 40 bytes** (`E-279`). The image is
+**registered and approved** — and **not written**: the board is not in the
+loader, and the way in is the owner's hand (`E-355`).
+
+**Record:** `firmware/kernel/src/i2c_scan.rs`;
+`firmware/kernel/tests/i2c_scan.rs`;
+`research/device/prepared-images.json` (`board16-i2c-scan`) ·
+**Evidence:** `E-356`.

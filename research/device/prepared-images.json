@@ -672,6 +672,57 @@
           "date": "2026-11-12"
         }
       }
+    },
+    {
+      "id": "board16-i2c-scan",
+      "title": "the sixteenth image — the I²C bus scan",
+      "why": "the VCOM probe's transaction hangs on the board (busy, no NACK, no event), and one probe cannot tell a controller that cannot complete an address phase from a chip that is not in a state to answer one. The scan asks each of the four controllers separately: an address-only probe (no data byte, no register of any chip is written), a control address from the reserved range, and the pads' live levels — then the factory's own power edge and the settle ladder on the chip's bus",
+      "variant": "scan",
+      "status": "approved",
+      "status_note": "approved by the agent on 2026-11-12 under the standing authorisation of 2026-11-12 (E-352); the approval is bound to this exact sha256. NOT YET WRITTEN — the board is not in the loader, and the way in is the owner's hand (E-355). The write follows the rule: live read-back, preflight, the write, then read-back plus the loader's digest and all nine of its rules. The scan's power edge clears the chip's registers, so the VCOM number must be read off the factory's own stack first",
+      "written": null,
+      "archive": "/Users/egorich/backups/2026-11-12-nand-boot-before-scan",
+      "record": "docs/MISSION-STATE.md §105",
+      "stamp": {
+        "schema": 1,
+        "kind": "build",
+        "variant": "scan",
+        "features": "rk2918,ebc-window,atag-block,panel-hw,vcom-probe,i2c-scan",
+        "vcom": {
+          "mv": 1500,
+          "code": 150,
+          "measured": null,
+          "state": "UNCONFIRMED — the project's own default, not a measured voltage"
+        },
+        "source": {
+          "commit": "e9a2e678de306021d0bdf7ece0cc8d604e0ab4e3",
+          "branch": "feature/seventh-image",
+          "state": "the tree the build ran in"
+        },
+        "files": [
+          {
+            "name": "our-boot.bin",
+            "bytes": 425984,
+            "sha256": "79d36020a5734e771ef4504f5e4c68dcc72e58eaeb9bb2fdf99dc820918e8217"
+          },
+          {
+            "name": "tb176fl-kernel.bin",
+            "bytes": 399840,
+            "sha256": "21b6bdd7f67d9b74581150b1ddb4e833e6a224a94c986c24547b95b385994233"
+          }
+        ],
+        "built_at": "2026-11-12T19:44:52Z"
+      },
+      "approval": {
+        "date": "2026-11-12",
+        "by": "the agent",
+        "sha256": "79d36020a5734e771ef4504f5e4c68dcc72e58eaeb9bb2fdf99dc820918e8217",
+        "scope": "the write of this exact file into the board's boot partition, under the standing authorisation of 2026-11-12 (E-352). The approval is bound to this hash; a rebuild needs a new one",
+        "standing_authorisation": {
+          "id": "write-authorisation-2026-11-12",
+          "date": "2026-11-12"
+        }
+      }
     }
   ]
 }

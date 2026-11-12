@@ -34,7 +34,7 @@
 # This script never talks to the device. Writing the image is a separate,
 # owner-approved step (`docs/flashing/RECOVERY-PLAN.md`).
 #
-# # The two variants
+# # The three variants
 #
 # `BOARD_VARIANT` picks what the image does with the panel:
 #
@@ -52,6 +52,19 @@
 #       and the **kernel** refuses the same build — a panel-driving image
 #       cannot be built with an unconfirmed voltage at all
 #       (`firmware/kernel/src/vcom_hw.rs`).
+#
+#   BOARD_VARIANT=scan  — the **scan** image: the probe image **plus** the
+#       **I²C bus scan** (`firmware/kernel/src/i2c_scan.rs`). The scan asks
+#       each of the four I²C controllers the question the single probe could
+#       not separate: does the controller complete an **address phase** at
+#       all, and does the **chip** answer it (`E-309`). The glass is still
+#       **not** excited — the scan image carries the probe, and the probe
+#       replaces the panel drive — and the scan writes **no register** of any
+#       chip: its probe is the address phase and a STOP, nothing else.
+#
+#       ⚠ The scan's last step gives the TPS65185 the factory's own **power
+#       edge**, and that **clears the chip's registers** — so the voltage
+#       the factory programmed must be read **before** this image runs.
 #
 # The voltage is a **build-time** input: the kernel reads it from the
 # environment while it is compiled (`option_env!`), so the measurement the
@@ -117,8 +130,15 @@ case "$BOARD_VARIANT" in
         FEATURES="$BASE_FEATURES"
         VARIANT_REASON="the panel is driven for real — the glass is excited"
         ;;
+    scan)
+        # The **I²C bus scan**: the probe image plus the scan. The glass is
+        # still not excited (the probe replaces the panel drive), and the
+        # scan itself writes no register of any chip.
+        FEATURES="$BASE_FEATURES,vcom-probe,i2c-scan"
+        VARIANT_REASON="the I²C bus scan runs after the probe — four controllers, one question each"
+        ;;
     *)
-        echo "build-board-image: unknown BOARD_VARIANT '${BOARD_VARIANT}' — it is 'probe' or 'panel'" >&2
+        echo "build-board-image: unknown BOARD_VARIANT '${BOARD_VARIANT}' — it is 'probe', 'panel' or 'scan'" >&2
         exit 2
         ;;
 esac

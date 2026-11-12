@@ -142,6 +142,25 @@ panel-hw = []
 # (the real registers) and `rk2918` (the board's console).
 vcom-probe = []
 
+# The **I²C bus scan**: four controllers, one question each.
+#
+# The VCOM probe's transaction **hangs** on the board — the controller says
+# *busy*, the **NACK** bit is clear and **no event** ever arrives
+# (`st=0x01`, `ev=0x00`, `E-309`). One probe cannot tell a controller that
+# cannot complete an address phase from a chip that is not in a state to
+# answer one, so the scan asks **each** controller separately, with an
+# **address-only** probe (no data byte — nothing is written to any chip), a
+# **control** address in the reserved range, and the pads' **live** levels.
+#
+# It is **off by default**, like `panel-hw`: the scan touches the board's
+# CRU, the GRF and four controllers, and the addresses it names exist only
+# on the teXet TB-176FL. It needs the **board** build (`rk2918`).
+#
+# ⚠ The scan's last step gives the TPS65185 the factory's own **power
+# edge**, and that clears the chip's registers — so the voltage the factory
+# programmed must be read **before** the scan runs.
+i2c-scan = []
+
 [dependencies]
 texet-common = { path = "../../crates/common", default-features = false }
 texet-diagnostics = { path = "../../crates/diagnostics", default-features = false }

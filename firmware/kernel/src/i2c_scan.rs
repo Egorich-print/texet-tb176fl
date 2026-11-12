@@ -1,0 +1,667 @@
+//! The I²C **bus scan**: four controllers, one question each.
+//!
+//! # The question
+//!
+//! Our VCOM probe's transaction **hangs** on the board: the controller says
+//! *busy*, the **NACK** bit is clear and **no event** ever arrives
+//! (`st=0x01`, `ev=0x00`, `E-309`). A chip that is there and refuses would
+//! say **NACK** — a chip that is not in a state to answer says exactly what
+//! the board said. One probe cannot tell those apart, because one probe asks
+//! one question.
+//!
+//! The scan asks **each controller** the question, with three things the
+//! single probe could not separate:
+//!
+//! * **the address phase alone** — a probe with **no data byte**
+//!   (`S addr P`) writes nothing to any chip, so it is safe on any bus, and
+//!   it says whether the controller can complete *a* phase at all;
+//! * **a control address** — `0x7F` is in the reserved range, so nothing
+//!   answers it. A **NACK** there is the proof that the controller works and
+//!   that the bus reaches its wires; a **hang** there is the proof that the
+//!   controller itself is the problem;
+//! * **the live pad levels** (`EXT_PORT`) — whether SDA and SCL are actually
+//!   high. A bus that is held low by a device cannot raise its clock, and no
+//!   driver can fix that.
+//!
+//! # What it does **not** do
+//!
+//! * It writes **no register** of any chip: the probe is the address phase
+//!   and a STOP, nothing else. The factory's own `/system/bin/i2c list` does
+//!   the same thing on the same board.
+//! * It does not **mux** a pad whose function is not known: `i2c-0`'s pads
+//!   have no factory call site that names their function (`ADR-0009`), so
+//!   they stay as they are.
+//! * It does not **drive the panel**: the glass is not excited at all.
+//!
+//! ⚠ **The power edge resets the chip.** The scan's last step gives the
+//! TPS65185 the factory's own power edge (GPIO 217 low → 110 ms → high), and
+//! that **clears the chip's registers** — including the voltage the factory
+//! last programmed into it. So the voltage must be **read first** (on the
+//! factory's own system, with its own I²C tool), and only then may the scan
+//! run.
+//!
+//! # The report
+//!
+//! Every line is **under 40 bytes** (`E-279`): the console adapter's reads are
+//! ~40 bytes, so a longer line is cut at the boundary and the number it
+//! carries is lost. The host tests check every line of the report, so a line
+//! that grows past the limit fails the gate rather than the board.
+
+use alloc::format;
+use alloc::string::String;
+#[cfg(feature = "i2c-scan")]
+use alloc::vec::Vec;
+use core::fmt::Write;
+
+use texet_platform_rk29::i2c::{I2cError, I2cSnapshot};
+
+/// The pads an I²C bus is on: the port, the two pins, and the function that
+/// selects the controller on them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Pads {
+    /// The GPIO **port** the pads live on.
+    pub port: u8,
+    /// The **SDA** pad, as the pin number inside the port (0…31).
+    pub sda: u8,
+    /// The **SCL** pad, as the pin number inside the port (0…31).
+    pub scl: u8,
+    /// The function that selects the controller on those pads — `None` when
+    /// the function is **not known**, and the pads are then **not** muxed.
+    pub function: Option<u32>,
+}
+
+/// One I²C bus, as the board's live map has it (`E-184`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct BusSpec {
+    /// The adapter's number — the factory's own numbering.
+    pub index: u8,
+    /// The controller's physical base.
+    pub base: u32,
+    /// The CRU's clock-gate id for the controller's `"i2c"` clock.
+    pub gate_id: u8,
+    /// The pads the bus is on.
+    pub pads: Option<Pads>,
+    /// The devices that live on this bus: the address and what it is.
+    pub devices: &'static [(u8, &'static str)],
+}
+
+/// The four buses, as the board's live map has them.
+///
+/// `VERIFIED` — the bases and the devices are the running kernel's own report
+/// (`E-181`, `E-184`); the gate ids are the factory's clock templates
+/// (`i2c0` 26, `i2c1` 76, `i2c2` 77, `i2c3` 78 — `E-322`); the pads and their
+/// functions are the factory's own `rk29_i2c*_io_init` call sites
+/// (`research/unknown-aspects-wave2/PIN-MUX.md` §4), except for `i2c-0`,
+/// whose pads are named only by the public tree and whose function the
+/// factory never programs (`ADR-0009`).
+pub const BUSES: [BusSpec; 4] = [
+    BusSpec {
+        index: 0,
+        base: 0x2002_C000,
+        gate_id: 26,
+        // GPIO2b6 / GPIO2b7 — the public tree's names. **No function**: the
+        // factory has no `rk29_i2c0_io_init` call site, so the pads are left
+        // as they are and the bus is probed as it is.
+        pads: Some(Pads {
+            port: 2,
+            sda: 14,
+            scl: 15,
+            function: None,
+        }),
+        devices: &[(0x51, "rtc")],
+    },
+    BusSpec {
+        index: 1,
+        base: 0x2005_4000,
+        gate_id: 76,
+        // GPIO1a6 / GPIO1a7 — the factory's `rk29_i2c1_io_init` (kernel file
+        // `0x40518`) selects function **1** on both.
+        pads: Some(Pads {
+            port: 1,
+            sda: 6,
+            scl: 7,
+            function: Some(1),
+        }),
+        devices: &[(0x68, "tps65185"), (0x3D, "encrypt")],
+    },
+    BusSpec {
+        index: 2,
+        base: 0x2005_8000,
+        gate_id: 77,
+        // GPIO5d3 / GPIO5d4 — the factory's `rk29_i2c2_io_init` (kernel file
+        // `0x404F8`) selects function **1** on both.
+        pads: Some(Pads {
+            port: 5,
+            sda: 27,
+            scl: 28,
+            function: Some(1),
+        }),
+        devices: &[(0x71, "touch")],
+    },
+    BusSpec {
+        index: 3,
+        base: 0x2005_C000,
+        gate_id: 78,
+        // GPIO2b4 / GPIO2b5 — the factory's `rk29_i2c3_io_init` (kernel file
+        // `0x404CC`) selects function **2** on both.
+        pads: Some(Pads {
+            port: 2,
+            sda: 12,
+            scl: 13,
+            function: Some(2),
+        }),
+        devices: &[(0x5B, "act8931")],
+    },
+];
+
+/// The address the **control** probe uses.
+///
+/// `0x7F` is in the reserved range of the 7-bit address space, so nothing on
+/// the bus answers it. The answer is therefore the controller's own: a **NACK**
+/// means the controller completed an address phase and reached the wires, and
+/// a **hang** means it did not.
+pub const CONTROL_ADDRESS: u8 = 0x7F;
+
+/// The waits the scan makes **after** the chip's power edge, in milliseconds.
+///
+/// The chip's own data sheet asks for a settling time; the question the
+/// ladder answers is whether this chip needs **more** than the factory's
+/// 110 ms — and the waits are cumulative, so the report says how long the
+/// chip has had.
+pub const SETTLE_LADDER_MS: [u32; 4] = [0, 100, 300, 1000];
+
+/// The millisecond wait the scan needs.
+pub trait ScanDelay {
+    /// Waits `ms` milliseconds.
+    fn wait_ms(&mut self, ms: u32);
+}
+
+/// What can go wrong in the scan.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ScanError {
+    /// The controller's own error.
+    Bus(I2cError),
+    /// The rail's GPIO could not be driven.
+    Gpio,
+}
+
+/// Everything the scan needs from the board.
+///
+/// The seam exists so that the **order** — the map, then the gate, then the
+/// pads, then the probes, then the power edge and the ladder — is something
+/// the host can check, and so that the report's lines are something the host
+/// can read without a board.
+pub trait ScanTarget {
+    /// The bus this target is.
+    fn spec(&self) -> &'static BusSpec;
+
+    /// Whether the controller's clock gate is **open**.
+    ///
+    /// The gate is **active low**: open means the bit is **clear**.
+    fn gate_open(&mut self) -> bool;
+
+    /// Opens the controller's clock gate.
+    fn open_gate(&mut self);
+
+    /// The pads' function fields, **before** and **after** the mux:
+    /// `(before_sda, before_scl, after_sda, after_scl)`.
+    ///
+    /// `None` for a bus whose pads are not muxed at all.
+    fn mux_pads(&mut self) -> Option<(u32, u32, u32, u32)>;
+
+    /// The pads' **pull** bits — `true` means the bit is **set**.
+    ///
+    /// ⚠ In the factory's own encoding a **set** bit is a pull-**down**
+    /// (`rk29_gpiolib_PullUpDown`, file `0x1E4510` — `E-309(d)`), so the
+    /// report says "set" and the meaning is in the documentation, not in the
+    /// line. The board's **external** pull-ups are what hold the bus high.
+    fn pull_bits(&mut self) -> Option<(bool, bool)>;
+
+    /// The pads' **live** levels — `true` means **high**.
+    ///
+    /// This is the pad's own electrical state (`EXT_PORT`), not the value the
+    /// GPIO block last wrote.
+    fn live_levels(&mut self) -> Option<(bool, bool)>;
+
+    /// Brings the controller up from its reset.
+    fn bring_up(&mut self) -> Result<(), I2cError>;
+
+    /// An **address-only** probe: the address phase and a STOP, no data.
+    fn probe(&mut self, addr: u8) -> Result<(), I2cError>;
+
+    /// The controller's own registers, read back.
+    fn registers(&mut self) -> I2cSnapshot;
+
+    /// The chip's **power edge** — the factory's own order.
+    fn power_edge(&mut self, delay: &mut dyn ScanDelay) -> Result<(), ScanError>;
+}
+
+/// Runs the scan over every bus.
+///
+/// The order is the same for every bus, and it is the order the report reads
+/// in: the **map** (what this bus is), the **gate** (is its clock running),
+/// the **pads** (what they are muxed to, what they are pulled to, what they
+/// are actually at), and then the **probes** — the devices of the bus, then
+/// the control address.
+pub fn scan<T: ScanTarget, W: Write, D: ScanDelay>(targets: &mut [T], out: &mut W, delay: &mut D) {
+    for target in targets.iter_mut() {
+        scan_bus(target, out, delay);
+    }
+}
+
+/// Runs the scan over one bus.
+fn scan_bus<T: ScanTarget, W: Write, D: ScanDelay>(target: &mut T, out: &mut W, delay: &mut D) {
+    let spec = target.spec();
+    let index = spec.index;
+    let gate_offset = texet_platform_rk29::clock::gate_register_offset(spec.gate_id);
+    // The gate's **bit number** — the mask itself is a number nobody can
+    // place in a register by hand.
+    let gate_bit = spec.gate_id & 0x1F;
+
+    // 1. The map.
+    let _ = writeln!(
+        out,
+        "scan: b{index} base={:08x} gate={:x}/{gate_bit}",
+        spec.base, gate_offset
+    );
+
+    // 2. The gate: what it was, and what it is after this kernel opened it.
+    let was_open = target.gate_open();
+    target.open_gate();
+    let is_open = target.gate_open();
+    let _ = writeln!(
+        out,
+        "scan: b{index} gate open={}->{}",
+        if was_open { "yes" } else { "no" },
+        if is_open { "yes" } else { "no" }
+    );
+    if !is_open {
+        // A closed gate means the controller's clock is not running: its
+        // registers would not answer, so a probe here would say nothing about
+        // the chip.
+        let _ = writeln!(out, "scan: b{index} skipped: gate closed");
+        return;
+    }
+
+    // 3. The pads: the function fields, the pull bits and the live levels.
+    report_pads(target, out);
+
+    // 4. The probes: the bus's own devices, then the control address.
+    for (addr, name) in spec.devices {
+        probe(target, *addr, name, out);
+    }
+    probe(target, CONTROL_ADDRESS, "control", out);
+
+    // 5. The chip's power edge and the settle ladder — **only** on the bus
+    //    the chip is on. The edge clears the chip's registers, so it comes
+    //    after every read-only probe.
+    if index == 1 {
+        report_edge(target, out, delay);
+        report_ladder(target, out, delay);
+    }
+}
+
+/// Reports the pads: the function fields, the pull bits, the live levels.
+fn report_pads<T: ScanTarget, W: Write>(target: &mut T, out: &mut W) {
+    let spec = target.spec();
+    let index = spec.index;
+    let Some(pads) = spec.pads else {
+        let _ = writeln!(out, "scan: b{index} pads=none");
+        return;
+    };
+
+    match target.mux_pads() {
+        Some((before_sda, before_scl, after_sda, after_scl)) => {
+            let _ = writeln!(
+                out,
+                "scan: b{index} pads={}/{} fn {before_sda}/{before_scl}->{after_sda}/{after_scl}",
+                pad_name(pads.port, pads.sda),
+                pad_name(pads.port, pads.scl),
+            );
+        }
+        None => {
+            // The function is not known, so the pads are **not** muxed
+            // (`ADR-0009`): the line says so, because a bus that is probed
+            // with its pads still as GPIOs says nothing about its chip.
+            let _ = writeln!(
+                out,
+                "scan: b{index} pads={}/{} fn=? no-mux",
+                pad_name(pads.port, pads.sda),
+                pad_name(pads.port, pads.scl),
+            );
+        }
+    }
+
+    if let Some((sda, scl)) = target.pull_bits() {
+        let _ = writeln!(
+            out,
+            "scan: b{index} pull set sda={} scl={}",
+            if sda { 1 } else { 0 },
+            if scl { 1 } else { 0 }
+        );
+    }
+    if let Some((sda, scl)) = target.live_levels() {
+        let _ = writeln!(
+            out,
+            "scan: b{index} lvl high sda={} scl={}",
+            if sda { 1 } else { 0 },
+            if scl { 1 } else { 0 }
+        );
+    }
+}
+
+/// Runs one address-only probe and reports it, with the controller's
+/// registers right after it.
+fn probe<T: ScanTarget, W: Write>(target: &mut T, addr: u8, name: &str, out: &mut W) {
+    let index = target.spec().index;
+    // The controller is brought up from its reset before every probe: a
+    // probe that hung leaves the controller busy, and the next probe would
+    // then fail at the *idle* wait instead of at the address phase — which
+    // is a different fact.
+    let brought_up = target.bring_up();
+    let outcome = match brought_up {
+        Ok(()) => target.probe(addr),
+        Err(error) => Err(error),
+    };
+    let _ = writeln!(
+        out,
+        "scan: b{index} probe {addr:02x} {name} -> {}",
+        outcome_text(&outcome)
+    );
+    report_registers(target, out);
+}
+
+/// Reports the controller's own registers.
+fn report_registers<T: ScanTarget, W: Write>(target: &mut T, out: &mut W) {
+    let index = target.spec().index;
+    let registers = target.registers();
+    let _ = writeln!(
+        out,
+        "scan: b{index} st={:x} ev={:x} cmd={:x} ctrl={:x}",
+        registers.status, registers.events, registers.cmd, registers.ctrl
+    );
+}
+
+/// Reports the chip's **power edge**: the factory's own order, GPIO 217 low
+/// → 110 ms → high, then GPIO 209 high.
+fn report_edge<T: ScanTarget, W: Write, D: ScanDelay>(target: &mut T, out: &mut W, delay: &mut D) {
+    let index = target.spec().index;
+    let power = texet_platform_rk29::vcom::PAPYRUS_PWR_GPIO;
+    let control = texet_platform_rk29::vcom::PAPYRUS_VCOM_CTL_GPIO;
+    let settle = texet_platform_rk29::vcom::PROBE_SETTLE_MS;
+    let settle2 = texet_platform_rk29::vcom::PROBE_SETTLE2_MS;
+    let outcome = target.power_edge(delay);
+    let _ = writeln!(
+        out,
+        "scan: b{index} edge {power}:0 {settle}ms {power}:1 {control}:1"
+    );
+    if outcome.is_err() {
+        let _ = writeln!(out, "scan: b{index} edge failed");
+        return;
+    }
+    let _ = writeln!(out, "scan: b{index} edge wait {settle2}ms");
+    delay.wait_ms(settle2);
+    if let Some((sda, scl)) = target.live_levels() {
+        let _ = writeln!(
+            out,
+            "scan: b{index} lvl high sda={} scl={}",
+            if sda { 1 } else { 0 },
+            if scl { 1 } else { 0 }
+        );
+    }
+}
+
+/// Reports the settle ladder: the same probe, again and again, with the chip
+/// given more time each time.
+fn report_ladder<T: ScanTarget, W: Write, D: ScanDelay>(
+    target: &mut T,
+    out: &mut W,
+    delay: &mut D,
+) {
+    let index = target.spec().index;
+    let mut waited = 0u32;
+    for step in SETTLE_LADDER_MS {
+        delay.wait_ms(step);
+        waited += step;
+        let brought_up = target.bring_up();
+        let outcome = match brought_up {
+            Ok(()) => target.probe(0x68),
+            Err(error) => Err(error),
+        };
+        let _ = writeln!(
+            out,
+            "scan: b{index} settle={waited}ms -> {}",
+            outcome_text(&outcome)
+        );
+        report_registers(target, out);
+    }
+}
+
+/// The outcome of a probe, in the words the report uses.
+fn outcome_text(outcome: &Result<(), I2cError>) -> &'static str {
+    match outcome {
+        Ok(()) => "ok",
+        Err(I2cError::Nack) => "nack",
+        Err(I2cError::Timeout) => "timeout",
+        Err(I2cError::BusError) => "buserr",
+        Err(I2cError::NoDivider) => "nodiv",
+    }
+}
+
+/// The name a pad has in the factory's own naming: `GPIO<port><bank><pin>`.
+///
+/// The bank letter is `a` for pins 0…7, `b` for 8…15, `c` for 16…23 and
+/// `d` for 24…31 — the Rockchip RK29 convention (`gpio2b5_uart3rtsn_…`).
+pub fn pad_name(port: u8, pin: u8) -> String {
+    let bank = (b'a' + pin / 8) as char;
+    format!("{port}{bank}{}", pin % 8)
+}
+
+/// The **board's** scan target: one controller, the CRU, the GRF and the
+/// rail's own pins.
+///
+/// # Safety
+///
+/// The controller's register block, the CRU, the GRF and the GPIO ports must
+/// be mapped in this firmware's address space — this kernel runs without an
+/// MMU, so the addresses to use are the **physical** ones.
+#[cfg(feature = "i2c-scan")]
+#[derive(Debug)]
+pub struct BoardTarget {
+    spec: &'static BusSpec,
+    controller: texet_platform_rk29::i2c::I2cController<texet_platform_rk29::mmio::MmioWindow>,
+    /// The CRU — the clock gates.
+    bus: texet_platform_rk29::backend::MmioBus,
+    /// The GRF — the pad mux and the pull registers.
+    grf: texet_platform_rk29::mmio::MmioWindow,
+    /// The bus's own GPIO port — the pads' **live** levels. `None` for a port
+    /// the platform's block map does not name.
+    port: Option<texet_platform_rk29::mmio::MmioWindow>,
+    /// The rail's two pins — the chip's power edge.
+    gpio: crate::vcom_hw::RailGpio,
+}
+
+#[cfg(feature = "i2c-scan")]
+impl BoardTarget {
+    /// Opens the scan over every bus.
+    ///
+    /// # Safety
+    ///
+    /// The addresses must be mapped — see the type's own note.
+    #[allow(unsafe_code)]
+    pub unsafe fn all() -> Vec<Self> {
+        BUSES
+            .iter()
+            .map(|spec| unsafe { Self::new(spec) })
+            .collect()
+    }
+
+    /// Opens the scan over one bus.
+    ///
+    /// # Safety
+    ///
+    /// The addresses must be mapped — see the type's own note.
+    #[allow(unsafe_code)]
+    pub unsafe fn new(spec: &'static BusSpec) -> Self {
+        use texet_platform_rk29::backend::MmioBus;
+        use texet_platform_rk29::i2c::I2cController;
+        use texet_platform_rk29::mmio::MmioWindow;
+
+        // SAFETY: the caller upholds the mapping precondition above.
+        let controller = unsafe { I2cController::mmio(spec.base) };
+        // SAFETY: as above — the CRU is one of the board's own blocks.
+        let bus = unsafe { MmioBus::new() };
+        // SAFETY: as above — the GRF is one of the board's own blocks.
+        let grf = unsafe {
+            MmioWindow::with_size(
+                texet_platform_rk29::iomux::GRF_BASE,
+                texet_platform_rk29::iomux::GRF_SIZE,
+            )
+        };
+        // SAFETY: as above — the port's own block.
+        let port = spec
+            .pads
+            .and_then(|pads| port_block(pads.port))
+            .map(|block| unsafe { MmioWindow::with_size(block.base(), block.size()) });
+        // SAFETY: as above — GPIO port 6 holds the rail's two pins.
+        let gpio = unsafe { crate::vcom_hw::RailGpio::new() };
+        BoardTarget {
+            spec,
+            controller,
+            bus,
+            grf,
+            port,
+            gpio,
+        }
+    }
+}
+
+/// The block a GPIO port lives in, or `None` for a port the platform's block
+/// map does not name.
+#[cfg(feature = "i2c-scan")]
+fn port_block(port: u8) -> Option<texet_platform_rk29::bringup::Block> {
+    use texet_platform_rk29::bringup::Block;
+    match port {
+        1 => Some(Block::Gpio1),
+        4 => Some(Block::Gpio4),
+        5 => Some(Block::Gpio5),
+        6 => Some(Block::Gpio6),
+        _ => None,
+    }
+}
+
+#[cfg(feature = "i2c-scan")]
+impl ScanDelay for crate::vcom_hw::BoardDelay {
+    fn wait_ms(&mut self, ms: u32) {
+        crate::clock::sleep_ms(ms as u64);
+    }
+}
+
+#[cfg(feature = "i2c-scan")]
+impl ScanTarget for BoardTarget {
+    fn spec(&self) -> &'static BusSpec {
+        self.spec
+    }
+
+    fn gate_open(&mut self) -> bool {
+        use texet_platform_rk29::bringup::{Block, Bus};
+        let offset = texet_platform_rk29::clock::gate_register_offset(self.spec.gate_id);
+        let bit = texet_platform_rk29::clock::gate_bit(self.spec.gate_id);
+        // The gate is **active low**: open means the bit is clear.
+        self.bus.read32(Block::Cru, offset) & bit == 0
+    }
+
+    fn open_gate(&mut self) {
+        use texet_platform_rk29::bringup::{Block, Bus};
+        let offset = texet_platform_rk29::clock::gate_register_offset(self.spec.gate_id);
+        let bit = texet_platform_rk29::clock::gate_bit(self.spec.gate_id);
+        // A read-modify-write: the register holds every gate the tree's
+        // enum puts at ids 64…95, and a literal write would close all of
+        // them.
+        let value = self.bus.read32(Block::Cru, offset);
+        self.bus.write32(Block::Cru, offset, value & !bit);
+    }
+
+    fn mux_pads(&mut self) -> Option<(u32, u32, u32, u32)> {
+        use texet_platform_rk29::iomux;
+        let pads = self.spec.pads?;
+        let Some(function) = pads.function else {
+            return None;
+        };
+        let before_sda = iomux::read_function(&mut self.grf, pads.port, pads.sda);
+        let before_scl = iomux::read_function(&mut self.grf, pads.port, pads.scl);
+        iomux::set_function(&mut self.grf, pads.port, pads.scl, function);
+        iomux::set_function(&mut self.grf, pads.port, pads.sda, function);
+        let after_sda = iomux::read_function(&mut self.grf, pads.port, pads.sda);
+        let after_scl = iomux::read_function(&mut self.grf, pads.port, pads.scl);
+        Some((before_sda?, before_scl?, after_sda?, after_scl?))
+    }
+
+    fn pull_bits(&mut self) -> Option<(bool, bool)> {
+        use texet_platform_rk29::iomux;
+        let pads = self.spec.pads?;
+        let offset = iomux::pull_offset(pads.port)?;
+        let value = self.grf.read32(offset);
+        Some((value & (1 << pads.sda) != 0, value & (1 << pads.scl) != 0))
+    }
+
+    fn live_levels(&mut self) -> Option<(bool, bool)> {
+        use texet_platform_rk29::bringup::GPIO_EXT_PORT_OFFSET;
+        let pads = self.spec.pads?;
+        let port = self.port.as_ref()?;
+        let value = port.read32(GPIO_EXT_PORT_OFFSET);
+        Some((value & (1 << pads.sda) != 0, value & (1 << pads.scl) != 0))
+    }
+
+    fn bring_up(&mut self) -> Result<(), I2cError> {
+        // The factory holds the controller in reset for ~17 ms before it
+        // releases it (file `0x2873C8`), and the wait belongs to the caller.
+        self.controller.assert_reset();
+        crate::clock::sleep_ms(crate::vcom_hw::I2C_RESET_SETTLE_MS as u64);
+        self.controller.release_reset();
+        self.controller.start(
+            crate::vcom_hw::i2c_source_hz(),
+            crate::vcom_hw::I2C_TARGET_HZ,
+        )
+    }
+
+    fn probe(&mut self, addr: u8) -> Result<(), I2cError> {
+        use texet_platform_rk29::touch::I2cHal;
+        // **No data byte**: the address phase and a STOP. Nothing is written
+        // to the chip.
+        self.controller.write(addr, &[])
+    }
+
+    fn registers(&mut self) -> I2cSnapshot {
+        self.controller.snapshot()
+    }
+
+    fn power_edge(&mut self, delay: &mut dyn ScanDelay) -> Result<(), ScanError> {
+        use texet_platform_rk29::vcom::{self, Gpio};
+        let power = vcom::PAPYRUS_PWR_GPIO;
+        let control = vcom::PAPYRUS_VCOM_CTL_GPIO;
+        // The factory's order: the rail's enable line goes **low** first —
+        // the low-to-high edge is the chip's power-on — and only then does
+        // the control line go high (`E-291`).
+        self.gpio
+            .set_output(power, false)
+            .map_err(|_| ScanError::Gpio)?;
+        delay.wait_ms(vcom::PROBE_SETTLE_MS);
+        self.gpio
+            .set_output(power, true)
+            .map_err(|_| ScanError::Gpio)?;
+        self.gpio
+            .set_output(control, true)
+            .map_err(|_| ScanError::Gpio)?;
+        Ok(())
+    }
+}
+
+/// The host's tests of this module.
+///
+/// The test file lives in `tests/` — next to the crate's other integration
+/// tests — and is pulled in here as a **module**, so the gate that actually
+/// runs (`cargo test --lib`, `scripts/check-kernel-tests.sh`) executes it.
+#[cfg(test)]
+#[path = "../tests/i2c_scan.rs"]
+mod i2c_scan_tests;

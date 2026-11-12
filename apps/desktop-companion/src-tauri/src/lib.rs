@@ -2370,7 +2370,10 @@ mod tests {
             assert!(!image.id.is_empty());
             assert!(!image.title.is_empty());
             assert!(
-                matches!(image.variant.as_str(), "probe" | "panel" | "factory"),
+                matches!(
+                    image.variant.as_str(),
+                    "probe" | "panel" | "scan" | "factory"
+                ),
                 "{} has the variant {:?}",
                 image.id,
                 image.variant
@@ -2440,7 +2443,16 @@ mod tests {
             .filter(|image| image.status == "approved")
             .collect();
         for image in approved {
-            assert_eq!(image.variant, "probe", "{} is a probe", image.id);
+            // The approved image is a **diagnostic** one: the probe (the VCOM
+            // probe) or the scan (the probe **plus** the I²C bus scan). Both
+            // carry the project's own default voltage — neither is a panel
+            // image, and a panel image may only be built with a **measured**
+            // voltage.
+            assert!(
+                matches!(image.variant.as_str(), "probe" | "scan"),
+                "{} is a diagnostic image (a probe or a scan)",
+                image.id
+            );
             assert!(
                 image.vcom.mv.is_some(),
                 "{} says what voltage it carries",
@@ -2448,7 +2460,7 @@ mod tests {
             );
             assert!(
                 image.vcom.measured.is_none(),
-                "{}: a probe's voltage is the project's own default, not a measurement",
+                "{}: a diagnostic image's voltage is the project's own default, not a measurement",
                 image.id
             );
             assert!(

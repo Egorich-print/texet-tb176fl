@@ -63,16 +63,17 @@
         feature = "rk2918",
         feature = "panel-hw",
         feature = "vcom-probe",
+        feature = "i2c-scan",
         feature = "ebc-window",
         feature = "atag-block",
     )
 ))]
 compile_error!(
     "a board-only feature cannot be built for the host: `rk2918`, `panel-hw`, \
-     `vcom-probe`, `ebc-window` and `atag-block` name addresses that exist only on \
-     the teXet TB-176FL, and a host build would fault on the first access instead \
-     of reaching a chip. Build them for `armv7a-none-eabihf` — the bare-metal \
-     target the board and the QEMU smoke test use."
+     `vcom-probe`, `i2c-scan`, `ebc-window` and `atag-block` name addresses that \
+     exist only on the teXet TB-176FL, and a host build would fault on the first \
+     access instead of reaching a chip. Build them for `armv7a-none-eabihf` — the \
+     bare-metal target the board and the QEMU smoke test use."
 );
 
 extern crate alloc;
@@ -85,6 +86,7 @@ pub mod clock;
 pub mod display;
 pub mod frame;
 pub mod heap;
+pub mod i2c_scan;
 pub mod loader_reboot;
 #[cfg(feature = "panel-hw")]
 pub mod panel_hw;
