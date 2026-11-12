@@ -517,6 +517,17 @@ the preview follows *our* reader, which is the one the kernel draws with.)
 Fixed-layout formats (PDF) are deliberately *not* routed through the reflowable
 DocumentIR — see ADR 0003. Their renderer does not exist yet.
 
+**A picture is drawn at its own size, in the top-left corner.** Both picture
+formats are *fixed-layout*: the page **is** the picture's pixels, so it goes
+onto the glass without another pass — at its natural size. A 120×90
+photograph therefore occupies a 120×90 corner of the 600×800 panel, and
+**the reader does not scale a picture to the page**. That is a gap, not a
+decision: the renderer's contract (ADR 0003) keeps a fixed-layout document
+out of the reflowable path, and filling the screen with a photograph is a
+step of its own — the one our reader still owes. It is visible in the
+companion's E-Ink preview and in the gallery, where the photograph sits in
+the corner of the glass.
+
 ---
 
 ## 6. Typography
