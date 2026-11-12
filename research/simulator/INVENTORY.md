@@ -180,7 +180,7 @@ So that the next agent does not walk these again:
 | `E-325` | the probe **no longer bets the visit on one bus speed**: it asks the chip at 100 / 400 / 200 / 50 kHz — resetting the controller before each attempt, because a timed-out transfer leaves it busy — and prints the rate that answered. The policy is **host-tested**, and the divider arithmetic was re-checked against the factory's own code, instruction by instruction | `E-325` |
 | — | the **measurement's whole path is one command** (`scripts/fill-panel-measurements.py`), and the console port is **found, not remembered** (`scripts/console_lines.py`) | — |
 | `E-335` | the **panel** variant had **never been built** — a panel image may only carry a **measured** voltage, and no reading existed. The whole path was therefore rehearsed end to end with a **placeholder** voltage (a rehearsal, never a measurement: the artefact stayed in `/tmp`, out of the manifest, and its stamp says `REHEARSAL`): the build, the loader's container and its eight rules, the stamp and the write preflight all pass. ⇒ **and the rehearsal produced a number the runbook did not carry**: the panel container is **800 sectors**, where the probe image is **768** ⇒ the panel write's backup and read-back must cover 800 (`0x8000..0x831f`), and the runbook says so now. ⇒ **and the rehearsal found a hole**: the word `measured` was checked for *presence*, never for *content*, so `"rehearsal"` or `"test"` passed as a measurement ⇒ a measurement must now **begin with the day it was taken** | `E-335` |
-| — | the simulator can be **looked at**: `scripts/sim-play.py` renders every page of a document as a PNG and prints the scheduler's decision per page — the pages are what the glass *would* show, at the panel's own geometry | — |
+| — | the simulator can be **looked at**: `scripts/sim-play.py` renders every page of a document as a PNG and prints the scheduler's decision per page — the pages are what the glass *would* show, at the panel's own geometry. `--html` writes the pages as a **book** (turn them with the mouse, read what each page cost) and `--all` renders the whole shelf — one card per sample document | — |
 | — | **the order the probe was missing is now host-tested**: the board's power state is a **step of the sequence** (`vcom_hw::BoardState`), not a side effect of building the rail — so "the state before the chip" is a fact the host checks, and not a fact the next visit to the book finds out | this session |
 
 ⇒ **the remaining gap is exactly the table in §1.** Nothing else in the
@@ -259,7 +259,7 @@ report.
 | the board's **power recipe** (the factory's own PMIC settings) | `research/hardware/ACT8931-POWER-RECIPE.md`, `tools/kernel-recover/act8931_rails.py` |
 | the board image and its two variants | `scripts/build-board-image.sh`, `docs/flashing/DEVICE-SESSION.md` §6 |
 | the meter's reading → the image's voltage, and the build command | `scripts/vcom-from-meter.py` |
-| the pages to **look at** | `scripts/sim-play.py` |
+| the pages to **look at** | `scripts/sim-play.py` (and its `--html` / `--all` gallery) |
 | the session runbook | `docs/flashing/DEVICE-SESSION.md` |
 | the model under review, with its addendum | `research/simulator/SIMULATOR-REVIEW.md` |
 | the residual experiment | `research/simulator/RESIDUAL-EXPERIMENT.md` |

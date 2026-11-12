@@ -6530,3 +6530,54 @@ command with the date already in it.
 **Record:** `scripts/build-board-image.sh`; `scripts/check-prepared-images.py`;
 `scripts/vcom-from-meter.py`; `scripts/tests/test-vcom-rails.py` ·
 **Evidence:** `E-335` · **Note:** `docs/flashing/DEVICE-SESSION.md` §4–§5.
+
+## 87. The console's picker never worked — and the simulator became a book you can turn (2026-11-12, offline)
+
+**The owner's wish was a picture on the glass, or at least a simulator worth
+playing with.** The screen is still behind a multimeter and a gesture (see
+§84–§86); the play was in reach, and this is what it became.
+
+**⇒ two owner-visible defects in the desktop companion, both found by
+*using* the console.** The document picker bound and rendered the fixture
+**object** (`<option value={f}>{f}</option>`), so the list showed
+"[object Object]" ten times and the selected value was an object where the
+rest of the frontend expects a name. The dropdown is **collapsed by default**
+— its options are only rendered when it is opened, which is why a picker that
+never worked could sit in the tree unremarked. And the browser's preview was
+a **black rectangle**: the mock's frame carried bare pixels while the decoder
+reads a **P5 PGM** and throws "not a binary PGM" without the magic; the
+native backend's frames carry the header, so only the **fallback** was
+rotten — and the fallback is where a newcomer looks. ⇒ fixed, and turned into
+**rules**: the browser's document list is generated from the **native
+shell's own function** (`dump-fixtures`, reading the same directory the
+backend reads) and compared **byte for byte**; and
+`scripts/check-companion-frontend.py` asks two questions of the frontend's
+source, rehearsed against the **broken** markup in its own self-test — the
+rule `E-330` established for the prepared images, applied to the documents.
+
+**⇒ the simulator grew the half a person needs: a book.** `sim-play.py`
+rendered the pages as PNGs and printed the scheduler's numbers — readable,
+but a terminal. Now `--html` writes a gallery beside the pages (the frames it
+wrote, the numbers it printed, and **nothing else** — the gallery renders no
+page of its own), and `--all` renders every sample document into **one shelf**
+with a card per document. Click a card, turn the pages with the mouse or the
+arrow keys, and read what the page cost: mode, waveform, region, changed and
+ghost pixels, phases, the estimated time.
+
+**⇒ the one thing the gallery must not do is lie.** The brief black flash on
+every turn is a **cue in the page**, not the panel's waveform: the model has
+no per-phase frames, and the gallery says so on the page itself. The numbers
+are the model's own decision — the same ones the tool prints and the
+manifest checks.
+
+**⇒ and the defect the build itself found.** Six sample documents share the
+stem **"sample"** (`epub`, `fb2`, `docx`, `md`, `csv`, `json`, `txt`): a
+folder per *stem* had them **overwrite each other's pages** — the shelf
+showed ten documents and four folders. The folder carries the **whole name**
+now. This is the same lesson as `E-334` and `E-330` wearing a new hat: the
+defect is not in the code you read, it is in the code you *used*.
+
+**Record:** `scripts/sim-play.py`; `scripts/check-companion-frontend.py`;
+`apps/desktop-companion/src/{App.svelte,lib/api.ts}`;
+`apps/desktop-companion/src-tauri/src/{lib.rs,bin/dump-fixtures.rs}` ·
+**Evidence:** `E-336` · **Note:** `README.md` (Quick start §3b).

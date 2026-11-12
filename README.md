@@ -96,6 +96,10 @@ cargo run -p simulator-cli -- tests/fixtures/sample.md --format md --ascii --siz
 python3 scripts/sim-play.py --list
 python3 scripts/sim-play.py tests/fixtures/sample.epub
 
+# 3b. The same thing as a book: the whole shelf in a browser, every
+#     document rendered, every page turned with the mouse
+python3 scripts/sim-play.py --all --open
+
 # 4. Recover the factory firmware partition map (needs the vendor archive)
 python3 tools/firmware-extract/extract_firmware.py \
     research/factory-firmware/original/teXet_TB-176FL_firmware_v1.0.img \
