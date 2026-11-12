@@ -164,7 +164,7 @@ Two rendering *strategies* exist for the fixed branch:
 
 **Current gaps worth recording.**
 
-* `parse_plain_text` insists on valid UTF-8. Russian books in the wild arrive as cp1251 or cp866 as often as UTF-8. FB2/DOCX already handle cp1251; TXT does not. Add encoding detection/sniffing (BOM, heuristic, explicit override) before any library work.
+* `parse_plain_text` insists on valid UTF-8. Russian books in the wild arrive as cp1251 or cp866 as often as UTF-8. FB2 handles cp1251 (the whole table, `E-347`); DOCX does not and does not need to — OOXML is UTF-8; TXT does not. Add encoding detection/sniffing (BOM, heuristic, explicit override) before any library work.
 * No soft-hyphen or language-specific line-break hints (none needed for the current naive layout, but relevant for long words on a 600 px wide panel).
 * Hard wraps vs. paragraphs: current code splits on blank lines; that is the right default for a reader.
 

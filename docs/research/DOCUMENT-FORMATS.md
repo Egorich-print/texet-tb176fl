@@ -16,7 +16,9 @@ images payload (referenced only), NCX/nav, DRM, media overlays, EPUB3 nav.
 FictionBook 2 XML. Supports description/title-info (book-title, author, lang),
 nested sections, title, subtitle, p, empty-line, poem/stanza/v, text-author,
 epigraph, cite, image (reference), emphasis/strong/code/a. `<binary>` payloads skipped.
-UTF-8 and windows-1251 (CP1251 letters; Ё/ё) decoded.
+UTF-8 and windows-1251 decoded — the **whole** 256-entry table (the letters,
+`Ё`/`ё` and the punctuation block: « » „ “ ” – — … №), checked against
+Python's own `cp1251` codec (`E-347`).
 Limits: `MAX_INPUT` 16 MiB; `MAX_BLOCKS` 200 000; `MAX_NESTING` 64; 200 000 elements.
 Rationale: prevent stack overflow/XXE/entity expansion; untrusted input.
 

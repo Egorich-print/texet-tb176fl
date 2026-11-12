@@ -23,6 +23,7 @@ extern crate alloc;
 #[cfg(test)]
 extern crate std;
 
+pub mod cp1251;
 pub mod csv;
 pub mod docx;
 pub mod epub;

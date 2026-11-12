@@ -1,4 +1,5 @@
 //! FictionBook 2 (FB2) parser.
+use crate::cp1251::cp1251_char;
 use crate::epub::xml::{Event, XmlError, XmlParser};
 use crate::{MAX_BLOCKS, MAX_INPUT};
 use alloc::format;
@@ -418,6 +419,8 @@ fn decode(input: &[u8]) -> Result<Vec<u8>, ParseError> {
     if has {
         let mut out = String::new();
         for &b in input {
+            // The whole table, punctuation included: « » „ “ ” – — … № used
+            // to arrive as replacement characters (E-347).
             out.push(cp1251_char(b));
         }
         Ok(out.into_bytes())
@@ -435,17 +438,6 @@ fn contains(hay: &[u8], needle: &[u8]) -> bool {
     // `hay` may be shorter than `needle`; slicing it by `needle.len()` would
     // panic. `windows` yields only the valid, in-bounds starting positions.
     hay.windows(needle.len()).any(|w| w == needle)
-}
-fn cp1251_char(b: u8) -> char {
-    match b {
-        0x00..=0x7F => b as char,
-        0xA8 => '\u{0401}',
-        0xB8 => '\u{0451}',
-        0xC0..=0xDF => char::from_u32(0x0410 + (b as u32 - 0xC0)).unwrap(),
-        0xE0..=0xEF => char::from_u32(0x0430 + (b as u32 - 0xE0)).unwrap(),
-        0xF0..=0xFF => char::from_u32(0x0440 + (b as u32 - 0xF0)).unwrap(),
-        _ => '\u{FFFD}',
-    }
 }
 
 #[cfg(test)]
