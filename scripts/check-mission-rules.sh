@@ -9,6 +9,9 @@
 #   19.3  networking — TLS verification is never disabled, no plaintext
 #                      credentials, no diagnostic service is opened by default
 #   19.4  licensing — the two required licence documents exist
+#   19.5  licensing — every external repository this tree cites is registered
+#                      in the references manifest, and every GPL repository in
+#                      that manifest is declared in the licence document
 #
 # The rest of section 19 (voltages, power sequences, waveforms, safe state)
 # is enforced in code — see crates/eink-core, crates/eink-compositor and
@@ -115,6 +118,116 @@ for doc in docs/THIRD-PARTY-LICENSES.md docs/LICENSE-DECISION.md; do
         fail "missing $doc"
     fi
 done
+
+# --- 19.5: every external repository this tree cites is registered -----------
+#
+# Added 2026-11-12 (E-327). Rule 19.4 above only checks that the licence
+# *documents* exist — it cannot tell whether the register is **current**. And
+# it was not: the public Rockchip RK2918 tree (GPL-2.0) was quoted verbatim
+# in a research note and downloaded by two of our own tools, and it was
+# registered nowhere. See research/audit/LICENCE-REGISTER-AUDIT.md.
+#
+# Three checks close that hole:
+#
+#   (a) every GitHub repository cited in the tracked sources and notes must
+#       have a row in research/references/REFERENCES-MANIFEST.md — with the
+#       licence read out of that repository's own licence file;
+#   (b) every GPL-family repository in that manifest must also be declared
+#       in docs/THIRD-PARTY-LICENSES.md;
+#   (c) every 40-hex SHA in the tree must be accounted for: a commit of this
+#       repository, or a pin (or a declared data digest) in the manifest.
+#
+# (a) is what closes the hole; (b) keeps the two documents in step, so a
+# GPL source cannot sit in the manifest alone either; (c) catches the
+# citation that names no repository at all — a bare commit SHA. The RK2918
+# tree was cited that way in crates/platform-rk29/src/regs.rs and in
+# tools/media/vpu-caps.py, so (a) alone would have missed it.
+MANIFEST="research/references/REFERENCES-MANIFEST.md"
+LICDOC="docs/THIRD-PARTY-LICENSES.md"
+if [ ! -f "$MANIFEST" ]; then
+    fail "the references manifest is missing: $MANIFEST"
+else
+    # (a) the census: every repository cited in the tree, lock files excluded
+    #     (they are generated dependency manifests, not citations — the
+    #     crates.io dependencies are registered in docs/THIRD-PARTY-LICENSES.md §1).
+    cited=""
+    shas=""
+    while IFS= read -r f; do
+        case "$f" in
+            *package-lock.json|*/node_modules/*|Cargo.lock|*/Cargo.lock|\
+            pnpm-lock.yaml|*/pnpm-lock.yaml|yarn.lock|*/yarn.lock) continue ;;
+        esac
+        case "$f" in
+            *.md|*.rs|*.py|*.sh|*.toml|*.txt|*.json|*.yaml|*.yml) ;;
+            *) continue ;;
+        esac
+        [ -f "$f" ] || continue
+        hits=$(grep -ohE 'github\.com/[A-Za-z0-9_-]+/[A-Za-z0-9_.-]+' "$f" 2>/dev/null || true)
+        [ -n "$hits" ] && cited="$cited$hits"$'\n'
+        # 40-hex tokens, split on every non-hex character so that a longer
+        # digest (a SHA-256 is 64) is never mistaken for a SHA-1.
+        digest=$(tr -c '0-9a-f' '\n' < "$f" 2>/dev/null \
+            | awk 'length($0) == 40 && /^[0-9a-f]+$/')
+        [ -n "$digest" ] && shas="$shas$digest"$'\n'
+    done < <(git ls-files 2>/dev/null || true)
+
+    repos=$(printf '%s' "$cited" \
+        | sed 's|github\.com/||; s/\.git$//; s/\.$//' \
+        | grep -E '^[A-Za-z0-9_-]+/[A-Za-z0-9_.-]+$' \
+        | sort -u)
+
+    missing=""
+    while IFS= read -r repo; do
+        [ -z "$repo" ] && continue
+        if ! grep -qF "| $repo |" "$MANIFEST"; then
+            missing="$missing $repo"
+        fi
+    done <<< "$repos"
+
+    if [ -n "$missing" ]; then
+        fail "external repositories cited in the tree but absent from $MANIFEST:$missing"
+    else
+        pass "every external repository cited in the tree is registered ($MANIFEST)"
+    fi
+
+    # (b) the GPL-family rows must be declared in the licence document too.
+    gplmissing=""
+    while IFS= read -r repo; do
+        [ -z "$repo" ] && continue
+        if ! grep -qF "$repo" "$LICDOC"; then
+            gplmissing="$gplmissing $repo"
+        fi
+    done <<< "$(awk -F'|' '{
+        r = $2; l = $3
+        gsub(/^[[:space:]]+|[[:space:]]+$/, "", r)
+        gsub(/^[[:space:]]+|[[:space:]]+$/, "", l)
+        if (r ~ /^[A-Za-z0-9_-]+\/[A-Za-z0-9_.-]+$/ && l ~ /GPL/) print r
+    }' "$MANIFEST" | sort -u)"
+
+    if [ -n "$gplmissing" ]; then
+        fail "GPL repositories in the manifest but not declared in $LICDOC:$gplmissing"
+    else
+        pass "every GPL repository in the manifest is declared in $LICDOC"
+    fi
+
+    # (c) every 40-hex SHA in the tree must be accounted for: a commit of
+    #     this repository, or a pin (or a declared data digest) in the
+    #     manifest. This is the citation that names no repository at all.
+    ours=$(git rev-list --all 2>/dev/null | sort -u)
+    unknown=""
+    while IFS= read -r sha; do
+        [ -z "$sha" ] && continue
+        printf '%s\n' "$ours" | grep -qxF "$sha" && continue
+        grep -qF "$sha" "$MANIFEST" && continue
+        unknown="$unknown $sha"
+    done <<< "$(printf '%s' "$shas" | sort -u)"
+
+    if [ -n "$unknown" ]; then
+        fail "40-hex SHA in the tree that is neither a commit of this repository nor registered in $MANIFEST:$unknown"
+    else
+        pass "every 40-hex SHA in the tree is a commit of this repository or is registered in $MANIFEST"
+    fi
+fi
 
 # --- 19.2: the E-Ink safety rules are enforced in code ----------------------
 if grep -rq "NoWaveform" crates/eink-compositor/src/lib.rs \

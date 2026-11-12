@@ -4,6 +4,20 @@ This directory holds **reference artefacts** that the mission measured but does
 **not** redistribute. Nothing here is linked into the firmware, and nothing here
 is covered by the project's `Apache-2.0 OR MIT` licence.
 
+**One excerpt is committed (2026-11-12, E‑327).** The *files* in this directory
+are not — but **1912 bytes** of `waveform-tb176fl-board.rkf` are, as a
+regression fixture in `crates/platform-rk29/src/waveform_vectors.rs`: the 256
+de-obfuscated Huffman weights (1024 B), one 248-byte compressed record and its
+640-byte decoded phase table. The fixture is kept because it catches a defect
+a synthetic table cannot — the factory decodes that record *directly*, while
+the slot model predicts `(phases + 3) / 4` bytes plus the RST expansion, and
+the disagreement between them is the bug. The licence of the container is
+**unknown**, so this is a **disclosure, not a clearance**; the full statement
+is in `docs/THIRD-PARTY-LICENSES.md` §5a, and the derivation is
+`tools/kernel-recover/make_phase_fixture.py`. The phase-count table
+`VENDOR_PHASE_COUNTS` ships in the same crate and is a set of **measured
+numbers**, not vendor data.
+
 ## `waveform-rk2906-oem.rkf` (not committed)
 
 | | |
@@ -52,7 +66,7 @@ reference packet's waveform; the device's own NAND copy is still to be read
 | Size | 38 680 bytes (`0x9718` = **38 676** payload + 4 bytes of trailing CRC-32) |
 | SHA-256 | `e9c3b97d4eb1a9694d1fdf06ce850c4b556842d83d6119893b3f8e971d8ddea7` |
 | Source | the device itself, read-only — see below |
-| Licence | **vendor data** — not redistributed, like the file above |
+| Licence | **vendor data** — the file itself is not redistributed, like the file above; **but 1912 bytes of it are** — see the note below |
 | Panel code (`+0x2C`) | `V220_C200_60_WN8231_ED060SCET1_B` |
 | Container version (`+0x0C`) | `v1.0.108/16/13` |
 

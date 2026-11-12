@@ -278,7 +278,19 @@ Legend: **✅** done · **▶** in progress · **○** not started · **🔒** b
   source, the linked kernel image and a live boot. **PASS** — no claim
   refuted — with 14 corrections to the wording, all applied in the same
   commit.
-* ▶ Licence audit of anything added since the register was written.
+* ✅ **Licence audit of everything added since the register was written**
+  (2026-11-12, `E-327`) — `research/audit/LICENCE-REGISTER-AUDIT.md`. The
+  register had fallen behind the tree: the **public Rockchip RK2918 tree**
+  (GPL-2.0-only) was quoted verbatim in a note, cited seventeen times by name
+  and twice more by a bare commit SHA, and downloaded by two of our own tools
+  — and was in **neither** licence document. Every one of the **27** cited
+  repositories is now registered with its licence **read out of that
+  repository's own licence file** and the commit actually used, and the
+  **gate** now fails the build when a cited repository, a GPL row or a bare
+  40-hex SHA is unregistered (rule 19.5, negatively tested). The audit also
+  found a **false statement** in the register — 1912 bytes of the vendor
+  waveform container *are* committed — which is now disclosed
+  (`docs/THIRD-PARTY-LICENSES.md` §5a).
 
 ## MISSION-002 — RK2906 hardware reconstruction & EPD driver foundation · ✅ done (2026-11-03)
 

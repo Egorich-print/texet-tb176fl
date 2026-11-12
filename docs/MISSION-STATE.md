@@ -5908,3 +5908,106 @@ three photographs (`E-261`, `E-295`, `E-321`). **The E-Ink numbers first; the
 video codec only if the reader ever needs one.**
 
 **Record:** `research/media/VPU-SILICON-IDENTITY.md` · **Evidence:** `E-326`.
+
+---
+
+## 77. The licence register was a stub — and what it hid (2026-11-12, offline)
+
+**Nothing was flashed, nothing was executed, no device was touched.** This is a
+reading task over files already in the tree.
+
+The gap audit's **#29** said the gate "never checks that the licence register
+is current — only that the two licence *documents* exist". That was true, and
+the hole it hid was larger than the audit's wording suggested.
+
+**What was actually true.** The public **Rockchip RK2918 tree**
+(`github.com/DJNoXD/rockchip-kernel-rk2918`) is **GPL-2.0-only**, and this
+repository:
+
+* quotes its GPL header **verbatim** — five `#define` lines of
+  `vpu_service.h`, the register indices that the VPU note is built on;
+* names it **seventeen times across ten files** — three research notes, the
+  handoff, the mission brief, the evidence index;
+* cites it **twice more by a bare commit SHA**, naming no repository at all —
+  in `crates/platform-rk29/src/regs.rs:8-10` (the kernel's own source header)
+  and in `tools/media/vpu-caps.py:26-29`;
+* **downloads prebuilt blobs out of it** with two of our own tools
+  (`fetch-vpu-blobs.py`, `derive-clock-gates.py`), and a third
+  (`fetch-vpu-regs.py`) out of a second GPL tree,
+  `friendlyarm/kernel-rockchip`.
+
+And it was in **neither** `docs/THIRD-PARTY-LICENSES.md` **nor**
+`research/references/REFERENCES-MANIFEST.md`. A grep for its name in either
+document returned **zero** hits. The manifest was a stub: **9** rows, all of
+them E-Ink reader-landscape projects, dated 2026-10-30, none of them the SoC's
+own vendor trees.
+
+**⇒ the census.** Every GitHub repository this tree cites — extracted
+mechanically from the tracked sources and notes, lock files excluded — is
+**27** in number. **Five** are GPL-family; **two** hold proprietary vendor
+binaries (`rockchip-linux/rkbin` — Rockchip's own *"AS IS, all rights
+reserved"*; `jerry2012/rk2906_tools` — no licence file at all, its contents
+are Rockchip binaries).
+
+**⇒ every licence was read out of the repository's own licence file**, not
+recalled and not taken from the repository's description:
+
+| Source | Licence | The file that says so |
+|---|---|---|
+| `DJNoXD/rockchip-kernel-rk2918` | **GPL-2.0-only** | `COPYING` — *"the only valid version of the GPL as far as the kernel is concerned is *this* particular version (ie v2, not v2.2 or v3.x)"* |
+| `friendlyarm/kernel-rockchip` | **GPL-2.0-only** | `COPYING` |
+| `rockchip-linux/kernel` | **GPL-2.0-only WITH Linux-syscall-note** | `COPYING` (`SPDX-License-Identifier: …`) |
+| `rockchip-linux/u-boot` | **GPL-2.0-only** | `Licenses/gpl-2.0.txt` |
+| `rockchip-linux/rkdeveloptool` | **GPL-2.0-only** | its licence file |
+| `rockchip-linux/rkbin` | **proprietary** | Rockchip Electronics' own `LICENSE` |
+| `koreader/koreader` | **AGPL-3.0** | `COPYING` — the licence document said "GPL-3.0"; **corrected** |
+| `Egorich-print/vivanta` | **GPL-3.0-or-later** | `LICENSE` — *"either version 3 … or (at your option) any later version"* |
+
+The pin was re-verified by re-fetching and re-hashing the header this
+repository quotes: `vpu_service.h` at `39c3d498…` is SHA-256
+`fa161e196855c7af7c8ca491b70d1e9f4da32c26308811df260351e5392666b8` — exactly
+the hash published in `research/media/VPU-SILICON-IDENTITY.md`.
+
+**⇒ the repair is a rule, not a row.** Gate rule **19.5** now fails the build
+when **(a)** a repository cited in the tree has no manifest row, **(b)** a GPL
+repository in the manifest is not declared in the licence document, or **(c)**
+a **40-hex SHA** in the tree is neither a commit of this repository nor
+registered in the manifest. **(c) is the one that matters here:** it catches
+the citation that names no repository at all — the bare commit SHA in the
+kernel's own source header. A rule built on repository *names* would have
+left the very place open. All three branches were **negatively tested**: an
+unregistered repository, an undeclared GPL row and an unregistered bare SHA
+each produce a FAIL, and each clears when the tree is restored.
+
+**⇒ and the census found a false statement.** `docs/THIRD-PARTY-LICENSES.md`
+§5 said of the vendor waveform blobs that *"the bytes are not redistributed"*.
+**They are.** **1912 bytes** of this board's own waveform container are
+committed, as a regression fixture in
+`crates/platform-rk29/src/waveform_vectors.rs`: the 256 de-obfuscated
+Huffman weights (1024 B), one 248-byte compressed record and its 640-byte
+decoded phase table; `VENDOR_PHASE_COUNTS` ships in the same crate. The
+*files* are genuinely not committed — but the sentence was not true, and it is
+now corrected (§5a) with the source, the derivation and the hashes. **This is
+a disclosure, not a licence clearance**: the container's licence is unknown and
+1912 bytes of it are in the tree. The fixture is kept because it catches a
+defect a synthetic table cannot — the factory decodes that record *directly*,
+while the slot model predicts `(phases + 3) / 4` bytes plus the RST expansion,
+and the disagreement *is* the bug.
+
+**⇒ and rule (c) needed the rest of the tree to be accounted for.** Of the
+**46** 40-hex tokens in the tree, **7** are commits of this repository, **33**
+are the source pins now in the manifest, and **6** were neither. Five are
+**data digests** — the Rockchip image format stores a SHA-1 of its own payload
+in the header at `+0x240`, and those five are that digest for our own images
+and for the device's `boot` partition; they are now listed under their own
+heading so the rule can tell a pin from a payload digest. The sixth is a
+**commit of the owner's own Vivanta repository** (`9fa67032…`), cited by the
+handover code — a genuine pin, now registered.
+
+**⇒ what it does not claim.** It does not clear the vendor waveform data — it
+declares it. It does not assert that reading a GPL tree is lawful everywhere;
+it asserts that the read is **recorded**, with the licence, the commit and the
+hash, so the question is answerable instead of invisible.
+
+**Record:** `research/audit/LICENCE-REGISTER-AUDIT.md` ·
+`research/references/REFERENCES-MANIFEST.md` · **Evidence:** `E-327`.

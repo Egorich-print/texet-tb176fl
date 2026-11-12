@@ -1,13 +1,126 @@
 # References Manifest
 
-| Repo | License (verified from LICENSE file) | Commit SHA | Date accessed | Used for |
+**Every external repository this project cites is listed here, with the
+licence read out of the repository's own licence file.**
+
+This register used to be nine rows long and covered the E-Ink reader
+landscape only. In 2026-11-12 it was found to be **incomplete in a way that
+hid a GPL source**: the public Rockchip RK2918 tree — whose GPL-2.0 header
+`vpu_service.h` is quoted verbatim in `research/media/VPU-SILICON-IDENTITY.md`,
+and whose prebuilt blobs two of our own tools download — was cited in twenty
+places in this tree and registered in none. See
+`research/audit/LICENCE-REGISTER-AUDIT.md` (E‑327).
+
+The hole is now closed **structurally**, not by a one-off edit: the gate
+(`scripts/check-mission-rules.sh`, rule 19.5) fails if this tree cites a
+repository that is not in this file, or if a GPL repository here is not
+declared in `docs/THIRD-PARTY-LICENSES.md`.
+
+## How to read a row
+
+| Column | Meaning |
+|---|---|
+| **Repo** | `owner/repo`, exactly as it is cited in the tree |
+| **Licence** | read from the repository's own licence file at the pinned ref — not from its description, and not from memory |
+| **Ref** | the commit actually used, or the branch when the tree only ever looked at a branch |
+| **Accessed** | the date of the research that read it |
+| **Used for** | what was taken from it |
+| **Status** | `LINKED` · `ASSET` · `REFERENCE` · `RESEARCHED` · `VENDOR` (see below) |
+
+* `LINKED` — a dependency of the build (this project's own projects only).
+* `ASSET` — the source of an asset **committed** here.
+* `REFERENCE` — read for facts or design; nothing copied.
+* `RESEARCHED` — evaluated and written down; not used.
+* `VENDOR` — the repository holds **proprietary vendor binaries**; nothing
+  from it is committed.
+
+## The GPL-family sources
+
+| Repo | Licence | Ref | Accessed | Used for | Status |
+|---|---|---|---|---|---|
+| DJNoXD/rockchip-kernel-rk2918 | GPL-2.0-only (COPYING) | 39c3d4980d3a7451d5d7e0d7f64feb03f5516d72 | 2026-10-31 | the RK2918/RK2906 BSP tree: clock tree, iomux, DDR-init blob, EPD/EBC, memory map, and the **VPU service** — the `vpu_service.h` register names and the prebuilt `vpu_service.uu`/`vpu_mem.uu` blobs | REFERENCE |
+| friendlyarm/kernel-rockchip | GPL-2.0-only (COPYING) | branch `release-4.4` (HEAD 30d3e1c2470a7282f37b96fdd4354314dda69aa3) | 2026-10-31 | `rk3288_vpu_regs.h` — the word→offset register table the RK29xx VPU blob copies | REFERENCE |
+| rockchip-linux/kernel | GPL-2.0-only WITH Linux-syscall-note (COPYING) | branch `develop-6.1` (HEAD 77168c8d5ab82399f65a80e9f807b50ba37cf483) | 2026-11-03 | **negative finding only** — the public BSP tree is rk3x/px30-era and has no RK29xx | REFERENCE |
+| rockchip-linux/u-boot | GPL-2.0-only (`Licenses/gpl-2.0.txt`) | branch `next-dev` (HEAD 1c535d65b8509f388d09e49fb6961f49fda35a1d) | 2026-11-03 | **negative finding only** — no `arch/arm/arm-rockchip/`; board dirs start at `evb_rk1808` | REFERENCE |
+| rockchip-linux/rkdeveloptool | GPL-2.0-only | branch `master` (HEAD 304f073752fd25c854e1bcf05d8e7f925b1f4e14) | 2026-11-03 | `DefineHeader.h` — the loader's command-word table (`RK29_DEVICE = 0x50`) | REFERENCE |
+| koreader/koreader | AGPL-3.0 (COPYING) | 54eb77e09dc0d9f895512089e4383ba0c502c031 | 2026-10-30 | architecture: MuPDF, fonts, waveform ioctl, partial refresh; design only | REFERENCE |
+| fread-ink/inkwave | GPL-2.0-only | ebc27ae10a3ede08a417549421ba68a19327a7bd | 2026-10-30 | WBF/WRF container format spec (re-implemented, not copied) | REFERENCE |
+| pocketbook/Platform_A13 | GPL-2.0 (Kernel/COPYING) | 92e3ebdfc4db2a3f641e53ecf908063dbeb313ee | 2026-10-30 | E-Ink on Allwinner A13 Linux integration (different SoC) | REFERENCE |
+| pkoscik/pb515-bsp | (kernel GPL implied) | 4097e6c80e63f9a0eb08fec788f6fd984f75d791 | 2026-10-30 | mainline BSP attempt for PB515 (e-ink unsolved) | REFERENCE |
+| Egorich-print/vivanta | GPL-3.0-or-later (LICENSE) | branch `main` (HEAD ffdd4cdeac5fdb5d3e1b293a838f49965e453b71); the portable-boot revision cited by the handover code is `9fa670329793de30ca066f842c542971cbe232fe` | 2026-11-09 | **the owner's own OS base** — the portable crates are *linked*, not copied | LINKED |
+
+## Other sources read for facts
+
+| Repo | Licence | Ref | Accessed | Used for | Status |
+|---|---|---|---|---|---|
+| TalismanDesign/PocketMage_PDA | Apache-2.0 | c34925954c39abc69cd2af34f98cf6d631e6c1d0 | 2026-10-30 | display+input+power+apploader partition; ESP32 S3 16MB/8MB specs | REFERENCE |
+| penk/penkesu | MIT | 6f41aca045205de2c44e62aad6f0885910db5539 | 2026-10-30 | industrial design reference only | REFERENCE |
+| unkyulee/micro-journal | CC BY-NC 4.0 | 99985fa56d81a1e50500f62073f52e5e810f0d52 | 2026-10-30 | layout/input ideas (non-commercial, code NOT reused) | REFERENCE |
+| crosspoint-reader/crosspoint-reader | MIT | d663dcc6fee1c9ddd5c0db2f1db1101953aed300 | 2026-10-30 | embedded E-Ink reader code ref; font loading, refresh cadence | REFERENCE |
+| pkoscik/pb515-doc | no LICENSE stated | f3fcb20f0746d5dcbdeadac793aad6b3842ae1ed | 2026-10-30 | HW init docs (AXP209 PMIC, MMC, RTC, buttons) | REFERENCE |
+| hsw/onyx-rc2-ebc | MIT | 99ce0fbaa96741a66aabe50f5d877596111bdb7f | 2026-10-31 | E-Ink driver **study** for RK3026: ioctl ABI, LUT/waveform, refresh-engine sequences, Unicorn emulation | REFERENCE |
+| rockchip-android/RKDocs | no licence stated (documentation) | branch `rk3399-box-7.1` (HEAD 7a59e45665825cb735c58a15ee73d5097a1ae292) | 2026-11-03 | the authoritative RK DDR support list PDF | REFERENCE |
+| neo-technologies/rockchip-mkbootimg | no licence stated | branch `master` (HEAD 2348690523faee6ce3cea9eb9ff47e8b8d5e1df6) | 2026-11-03 | `img_maker.c` — how Rockchip packs the update image | REFERENCE |
+| developing-today/hardware-doc | no licence stated | branch `main` (HEAD 79917dfe5dca79490f1d2b5442a7ed9423f409fa) | 2026-11-11 | public E-Ink/AMEPD documentation | REFERENCE |
+| DorianRudolph/pinenotes | no licence stated | branch `main` (HEAD 2006da2c2e9346f176d3f67b236da729eb6f4e58) | 2026-11-03 | an older BSP's `panel_refresh_mode` enum, for comparison with the factory's | REFERENCE |
+| Ralim/ebc-dev-reverse-engineering | no licence stated | branch `main` (HEAD 1a089fc524840cc9107f2b0b69f6bbb09d83d3e2) | 2026-11-03 | RK3566 EBC reverse-engineering notes — context only, different SoC | REFERENCE |
+| mozilla-mobile/firefox-android | MPL-2.0 | branch `main` (HEAD fe8a71cd70ad5674abe1824fe11dc78372b736c2) | 2026-10-30 | the Fenix-119 drop of 32-bit Android — the evidence behind rejecting a native Firefox | RESEARCHED |
+| servo/servo | MPL-2.0 | branch `main` (HEAD 38a3819232b20182d555abf94220e0f0115e2f7f) | 2026-10-30 | the Gecko stack's size and licence — the same decision's evidence | RESEARCHED |
+| 4thel00z/pdfboss | Apache-2.0 | branch `main` (HEAD 1c70e0c3b1f881fa02bbdda1d04fe21977846d4a) | 2026-11-06 | PDF engine candidate survey | RESEARCHED |
+| LaurenzV/hayro | Apache-2.0 | branch `main` (HEAD de4019dacdfafe44d83cce36a658a75286a818e1) | 2026-11-06 | PDF/DjVu rendering candidate survey | RESEARCHED |
+| matyushkin/djvu-rs | MIT | branch `main` (HEAD 8f23571575e697a2e224d6950fdd2d8aac85a212) | 2026-11-06 | DjVu decoder candidate survey | RESEARCHED |
+| pathscale/pdf-toolkit | MIT | branch `master` (HEAD 08738537498cc3788da4e237e5ea72bdb7741cfd) | 2026-11-06 | PDF parser candidate survey | RESEARCHED |
+| special-eureka/cbz | Apache-2.0 | branch `main` (HEAD 2ac8750e8117a9ad71001381de9252c1612f7310) | 2026-11-06 | CBZ container candidate survey | RESEARCHED |
+| aardappel/goose | Apache-2.0 | branch `master` (HEAD d5ae5bbda990923fa4129f969c7f853c20d4d1e6) | 2026-10-30 | an isolated experiment; never linked into the kernel | RESEARCHED |
+| memorysafety/rav1d | BSD-2-Clause | branch `main` (HEAD 2e7216c20ac2a75de204d6c8d7268b75a45959b4) | 2026-11-06 | AV1 software-decoding feasibility | RESEARCHED |
+
+## Sources of assets that **are** committed here
+
+| Repo | Licence | Ref | Accessed | Used for | Status |
+|---|---|---|---|---|---|
+| dejavu-fonts/dejavu-fonts | Bitstream Vera + Arev Fonts (LICENSE) | release `version_2_37` — `dejavu-fonts-ttf-2.37.zip`, SHA-256 `b4a6c3e4faab8773f4ff761d56451646409f29abedd68f05d38c2df667d3c582` | 2026-11-09 | the reader's only typeface → the committed bitmap table (`crates/eink-raster/src/font_table.rs`), renamed "Texet Mono" as the licence requires | ASSET |
+
+## Repositories that hold **proprietary vendor binaries**
+
+Nothing from these is committed. They are listed because the tree cites them
+and because "not committed" is a claim that has to be checkable.
+
+| Repo | Licence | Ref | Accessed | Used for | Status |
+|---|---|---|---|---|---|
+| rockchip-linux/rkbin | **proprietary** (Rockchip Electronics, "AS IS", all rights reserved) | branch `master` (HEAD 3e288fe814e059dd06833495f845cab04ac20a5c) | 2026-11-03 | **negative finding only** — 800 entries, no RK29xx/RK2906 DDR or loader binaries | VENDOR |
+| jerry2012/rk2906_tools | no licence stated; the contents are **Rockchip proprietary binaries** | branch `master` (HEAD a8e426d87482098d47c310321dacc4d37b8d8116) | 2026-11-03 | `OemDataPacket/config.ini`; the RK2906 OEM data packet — its `waveform.rkf` (70 452 B, SHA-256 `310a80a4…`) is **not committed** (see `research/eink/artifacts/README.md`) | VENDOR |
+| onyx-intl/boox-opensource | no LICENSE stated | branch `master` (HEAD ed692078e45628b018e04b4d113b545d4b47dd65) | 2026-11-03 | the Onyx open-source scope (application only) — context for the AlReader stack | REFERENCE |
+
+## Vendor data that comes from the device, not from a repository
+
+| What | Licence | Provenance | Used for | Status |
 |---|---|---|---|---|
-| TalismanDesign/PocketMage_PDA | Apache-2.0 | c34925954c39abc69cd2af34f98cf6d631e6c1d0 | 2026-10-30 | display+input+power+apploader partition; ESP32 S3 16MB/8MB specs |
-| penk/penkesu | MIT | 6f41aca045205de2c44e62aad6f0885910db5539 | 2026-10-30 | industrial design reference only |
-| unkyulee/micro-journal | CC BY-NC 4.0 | 99985fa56d81a1e50500f62073f52e5e810f0d52 | 2026-10-30 | layout/input ideas (non-commercial, code NOT reused) |
-| koreader/koreader | AGPL-3.0 (COPYING) | 54eb77e09dc0d9f895512089e4383ba0c502c031 | 2026-10-30 | architecture: MuPDF, fonts, waveform ioctl, partial refresh; design only |
-| crosspoint-reader/crosspoint-reader | MIT | d663dcc6fee1c9ddd5c0db2f1db1101953aed300 | 2026-10-30 | most valuable embedded E-Ink reader code ref; font loading, refresh cadence |
-| pocketbook/Platform_A13 | GPL-2.0 (Kernel/COPYING) | 92e3ebdfc4db2a3f641e53ecf908063dbeb313ee | 2026-10-30 | E-Ink on Allwinner A13 Linux integration (different SoC) |
-| pkoscik/pb515-bsp | (kernel GPL implied) | 4097e6c80e63f9a0eb08fec788f6fd984f75d791 | 2026-10-30 | mainline BSP attempt for PB515 (e-ink unsolved) |
-| pkoscik/pb515-doc | no LICENSE stated | f3fcb20f0746d5dcbdeadac793aad6b3842ae1ed | 2026-10-30 | HW init docs (AXP209, MMC, RTC, buttons) |
-| fread-ink/inkwave | GPL-2.0 | ebc27ae10a3ede08a417549421ba68a19327a7bd | 2026-10-30 | WBF/WRF container format spec (re-implemented, not copied) |
+| this board's E-Ink waveform container | **vendor data** (Rockchip), licence unknown | read from the device's own NAND on 2026-11-09 (`E-209`); SHA-256 `e9c3b97d…`; the file itself is **not committed** | the container's **1912 bytes** — the 256 de-obfuscated Huffman weights, one 248-byte compressed record and its 640-byte decoded phase table — are committed as a regression fixture in `crates/platform-rk29/src/waveform_vectors.rs`; the phase-count table `VENDOR_PHASE_COUNTS` ships in the same crate | VENDOR |
+| the factory's CPU-SRAM reset stub | **GPL-3.0** (the device's own Linux/Vivanta kernel) | copied verbatim from the device's kernel image, 10 280 B, with hashes and a re-derivation script in `firmware/kernel/data/factory_sram_stub.provenance.md` | the firmware's hand-back to the Rockchip loader (`E-262`) — the one deliberate copy of GPL code in this tree, and the firmware is GPLv3 because of it | ASSET |
+| the device's parameter block | the device's own data (631 B) | read from the device's flash, `research/device/probes/device-parameter.bin` | the boot-time command line and the board's configuration (`E-230`) | ASSET |
+
+## Two rows that cannot be reproduced
+
+`docs/THIRD-PARTY-LICENSES.md` §4 also lists **IronFox / Gecko** (MPL-2.0)
+and the **PocketBook Touch Lux 3 driver** (GPL-2.0, `linux-sunxi`). Neither
+URL is recorded anywhere in this tree, so neither can be pinned here and
+neither was verified from a licence file. No code was copied from either and
+nothing was downloaded from either; they are recorded as claims, not as
+sources. (The Touch Lux 3 work is described at `linux-sunxi.org`.)
+
+## Data digests — 40-hex SHA-1s that are **not** source pins
+
+The gate's rule 19.5(c) requires every 40-hex token in the tree to be
+accounted for: either a commit of this repository, or listed here. These
+five are **digests of our own images and of the device's containers** — the
+Rockchip image format stores a SHA-1 of its own payload in the header at
+`+0x240`, and that is what they are. They are data, not sources, and they
+are listed here so the rule can tell the difference.
+
+| SHA-1 | What it digests |
+|---|---|
+| `1c58b3d5fcecb4329b9b1a099be7e45721bf8a68` | the `boot` partition container's header id — recomputed over the image's own bytes and byte-for-byte equal to the digest stored at `+0x240` |
+| `e763d56c15150851aaffc98f775dc96135a67b95` | the header id of the **read-back** of a written image (`E-256`) |
+| `040e2be782fcfc7b26c839ea9b857dcd3decb901` | the RAM-boot payload image `our-boot.bin` (327 680 B build) — its header id |
+| `09b337a33efaad6e26e2d02b1065ffe423d059f1` | the RAM-boot payload `/tmp/ram-boot/our-boot.bin` (311 296 B) — its header id |
+| `4bfad979539bb685d7741e6d51b9464a3554f481` | the RAM-boot payload `our-boot-ebcw.bin` (327 680 B) — its header id |

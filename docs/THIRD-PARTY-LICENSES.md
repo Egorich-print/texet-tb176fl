@@ -139,6 +139,49 @@ SHAs and licence-file verification:
 | IronFox / Gecko | MPL-2.0 (Mozilla) | `RESEARCHED` | Native Gecko was **rejected** for bare-metal use. MPL-2.0 is file-level copyleft, so any future derived file would need its own licence declaration. |
 | PocketBook Touch Lux 3 driver (linux-sunxi) | GPL-2.0 | `REFERENCE` | **GPL.** Studied for the E-Ink control-frame mechanism (DEBE / TCON0). **Not copied.** A clean-room reimplementation is required for any derived code. |
 
+**Amended 2026-11-12 (E‑327):** the KOReader row above said **GPL-3.0**.
+KOReader is **AGPL-3.0** — its `COPYING` says so, and the manifest has said
+`AGPL-3.0 (COPYING)` since 2026-10-30. The row is corrected in §4a below.
+(The distinction matters: AGPL's §13 reaches network use, which plain GPL's
+does not.)
+
+## 4a. Public GPL sources read for facts (2026-11-12)
+
+**Added 2026-11-12 (E‑327).** §4 above is the register of projects that
+informed the *architecture*. This section is the register of **GPL sources
+whose content was read to establish facts about this device** — including one
+whose header is quoted verbatim in this repository and whose prebuilt blobs
+two of our own tools download. Nothing here is linked into any build; the
+rule that matters is §6.1.
+
+| Source | Licence (from its own licence file) | What was read | Status |
+|---|---|---|---|
+| **DJNoXD/rockchip-kernel-rk2918** | **GPL-2.0-only** (`COPYING`; the kernel's own note: "the only valid version … is *this* particular version (ie v2, not v2.2 or v3.x)") | the RK2918/RK2906 BSP tree at `39c3d498…`: clock tree, iomux, DDR-init blob, EPD/EBC, memory map, and the **VPU service** — the `vpu_service.h` register names, and the prebuilt `vpu_service.uu`/`vpu_mem.uu` blobs (fetched by `tools/media/fetch-vpu-blobs.py`, **not committed**) | `REFERENCE` |
+| **friendlyarm/kernel-rockchip** | **GPL-2.0-only** (`COPYING`) | `rk3288_vpu_regs.h` — the word→offset register table the RK29xx VPU blob copies (fetched by `tools/media/fetch-vpu-regs.py`, **not committed**) | `REFERENCE` |
+| **rockchip-linux/kernel** | **GPL-2.0-only WITH Linux-syscall-note** (`COPYING`: `SPDX-License-Identifier: GPL-2.0 WITH Linux-syscall-note`) | a **negative** result only: the public BSP tree is rk3x/px30-era and has no RK29xx | `REFERENCE` |
+| **rockchip-linux/u-boot** | **GPL-2.0-only** (`Licenses/gpl-2.0.txt`) | a **negative** result only: no `arch/arm/arm-rockchip/`; board dirs start at `evb_rk1808` | `REFERENCE` |
+| **rockchip-linux/rkdeveloptool** | **GPL-2.0-only** | `DefineHeader.h` — the loader's command-word table (`RK29_DEVICE = 0x50`) | `REFERENCE` |
+| **koreader/koreader** | **AGPL-3.0** (`COPYING`) | architecture: MuPDF, fonts, waveform ioctl, partial refresh. **Design only** | `REFERENCE` |
+| **fread-ink/inkwave** | **GPL-2.0-only** | the WBF/WRF container format — **re-implemented** in Rust, not copied | `REFERENCE` |
+| **pocketbook/Platform_A13** | **GPL-2.0** (`Kernel/COPYING`) | E-Ink on Allwinner A13 — a **different SoC**; architecture only | `REFERENCE` |
+| **pkoscik/pb515-bsp** | kernel GPL implied | mainline BSP attempt for the PB515; the e-Ink subsystem did not work | `REFERENCE` |
+
+**What "read" means here, precisely.** One excerpt of GPL text is quoted
+verbatim in this repository: **five `#define` lines** of
+`arch/arm/mach-rk29/include/mach/vpu_service.h` (the register indices 40, 41,
+50, 51, 57), reproduced in `research/media/VPU-SILICON-IDENTITY.md` §1.3 and
+`research/media/RK29-VPU-REVERSE.md`. They are quoted as the **evidence for
+register indices** — a fact the binary confirms independently — and the file
+they come from is identified by path, commit and SHA-256
+(`fa161e19…`). No GPL code is copied into any crate, and the firmware's
+only deliberate copy of GPL remains the one declared in §1b and E‑262.
+
+**Machine-checked.** The gate rule **19.5** now fails the build if this
+repository cites a GitHub repository that is not listed in
+`research/references/REFERENCES-MANIFEST.md`, or if a GPL repository in that
+manifest is not declared here. The register can no longer fall behind the
+tree without the gate noticing.
+
 ## 5. Vendor artefacts — excluded from Git
 
 | Artefact | Owner | Status |
@@ -148,10 +191,50 @@ SHAs and licence-file verification:
 | `rockusb` Windows drivers | Rockchip | **Proprietary. Not committed.** |
 | `AlReaderTexet_*.apk` | teXet / AlReader | **Proprietary. Not committed.** |
 | The Russian firmware-update PDF | teXet | Proprietary; used as a research source, **not committed**. |
-| Waveform/LUT blobs extracted from the factory image | Rockchip | Proprietary. **Not committed.** Their address (`WAV_ADDR = 0x6be00000`) is documented; the bytes are not redistributed. |
+| Waveform/LUT blobs extracted from the factory image | Rockchip | Proprietary. The **files** are not committed: their address (`WAV_ADDR = 0x6be00000`) is documented, and the bytes live outside Git (`research/eink/artifacts/README.md`). **Amended 2026-11-12 (E‑327) — see the correction below.** |
+| `rockchip-linux/rkbin` | Rockchip Electronics | **Proprietary** (its own `LICENSE`: "AS IS", all rights reserved). **Not committed.** Cited in this tree only to establish that it holds **no** RK29xx/RK2906 DDR or loader binaries. |
+| `jerry2012/rk2906_tools` | Rockchip | **No licence file**; the contents are **Rockchip proprietary binaries** (`RK29xxLoader(L)_V2.30.bin`, `OemDataPacket`, `waveform.img`, `waveform.rkf`). **Not committed.** Its `OemDataPacket/config.ini` was read; its `waveform.rkf` (70 452 B, SHA-256 `310a80a4…`) is the RK2906 *reference* packet — **not this board's** waveform (`E-204`). |
 
 This is why `research/factory-firmware/original/` and
 `research/factory-firmware/extracted/carved/` are in `.gitignore`.
+
+### 5a. Correction: the waveform bytes are not entirely absent (2026-11-12, E‑327)
+
+The row above used to say, without qualification, that "the bytes are not
+redistributed". **That was not true**, and the register has to say what is
+actually true:
+
+* the waveform **containers** — both the RK2906 reference packet and this
+  board's own (`E-209`) — are **not committed**; they live outside Git, and
+  the test that uses the board's container **skips itself** when the file is
+  absent;
+* but **1912 bytes of that board's container are committed**, as a
+  regression fixture in `crates/platform-rk29/src/waveform_vectors.rs`:
+  the 256 de-obfuscated Huffman weights (1024 B), one 248-byte compressed
+  record, and its 640-byte decoded phase table. The phase-count table
+  `VENDOR_PHASE_COUNTS` ships in the same crate.
+
+**Why they are kept.** The fixture exists to catch a defect that a synthetic
+table cannot: the factory decodes that record *directly*, while the slot
+model predicts `(phases + 3) / 4` bytes and the RST expansion — the two
+disagree, and the disagreement is the bug the test was written for. Removing
+the bytes would remove the test's power.
+
+**What is being declared.** 1912 bytes of a proprietary, licence-unknown
+vendor LUT, derived from **the owner's own device**, committed under the
+firmware's GPLv3 umbrella with the source, the derivation
+(`tools/kernel-recover/make_phase_fixture.py`) and the hashes recorded. The
+owner may reverse this — the fixture is one file, and
+`research/eink/artifacts/README.md` carries the hashes needed to regenerate
+it. **This is a judgement, not a licence clearance**, and it is recorded
+here rather than buried.
+
+### 5b. Artefacts that *are* committed
+
+| Artefact | Owner | Licence | Note |
+|---|---|---|---|
+| `firmware/kernel/data/factory_sram_stub.bin` (10 280 B) | the device's own kernel (Rockchip / Vivanta) | **GPL-3.0** | the one deliberate copy of GPL code in this tree — declared in §1b and E‑262; the firmware is GPLv3 because of it |
+| `research/device/probes/device-parameter.bin` (631 B) | the device | the device's own data | read from the device's flash; it is the boot-time command line and the board's configuration (`E-230`) — evidence, not vendor code |
 
 ## 6. Rules for anything added later
 
@@ -164,6 +247,14 @@ This is why `research/factory-firmware/original/` and
    three it does not enter the repository.
 4. **The firmware dependency graph stays empty.** Every external dependency
    added to `crates/*` or `firmware/kernel` must be listed here first.
+5. **A new external source is registered the day it is first cited**
+   (2026-11-12, E‑327). Citing a GitHub repository in this tree — in code,
+   in a tool's URL, or in a research note — obliges you to add a row to
+   `research/references/REFERENCES-MANIFEST.md` with the licence **read out of
+   that repository's own licence file** and the commit you actually used. The
+   gate enforces this: rule **19.5** fails the build when a cited repository
+   is missing from the manifest, or when a GPL repository in the manifest is
+   not declared in this document. **No entry means no commit.**
 
 ## 7. Project licence
 
