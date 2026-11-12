@@ -218,11 +218,19 @@ fi
 COMPANION="apps/desktop-companion"
 if [ "${#WORKSPACE_ARGS[@]}" -eq 0 ]; then
     step "companion Rust side (cargo check)" cargo check -p desktop-companion
+    # The build the owner runs must **carry its own frontend**. Without
+    # tauri's `custom-protocol` the shell loads its devUrl — the Vite server
+    # on port 1420 — and when that server is down the window opens, shows
+    # its title bar and stays white: the console looks alive and says
+    # nothing. The window was built that way and the gate was green.
+    step "companion build (the window carries its own frontend)" \
+        cargo build -p desktop-companion --features custom-protocol
     # The companion's window is a deliverable too. `cargo tauri dev` runs
     # `cargo run` in the package, and a package with two binaries makes that
     # refuse to start — the window never opened and the gate stayed green,
     # because building and checking every binary succeeds. The config has to
-    # name the app's binary; this step keeps that name honest.
+    # name the app's binary; this step keeps that name honest — and now also
+    # asks the built binary whether it carries the frontend it was built with.
     step "companion launch (the window can start)" python3 scripts/check-tauri-launch.py
     # The companion's browser fallback data is a dump of the project's own
     # sources, so it cannot carry a number the project does not have — as long

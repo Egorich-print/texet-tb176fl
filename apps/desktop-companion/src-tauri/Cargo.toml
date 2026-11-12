@@ -15,6 +15,21 @@ license = "Apache-2.0 OR MIT"
 name = "desktop_companion_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
+# The window's own frontend, **inside** the binary.
+#
+# Without this feature a debug build loads the shell's `devUrl`
+# (http://localhost:1420) — so the window is white whenever the Vite dev
+# server is not running, and nothing in the window says why: the title bar
+# appears, the page stays empty, and the console looks alive. The build the
+# owner runs must not depend on a dev server that may be down.
+#
+#   cargo build -p desktop-companion --features custom-protocol
+#
+# `cargo tauri dev` (the development path) keeps using the dev server — that
+# is what the feature is for.
+[features]
+custom-protocol = ["tauri/custom-protocol"]
+
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 

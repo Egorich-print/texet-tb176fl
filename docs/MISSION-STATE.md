@@ -6581,3 +6581,53 @@ defect is not in the code you read, it is in the code you *used*.
 `apps/desktop-companion/src/{App.svelte,lib/api.ts}`;
 `apps/desktop-companion/src-tauri/src/{lib.rs,bin/dump-fixtures.rs}` ·
 **Evidence:** `E-336` · **Note:** `README.md` (Quick start §3b).
+
+## 88. The console's window opened blank — because the build asked a dev server for its own frontend (2026-11-12, offline)
+
+**The companion was relaunched with the fixed frontend, and the window came up
+empty**: a title bar, a white page, and no console. The process was alive, the
+window was the right size, and nothing — not one line — said what was wrong.
+
+**⇒ the cause was not the frontend.** The production bundle was served over
+HTTP and rendered **perfectly** in a plain browser: the picker with its ten
+names, the preview, the panel's decision. So the bundle was whole, and the
+defect was in the **shell**.
+
+**⇒ the shell was asking the wrong place for its own frontend.** Without
+Tauri's `custom-protocol` feature the native window loads the shell's
+`devUrl` — the **Vite dev server on port 1420**. The dev server had died
+somewhere along the way, and the window's content was the dev server's
+answer: **nothing**. The white page was not a crash and not an error: it was a
+successful load of an empty document.
+
+**⇒ a window that opens empty looks exactly like a window that works.** This
+is the third time this console has taught the same lesson in a different
+clothes (the picker that never worked — `E-336`; the browser's black preview;
+and now the blank window). ⇒ **the build the owner runs now carries its own
+frontend**: the companion's package declares
+`custom-protocol = ["tauri/custom-protocol"]`, the assets are embedded into the
+binary, and the window renders **with no dev server running at all** — the
+screenshot in this section's record is that window, `BACKEND: LIVE`, the
+document picked, the E-Ink preview drawn.
+
+**⇒ and the gate asks the binary, not the config.** `scripts/check-tauri-launch.py`
+asks of the **built binary** whether it carries the frontend it was built with
+— the hashed asset names of `dist/index.html` are in its bytes — and the
+package must declare the feature that turns the embedding on. Both questions
+were proved able to answer "no": the feature was taken out of the manifest
+(**refused**), and the binary was rebuilt without it (**refused** again, by
+name: the two assets it did not carry). The gate builds the companion **that
+way** before it runs the check, so the binary the gate inspects is the binary
+the owner runs.
+
+**⇒ what is still open.** The window is verified **by eye** — the gate can
+prove the binary carries its frontend, and it cannot prove the page painted.
+The next step that would close it is a screenshot the check itself takes; that
+needs a window server this machine does not have, so the check stays honest
+about what it does not know.
+
+**Record:** `apps/desktop-companion/src-tauri/Cargo.toml`;
+`scripts/check-tauri-launch.py`; `scripts/gate.sh`;
+`apps/desktop-companion/README.md` ·
+**Evidence:** `E-337` · **Note:** `apps/desktop-companion/README.md`
+("The window that carries its own frontend").

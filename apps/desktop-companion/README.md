@@ -42,9 +42,32 @@ pnpm tauri:dev          # == cargo tauri dev
 pnpm tauri:build        # == cargo tauri build  (produces the .app bundle)
 ```
 
+### The window that carries its own frontend
+
 `cargo tauri dev` starts the Vite dev server on **port 1420** (fixed, because
-the shell's `devUrl` points at it) and then launches the native window. The
-window's status bar reads `BACKEND: LIVE` when the native backend answered
+the shell's `devUrl` points at it) and then launches the native window. A
+plain `cargo build` of the package does **not**: without Tauri's
+`custom-protocol` feature the shell still loads its `devUrl`, so when the dev
+server is not running the window opens, shows its title bar and stays
+**white** — the console looks alive and says nothing.
+
+The build that is meant to be *run* therefore embeds the frontend:
+
+```bash
+cd apps/desktop-companion
+pnpm build                                        # the frontend
+cd ../../
+cargo build -p desktop-companion --features custom-protocol
+./target/debug/desktop-companion                  # no dev server needed
+```
+
+`scripts/check-tauri-launch.py` keeps that honest: it asks the **binary**
+whether it carries the frontend it was built with (the hashed asset names of
+`dist/index.html` are in its bytes), and it has a self-test that proves the
+question can be answered "no". The gate builds the companion this way before
+it runs the check.
+
+The window's status bar reads `BACKEND: LIVE` when the native backend answered
 and `BACKEND: MOCK` when it did not — so which path is running is visible
 without reading the logs.
 
