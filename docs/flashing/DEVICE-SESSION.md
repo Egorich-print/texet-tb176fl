@@ -47,6 +47,52 @@ and the **multimeter**.
 * The backup of the `boot` partition is taken **before** the write
   (`scripts/nand-partition-backup.py`), and its SHA-256 is recorded.
 
+## 0a. The first measurement — no flash, no USB, no disassembly
+
+**The cheapest question about the board can be answered before a single byte
+is written to it, and it decides whether the rest of the session is worth its
+length: *is the E-Ink PMIC powered at all?***
+
+**Why that is the first question.** The TPS65185's supply is **3 … 6 V** with
+an undervoltage lockout at 2.9 V (`E-324`), and none of the ACT8931's rails
+can feed it — the factory's own recipe puts every other rail at 2.5 / 1.8 /
+1.5 / 1.25 V, and the two 3.0 V ones belong to the board
+(`research/hardware/ACT8931-POWER-RECIPE.md`). The board's silkscreened
+**`3.3V`** pad is the **only exposed net inside the chip's range**
+(`E-323`), so a reading there is the closest thing the tree has to a direct
+answer:
+
+| the `3.3V` pad reads | what it means |
+|---|---|
+| **≈3.3 V** | this candidate rail is **up** ⇒ the chip's silence is the **bus** or the chip's own state, not this rail |
+| **≈0 V** | this candidate rail is **down** ⇒ whatever feeds the chip is **not** up, and no code can make a chip answer on a bus whose other end has no power |
+
+⚠ **What the reading does not settle on its own.** Whether the `3.3V` pad
+*is* the net that reaches the chip's `VIN` is `UNKNOWN` — the topology
+between the silkscreen and the pin is not in the firmware and not in the tree
+(`E-323`, `E-324`). So **0 V is a hard result** (that net is down, and it is
+the only exposed candidate) and **3.3 V is a weaker one** (the candidate is
+up, but the chip may be fed from another net entirely).
+
+**Why it needs nothing but the book.** The image on the board today is the
+**probe** variant — `board10b-clock-probe`, `written` in the manifest: it
+brings the rail up for a measurement and **never touches the glass**. The
+reading does not need the book to enumerate over USB, and it does not need a
+write: the book is already running the image that answers the question. ⇒
+**power the book on** (the recipe is §1), **put the meter on the pad**, and
+**read the number**.
+
+**The pads.** The marked photo is the same teardown photo with the pads
+circled (`research/device/teardown/markings/pads-measurement-annotated.jpg`):
+the **round** pads of the silkscreened column on the **right edge** of the
+main board — `GND` (the top pair, the right one) and `3.3V` (further down
+the column, the pad above the `3V` silkscreen). The meter is in **DC volts**:
+the **black** lead on `GND`, the **red** lead on `3.3V`.
+
+⇒ **the answer is one number**, and it is worth more than the whole session
+if it says `0 V`: no amount of code can make a chip answer on a bus whose
+other end has no power.
+
 ## 1. The power cycle (the owner's hands)
 
 **When it is needed:** the book is in `EXCEPTION_HALT` — the CPU is stopped,
