@@ -14,6 +14,16 @@ _Last updated: 2026-11-08 (later) — the **energy wave**: the owner's GPU quest
 This file is the handover point. A new session should be able to continue from
 here **without re-running any research**.
 
+> 📋 **A newer audit exists (2026-11-24):** `docs/audit/AUDIT-005.md` — the
+> repository's branch state and the board's last three weeks, with seven open
+> problems and the options for each. Two of them change what this file says:
+> the panel **was** driven successfully on 2026-11-10 (`img=ok`,
+> `codes=1200000/10ph`) and the drive path has been gated on a VCOM-rail
+> probe ever since; and the record contradicts itself about the CPU core —
+> `E-183` reads **Cortex-A8 r3p2** off the live `/proc/cpuinfo`, while four
+> documents say Cortex-A9. Read the audit before trusting §0, §1 and §6 below:
+> they still describe October.
+
 ---
 
 ## 0. Where the project stands (2026-11-05)

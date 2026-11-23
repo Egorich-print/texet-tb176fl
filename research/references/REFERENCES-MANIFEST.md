@@ -73,6 +73,8 @@ declared in `docs/THIRD-PARTY-LICENSES.md`.
 | special-eureka/cbz | Apache-2.0 | branch `main` (HEAD 2ac8750e8117a9ad71001381de9252c1612f7310) | 2026-11-06 | CBZ container candidate survey | RESEARCHED |
 | aardappel/goose | Apache-2.0 | branch `master` (HEAD d5ae5bbda990923fa4129f969c7f853c20d4d1e6) | 2026-10-30 | an isolated experiment; never linked into the kernel | RESEARCHED |
 | memorysafety/rav1d | BSD-2-Clause | branch `main` (HEAD 2e7216c20ac2a75de204d6c8d7268b75a45959b4) | 2026-11-06 | AV1 software-decoding feasibility | RESEARCHED |
+| hsw/onyx-rc2-hardware | MIT (LICENSE) | branch `main` (HEAD 28d8988ad01dc579fa01d75146abb3eabc390a5c) | 2026-11-24 | **an independent confirmation of this board's map** — the ONYX BOOX Robinson Crusoe 2 (RK3026) carries the same chip set: EBC at `0x10114000`, TPS65185 on `0x68`, ACT8931 on `0x5B`; and the cure for its E-Ink hanging under DRAM load — the EBC fetch clock (`hclk_disp_pre`) — which is a **second** suspect for our own hang | REFERENCE |
+| hsw/onyx-rc2-ebc | MIT (LICENSE) | branch `main` (HEAD 0e69e33c4e2c4f6a565348a1c8dd2db49fcd2ee1) | 2026-11-24 | the same reader's stock EBC driver, described from its kernel binary — **EBC registers `0x10114000`–`0x10117FFF`, LUT SRAM at `+0x1000..+0x1FFF`, "done" = status bit 1**, an independent match for our own aperture | REFERENCE |
 
 ## Sources of assets that **are** committed here
 
