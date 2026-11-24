@@ -511,6 +511,14 @@ step "prepared images (the rules)" python3 scripts/check-prepared-images.py --se
 # to erase by one — the test watches both.
 step "prepared images (the commands)" python3 scripts/tests/test-prepared-images.py
 
+# The repository's own release script. Jenkins publishes a release by
+# running it (`Jenkinsfile` looks for `scripts/release.sh`), so what a tag
+# publishes is decided **here** — and a script that decides it must be
+# checked like everything else. The self-test builds nothing and publishes
+# nothing: it checks the asset contract (the names, the sums file), so a
+# release cannot quietly stop shipping the kernel.
+step "release script (the asset contract)" bash scripts/release.sh --self-test
+
 echo
 if [ "$FAILED" -ne 0 ]; then
     echo "==> [gate] FAILED" >&2
