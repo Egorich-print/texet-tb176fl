@@ -220,10 +220,20 @@ git rev-parse --git-dir >/dev/null 2>&1 || die "this is not a git repository"
 if ! git diff --quiet HEAD --; then
     die "the tree differs from HEAD — the release publishes the committed bytes, and these are not them"
 fi
-DIRTY="$(git status --porcelain --untracked-files=normal | head -5)"
-if [ -n "$DIRTY" ]; then
-    die "the tree is not clean — the release publishes the committed bytes:
-${DIRTY}"
+
+# An untracked file **inside the built crates** changes the build; one
+# anywhere else does not. The first is refused; the second is only said —
+# a stray note in the workspace is not a reason to fail a release.
+UNTRACKED="$(git status --porcelain --untracked-files=all | sed -n 's/^?? //p' || true)"
+IN_CRATES="$(printf '%s\n' "$UNTRACKED" | grep -E '^(crates|apps|firmware)/' || true)"
+if [ -n "$IN_CRATES" ]; then
+    die "untracked files in the built crates — cargo would compile them, and the release publishes the committed bytes:
+${IN_CRATES}"
+fi
+STRAY="$(printf '%s\n' "$UNTRACKED" | grep -v -E '^(crates|apps|firmware)/' || true)"
+if [ -n "$STRAY" ]; then
+    note "untracked files outside the built crates (they do not change the build):"
+    printf '%s\n' "$STRAY" | head -5 | sed 's/^/    /'
 fi
 
 git rev-parse -q --verify "refs/tags/$TAG" >/dev/null 2>&1 \
