@@ -94,9 +94,9 @@ Three facts, all measured:
   assets that file built: `SHA256SUMS`, `tb176fl-kernel-armv7a.elf`,
   `tb176fl-sim-linux-x86_64`. The workflow worked.
 * **Jenkins cannot replace it here.** `env.REPO_RELEASE_HOOK`
-  (`Jenkinsfile:158`) looks for a repository-local `scripts/release.sh`.
-  That file **has never existed** — not in the tree, and not anywhere in the
-  history (`git log --all --name-only -- '*release*'`). The hook is always
+  (`Jenkinsfile:158`) looks for a repository-local **release.sh** script in
+  `scripts/`. That file **has never existed** — not in the tree, and not
+  anywhere in the history (`git log --all --name-only -- '*release*'`). The hook is always
   empty for this repository, so Jenkins falls back to its base asset set.
 * **The base set does not ship the kernel.** Jenkins runs `cargo build
   --release` at the repository root; `firmware/kernel` is a **separate
@@ -370,7 +370,7 @@ worktree record should be **deleted** on GitHub (their commits live in
 |---|---|---|---|
 | **A. As merged** (Jenkins base set) | Jenkins | host binaries only, **no kernel**; stale binaries may leak in; triggers on any tag | the repository's kernel is not published — as it was not before |
 | **B. Restore `release.yml`** | GitHub Actions | the named assets incl. the kernel ELF | **silent no-op today**: Actions is `disabled_manually`, so a `v*` tag would publish nothing at all |
-| **C. Add `scripts/release.sh`** | Jenkins's own hook | whatever the repository chooses, through the mechanism the owner just built | needs the file to be written, and the kernel ELF it would publish must be the **board** image (`build-board-image.sh`), not the QEMU one `v0.2.0` shipped |
+| **C. Add a repository-local release script** — `release.sh` in `scripts/`, a file that does not exist yet | Jenkins's own hook | whatever the repository chooses, through the mechanism the owner just built | needs the file to be written, and the kernel ELF it would publish must be the **board** image (`build-board-image.sh`), not the QEMU one `v0.2.0` shipped |
 
 *Recommendation:* **C**, and re-enable the `CI` workflow in parallel if
 GitHub Actions is meant to stay in the picture. C is the only option that
