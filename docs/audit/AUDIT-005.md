@@ -85,6 +85,12 @@ string `'yes'/'no'`, `env.REPO_RELEASE_HOOK`, `flock --close`).
 
 ### 3.1 The repository has no release mechanism of its own — and the one it had was **not** dead
 
+> ✅ **Resolved the same day (2026-11-24).** The repository has one now:
+> `scripts/release.sh`, run by Jenkins's own hook. The rest of this section
+> is the record of how it got that way — and it is why the script refuses to
+> publish a tree that differs from HEAD, a tag that does not point at HEAD,
+> and an existing release.
+
 `origin/main`'s commit `071e9b8` removes `.github/workflows/release.yml`,
 with the message *«убрать мёртвый release-workflow — релиз теперь у Jenkins»*.
 Three facts, all measured:
@@ -365,6 +371,18 @@ worktree record should be **deleted** on GitHub (their commits live in
 `main` either way, so deleting them is reversible by re-creating a pointer).
 
 ### 5.2 The release mechanism — three ways, and they differ in what they publish
+
+> ✅ **Resolved the same day (2026-11-24), option C.** The owner chose it and
+> `scripts/release.sh` now exists: Jenkins's own hook (`Jenkinsfile:158`,
+> `:321-334`) runs it with the tag, and the repository decides the assets.
+> What it publishes, and what it refuses to publish, is in the script's own
+> header — the short version: the kernel is linked **for the board** (the
+> QEMU-linked ELF that `v0.2.0` shipped is not), the image is checked by
+> `scripts/ram-boot-image.py --board` and the loader's nine rules before it
+> is published, the variant follows the environment (the **panel** one when
+> the voltage was measured, the **probe** one otherwise — it has not been,
+> so the probe it is), and the notes say which one it is. The gate gained a
+> stage for it (`--self-test`).
 
 | Option | Where the release comes from | What it publishes | Risk |
 |---|---|---|---|
