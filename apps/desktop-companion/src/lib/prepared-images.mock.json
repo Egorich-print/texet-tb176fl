@@ -803,5 +803,46 @@
       "sha256": "70f14620b994ab045c4638bd2770ca4e15342f1c3487a2358c74939042b1d34f",
       "scope": "write this exact render-trace scan image into boot after a fresh full backup and passing preflight; read-back and loader verification required; diagnostic scan only"
     }
+  },
+  {
+    "id": "board19-i2c-gpio-state",
+    "title": "the nineteenth image — GPIO1 DR/DDR/EXT before the first I²C1 transaction",
+    "why": "board18 found SCL low and the factory comparison found the same mux/pulls but input/high pads; this read-only snapshot supplies the missing DR/DDR/EXT comparison without forcing SCL or changing pulls (E-359)",
+    "variant": "scan",
+    "status": "prepared",
+    "status_note": "built and host/loader checked; NOT written and NOT approved for a write; the physical result remains unknown",
+    "written": null,
+    "archive": "/Volumes/Netac_SSD/ai-workstation/Projects/texet-tb176fl/build/board19-i2c-gpio-state",
+    "record": "docs/MISSION-STATE.md §108",
+    "stamp_kind": "build",
+    "container": "our-boot.bin",
+    "features": "rk2918,ebc-window,atag-block,panel-hw,vcom-probe,i2c-scan",
+    "vcom": {
+      "mv": 1500,
+      "code": 150,
+      "measured": null,
+      "state": "UNCONFIRMED — the project's own default, not a measured voltage"
+    },
+    "source": {
+      "commit": "68c9eaaf9d865a730915850f1c46c81f430a1964",
+      "branch": "main",
+      "state": "the tree the build ran in"
+    },
+    "files": [
+      {
+        "name": "our-boot.bin",
+        "bytes": 425984,
+        "sha256": "80f180a613990b41c736da52de294e3954dae0974e897adcee6ad8a7944a2262",
+        "present": true
+      },
+      {
+        "name": "tb176fl-kernel.bin",
+        "bytes": 409288,
+        "sha256": "7284a398644ef0d7fadcef5262fc7c63af400bc2dac0131755a1bc5e72fbae2f",
+        "present": true
+      }
+    ],
+    "archive_present": true,
+    "approval": null
   }
 ]

@@ -7740,3 +7740,30 @@ force SCL high and do not change pulls experimentally. **Evidence:** `E-359`.
 **Release implication:** host and QEMU success cannot make the panel release
 ready while I²C1/VCOM fails on the board. The book is deliberately left on its
 working factory boot.
+
+## 108. Board19: GPIO1 DR/DDR/EXT before the first I²C1 transaction (2026-11-30)
+
+Board19 implements exactly the next experiment prescribed by `E-359`. After the
+known mux is established, but before controller reset or the first address
+phase, every scan target now reads and reports its GPIO bank's complete
+`SWPORT_DR`, `SWPORT_DDR` and `EXT_PORT` words. On I²C1 this supplies the
+missing comparison with the factory's input/high state. The reads are read-only:
+SCL is not forced, pulls are not changed and the glass is not driven. The
+report remains split into lines shorter than the UART adapter's 40-byte reads.
+
+The nineteenth image, `board19-i2c-gpio-state`, was built only through
+`scripts/build-board-image.sh` from `68c9eaaf9d865a730915850f1c46c81f430a1964`.
+Its `our-boot.bin` is **425 984 bytes (832 sectors)**, SHA-256
+`80f180a613990b41c736da52de294e3954dae0974e897adcee6ad8a7944a2262`;
+`tb176fl-kernel.bin` is **409 288 bytes**, SHA-256
+`7284a398644ef0d7fadcef5262fc7c63af400bc2dac0131755a1bc5e72fbae2f`.
+The stack is `0x6147bee0`, inside System RAM; the loader digest is
+`afcbbe46…b5289`, and all eight applicable loader
+rules pass. The host suite passes **163 tests** in both VCOM modes, and the
+full `scripts/gate.sh` run reports **ALL CHECKS PASSED**.
+
+The image remains **`prepared`, not approved and not written**. Its physical
+result and the cause of SCL low are still `UNKNOWN`; this diagnostic image does
+not claim to repair I²C1, VCOM or panel readiness. The scan retains the
+factory-order TPS65185 power edge, which clears PMIC registers. **Evidence:**
+`E-360`.
