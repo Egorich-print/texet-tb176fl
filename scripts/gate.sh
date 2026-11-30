@@ -366,6 +366,11 @@ step "RAM-boot loader payloads (hash-pinned)" python3 scripts/check-loader-paylo
 # machine-checked instead of editorial.
 step "documentation agrees with the code" python3 scripts/check-docs.py
 
+# Navigation is a graph with a complete generated file inventory. A tracked
+# file added, removed or renamed without regenerating it is a documentation
+# drift too: the next contributor would have to guess where it went.
+step "project graph (complete tracked-file inventory)" python3 scripts/project-inventory.py --check
+
 # Every file path the documentation cites must exist. A citation that points
 # at nothing is worse than none: the reader follows it, finds nothing, and
 # cannot tell whether the fact is missing or the path is wrong. Two such
