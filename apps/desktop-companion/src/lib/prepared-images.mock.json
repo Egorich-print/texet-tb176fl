@@ -809,11 +809,11 @@
     "title": "the nineteenth image — GPIO1 DR/DDR/EXT before the first I²C1 transaction",
     "why": "board18 found SCL low and the factory comparison found the same mux/pulls but input/high pads; this read-only snapshot supplies the missing DR/DDR/EXT comparison without forcing SCL or changing pulls (E-359)",
     "variant": "scan",
-    "status": "prepared",
-    "status_note": "built and host/loader checked; NOT written and NOT approved for a write; the physical result remains unknown",
-    "written": null,
+    "status": "written",
+    "status_note": "written 2026-11-30 after a fresh full backup and live preflight; read-back passed every carried byte, the loader digest and all eight applicable rules. UART confirms GPIO1 SCL is an input but remains low; the scan completed and the glass was not driven",
+    "written": "2026-11-30",
     "archive": "/Volumes/Netac_SSD/ai-workstation/Projects/texet-tb176fl/build/board19-i2c-gpio-state",
-    "record": "docs/MISSION-STATE.md §108",
+    "record": "research/device/uart/board19-gpio-state-20261130.log",
     "stamp_kind": "build",
     "container": "our-boot.bin",
     "features": "rk2918,ebc-window,atag-block,panel-hw,vcom-probe,i2c-scan",
@@ -843,6 +843,11 @@
       }
     ],
     "archive_present": true,
-    "approval": null
+    "approval": {
+      "date": "2026-11-30",
+      "by": "the agent",
+      "sha256": "80f180a613990b41c736da52de294e3954dae0974e897adcee6ad8a7944a2262",
+      "scope": "write this exact board19 GPIO snapshot image into boot after a fresh full backup and passing live preflight; read-back, loader verification and UART capture are mandatory; diagnostic scan only"
+    }
   }
 ]

@@ -7762,8 +7762,41 @@ The stack is `0x6147bee0`, inside System RAM; the loader digest is
 rules pass. The host suite passes **163 tests** in both VCOM modes, and the
 full `scripts/gate.sh` run reports **ALL CHECKS PASSED**.
 
-The image remains **`prepared`, not approved and not written**. Its physical
-result and the cause of SCL low are still `UNKNOWN`; this diagnostic image does
-not claim to repair I²C1, VCOM or panel readiness. The scan retains the
-factory-order TPS65185 power edge, which clears PMIC registers. **Evidence:**
-`E-360`.
+At preparation the image was **`prepared`, not approved and not written**. The
+subsequent owner-requested write and its result are in §109. The scan retains
+the factory-order TPS65185 power edge, which clears PMIC registers.
+**Evidence:** `E-360`, `E-361`.
+
+## 109. Board19 on the book: SCL is an input, but it is still low (2026-11-30)
+
+The exact board19 image was written after a fresh **16 MiB** boot backup
+(SHA-256 `e15ea700097af954afa1871ecc36cd715dc590a33d7ba4b2e80d2fd849f3cea5`),
+an exact-hash agent approval under the standing authorisation and a passing
+live preflight. Read-back passed every carried byte over **103 pages**, loader
+digest `afcbbe46…b5289` and all eight applicable rules. One empty page is
+partly programmed, which the verifier reports explicitly; the loader does not
+read it.
+
+The 360-second capture `research/device/uart/board19-gpio-state-20261130.log`
+was read as reconstructed lines. It contains `TB176FL_BOOT_OK`, `scan:end` and
+the armed power-key watch. Before the **scan's** I²C1 transactions:
+
+```
+scan: b1 dr=00000000 ddr=00000020
+scan: b1 ext=fe7f205f
+scan: b1 lvl high sda=1 scl=0
+```
+
+Thus both I²C1 pads are GPIO inputs at that point (`DDR` bits 6 and 7 clear),
+as in the factory's `0x3f000020`; `DR` is zero. The only relevant `EXT`
+difference from the factory's `0xfe7f20df` is bit 7: SCL remains low. Every
+I²C1 address still times out through the power edge and settle ladder. I²C2
+touch and I²C3 ACT8931 still answer, with NACK on their reserved controls. The
+glass was not driven.
+
+**Scope limit:** the normal boot's four-speed VCOM probe runs before this scan,
+so these words are a snapshot before the scan's transactions, **not** before
+the kernel's first I²C1 transaction of the boot. The result excludes GPIO
+output mode at the snapshot; it does not distinguish an I²C controller holding
+SCL from an external device, and does not repair I²C1/VCOM. **Evidence:**
+`E-361`.
