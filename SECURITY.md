@@ -9,12 +9,11 @@ test changes for their own hardware.
 
 ## Reporting a vulnerability
 
-GitHub private vulnerability reporting is **not currently enabled** for this
-repository. For a sensitive issue, open a minimal public issue containing only
-the affected component and a request for a private contact route. Do not include
-an exploit, secrets, personal data or a device dump in that issue. Remove this
-restriction and replace the contact instructions when private reporting is
-actually enabled.
+Use the repository's **Security → Advisories → Report a vulnerability** flow
+(GitHub private vulnerability reporting is enabled). Include the affected
+component/commit, impact and a host or emulator reproduction where possible.
+Do not attach secrets, personal data, proprietary originals or unredacted device
+dumps.
 
 For a non-sensitive defect, use a normal GitHub issue with reproduction steps,
 expected/actual behaviour and the affected commit.
