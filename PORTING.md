@@ -18,7 +18,7 @@ evidence.
 | SoC platform | reset/boot primitives, clocks, interrupt controller, MMIO register types, UART, I²C, GPIO, EBC | `crates/platform-rk29` |
 | Board | DRAM map, storage layout, pin mux, power rails, keys, touch geometry, loader entry and recovery | `crates/platform-rk29/src/{board,handover}.rs`, `firmware/kernel` |
 | Panel | geometry, source-pixel format, refresh-mode mapping, waveform selection, power sequencing | `firmware/drivers` |
-| Boot packaging | linker address, image/container format, partition choice, verification and rollback | `linker/`, `scripts/build-board-image.sh`, `research/boot/` |
+| Boot packaging | linker address, image/container format, partition choice, verification and rollback | `firmware/kernel/linker/`, `scripts/build-board-image.sh`, `research/boot/` |
 
 `platform-rk29` is an RK29 implementation, **not** a universal HAL. Its
 RK29-local `Bus`, `RegisterBus`, `GrfBus`, `Gpio` and `Delay` traits must not be
