@@ -10,7 +10,6 @@ description = "The teXet TB-176FL E-Ink benchmark suite: ten scenarios, six sepa
 [dependencies]
 texet-common = { workspace = true }
 texet-document-core = { workspace = true }
-texet-document-formats = { workspace = true }
 texet-eink-compositor = { workspace = true }
 texet-eink-core = { workspace = true }
 texet-eink-raster = { workspace = true }

@@ -441,6 +441,8 @@ export interface PreparedImage {
 	files: PreparedFile[];
 	/** Whether the archive is on this machine at all. */
 	archive_present: boolean;
+	/** The registry's verified backup/preflight/read-back evidence, if written. */
+	write?: Record<string, unknown>;
 	/** The owner's approval, when the image has one. */
 	approval: PreparedApproval | null;
 }
@@ -470,13 +472,11 @@ export async function invoke<T>(
 	args: Record<string, unknown> = {},
 	fallback: () => T | Promise<T>,
 ): Promise<T> {
+	// Mock data is a browser development mode, never an error recovery path.
+	// Silently substituting it in the native shell made a failed command look
+	// like fresh hardware evidence while the header still said BACKEND: LIVE.
 	if (!isTauri()) return fallback();
-	try {
-		return await rawInvoke<T>(cmd, args);
-	} catch (err) {
-		console.warn(`command ${cmd} failed (${err}); using mock data`, err);
-		return fallback();
-	}
+	return rawInvoke<T>(cmd, args);
 }
 
 // --- mock dataset ------------------------------------------------------------
@@ -978,26 +978,4 @@ export const api = {
 		invoke<PreparedImage[]>('read_prepared_images', {}, () => MOCK_PREPARED_IMAGES),
 };
 
-/** Decodes a base64 PGM into an ImageData-ready grayscale buffer. */
-export function decodePgm(base64: string): { width: number; height: number; pixels: Uint8Array } {
-	const bin = atob(base64);
-	// P5 header: "P5\n<w> <h>\n<max>\n"
-	let idx = 0;
-	const readToken = () => {
-		while (idx < bin.length && /\s/.test(bin[idx])) idx++;
-		let start = idx;
-		while (idx < bin.length && !/\s/.test(bin[idx])) idx++;
-		return bin.slice(start, idx);
-	};
-	const magic = readToken();
-	if (magic !== 'P5') throw new Error('not a binary PGM');
-	const width = parseInt(readToken(), 10);
-	const height = parseInt(readToken(), 10);
-	readToken(); // maxval
-	idx++; // single whitespace after maxval
-	const pixels = new Uint8Array(width * height);
-	for (let i = 0; i < pixels.length && idx + i < bin.length; i++) {
-		pixels[i] = bin.charCodeAt(idx + i);
-	}
-	return { width, height, pixels };
-}
+export { decodePgm } from './pgm';

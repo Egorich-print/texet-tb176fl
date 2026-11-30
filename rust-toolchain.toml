@@ -1,7 +1,7 @@
 [toolchain]
 # Pinned so that the bare-metal target and the host tools always build with
-# the same compiler. rustc 1.99.1 is the version this project targets.
-channel = "1.99.1"
+# the same compiler. rustc 1.100.0 is the version this project targets.
+channel = "1.100.0"
 targets = ["armv7a-none-eabihf", "armv7a-none-eabi"]
 components = ["rustfmt", "clippy"]
 profile = "minimal"

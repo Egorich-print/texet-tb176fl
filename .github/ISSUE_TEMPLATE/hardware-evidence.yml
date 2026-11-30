@@ -1,0 +1,61 @@
+name: Hardware evidence
+description: Add or challenge a device fact with a reproducible observation
+title: "[Evidence]: <device> / <short claim>"
+labels: ["evidence", "hardware"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Report observations, not conclusions copied from a similar board. Redact serial numbers, network identifiers, personal data and secrets. Do not attach proprietary originals.
+  - type: input
+    id: device
+    attributes:
+      label: Device and exact board revision
+    validations:
+      required: true
+  - type: dropdown
+    id: confidence
+    attributes:
+      label: Confidence
+      description: VERIFIED means directly observed on this device or its identified factory artefact.
+      options:
+        - VERIFIED
+        - CORROBORATED
+        - INFERRED
+        - UNKNOWN
+    validations:
+      required: true
+  - type: textarea
+    id: claim
+    attributes:
+      label: Claim supported or contradicted
+      description: Quote the existing evidence ID or documentation when applicable.
+    validations:
+      required: true
+  - type: textarea
+    id: method
+    attributes:
+      label: Method and exact commands
+      description: Include tool versions, connections, image SHA-256 and whether the procedure was read-only.
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: Observed result
+      description: Use line-reconstructed console output, not an isolated search through raw UART chunks.
+    validations:
+      required: true
+  - type: textarea
+    id: limitations
+    attributes:
+      label: Alternative explanations and remaining unknowns
+    validations:
+      required: true
+  - type: checkboxes
+    id: confirmation
+    attributes:
+      label: Disclosure check
+      options:
+        - label: This report contains no credentials, private keys, personal backups or unauthorised proprietary files.
+          required: true

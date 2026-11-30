@@ -214,7 +214,7 @@ Implications for the transport:
   reduces 240 KiB to 90 KiB (2.7×, ~44 packets at the 2 KiB cap), at a
   measured 441 ms of CPU on the reference machine. That is a real saving
   provided the server is not starved, and provided the device's decode cost is
-  acceptable (zlib/LZ4 decode on Cortex-A9 is modest but must be measured on
+  acceptable (zlib/LZ4 decode on this Cortex-A8 must be measured on
   the target binary).
 - **Pictures and scanned pages do not compress** with either scheme
   (`+26 B` for zlib on a 60 KiB image). Sending compressed form there only

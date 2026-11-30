@@ -484,17 +484,46 @@ pub fn panel_geometry() -> Dimensions {
 /// are the ones the real panel would see. A smaller frame would exercise
 /// the same code with numbers that mean nothing on this device.
 pub fn render_and_plan(reader: &ReaderApp, dims: Dimensions, temperature_c: i32) -> DisplayProbe {
+    render_and_plan_traced(reader, dims, temperature_c, |_| {})
+}
+
+/// The same render, with a callback at each potentially expensive stage.
+///
+/// The board's scan image uses this to localize a boot that stops before the
+/// final milestone trace. The callback is a synchronous observation only: it
+/// cannot change the frame, the plan or the order of operations.
+pub fn render_and_plan_traced<F>(
+    reader: &ReaderApp,
+    dims: Dimensions,
+    temperature_c: i32,
+    mut trace: F,
+) -> DisplayProbe
+where
+    F: FnMut(&'static str),
+{
+    trace("compositor:begin");
     let mut compositor = Compositor::new(SimulatedPanel::new(dims), dims, PixelFormat::Gray4);
+    trace("compositor:ok");
     // The panel's real phase counts, for the panel temperature.
     compositor.set_phase_counts(vendor_phase_counts(temperature_c));
+    trace("phases:set");
     // Draw into the compositor's own framebuffer — the frame the panel is
     // driven from — so the plan has something to report.
+    trace("draw:begin");
     draw_reader(compositor.frame_mut(), reader);
+    trace("draw:ok");
     compositor.invalidate(Rect::new(0, 0, dims.width, dims.height));
+    trace("invalidate:ok");
 
+    trace("plan:begin");
     let plan = compositor.plan(RefreshIntent::Quality);
+    trace("plan:ok");
+    trace("clone:begin");
     let frame_copy = compositor.frame().clone();
+    trace("clone:ok");
+    trace("simulate:begin");
     let _ = compositor.backend_mut().refresh(&frame_copy, &plan);
+    trace("simulate:ok");
 
     DisplayProbe {
         mode: plan.mode,
@@ -1423,6 +1452,37 @@ mod tests {
         // The panel is blank, so everything the book draws is a change —
         // and that is the book's own ink.
         assert_eq!(probe.changed_pixels, u64::from(reader.ink_pixels));
+    }
+
+    /// Early board tracing observes the real render in its actual order.
+    #[test]
+    fn the_render_trace_covers_every_early_stage_in_order() {
+        let (app, _) = reader::build(panel_geometry()).expect("the reader must build");
+        let mut stages = Vec::new();
+        let probe = render_and_plan_traced(
+            &app,
+            panel_geometry(),
+            NOMINAL_PANEL_TEMPERATURE_C,
+            |stage| stages.push(stage),
+        );
+        assert!(probe.measured);
+        assert_eq!(
+            stages,
+            [
+                "compositor:begin",
+                "compositor:ok",
+                "phases:set",
+                "draw:begin",
+                "draw:ok",
+                "invalidate:ok",
+                "plan:begin",
+                "plan:ok",
+                "clone:begin",
+                "clone:ok",
+                "simulate:begin",
+                "simulate:ok",
+            ]
+        );
     }
 
     /// The device and its model must plan **the same** refresh.

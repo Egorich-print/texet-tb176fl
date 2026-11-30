@@ -10,7 +10,7 @@ The teXet TB-176FL ships factory firmware that is Linux 2.6.32.27 + Android on
 a Rockchip RK2918 (`E-006`, `E-007`, `E-002`). The mission goal is a
 self-contained reader that owns the panel, touch and storage directly,
 without a general-purpose OS in the boot path. The repository already pins
-Rust 2024 in `rust-toolchain.toml` (rustc 1.99.1) and ships a bare-metal
+Rust 2024 in `rust-toolchain.toml` (now rustc 1.100.0) and ships a bare-metal
 kernel skeleton under `firmware/kernel` that builds to a 80 024-byte ARM ELF
 and passes the QEMU smoke test (`scripts/run-qemu-smoke.sh`).
 

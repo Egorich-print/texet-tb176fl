@@ -630,8 +630,24 @@ pub extern "C" fn rust_boot_main(r0: u32, r1: u32, r2: u32) -> ! {
         let _ = bootinfo::write_boot_info(&mut w, &info);
     }
 
+    // The scan image reports each early stage **as it is entered**. The
+    // ordinary milestone trace is printed only after the whole product path
+    // has completed, so a fault before that point otherwise looks like a
+    // silent hang immediately after bootinfo. These markers are deliberately
+    // board-only: the QEMU boot protocol keeps its established output.
+    #[cfg(all(feature = "i2c-scan", feature = "rk2918", not(feature = "qemu")))]
+    macro_rules! early {
+        ($stage:literal) => {{
+            let mut early_console = make_console_raw();
+            let mut early_writer = UartWriter::new(&mut early_console);
+            let _ = early_writer.write_str(concat!("early: ", $stage, "\n"));
+        }};
+    }
+
     // 7. Memory: the heap is live. Allocate, fill and check it, so the
     //    milestone says the allocator works rather than that one exists.
+    #[cfg(all(feature = "i2c-scan", feature = "rk2918", not(feature = "qemu")))]
+    early!("heap:begin");
     {
         let mut probe: Vec<u8> = Vec::with_capacity(4096);
         probe.extend(core::iter::repeat_n(0xA5u8, 4096));
@@ -642,6 +658,8 @@ pub extern "C" fn rust_boot_main(r0: u32, r1: u32, r2: u32) -> ! {
             Some(if ok { HEAP_SIZE_LABEL } else { "alloc=FAILED" }),
         );
     }
+    #[cfg(all(feature = "i2c-scan", feature = "rk2918", not(feature = "qemu")))]
+    early!("heap:ok");
 
     // 8-10. Probes for hardware that is not present on this target.
     //
@@ -652,6 +670,8 @@ pub extern "C" fn rust_boot_main(r0: u32, r1: u32, r2: u32) -> ! {
     // to read a book from. The milestone says both halves, because a
     // milestone that only said "ok" would claim a flash driver that does
     // not exist.
+    #[cfg(all(feature = "i2c-scan", feature = "rk2918", not(feature = "qemu")))]
+    early!("reader:begin");
     let (app, reader) = match reader::build(display::panel_geometry()) {
         Ok(built) => built,
         Err(e) => {
@@ -668,6 +688,8 @@ pub extern "C" fn rust_boot_main(r0: u32, r1: u32, r2: u32) -> ! {
             halt();
         }
     };
+    #[cfg(all(feature = "i2c-scan", feature = "rk2918", not(feature = "qemu")))]
+    early!("reader:ok");
     boot.mark(Milestone::StorageProbe, Some("ram-fs=ok,nand=absent"));
     // The panel's temperature is not measured — the board has no temperature
     // sensor in this firmware — so the refresh is planned for the project's
@@ -681,7 +703,21 @@ pub extern "C" fn rust_boot_main(r0: u32, r1: u32, r2: u32) -> ! {
     // plans the refresh with the panel's *measured* phase counts, and a real
     // page is rendered with the real rasteriser. On the device the same
     // call drives the EBC.
+    #[cfg(all(feature = "i2c-scan", feature = "rk2918", not(feature = "qemu")))]
+    early!("render:begin");
+    #[cfg(all(feature = "i2c-scan", feature = "rk2918", not(feature = "qemu")))]
+    let probe =
+        display::render_and_plan_traced(&app, display::panel_geometry(), temperature_c, |stage| {
+            let mut render_console = make_console_raw();
+            let mut render_writer = UartWriter::new(&mut render_console);
+            let _ = render_writer.write_str("early: render.");
+            let _ = render_writer.write_str(stage);
+            let _ = render_writer.write_str("\n");
+        });
+    #[cfg(not(all(feature = "i2c-scan", feature = "rk2918", not(feature = "qemu"))))]
     let probe = display::render_and_plan(&app, display::panel_geometry(), temperature_c);
+    #[cfg(all(feature = "i2c-scan", feature = "rk2918", not(feature = "qemu")))]
+    early!("render:ok");
     boot.mark(
         Milestone::DisplayProbe,
         Some(if probe.measured {
@@ -699,16 +735,26 @@ pub extern "C" fn rust_boot_main(r0: u32, r1: u32, r2: u32) -> ! {
     // window before it handed over (`E-210`), so the panel can be driven with
     // the panel's **own** phase tables — no NAND reader, no blob in the
     // repository.
+    #[cfg(all(feature = "i2c-scan", feature = "rk2918", not(feature = "qemu")))]
+    early!("window:begin");
     #[cfg(feature = "ebc-window")]
     let window_bytes = unsafe { read_window_container() };
     // Without the feature the window is not read at all: its address is
     // outside the QEMU model's memory, and there is nothing to read there.
     #[cfg(not(feature = "ebc-window"))]
     let window_bytes: Option<Vec<u8>> = None;
+    #[cfg(all(feature = "i2c-scan", feature = "rk2918", not(feature = "qemu")))]
+    early!("window:ok");
     let waveform = window_bytes
         .as_deref()
         .and_then(display::waveform_from_window);
+    #[cfg(all(feature = "i2c-scan", feature = "rk2918", not(feature = "qemu")))]
+    early!("waveform:parsed");
+    #[cfg(all(feature = "i2c-scan", feature = "rk2918", not(feature = "qemu")))]
+    early!("panel:begin");
     let panel = display::drive_panel_with(&app, temperature_c, waveform);
+    #[cfg(all(feature = "i2c-scan", feature = "rk2918", not(feature = "qemu")))]
+    early!("panel:ok");
     {
         // The **reader's page** — the product path, on the glass. It keeps the
         // plain `panel:` prefix: the QEMU smoke test reads this line.
@@ -768,6 +814,8 @@ pub extern "C" fn rust_boot_main(r0: u32, r1: u32, r2: u32) -> ! {
     // numbers — without a device, without QEMU and without parsing a
     // serial log. The QEMU smoke test then checks the same facts on the
     // booted kernel.
+    #[cfg(all(feature = "i2c-scan", feature = "rk2918", not(feature = "qemu")))]
+    early!("trace:begin");
     {
         let mut w = UartWriter::new(&mut console);
         let _ = trace::boot_trace(

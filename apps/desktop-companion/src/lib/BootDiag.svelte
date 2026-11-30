@@ -56,11 +56,17 @@
 <style>
 	.grid {
 		display: grid;
-		grid-template-columns: 1fr 1fr;
+		grid-template-columns: repeat(2, minmax(0, 1fr));
 		gap: 16px;
 		align-items: start;
 	}
+	@media (max-width: 800px) {
+		.grid {
+			grid-template-columns: minmax(0, 1fr);
+		}
+	}
 	.panel {
+		min-width: 0;
 		border: 1px solid #1d2530;
 		background: #0b0f14;
 		padding: 12px;

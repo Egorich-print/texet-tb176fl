@@ -2,7 +2,7 @@ name: CI
 
 # The repository's own gate, unchanged: these are exactly the checks the
 # project runs locally (docs/HANDOFF.md §10). The pinned toolchain comes
-# from rust-toolchain.toml (1.99.1 + the two bare-metal targets), which
+# from rust-toolchain.toml (1.100.0 + the two bare-metal targets), which
 # rustup resolves automatically.
 
 on:

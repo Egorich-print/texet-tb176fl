@@ -1,0 +1,24 @@
+# Licensing
+
+This repository contains two licensing scopes:
+
+* `firmware/kernel`, `firmware/drivers`, and code linked into the book firmware
+  as a combined work: **GNU General Public License, version 3 or (at your
+  option) any later version** (`GPL-3.0-or-later`). The complete version 3 text
+  is in `LICENSE-GPL-3.0`.
+* Reusable domain crates under `crates/*`, host tools, research documentation
+  and the desktop companion: **Apache License 2.0 OR MIT License**
+  (`Apache-2.0 OR MIT`). The complete texts are in `LICENSE-APACHE` and
+  `LICENSE-MIT`.
+
+Individual package manifests and source notices identify their applicable
+terms. Including permissively licensed crates in the GPL firmware does not
+change the terms under which those crates may be obtained separately.
+
+Third-party components and embedded assets retain their own licences and
+notices. Proprietary vendor originals are excluded from Git. See
+`docs/THIRD-PARTY-LICENSES.md` for the component/asset register and
+`docs/LICENSE-DECISION.md` for the project's licensing decision.
+
+Unless you explicitly state otherwise, a contribution is offered under the
+licence applicable to the files it changes.

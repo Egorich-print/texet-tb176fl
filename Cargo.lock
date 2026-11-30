@@ -727,7 +727,6 @@ version = "0.1.0"
 dependencies = [
  "texet-common",
  "texet-document-core",
- "texet-document-formats",
  "texet-eink-compositor",
  "texet-eink-core",
  "texet-eink-raster",
@@ -3314,9 +3313,6 @@ version = "0.1.0"
 [[package]]
 name = "texet-diagnostics"
 version = "0.1.0"
-dependencies = [
- "texet-common",
-]
 
 [[package]]
 name = "texet-document-core"

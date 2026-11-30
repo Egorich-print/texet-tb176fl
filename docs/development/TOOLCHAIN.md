@@ -4,9 +4,9 @@ Source: `rust-toolchain.toml`, `docs/MISSION-STATE.md` §3.1, build commands ver
 
 ## Pinned compiler
 
-- `rust-toolchain.toml`: channel `1.99.1`, components `rustfmt`, `clippy`, profile `minimal`.
-- Targets: `armv7a-none-eabihf`, `armv7a-none-eabi` (installed via rustup; rustc active shows 1.99.1).
-- Verified active: rustc 1.99.1 (58cf8f9c3 2026-10-13), cargo 1.99.1 (5f94df478 2026-08-27).
+- `rust-toolchain.toml`: channel `1.100.0`, components `rustfmt`, `clippy`, profile `minimal`.
+- Targets: `armv7a-none-eabihf`, `armv7a-none-eabi` (installed via rustup; rustc active shows 1.100.0).
+- Verified active: the exact 1.100.0 toolchain selected by the repository pin; run `rustc --version` for the host build's commit hash.
 - Host triple: `aarch64-apple-darwin`. Cross triple (firmware): `armv7a-none-eabihf`.
 - Edition: 2024 (workspace `edition.workspace = true`).
 
@@ -36,7 +36,7 @@ Source: `rust-toolchain.toml`, `docs/MISSION-STATE.md` §3.1, build commands ver
 
 ```
 # 1. rustup toolchain (auto from rust-toolchain.toml)
-rustup show                          # should report 1.99.1 active
+rustup show                          # should report 1.100.0 active
 
 # 2. host build + tests
 cargo build

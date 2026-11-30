@@ -1,0 +1,60 @@
+name: New hardware port
+description: Propose an evidence-led port to another E-Ink reader
+title: "[Port]: <vendor> <model> / <board revision>"
+labels: ["port", "research"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Read [PORTING.md](../../blob/main/PORTING.md) first. This issue coordinates research; it does not request that maintainers flash or repair your device. Do not attach proprietary firmware, personal backups, credentials or private keys.
+  - type: input
+    id: device
+    attributes:
+      label: Exact device and board revision
+      description: Include the revision printed on the PCB, not only the retail model.
+      placeholder: teXet TB-176FL / board revision …
+    validations:
+      required: true
+  - type: textarea
+    id: hardware
+    attributes:
+      label: Known hardware
+      description: SoC/CPU, RAM, storage, panel, controller, PMIC/VCOM, touch, wireless and UART. Mark unknowns UNKNOWN.
+      placeholder: |
+        SoC: … (VERIFIED — chip top mark)
+        Panel: …
+        Waveform source: UNKNOWN
+    validations:
+      required: true
+  - type: textarea
+    id: recovery
+    attributes:
+      label: Boot and recovery route
+      description: Factory boot, loader entry, UART parameters, update/reset and recovery. Do not experiment with writes to discover these.
+    validations:
+      required: true
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Evidence and reproduction
+      description: Link public sources and describe your own read-only measurements. Give hashes for artefacts without uploading material you cannot redistribute.
+    validations:
+      required: true
+  - type: textarea
+    id: contribution
+    attributes:
+      label: What will you implement and test?
+      description: Hardware research, host model, emulator, physical boot, panel verification, documentation, or a subset.
+    validations:
+      required: true
+  - type: checkboxes
+    id: safety
+    attributes:
+      label: Safety and scope
+      options:
+        - label: I will keep initial work read-only and establish recovery before custom hardware execution.
+          required: true
+        - label: I will not transfer guessed MMIO, power settings or waveforms to real hardware.
+          required: true
+        - label: I understand that maintainers cannot promise hardware testing for this device.
+          required: true

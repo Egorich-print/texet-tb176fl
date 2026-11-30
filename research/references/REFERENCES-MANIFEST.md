@@ -114,7 +114,7 @@ sources. (The Touch Lux 3 work is described at `linux-sunxi.org`.)
 
 The gate's rule 19.5(c) requires every 40-hex token in the tree to be
 accounted for: either a commit of this repository, or listed here. These
-seven are **digests of our own images and of the device's containers** — the
+ten are **digests of our own images and of the device's containers** — the
 Rockchip image format stores a SHA-1 of its own payload in the header at
 `+0x240`, and that is what they are. They are data, not sources, and they
 are listed here so the rule can tell the difference.
@@ -128,3 +128,6 @@ are listed here so the rule can tell the difference.
 | `09b337a33efaad6e26e2d02b1065ffe423d059f1` | the RAM-boot payload `/tmp/ram-boot/our-boot.bin` (311 296 B) — its header id |
 | `4bfad979539bb685d7741e6d51b9464a3554f481` | the RAM-boot payload `our-boot-ebcw.bin` (327 680 B) — its header id |
 | `f83e6d71d95f3a1a94ee38507b2d3ccaa82a5766` | the header id of the **fifteenth image** (`board15-vcom-probe`) as the board holds it — the loader's own digest over the written bytes, byte-for-byte equal to the digest the container stores at `+0x240` (`E-354`) |
+| `7c79a4b75e98c6bac3c03d11e7812b90f9cbf631` | the header id of the **sixteenth image** (`board16-i2c-scan`) read back on 2026-11-30 — the loader's digest over the written bytes, equal to the container's stored id at `+0x240` |
+| `dbe14b115f0ccc51c3f38be2e76290bd7eddbb80` | the header id of the **seventeenth image** (`board17-early-trace`) read back on 2026-11-30 |
+| `c162f946eb811cdea3b2a0e9ec7ec376a1a1eaca` | the header id of the **eighteenth image** (`board18-render-trace`), built on 2026-11-30 |

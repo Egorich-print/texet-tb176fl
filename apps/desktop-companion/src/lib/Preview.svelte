@@ -28,6 +28,8 @@
 	let glassPgm = $state<string>('');
 	let report = $state<RefreshReport | null>(null);
 	let busy = $state(false);
+	let error = $state('');
+	let pageCount = $state(0);
 
 	// The refresh queue: refreshes to run, in order, against the same glass.
 	let queue = $state<QueueStep[]>([]);
@@ -77,6 +79,7 @@
 		if (!p) return;
 		const mine = ++seq;
 		busy = true;
+		error = '';
 		try {
 			const [pagePgm, refresh] = await Promise.all([
 				api.renderPagePgm(p, f, pg, WIDTH, HEIGHT),
@@ -89,6 +92,8 @@
 			pgm = pagePgm;
 			report = refresh;
 			glassPgm = glass;
+		} catch (cause) {
+			if (mine === seq) error = `Refresh failed: ${String(cause)}`;
 		} finally {
 			if (mine === seq) busy = false;
 		}
@@ -112,15 +117,25 @@
 		void refreshNow(p, f, pg, it);
 	});
 
-	// The stored settings, so the console shows the size the reader chose.
+	// The stored settings and the page bound come from the same backend as the
+	// picture. A fast document switch must not let an older response win.
 	$effect(() => {
 		const p = path;
+		const f = format;
 		if (!p) return;
-		api.readerState(p).then((state) => {
-			textSize = state.settings.size;
-			margin = state.settings.margin;
-			leading = state.settings.leading;
-		});
+		const mine = seq;
+		Promise.all([api.readerState(p), api.paginate(p, f, WIDTH, HEIGHT)])
+			.then(([state, pages]) => {
+				if (mine !== seq) return;
+				textSize = state.settings.size;
+				margin = state.settings.margin;
+				leading = state.settings.leading;
+				pageCount = pages.length;
+				page = Math.min(page, Math.max(0, pageCount - 1));
+			})
+			.catch((cause) => {
+				if (mine === seq) error = `Document load failed: ${String(cause)}`;
+			});
 	});
 
 	// The **timed refresh**: an idle refresh every N seconds, against the
@@ -230,6 +245,7 @@
 	}
 </script>
 
+{#if error}<p class="error" role="alert">{error}</p>{/if}
 <div class="grid">
 	<div class="panel">
 		<h2>
@@ -280,9 +296,9 @@
 
 		<h2>PAGE</h2>
 		<div class="segmented">
-			<button onclick={() => (page = Math.max(0, page - 1))}>◀</button>
-			<span class="pageno">{page}</span>
-			<button onclick={() => (page = page + 1)}>▶</button>
+			<button aria-label="Previous page" disabled={busy || page === 0} onclick={() => (page = Math.max(0, page - 1))}>◀</button>
+			<span class="pageno" aria-live="polite">{pageCount ? `${page + 1} / ${pageCount}` : '—'}</span>
+			<button aria-label="Next page" disabled={busy || pageCount === 0 || page + 1 >= pageCount} onclick={() => (page = page + 1)}>▶</button>
 		</div>
 
 		<h2>REFRESH INTENT</h2>
@@ -393,11 +409,24 @@
 </div>
 
 <style>
+	.error {
+		margin: 0 0 12px;
+		padding: 10px 12px;
+		border: 1px solid #6b2f2f;
+		background: #1c1010;
+		color: #e07a6a;
+		overflow-wrap: anywhere;
+	}
 	.grid {
 		display: grid;
-		grid-template-columns: minmax(320px, 1fr) 340px;
+		grid-template-columns: minmax(0, 1fr) minmax(280px, 340px);
 		gap: 16px;
 		align-items: start;
+	}
+	@media (max-width: 900px) {
+		.grid {
+			grid-template-columns: minmax(0, 1fr);
+		}
 	}
 	.panel {
 		border: 1px solid #1d2530;

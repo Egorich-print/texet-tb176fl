@@ -21,7 +21,7 @@ here **without re-running any research**.
 > `codes=1200000/10ph`) and the drive path has been gated on a VCOM-rail
 > probe ever since; and the record contradicts itself about the CPU core —
 > `E-183` reads **Cortex-A8 r3p2** off the live `/proc/cpuinfo`, while four
-> documents say Cortex-A9. Read the audit before trusting §0, §1 and §6 below:
+> documents say Cortex-A8. Read the audit before trusting §0, §1 and §6 below:
 > they still describe October.
 
 ---
@@ -211,7 +211,7 @@ here **without re-running any research**.
 >    core **does not decode float instructions at all**, and the compositor's
 >    `f32` ghosting model raises an undefined instruction on every opcode.
 >
-> All three are architectural, so they apply to the RK2906's Cortex-A9 exactly
+> All three are architectural, so they apply to the RK2906's Cortex-A8 exactly
 > as to the emulator. The kernel now boots through all twelve milestones and
 > prints `TB176FL_BOOT_OK`, with the display milestone running the **real**
 > compositor, rasteriser and document path (`plan=measured`).
@@ -551,7 +551,7 @@ PocketBook A13 material is an *architecture* reference only.
    value; the board's real DRAM must cover `0x6BF00000` (≥ 192 MiB, likely a
    256 MiB part). `INFERRED` (strong) (`E-029b`).
 3. **The SoC verdict is refined**: RK2908/RK2918-class silicon, RK2926/2928
-   excluded (Cortex-A9 vs the factory kernel's `mach-rk29`/Cortex-A8).
+   excluded (Cortex-A8 vs the factory kernel's `mach-rk29`/Cortex-A8).
    `research/rk29-reference/RK29-CHIP-IDENTIFICATION.md`.
 4. **The "controller UNKNOWN" gap is closed** — the vendor EBC driver lives
    inside the factory kernel and was reconstructed symbol-accurately
@@ -660,7 +660,7 @@ node the kernel driver serves.
 ### 3.1 Environment and workspace
 
 * Workspace at `/Volumes/Netac_SSD/ai-workstation/Projects/texet-tb176fl` (Netac SSD), per the Obsidian-vault project template.
-* `rust-toolchain.toml` pins **rustc 1.99.1**; targets `armv7a-none-eabihf` and `armv7a-none-eabi` installed.
+* `rust-toolchain.toml` pins **rustc 1.100.0**; targets `armv7a-none-eabihf` and `armv7a-none-eabi` installed.
 * Organisation rules read from `~/Documents/Obsidian Vault/Knowledge/System/` (`Project Template.md`, `Project Lifecycle.md`, `Architecture Baseline.md`). **The vault was not modified.**
 * Heterion Router reachable at `127.0.0.1:20128` (339 models); REA (6.7.0), LSP (rust-glancer) and Exa MCP servers all enabled and used.
 
@@ -7680,3 +7680,63 @@ loader, and the way in is the owner's hand (`E-355`).
 `firmware/kernel/tests/i2c_scan.rs`;
 `research/device/prepared-images.json` (`board16-i2c-scan`) ·
 **Evidence:** `E-356`.
+
+
+## 106. Board17/18: the scan completed, and I²C1 is the isolated failure (2026-11-30)
+
+Board-only `early:` markers now trace heap, reader, the internal render stages,
+window, waveform and panel without changing the normal QEMU report. Board17
+showed that the render path eventually advances after the UART capture stops;
+it is extreme cost on the Cortex-A8, not a proved permanent hang. Board18
+reached `simulate:ok`, completed all four bus scans and entered the power-key
+watch.
+
+The decisive result is not a hung driver everywhere. I²C2 touch `0x71` and I²C3
+ACT8931 `0x5b` answer, and their reserved `0x7f` controls produce NACK. On
+I²C1, however, SCL is already low before its first transaction; TPS65185
+`0x68`, encrypt `0x3d` and control `0x7f` all time out. The factory-order power
+edge and waits through 1400 ms do not change that. The glass was not driven.
+The evidence does not identify which device or output holds SCL low.
+
+Both images were written under the exact-hash standing authorisation, with
+fresh backups, live preflights and verified read-backs. Their records and
+hashes are in `research/device/prepared-images.json`; the console evidence is
+`research/device/uart/board17-early-trace-20261130.log` and
+`board18-long-20261130.log`, always read through `scripts/capture_lines.py`.
+**Evidence:** `E-357`, `E-358`.
+
+## 107. Factory I²C1 comparison: same mux and pulls, opposite SCL (2026-11-30)
+
+After board18 the factory 2 MiB payload was restored once more. The complete
+16 MiB read-back is `build/factory-restore-20261130/boot-final-after-board18.bin`
+(SHA-256 `e15ea700097af954afa1871ecc36cd715dc590a33d7ba4b2e80d2fd849f3cea5`),
+with loader digest `1c58b3d5fcecb4329b9b1a099be7e45721bf8a68` and all nine
+applicable rules. A nearly empty factory UART capture was not treated as a
+failed boot: the subsequent console `id` returned root.
+
+The factory has no `devmem`, so `tools/factory-mmio-read/mmio-read.c` is a
+2 144-byte freestanding ARM/Linux executable cross-compiled by Zig. It uses
+`open(O_RDONLY)`, `mmap2(PROT_READ)`, stdout and exit syscalls only. The UART
+uploader puts it in volatile `/dev` tmpfs, checks its MD5 and only then runs it.
+Its SHA-256 is `d3d4ba19bfd6ad9d014264398130d0016ba106ae89ab739687489d1265e9b3f0`.
+
+The live factory snapshot is:
+
+```
+mux fn SDA/SCL = 1/1       (same as board18)
+pull set SDA/SCL = 0/0     (same as board18)
+GPIO1 DDR SDA/SCL = input/input
+GPIO1 EXT SDA/SCL = high/high
+I²C1 clock gate = closed at idle; controller registers = 0
+```
+
+A confirmed factory read of TPS65185 VCOM1 (`0x03`) returns `0xad` = 173, and
+both pads remain high afterwards. VCOM2 did not return a value in this run and
+is not claimed; no multimeter measurement of the physical VCOM rail exists.
+Consequently the next board experiment must read our GPIO1 DR/DDR/EXT before
+the first I²C1 transaction and compare them with this factory snapshot. Do not
+force SCL high and do not change pulls experimentally. **Evidence:** `E-359`.
+
+**Release implication:** host and QEMU success cannot make the panel release
+ready while I²C1/VCOM fails on the board. The book is deliberately left on its
+working factory boot.

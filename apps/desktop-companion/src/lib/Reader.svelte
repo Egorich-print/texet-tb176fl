@@ -23,23 +23,34 @@
 	// from nowhere until now.
 	let needle = $state('');
 	let matches = $state<SearchMatchSummary[]>([]);
+	let searchSeq = 0;
+	let loadSeq = 0;
 
 	$effect(() => {
 		const p = path;
 		const f = format;
 		const q = needle.trim();
+		const mine = ++searchSeq;
 		if (!p || !q) {
 			matches = [];
 			return;
 		}
-		api.searchDocument(p, f, q).then((m) => (matches = m));
+		api.searchDocument(p, f, q)
+			.then((m) => {
+				if (mine === searchSeq) matches = m;
+			})
+			.catch((e) => {
+				if (mine === searchSeq) error = `Search failed: ${String(e)}`;
+			});
 	});
 
 	$effect(() => {
 		const p = path;
 		const f = format;
 		if (!p) return;
+		const mine = ++loadSeq;
 		error = '';
+		doc = null;
 		Promise.all([
 			api.loadDocument(p, f),
 			api.paginate(p, f, 600, 800),
@@ -47,13 +58,16 @@
 			api.readerState(p),
 		])
 			.then(([d, ps, toc, rs]) => {
+				if (mine !== loadSeq) return;
 				doc = d;
 				pages = ps;
 				contents = toc;
 				readerState = rs;
-				if (page >= ps.length) page = 0;
+				page = Math.min(page, Math.max(0, ps.length - 1));
 			})
-			.catch((e) => (error = String(e)));
+			.catch((e) => {
+				if (mine === loadSeq) error = String(e);
+			});
 	});
 
 	let current = $derived(pages[page] ?? null);
@@ -136,17 +150,20 @@
 	<div class="panel">
 		<h2>PAGINATION</h2>
 		<div class="pager">
-			<button onclick={() => (page = Math.max(0, page - 1))}>◀ PREV</button>
+			<button disabled={page === 0} onclick={() => (page = Math.max(0, page - 1))}>◀ PREV</button>
 			<span>{pages.length ? `${page + 1} / ${pages.length}` : '—'}</span>
-			<button onclick={() => (page = Math.min(pages.length - 1, page + 1))}>NEXT ▶</button>
+			<button disabled={pages.length === 0 || page + 1 >= pages.length} onclick={() => (page = page + 1)}>NEXT ▶</button>
 		</div>
 		{#if current}
-			<div class="pagebox">
-				{#each current.lines as l, i (i)}
-					<div class="line" style={`top:${l.y}px;height:${l.height}px`}>
-						{l.text}
-					</div>
-				{/each}
+			<!-- svelte-ignore a11y_no_noninteractive_tabindex (a scrollable document must be keyboard-focusable) -->
+			<div class="page-scroll" role="document" tabindex="0" aria-label="Paginated document; scroll to inspect the whole page">
+				<div class="pagebox">
+					{#each current.lines as l, i (i)}
+						<div class="line" style={`top:${l.y}px;height:${l.height}px`}>
+							{l.text}
+						</div>
+					{/each}
+				</div>
 			</div>
 			<p class="dim">
 				{current.line_count} lines · layout box is 600×800 CSS px · lines are positioned by the
@@ -161,9 +178,14 @@
 <style>
 	.grid {
 		display: grid;
-		grid-template-columns: 1fr 1fr;
+		grid-template-columns: repeat(2, minmax(0, 1fr));
 		gap: 16px;
 		align-items: start;
+	}
+	@media (max-width: 1000px) {
+		.grid {
+			grid-template-columns: minmax(0, 1fr);
+		}
 	}
 	.panel {
 		border: 1px solid #1d2530;
@@ -280,14 +302,21 @@
 	.pager span {
 		color: #c8d2dc;
 	}
+	.page-scroll {
+		max-width: 100%;
+		max-height: 70vh;
+		overflow: auto;
+		border: 1px solid #2a3644;
+	}
+	.page-scroll:focus-visible {
+		outline: 2px solid #c58b3a;
+		outline-offset: 2px;
+	}
 	.pagebox {
 		position: relative;
 		width: 600px;
-		max-width: 100%;
 		height: 800px;
-		max-height: 460px;
 		overflow: hidden;
-		border: 1px solid #2a3644;
 		background: #fff;
 		color: #000;
 		font-family: ui-monospace, Menlo, monospace;

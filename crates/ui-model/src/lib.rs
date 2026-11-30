@@ -237,7 +237,9 @@ impl Layout {
     pub fn panel_at(&self, x: u32, y: u32) -> Option<&Placement> {
         self.panels.iter().rev().find(|p| {
             let r = p.rect;
-            x >= r.x && x < r.x + r.width && y >= r.y && y < r.y + r.height
+            // Subtract only after the lower-bound checks: unlike `x + width`,
+            // these offsets cannot overflow for a malformed external layout.
+            x >= r.x && x - r.x < r.width && y >= r.y && y - r.y < r.height
         })
     }
 
@@ -245,10 +247,14 @@ impl Layout {
     /// touch is big enough to hit.
     pub fn is_sound(&self) -> bool {
         self.panels.iter().all(|p| {
-            let inside = p.rect.x + p.rect.width <= self.dims.width
-                && p.rect.y + p.rect.height <= self.dims.height;
-            let big_enough =
-                !p.touchable || (p.rect.width >= MIN_TOUCH && p.rect.height >= MIN_TOUCH);
+            let r = p.rect;
+            // Check the origins before subtracting them from the dimensions.
+            // This also rejects rectangles whose far edge would exceed u32.
+            let inside = r.x <= self.dims.width
+                && r.width <= self.dims.width - r.x
+                && r.y <= self.dims.height
+                && r.height <= self.dims.height - r.y;
+            let big_enough = !p.touchable || (r.width >= MIN_TOUCH && r.height >= MIN_TOUCH);
             inside && big_enough
         })
     }
@@ -521,6 +527,28 @@ mod tests {
         assert_eq!(hit.panel, Panel::DeviceState, "the later panel is on top");
         // A point only in the earlier panel still finds it.
         assert_eq!(layout.panel_at(10, 10).unwrap().panel, Panel::Clock);
+    }
+
+    #[test]
+    fn rectangles_at_the_integer_limit_do_not_wrap() {
+        let layout = Layout {
+            screen: Screen::Home,
+            dims: Dimensions::new(600, 800),
+            panels: vec![Placement {
+                panel: Panel::Clock,
+                rect: Rect::new(u32::MAX - 5, u32::MAX - 5, 10, 10),
+                zone: Zone::Partial,
+                touchable: false,
+            }],
+        };
+        // Both points belong to the mathematical rectangle. In particular,
+        // u32::MAX is not lost by a wrapped `origin + width` calculation.
+        assert!(layout.panel_at(u32::MAX, u32::MAX).is_some());
+        assert!(layout.panel_at(u32::MAX - 5, u32::MAX - 5).is_some());
+        assert!(
+            !layout.is_sound(),
+            "the out-of-screen far edge must fail validation"
+        );
     }
 
     #[test]

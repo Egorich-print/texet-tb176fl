@@ -390,7 +390,7 @@ edition = "2021"
 texet-platform-rk29 = { path = "/Volumes/Netac_SSD/ai-workstation/Projects/texet-tb176fl/crates/platform-rk29", features = ["std"] }
 [workspace]
 EOF
-printf '[toolchain]\nchannel = "1.99.1"\n' > rust-toolchain.toml   # the repo's pin
+printf '[toolchain]\nchannel = "1.100.0"\n' > rust-toolchain.toml   # the repo's pin
 cat > src/main.rs <<'EOF'
 use texet_platform_rk29::waveform::*;
 fn u32le(b: &[u8], o: usize) -> u32 { u32::from_le_bytes([b[o], b[o+1], b[o+2], b[o+3]]) }

@@ -28,6 +28,7 @@
 	let fixtures = $state<FixtureSummary[]>([]);
 	let fixture = $state<string>('');
 	let backendLive = $state<boolean>(isTauri());
+	let fixtureError = $state('');
 
 	const views: { id: View; label: string; hint: string }[] = [
 		{ id: 'preview', label: 'E-INK PREVIEW', hint: 'simulated panel, dirty regions, ghosting' },
@@ -67,10 +68,14 @@
 	];
 
 	$effect(() => {
-		api.listFixtures().then((f) => {
-			fixtures = f;
-			if (!fixture && f.length > 0) fixture = f[0].name;
-		});
+		api.listFixtures()
+			.then((f) => {
+				fixtures = f;
+				if (!fixture && f.length > 0) fixture = f[0].name;
+			})
+			.catch((cause) => {
+				fixtureError = `Cannot list documents: ${String(cause)}`;
+			});
 	});
 
 	/** The format of the selected fixture — the backend's answer, not a
@@ -94,7 +99,7 @@
 				{backendLive ? 'BACKEND: LIVE' : 'BACKEND: MOCK'}
 			</span>
 			<span class="chip">TARGET: ROCKCHIP RK2906</span>
-			<span class="chip warn">HARDWARE: NOT RUN</span>
+			<span class="chip warn">HARDWARE: PARTIAL</span>
 		</div>
 	</header>
 
@@ -116,6 +121,7 @@
 	</nav>
 
 	<section>
+		{#if fixtureError}<p class="error" role="alert">{fixtureError}</p>{/if}
 		{#if view === 'preview'}
 			<Preview path={fixture} format={formatOf(fixture)} />
 		{:else if view === 'panel'}
@@ -177,16 +183,18 @@
 
 	header {
 		display: flex;
+		flex-wrap: wrap;
 		align-items: center;
-		gap: 16px;
+		gap: 10px 16px;
 		padding: 10px 16px;
 		border-bottom: 1px solid #1d2530;
 		background: linear-gradient(180deg, #0c1116, #090c10);
 	}
 	.brand {
 		display: flex;
+		flex-wrap: wrap;
 		align-items: baseline;
-		gap: 10px;
+		gap: 4px 10px;
 	}
 	.mark {
 		color: #37d67a;
@@ -205,6 +213,7 @@
 	}
 	.status {
 		display: flex;
+		flex-wrap: wrap;
 		gap: 8px;
 		margin-left: auto;
 	}
@@ -231,20 +240,23 @@
 
 	nav {
 		display: flex;
+		flex-wrap: wrap;
 		align-items: center;
 		gap: 2px;
-		padding: 0 16px;
+		padding: 0 8px;
 		border-bottom: 1px solid #1d2530;
 		background: #0a0e13;
 	}
 	nav button {
+		flex: 0 0 auto;
 		background: transparent;
 		border: 0;
 		border-bottom: 2px solid transparent;
 		color: #6d7c8c;
-		padding: 9px 14px;
+		padding: 9px 10px;
 		letter-spacing: 0.1em;
 		font-size: 11px;
+		white-space: nowrap;
 	}
 	nav button:hover {
 		color: #c8d2dc;
@@ -260,11 +272,15 @@
 		display: flex;
 		align-items: center;
 		gap: 8px;
+		min-width: 0;
+		padding: 5px 8px;
 		font-size: 10px;
 		letter-spacing: 0.14em;
 		color: #5d6b7a;
 	}
 	.picker select {
+		min-width: 0;
+		max-width: 280px;
 		background: #11161d;
 		color: #c8d2dc;
 		border: 1px solid #223040;
@@ -275,16 +291,41 @@
 
 	section {
 		flex: 1;
+		min-width: 0;
 		padding: 16px;
+	}
+	.error {
+		margin: 0 0 12px;
+		padding: 10px 12px;
+		border: 1px solid #6b2f2f;
+		background: #1c1010;
+		color: #e07a6a;
+		overflow-wrap: anywhere;
 	}
 
 	footer {
 		display: flex;
-		gap: 12px;
+		flex-wrap: wrap;
+		gap: 4px 12px;
 		padding: 8px 16px;
 		border-top: 1px solid #1d2530;
 		color: #4c5a68;
 		font-size: 10px;
 		letter-spacing: 0.08em;
+	}
+	@media (max-width: 700px) {
+		.status {
+			margin-left: 0;
+		}
+		.picker {
+			width: 100%;
+		}
+		.picker select {
+			flex: 1;
+			max-width: none;
+		}
+		section {
+			padding: 10px;
+		}
 	}
 </style>

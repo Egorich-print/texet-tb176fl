@@ -198,11 +198,12 @@ impl Huffman {
 
     /// Where the codes of the given length start in the symbol list.
     fn offset(&self, length: usize) -> usize {
-        let mut offset = 0usize;
-        for l in 1..length {
-            offset += usize::from(self.counts[l]);
-        }
-        offset
+        self.counts
+            .iter()
+            .skip(1)
+            .take(length.saturating_sub(1))
+            .map(|&count| usize::from(count))
+            .sum()
     }
 }
 

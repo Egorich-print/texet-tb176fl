@@ -110,7 +110,7 @@ boot log).
 ## 4. Requirement three: the FPU needs *two* registers
 
 This is the actual cause of the hang, and it is a genuine bare-metal bug that
-would have hit the real Cortex-A9 just the same.
+would have hit the real Cortex-A8 just the same.
 
 **CPACR** (`c1, c0, 2`) grants PL1 access to the VFP coprocessors CP10 and
 CP11 — bits `23:22` (CP11) and `21:20` (CP10). Setting both to `0b11` is
@@ -170,7 +170,7 @@ vbar=0x00000000 cpacr=0x00f00000 sctlr=0x00c50078 fpexc=0x40000000
 
 The access lives in a small assembly shim in
 `firmware/kernel/src/main.rs`, written in the A32 `VMRS`/`VMSR` forms. It is
-a convenience, not a necessity: the pinned toolchain (rustc 1.99.1) also
+a convenience, not a necessity: the pinned toolchain (rustc 1.100.0) also
 accepts `mrc p15, 0, rX, c15, c10, 0` in inline assembly — but only with the
 `opc2` written as a number, because `c0` parses as a coprocessor register
 name rather than as the immediate.
@@ -201,7 +201,7 @@ The consequence for the reader of this document:
 | | vector table | VBAR | FPEXC.EN | faulting PC in the report |
 |---|---|---|---|---|
 | QEMU `realview-pb-a8` | branch instructions ✓ | written ✓ | set ✓ | **not reliable** (no frame) |
-| real Cortex-A9 (RK2906) | branch instructions ✓ | written ✓ | set ✓ | **reliable** |
+| real Cortex-A8 (RK2906) | branch instructions ✓ | written ✓ | set ✓ | **reliable** |
 
 The *slot* number is reliable in both cases, which is why the report starts
 with it.
@@ -275,7 +275,7 @@ TB176FL_BOOT_OK
 
 ## 8. What this says about the real board
 
-* The RK2906 is a Cortex-A9: ARMv7-A, VFPv3, NEON. The kernel's
+* The RK2906 is a Cortex-A8: ARMv7-A, VFPv3, NEON. The kernel's
   `armv7a-none-eabihf` target is the right one.
 * The three fixes above are **architectural requirements**, not emulator
   workarounds. A kernel that misses them fails the same way on hardware — and

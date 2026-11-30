@@ -1,15 +1,15 @@
 # Third-Party Licenses
 
-This project intends to be usable under a permissive licence. That only
-holds if the components it depends on are compatible with it, and if **no
-GPL code is copied into the new kernel**.
+The reusable domain crates, host tools and desktop companion are offered under
+`Apache-2.0 OR MIT`; the combined book firmware is `GPL-3.0-or-later`. Every
+third-party component and embedded asset must retain compatible, recorded terms.
 
 **Amended 2026-11-09:** the **book's firmware is GPLv3** by the owner's
-decision (`docs/LICENSE-DECISION.md`, ADR-0013), because it is going to link
-**Vivanta** — the owner's own GPLv3 OS, which becomes the firmware's base.
-The domain crates, the host tools and the desktop companion stay permissive.
-The rule that mattered most is unchanged: **no GPL code is copied into this
-repository** — Vivanta is *linked*, not copied.
+decision (`docs/LICENSE-DECISION.md`, ADR-0013), because it links **Vivanta** —
+the owner's own GPLv3 OS, which becomes the firmware's base. The domain crates,
+host tools and desktop companion stay permissive. The later, explicitly recorded
+exception for the factory CPU-SRAM reset stub is described below; it does not
+change the portable/host licensing scope.
 
 **Amended 2026-11-10 (E-262):** the sentence above now has **one
 exception**, and the firmware's GPLv3 licence is what makes it lawful. To
@@ -238,15 +238,16 @@ here rather than buried.
 
 ## 6. Rules for anything added later
 
-1. **Nothing GPL enters the kernel.** A GPL algorithm must be reimplemented
-   clean-room from its published description, or the project's licence
-   changes — and that is an owner decision, not an engineering one.
+1. **No copyleft code enters the permissively licensed domain/host side.** The
+   firmware is already GPLv3; any copied or linked component still needs
+   compatible terms and explicit provenance. A licence change remains an owner
+   decision, not an incidental engineering change.
 2. **Record the licence at the moment of dependency**, not later. The table
    above is the register.
 3. **A vendored blob needs a source, a hash and a licence.** Without all
    three it does not enter the repository.
-4. **The firmware dependency graph stays empty.** Every external dependency
-   added to `crates/*` or `firmware/kernel` must be listed here first.
+4. **The firmware dependency graph stays minimal and auditable.** Every external
+   dependency added to `crates/*` or `firmware/kernel` must be listed here first.
 5. **A new external source is registered the day it is first cited**
    (2026-11-12, E‑327). Citing a GitHub repository in this tree — in code,
    in a tool's URL, or in a research note — obliges you to add a row to
@@ -258,8 +259,10 @@ here rather than buried.
 
 ## 7. Project licence
 
-The project's own code is **Apache-2.0 OR MIT** (`LICENSE-DECISION.md`
-records why both are offered).
+The domain crates, host tools, research documents and desktop companion are
+**Apache-2.0 OR MIT**. The firmware kernel, firmware drivers and their combined
+work are **GPL-3.0-or-later**. The root `LICENSE` routes each scope to its full
+text; `LICENSE-DECISION.md` records the decision.
 
 ---
 

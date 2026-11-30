@@ -206,11 +206,17 @@
 <style>
 	.grid {
 		display: grid;
-		grid-template-columns: minmax(320px, 1fr) 340px;
+		grid-template-columns: minmax(0, 1fr) minmax(0, 340px);
 		gap: 16px;
 		align-items: start;
 	}
+	@media (max-width: 900px) {
+		.grid {
+			grid-template-columns: minmax(0, 1fr);
+		}
+	}
 	.panel {
+		min-width: 0;
 		border: 1px solid #1d2530;
 		background: #0b0f14;
 		padding: 12px;

@@ -522,8 +522,8 @@
     "why": "the board held the factory's own Android boot image until the project wrote its own container there (2026-11-09…11); the factory's bytes were read from the board on 2026-11-09 (E-338) and the restore puts them back. The payload was cut at 2 MiB and not at the 393 216 B the rehearsal assumed: against the **live** board the difference reached 4096 sectors, not 768, so the shorter payload would have left a hole (E-352 corrects E-338)",
     "variant": "factory",
     "status": "written",
-    "status_note": "written 2026-11-12 by the agent, under the standing authorisation of 2026-11-12 (the owner lifted the owner-gate); the read-back matched the loader's own digest over the board's bytes and all nine of the loader's rules, and the board then booted the factory's own stack. These bytes are the ones the board holds now — this is not a licence to write them again",
-    "written": "2026-11-12",
+    "status_note": "Restored three times on 2026-11-30: before the VCOM register read, after board16, and after the completed board18 scan. Each restore used a fresh full backup and factory preflight. The final full read-back passed all 512 payload pages, loader digest 1c58b3d5…8a68 and all nine rules; the factory root shell answers id.",
+    "written": "2026-11-30",
     "archive": "~/backups/2026-11-12-nand-boot-before-restore",
     "record": "docs/MISSION-STATE.md §102",
     "stamp_kind": "record",
@@ -556,10 +556,10 @@
     ],
     "archive_present": true,
     "approval": {
-      "date": "2026-11-12",
+      "date": "2026-11-30",
       "by": "the agent",
       "sha256": "759b4e5eec3447e98b9745d276796e2f5d65976bddd563ed450dfc490015656f",
-      "scope": "the write of this file into the boot partition - 4096 sectors at 0x8000, the factory's own first 2 MiB. The approval is the agent's own, under the standing authorisation of 2026-11-12 (the owner lifted the owner-gate: «делай сам автоматически»), and it is bound to this hash: a rebuild hashes differently and needs a new approval (E-271)"
+      "scope": "third factory restore on 2026-11-30 after the completed board18 I2C scan; exact 2 MiB payload into boot at 0x8000; fresh backup boot-after-board18 and factory preflight passed; full read-back required"
     }
   },
   {
@@ -613,9 +613,9 @@
     "title": "the sixteenth image — the I²C bus scan",
     "why": "the VCOM probe's transaction hangs on the board (busy, no NACK, no event), and one probe cannot tell a controller that cannot complete an address phase from a chip that is not in a state to answer one. The scan asks each of the four controllers separately: an address-only probe (no data byte, no register of any chip is written), a control address from the reserved range, and the pads' live levels — then the factory's own power edge and the settle ladder on the chip's bus",
     "variant": "scan",
-    "status": "approved",
-    "status_note": "approved by the agent on 2026-11-12 under the standing authorisation of 2026-11-12 (E-352); the approval is bound to this exact sha256. NOT YET WRITTEN — the board is not in the loader, and the way in is the owner's hand (E-355). The write follows the rule: live read-back, preflight, the write, then read-back plus the loader's digest and all nine of its rules. The scan's power edge clears the chip's registers, so the VCOM number must be read off the factory's own stack first",
-    "written": null,
+    "status": "written",
+    "status_note": "written 2026-11-30 under the standing authorisation, after the factory stack had returned VCOM1=0xad and VCOM2=0x00 (held code 173, nominally 1730 mV; no meter measurement). The exact-hash approval, live backup and preflight passed, and the read-back matched the loader's digest and all eight applicable rules. The boot then stopped after bootinfo, before the twelve milestones and before the I²C scan, so no scan completed and no PMIC change is claimed. Factory boot was subsequently restored and its root shell answers id.",
+    "written": "2026-11-30",
     "archive": "/Users/egorich/backups/2026-11-12-nand-boot-before-scan",
     "record": "docs/MISSION-STATE.md §105",
     "stamp_kind": "build",
@@ -647,11 +647,161 @@
       }
     ],
     "archive_present": true,
+    "write": {
+      "backup": {
+        "bytes": 16777216,
+        "note": "live full boot-partition backup before the scan-image write; a second full backup after the stopped boot is research/device/backups/2026-11-30-boot-after-i2c-scan/boot-part.bin",
+        "path": "research/device/backups/2026-11-30-boot-before-i2c-scan/boot-part.bin",
+        "sha256": "a36f4f989556845b65c41fc8d800187d8feeb1f6623ff8ccdbbc96ff96b7084f"
+      },
+      "boot": "After scripts/loader-reset.sh the kernel printed hand-over, clock and bootinfo, then stopped before the twelve milestones and before the I²C scan. Capture: research/device/uart/i2c-scan-20261130.log. No completed scan or PMIC register change is claimed. Factory boot was restored afterwards and verified again.",
+      "loader_digest": "7c79a4b75e98c6bac3c03d11e7812b90f9cbf631",
+      "preflight": {
+        "result": "passed — exact image hash, loader rules, stack 0x614799f8 inside System RAM, stamp, exact-hash approval and rollback coverage",
+        "script": "scripts/board-write-preflight.py"
+      },
+      "readback": {
+        "bytes": 425984,
+        "path": "build/factory-restore-20261130/i2c-scan-readback.bin",
+        "result": "PASS — 104 pages checked; the loader's digest matches the container and all eight applicable loader rules accept the board's bytes",
+        "sha256": "a1756600b20419206afeb1690a936dcebf23219a62438538e2fa3de7d69d6208"
+      }
+    },
     "approval": {
       "date": "2026-11-12",
       "by": "the agent",
       "sha256": "79d36020a5734e771ef4504f5e4c68dcc72e58eaeb9bb2fdf99dc820918e8217",
       "scope": "the write of this exact file into the board's boot partition, under the standing authorisation of 2026-11-12 (E-352). The approval is bound to this hash; a rebuild needs a new one"
+    }
+  },
+  {
+    "id": "board17-early-trace",
+    "title": "the seventeenth image — early UART stage markers before the I²C scan",
+    "why": "board16 stopped after bootinfo with no milestone trace; this build reports heap, reader, render, waveform, panel and trace entry points as they happen, without changing the QEMU protocol",
+    "variant": "scan",
+    "status": "written",
+    "status_note": "written 2026-11-30 after a live factory backup and full preflight; read-back passed 104 pages, the loader digest and all eight applicable rules. Early markers prove heap and reader completed and localized the long delay to render_and_plan. Buffered bytes at the next capture later showed render:ok and the start of the window stage, so this was extreme slowness rather than a proven permanent stop. No scan completed before the diagnostic reset.",
+    "written": "2026-11-30",
+    "archive": "/Volumes/Netac_SSD/ai-workstation/Projects/texet-tb176fl/build/board17-early-trace",
+    "record": "research/device/uart/i2c-scan-20261130.log",
+    "stamp_kind": "build",
+    "container": "our-boot.bin",
+    "features": "rk2918,ebc-window,atag-block,panel-hw,vcom-probe,i2c-scan",
+    "vcom": {
+      "mv": 1500,
+      "code": 150,
+      "measured": null,
+      "state": "UNCONFIRMED — the project's own default, not a measured voltage"
+    },
+    "source": {
+      "commit": "08f61f69a8117734e225aa9d7b88933baf696a65",
+      "branch": "main",
+      "state": "the tree the build ran in"
+    },
+    "files": [
+      {
+        "name": "our-boot.bin",
+        "bytes": 425984,
+        "sha256": "aee6b9c26d7d46a96476547d575d8dc77ed0d47065a926ddcff0b7841d58899c",
+        "present": true
+      },
+      {
+        "name": "tb176fl-kernel.bin",
+        "bytes": 402600,
+        "sha256": "1cce4a0fdbaa5a21cd33a04758e9309993cbf04db0a924da204d2943fdfedc56",
+        "present": true
+      }
+    ],
+    "archive_present": true,
+    "write": {
+      "backup": {
+        "bytes": 16777216,
+        "path": "research/device/backups/2026-11-30-boot-before-board17/boot-part.bin",
+        "sha256": "a36f4f989556845b65c41fc8d800187d8feeb1f6623ff8ccdbbc96ff96b7084f"
+      },
+      "boot": "Capture research/device/uart/board17-early-trace-20261130.log: heap:ok and reader:ok printed, then render:begin with no render:ok inside the first capture. Buffered bytes at the next capture contained render:ok and the start of window:begin, proving that rendering eventually completed. The reset for board18 preceded any completed scan.",
+      "loader_digest": "dbe14b115f0ccc51c3f38be2e76290bd7eddbb80",
+      "preflight": {
+        "result": "passed — exact hash, loader rules, stack 0x6147a4c8, stamp, approval and rollback",
+        "script": "scripts/board-write-preflight.py"
+      },
+      "readback": {
+        "bytes": 425984,
+        "path": "build/board17-early-trace/readback.bin",
+        "result": "PASS — 104 pages checked, every carried byte present, loader digest matched and all eight applicable rules passed",
+        "sha256": "35ca5304413777e3341191bfa69cb2973fc9fb0fd46b93a055c582d38b7b3121"
+      }
+    },
+    "approval": {
+      "date": "2026-11-30",
+      "by": "the agent",
+      "sha256": "aee6b9c26d7d46a96476547d575d8dc77ed0d47065a926ddcff0b7841d58899c",
+      "scope": "write this exact early-trace scan image into boot at 0x8000 after a live full-partition backup and passing preflight; read-back and loader verification are mandatory; no panel image"
+    }
+  },
+  {
+    "id": "board18-render-trace",
+    "title": "the eighteenth image — internal render_and_plan stage tracing",
+    "why": "board17 proved that heap and reader finish and that the stop is inside render_and_plan; this build reports compositor creation, drawing, planning, frame cloning and simulation in order",
+    "variant": "scan",
+    "status": "written",
+    "status_note": "written 2026-11-30 after a fresh full backup and preflight; read-back passed 104 pages, loader digest c162f946…eaca and all eight applicable rules. The long capture proves that the render and the full scan completed. i2c-2 touch and i2c-3 ACT8931 answered and both control probes NACKed; i2c-1 timed out on every address with SDA=1 and SCL=0 before and after the power edge and all settle delays. i2c-0 also timed out. No glass drive is claimed.",
+    "written": "2026-11-30",
+    "archive": "/Volumes/Netac_SSD/ai-workstation/Projects/texet-tb176fl/build/board18-render-trace",
+    "record": "research/device/uart/board17-early-trace-20261130.log",
+    "stamp_kind": "build",
+    "container": "our-boot.bin",
+    "features": "rk2918,ebc-window,atag-block,panel-hw,vcom-probe,i2c-scan",
+    "vcom": {
+      "mv": 1500,
+      "code": 150,
+      "measured": null,
+      "state": "UNCONFIRMED — the project's own default, not a measured voltage"
+    },
+    "source": {
+      "commit": "08f61f69a8117734e225aa9d7b88933baf696a65",
+      "branch": "main",
+      "state": "the tree the build ran in"
+    },
+    "files": [
+      {
+        "name": "our-boot.bin",
+        "bytes": 425984,
+        "sha256": "70f14620b994ab045c4638bd2770ca4e15342f1c3487a2358c74939042b1d34f",
+        "present": true
+      },
+      {
+        "name": "tb176fl-kernel.bin",
+        "bytes": 407192,
+        "sha256": "a8bf9ce6e1064708e022bb93032258fa0d6ff9115a839462b85dfcca81cd5bf0",
+        "present": true
+      }
+    ],
+    "archive_present": true,
+    "write": {
+      "backup": {
+        "bytes": 16777216,
+        "path": "research/device/backups/2026-11-30-boot-before-board18/boot-part.bin",
+        "sha256": "31aa3e011b3300bd4879ed883ee36147b20623bb2e223b061650e774028435f7"
+      },
+      "boot": "Captures research/device/uart/board18-render-trace-20261130.log and board18-long-20261130.log. The long capture contains simulate:ok, scan:end and the power-key watch. Bus 2 touch 0x71 and bus 3 ACT8931 0x5b answered; reserved 0x7f NACKed on both. Bus 1 TPS65185 0x68, encrypt 0x3d and control 0x7f timed out; SDA stayed high and SCL low across the power edge and settle ladder. Bus 0 control timed out.",
+      "loader_digest": "c162f946eb811cdea3b2a0e9ec7ec376a1a1eaca",
+      "preflight": {
+        "result": "passed — exact hash, loader rules, stack 0x6147b6b8, stamp, approval and rollback",
+        "script": "scripts/board-write-preflight.py"
+      },
+      "readback": {
+        "bytes": 425984,
+        "path": "build/board18-render-trace/readback.bin",
+        "result": "PASS — 104 pages checked, every carried byte present, loader digest matched and all eight applicable rules passed",
+        "sha256": "e99f694d047f1729dff81c3392dfb290d7e97a15cbb4dfc7eb252289c36fd6cb"
+      }
+    },
+    "approval": {
+      "date": "2026-11-30",
+      "by": "the agent",
+      "sha256": "70f14620b994ab045c4638bd2770ca4e15342f1c3487a2358c74939042b1d34f",
+      "scope": "write this exact render-trace scan image into boot after a fresh full backup and passing preflight; read-back and loader verification required; diagnostic scan only"
     }
   }
 ]

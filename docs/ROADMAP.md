@@ -21,7 +21,7 @@ Legend: **✅** done · **▶** in progress · **○** not started · **🔒** b
 ## M0 — Workspace and environment · ✅ done
 
 * ✅ Repository on the Netac SSD, following the vault's project template.
-* ✅ `rustc 1.99.1` pinned; `armv7a-none-eabihf` and `armv7a-none-eabi` targets.
+* ✅ `rustc 1.100.0` pinned; `armv7a-none-eabihf` and `armv7a-none-eabi` targets.
 * ✅ Obsidian vault rules read (not modified).
 * ✅ Heterion Router, REA, LSP and Exa MCP all exercised.
 

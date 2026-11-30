@@ -262,6 +262,12 @@ fi
 
 # --- the build ---------------------------------------------------------------
 
+# A release is a verified repository state, not only a correctly named set of
+# files. Run the same complete host, kernel, UI and QEMU gate as CI before any
+# release artifact is built; no failed or timed-out gate may be published.
+note "running the complete repository gate"
+bash "$ROOT/scripts/gate.sh"
+
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 STAGE="$WORK/stage"

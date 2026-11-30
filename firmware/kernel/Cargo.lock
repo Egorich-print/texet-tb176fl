@@ -9,9 +9,6 @@ version = "0.1.0"
 [[package]]
 name = "texet-diagnostics"
 version = "0.1.0"
-dependencies = [
- "texet-common",
-]
 
 [[package]]
 name = "texet-document-core"

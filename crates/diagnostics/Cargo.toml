@@ -9,10 +9,9 @@ description = "Boot milestone protocol and early diagnostics for the bare-metal 
 
 [features]
 default = []
-std = ["texet-common/std"]
+std = []
 
 [dependencies]
-texet-common = { workspace = true }
 
 [lints.rust]
 unsafe_code = "forbid"

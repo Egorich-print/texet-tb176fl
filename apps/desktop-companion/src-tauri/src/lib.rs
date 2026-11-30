@@ -1305,14 +1305,43 @@ pub struct ConsoleCapture {
 /// directory, and a name that carries a path separator is refused — the
 /// console reads the owner's captures, and it must not be talked into
 /// reading something else.
-#[command]
-fn read_console_capture(name: String) -> Result<ConsoleAnalysis, String> {
+/// Captures are diagnostic input, not an unbounded file-read interface.
+const MAX_CAPTURE_BYTES: u64 = 16 * 1024 * 1024;
+
+fn read_console_capture_at(dir: &Path, name: &str) -> Result<ConsoleAnalysis, String> {
     if name.is_empty() || name.contains('/') || name.contains('\\') || name.contains("..") {
         return Err("that is not a capture's name".to_string());
     }
-    let path = repo_root().join("research/device/uart").join(&name);
-    let text = std::fs::read_to_string(&path).map_err(|e| format!("cannot read {name}: {e}"))?;
+    let path = dir.join(name);
+    // Do not follow a link out of the capture directory. In particular, the
+    // plain-name check alone does not make `uart/capture.log -> /etc/passwd`
+    // safe. `symlink_metadata` inspects the directory entry itself.
+    let metadata =
+        std::fs::symlink_metadata(&path).map_err(|e| format!("cannot inspect {name}: {e}"))?;
+    if !metadata.file_type().is_file() {
+        return Err(format!("{name} is not a regular capture file"));
+    }
+    if metadata.len() > MAX_CAPTURE_BYTES {
+        return Err(format!("{name} exceeds the 16 MiB capture limit"));
+    }
+
+    // Bound the read as well as checking the metadata, so a file that grows
+    // after inspection cannot make the console allocate without limit.
+    use std::io::Read as _;
+    let file = std::fs::File::open(&path).map_err(|e| format!("cannot read {name}: {e}"))?;
+    let mut text = String::new();
+    file.take(MAX_CAPTURE_BYTES + 1)
+        .read_to_string(&mut text)
+        .map_err(|e| format!("cannot read {name}: {e}"))?;
+    if text.len() as u64 > MAX_CAPTURE_BYTES {
+        return Err(format!("{name} exceeds the 16 MiB capture limit"));
+    }
     Ok(analyse_console_log(text))
+}
+
+#[command]
+fn read_console_capture(name: String) -> Result<ConsoleAnalysis, String> {
+    read_console_capture_at(&repo_root().join("research/device/uart"), &name)
 }
 
 /// The **hardware-test suite**: what has been run, and what still needs the
@@ -1979,6 +2008,10 @@ pub struct PreparedImage {
     pub files: Vec<PreparedFile>,
     /// Whether the archive is on this machine at all.
     pub archive_present: bool,
+    /// The verified write record, when this image has one. Its schema is the
+    /// registry's evidence schema, not presentation state, so preserve it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub write: Option<serde_json::Value>,
     /// The owner's approval, when the image has one.
     ///
     /// An approval is bound to a **hash**, not to a name: a rebuild hashes
@@ -2045,6 +2078,10 @@ struct ManifestImage {
     #[serde(default)]
     record: String,
     stamp: ManifestStamp,
+    /// The write evidence is opaque to the UI, but must not disappear from
+    /// the browser's copy of the registry.
+    #[serde(default)]
+    write: Option<serde_json::Value>,
     /// The owner's approval — absent for an image nobody approved yet.
     #[serde(default)]
     approval: Option<ManifestApproval>,
@@ -2153,6 +2190,7 @@ pub fn prepared_images() -> Result<Vec<PreparedImage>, String> {
                 written: image.written,
                 archive: image.archive,
                 record: image.record,
+                write: image.write,
                 stamp_kind: image.stamp.kind,
                 container: image
                     .stamp
@@ -2983,6 +3021,43 @@ T_OK
         assert!(read_console_capture("../Cargo.toml".into()).is_err());
         assert!(read_console_capture("/etc/passwd".into()).is_err());
         assert!(read_console_capture("".into()).is_err());
+    }
+
+    #[test]
+    fn captures_reject_links_directories_and_oversized_files() {
+        let dir = std::env::temp_dir().join(format!(
+            "texet-capture-security-test-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("the capture test directory must exist");
+        std::fs::write(dir.join("outside.txt"), "not a capture").unwrap();
+        std::fs::create_dir(dir.join("directory.log")).unwrap();
+        assert!(read_console_capture_at(&dir, "directory.log").is_err());
+
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(dir.join("outside.txt"), dir.join("link.log"))
+                .expect("the link must be created");
+            let error = read_console_capture_at(&dir, "link.log")
+                .err()
+                .expect("a symlink must be refused");
+            assert!(error.contains("regular capture file"), "{error}");
+        }
+
+        // A sparse file checks the metadata limit without writing 16 MiB.
+        use std::io::{Seek as _, Write as _};
+        let mut large = std::fs::File::create(dir.join("large.log")).unwrap();
+        large
+            .seek(std::io::SeekFrom::Start(MAX_CAPTURE_BYTES))
+            .unwrap();
+        large.write_all(b"x").unwrap();
+        drop(large);
+        let error = read_console_capture_at(&dir, "large.log")
+            .err()
+            .expect("an oversized capture must be refused");
+        assert!(error.contains("16 MiB"), "{error}");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// The hardware-test suite is read from its **manifest** — the suite's

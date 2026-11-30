@@ -397,8 +397,8 @@ Things that cost real time and will cost you time again:
 * **A PL011 UART comes out of reset disabled** and silently discards writes.
   It must be initialised (`ICR`, `IBRD`, `FBRD`, `LCRH`, `CR`).
 * `armv7a-none-eabihf` and `armv7a-none-eabi` targets are installed;
-  `rustc 1.99.1` is pinned in `rust-toolchain.toml`. `rustc` on the host is
-  older — always let rustup pick the pinned toolchain.
+  `rustc 1.100.0` is pinned in `rust-toolchain.toml`. Always let rustup pick
+  the pinned toolchain rather than relying on the host default.
 * The **firmware kernel is its own cargo workspace** (`firmware/kernel/`), so
   `cargo build --workspace` at the root must not try to link an ARM kernel
   into a host object.

@@ -108,6 +108,11 @@ TEXET_VCOM_MV=1500 TEXET_VCOM_MEASURED=gate-stand-in \
 # panel drive. This is the next image on the board, and it is linted too.
 cargo clippy --bin tb176fl-kernel --target armv7a-none-eabihf \
     --features rk2918,ebc-window,atag-block,panel-hw,vcom-probe -- -D warnings
+# The scan configuration adds board-only code and the early-boot markers.
+# Lint the complete combination that is built for the device, not just its
+# probe subset.
+cargo clippy --bin tb176fl-kernel --target armv7a-none-eabihf \
+    --features rk2918,ebc-window,atag-block,panel-hw,vcom-probe,i2c-scan -- -D warnings
 
 # The **board-only** features name addresses that exist only on the
 # teXet TB-176FL. Built for the host they cannot work: the first access
@@ -118,7 +123,7 @@ cargo clippy --bin tb176fl-kernel --target armv7a-none-eabihf \
 # unrelated error.
 echo "==> board-only features are refused on the host"
 BOARD_ONLY_FAILED=0
-for feature in rk2918 panel-hw vcom-probe ebc-window atag-block; do
+for feature in rk2918 panel-hw vcom-probe ebc-window atag-block i2c-scan; do
     output="$(cargo build --lib --target "$HOST" --features "$feature" 2>&1 || true)"
     if printf '%s' "$output" | grep -q "cannot be built for the host"; then
         echo "    PASS: the $feature feature does not build for the host"

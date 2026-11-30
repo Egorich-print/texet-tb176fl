@@ -64,7 +64,7 @@ default-members = [
 [workspace.package]
 version = "0.1.0"
 edition = "2024"
-rust-version = "1.99"
+rust-version = "1.100"
 license = "Apache-2.0 OR MIT"
 authors = ["texet-tb176fl contributors"]
 
@@ -78,7 +78,6 @@ texet-document-formats = { path = "crates/document-formats", default-features = 
 texet-text-layout = { path = "crates/text-layout", default-features = false }
 texet-document-core = { path = "crates/document-core", default-features = false }
 texet-diagnostics = { path = "crates/diagnostics", default-features = false }
-texet-media-core = { path = "crates/media-core", default-features = false }
 texet-network-core = { path = "crates/network-core", default-features = false }
 streaming-protocol = { path = "crates/streaming-protocol", default-features = false }
 texet-platform-rk29 = { path = "crates/platform-rk29", default-features = false }

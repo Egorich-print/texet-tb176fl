@@ -585,9 +585,7 @@ impl ScanTarget for BoardTarget {
     fn mux_pads(&mut self) -> Option<(u32, u32, u32, u32)> {
         use texet_platform_rk29::iomux;
         let pads = self.spec.pads?;
-        let Some(function) = pads.function else {
-            return None;
-        };
+        let function = pads.function?;
         let before_sda = iomux::read_function(&mut self.grf, pads.port, pads.sda);
         let before_scl = iomux::read_function(&mut self.grf, pads.port, pads.scl);
         iomux::set_function(&mut self.grf, pads.port, pads.scl, function);

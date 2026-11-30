@@ -12,22 +12,28 @@
 A from-scratch **bare-metal operating environment for the teXet TB-176FL**
 e-Ink reader — written in Rust 2024 for ARMv7-A, with an experimental
 Goose integration and a Tauri/Svelte desktop companion for development.
+It is also a reusable reader core for developers bringing up other E-Ink devices.
+
+**Porting another reader? Start with [`PORTING.md`](PORTING.md).** It separates
+the portable document/UI/refresh core from SoC, board, panel and boot work, and
+defines the safe path from research to a verified hardware port. See the
+[port registry](docs/ports/README.md) and [`CONTRIBUTING.md`](CONTRIBUTING.md).
+This is a reference platform, not a drop-in image for arbitrary readers.
 
 The goal is not "an Android skin". It is a computing environment designed
 *around* the physics of electronic paper: partial refresh, residual images,
 waveform cost, a slow 600×800 greyscale panel and a single weak core.
 
-> **Status: our own firmware boots on the physical teXet.** The kernel runs
-> on the real board — booted by the device's own loader out of the `boot`
-> partition — and prints its full boot trace: the handover registers
-> (`r0=0`, `r1=2929`, `r2=0x60000800`), 16 exception vectors, the FPU, the
-> MMIO and timer probes, a 16 MiB heap, the panel's own geometry
-> (`600 × 800`, 120 000 words) and `TB176FL_BOOT_OK` (`E-237`). It also
-> boots under QEMU on a Cortex-A8 machine. The E-Ink compositor, refresh
-> scheduler, document engine and host simulator are implemented and tested
-> on the host; the **real** waveform container is not yet fed to the panel,
-> so the display still reports `img=BAD`. Every hardware-specific claim
-> carries an explicit confidence label; see
+> **Status: `HARDWARE_BOOT`, not a release-ready reader.** The kernel and I²C
+> diagnostics have run on the physical board, and the kernel reaches
+> `TB176FL_BOOT_OK`; QEMU independently verifies all 12 boot milestones. The
+> document engine, UI, compositor, refresh scheduler and simulator are tested on
+> the host. A real panel update was demonstrated earlier, but the current panel
+> path is blocked: under the custom boot I²C1 SCL is low before the TPS65185
+> transaction, while a factory comparison reads it high. VCOM/panel readiness is
+> therefore **not established** (`E-359`). Do not infer physical-panel success
+> from host or QEMU tests. Current details:
+> [`docs/MISSION-STATE.md`](docs/MISSION-STATE.md); confidence labels:
 > [`research/EVIDENCE-INDEX.md`](research/EVIDENCE-INDEX.md).
 
 ---
@@ -61,7 +67,7 @@ descriptor) and 232 carved ARM ELF binaries. See
 
 | Component | Status | How to check |
 |---|---|---|
-| Bare-metal ARMv7 kernel | **QEMU-verified** — boots, all 12 boot milestones in order | `scripts/run-qemu-smoke.sh` |
+| Bare-metal ARMv7 kernel | **Hardware-booted + QEMU-verified** — all 12 emulator milestones | `scripts/run-qemu-smoke.sh` |
 | Boot milestone protocol | Host-tested, allocation-free | `cargo test -p texet-diagnostics` |
 | E-Ink framebuffer, dirty tracker, refresh scheduler | Host-tested | `cargo test -p texet-eink-core` |
 | E-Ink compositor + `PanelBackend` seam | Host-tested | `cargo test -p texet-eink-compositor` |
@@ -73,8 +79,9 @@ descriptor) and 232 carved ARM ELF binaries. See
 | Streaming wire protocol | Host-tested | `cargo test -p streaming-protocol` |
 | Media / network API seams | Host-tested (mock backends) | `cargo test` |
 | Tauri v2 + Svelte 5 companion | See `apps/desktop-companion/README.md` | — |
-| RK2918 board drivers | **Compile-only.** MMIO addresses are UNKNOWN. | `cargo build --features rk2918` |
-| Real E-Ink panel, touch, Wi-Fi, NAND | **HARDWARE REQUIRED** | — |
+| RK29 platform + TB-176FL panel driver | Host/QEMU-tested; physical I²C diagnostics implemented | `cargo test -p texet-platform-rk29 -p texet-firmware-drivers` |
+| Real E-Ink panel | **Blocked for release** — I²C1/VCOM path unresolved (`E-359`) | [`docs/ports/texet-tb176fl.md`](docs/ports/texet-tb176fl.md) |
+| Touch, Wi-Fi, NAND | Hardware support remains incomplete | [`docs/KNOWN-LIMITATIONS.md`](docs/KNOWN-LIMITATIONS.md) |
 
 ---
 
@@ -106,7 +113,7 @@ python3 tools/firmware-extract/extract_firmware.py \
     research/factory-firmware/extracted
 ```
 
-Toolchain: `rustc 1.99.1` (pinned in `rust-toolchain.toml`), edition 2024,
+Toolchain: `rustc 1.100.0` (pinned in `rust-toolchain.toml`), edition 2024,
 targets `armv7a-none-eabihf` and `armv7a-none-eabi`.
 
 ---
@@ -141,6 +148,9 @@ docs/             architecture, ADRs, hardware, research, development, reports
 
 | Document | What it answers |
 |---|---|
+| [`PORTING.md`](PORTING.md) | **How to port another E-Ink reader**, safely and layer by layer |
+| [`CONTRIBUTING.md`](CONTRIBUTING.md) | Issues, PRs, tests, evidence, licensing and hardware safety |
+| [`docs/ports/README.md`](docs/ports/README.md) | Registered ports and their demonstrated maturity |
 | [`docs/HANDOFF.md`](docs/HANDOFF.md) | **Self-contained handoff** for a different model/app; start here |
 | [`docs/MISSION-002-BRIEF.md`](docs/MISSION-002-BRIEF.md) | The mission brief as issued on 2026-10-30 — **superseded**: it predates the RK2906 correction and the device session |
 | [`docs/MISSION-STATE.md`](docs/MISSION-STATE.md) | Where the project stands right now; resume here |
@@ -168,9 +178,8 @@ docs/             architecture, ADRs, hardware, research, development, reports
 * **No fabricated hardware claims.** A register is not "confirmed" until the
   factory image or the device says so; see the confidence vocabulary in the
   evidence index.
-* **No unverified MMIO.** The `rk2918` feature compiles the board code but is
-  **off by default**, and no RK2918 address is written until it is confirmed
-  on the device.
+* **No unverified MMIO.** Board register definitions carry explicit evidence;
+  an address from another SoC or board is not written as though verified.
 * **The firmware never depends on the desktop app.** Tauri and Svelte are a
   development console; the product has its own native compositor.
 * **Untrusted input is bounded.** Document parsers, the streaming protocol
@@ -182,7 +191,15 @@ docs/             architecture, ADRs, hardware, research, development, reports
 
 ## Licence
 
-The project's own code is `Apache-2.0 OR MIT`. Third-party components pulled
-in later (decoders, fonts, waveform tools) are tracked separately in
-[`docs/THIRD-PARTY-LICENSES.md`](docs/THIRD-PARTY-LICENSES.md); no GPL code is
-copied into the kernel.
+The repository has a **split licence**:
+
+* `firmware/kernel`, `firmware/drivers` and the combined book firmware:
+  **`GPL-3.0-or-later`**;
+* reusable `crates/*`, host tools, research documents and the desktop companion:
+  **`Apache-2.0 OR MIT`**.
+
+See [`LICENSE`](LICENSE), [`LICENSE-GPL-3.0`](LICENSE-GPL-3.0),
+[`LICENSE-APACHE`](LICENSE-APACHE), [`LICENSE-MIT`](LICENSE-MIT) and
+[`docs/LICENSE-DECISION.md`](docs/LICENSE-DECISION.md). Third-party components,
+fonts and embedded assets retain their own terms and are registered in
+[`docs/THIRD-PARTY-LICENSES.md`](docs/THIRD-PARTY-LICENSES.md).
