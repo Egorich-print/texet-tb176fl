@@ -17,7 +17,8 @@ particular job and how code, evidence and hardware runs connect.
 | Prepare or audit a board image | [Board build safety](../AGENTS.md) → `scripts/build-board-image.sh` → `scripts/board-write-preflight.py` → [recovery plan](flashing/RECOVERY-PLAN.md) |
 | Port another reader | [Porting guide](../PORTING.md) → [port registry](ports/README.md) → [contribution rules](../CONTRIBUTING.md) |
 | Verify a hardware claim | [Evidence index](../research/EVIDENCE-INDEX.md) → cited file under `research/` → live record or reproducible tool |
-| Understand project history | [Mission state](MISSION-STATE.md); [HANDOFF](HANDOFF.md) and old mission reports are historical, not the current hardware source of truth |
+| Join without previous context | [Current handoff](HANDOFF.md) → [latest mission section](MISSION-STATE.md) → cited evidence |
+| Understand project history | [Mission state](MISSION-STATE.md) and dated mission reports; historical claims retain their original date and scope |
 
 ## Runtime graph
 

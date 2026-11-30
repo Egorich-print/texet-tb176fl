@@ -1,9 +1,9 @@
 name: CI
 
-# The repository's own gate, unchanged: these are exactly the checks the
-# project runs locally (docs/HANDOFF.md §10). The pinned toolchain comes
-# from rust-toolchain.toml (1.100.0 + the two bare-metal targets), which
-# rustup resolves automatically.
+# CI exercises the host workspace, frontend, firmware portability and QEMU.
+# scripts/gate.sh additionally checks local evidence, documentation, board
+# images and tools that need this machine's vendor artefacts. The pinned
+# toolchain comes from rust-toolchain.toml and is resolved by rustup.
 
 on:
   push:

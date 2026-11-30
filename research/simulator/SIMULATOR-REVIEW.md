@@ -136,7 +136,7 @@ pinned hashes (`golden_frames.rs:98-100`) pin a model the CLI never uses.
 | Partial vs full | **Label only.** The same `mix_tone` runs for every mode: a differential update does not drive unchanged pixels, and `FastMono` (`EPD_A2`) is a **two-level** update that cannot show grey — the simulator's FastMono still produces 16-level grey. | `crates/eink-simulator/src/lib.rs:195-209` |
 | 28-register sequence | **Not here — correctly so.** Modelled in `crates/platform-rk29/src/ebc.rs` and `firmware/drivers/src/lib.rs:485-515`, asserted in `firmware/drivers/tests/panel_refresh.rs:144-184`. But `tb176fl-sim` gives no hint that a register sequence exists. | as cited |
 | Residual after N partials | **Not modelled.** The scheduler counts partials (`crates/eink-core/src/lib.rs:1049-1052`) and forces a full refresh at 12 (`:868`), but the simulator's residue *converges* instead of accumulating: `mix_tone(current, target, residue)` is an exponential relaxation, so repeated partials drive the tone **toward** the target rather than piling ghosting on. | `crates/eink-simulator/src/lib.rs:231-242` |
-| Backlight / frontlight | **Not modelled at all.** The device has `/sys/class/leds/lcd-backlight/brightness`; the simulator models reflected state only. | `docs/HANDOFF.md:76`; `docs/hardware/HARDWARE-INVENTORY.md:36` |
+| Backlight / frontlight | **Not modelled at all.** The device has `/sys/class/leds/lcd-backlight/brightness`; the simulator models reflected state only. | `docs/hardware/HARDWARE-INVENTORY.md` |
 
 **The structural gap that matters most:** the scheduler's diff is computed
 against `PanelState.pixels`, which `commit` sets to the **desired** image
