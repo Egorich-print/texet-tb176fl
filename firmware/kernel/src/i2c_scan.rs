@@ -223,6 +223,15 @@ pub trait ScanTarget {
     /// GPIO block last wrote.
     fn live_levels(&mut self) -> Option<(bool, bool)>;
 
+    /// The GPIO port's raw `SWPORT_DR`, `SWPORT_DDR` and `EXT_PORT` words.
+    ///
+    /// This is read after the known mux is selected but **before** the first
+    /// controller transaction. The factory comparison (`E-359`) found the same
+    /// mux/pulls and both pads as inputs with SDA/SCL high; these three words
+    /// distinguish a GPIO output/latch difference from an externally held bus
+    /// without forcing either line or changing its pull.
+    fn gpio_state(&mut self) -> Option<(u32, u32, u32)>;
+
     /// Brings the controller up from its reset.
     fn bring_up(&mut self) -> Result<(), I2cError>;
 
@@ -332,6 +341,12 @@ fn report_pads<T: ScanTarget, W: Write>(target: &mut T, out: &mut W) {
         }
     }
 
+    // Read the complete GPIO words before any I²C transaction. Separate short
+    // lines keep every digit intact across the UART adapter's ~40-byte reads.
+    if let Some((dr, ddr, ext)) = target.gpio_state() {
+        let _ = writeln!(out, "scan: b{index} dr={dr:08x} ddr={ddr:08x}");
+        let _ = writeln!(out, "scan: b{index} ext={ext:08x}");
+    }
     if let Some((sda, scl)) = target.pull_bits() {
         let _ = writeln!(
             out,
@@ -609,6 +624,19 @@ impl ScanTarget for BoardTarget {
         let port = self.port.as_ref()?;
         let value = port.read32(GPIO_EXT_PORT_OFFSET);
         Some((value & (1 << pads.sda) != 0, value & (1 << pads.scl) != 0))
+    }
+
+    fn gpio_state(&mut self) -> Option<(u32, u32, u32)> {
+        use texet_platform_rk29::bringup::{GPIO_DDR_OFFSET, GPIO_DR_OFFSET, GPIO_EXT_PORT_OFFSET};
+        self.spec.pads?;
+        let port = self.port.as_ref()?;
+        // Read-only: no DR/DDR/pull value is "corrected" speculatively. The
+        // factory's snapshot is the comparator, not a licence to force SCL.
+        Some((
+            port.read32(GPIO_DR_OFFSET),
+            port.read32(GPIO_DDR_OFFSET),
+            port.read32(GPIO_EXT_PORT_OFFSET),
+        ))
     }
 
     fn bring_up(&mut self) -> Result<(), I2cError> {

@@ -29,6 +29,8 @@ enum Step {
     GateOpened(u8),
     /// The bus's pads were muxed.
     Muxed(u8),
+    /// The GPIO DR/DDR/EXT words were read.
+    StateRead(u8),
     /// The controller was brought up on this bus.
     BroughtUp(u8),
     /// An address-only probe on this bus.
@@ -58,6 +60,8 @@ struct FakeTarget {
     muxable: bool,
     /// The pads' live levels.
     levels: (bool, bool),
+    /// The GPIO port's raw DR/DDR/EXT words.
+    gpio_state: (u32, u32, u32),
     /// Whether the power edge works.
     edge_fails: bool,
 }
@@ -75,6 +79,7 @@ impl FakeTarget {
             registers: I2cSnapshot::default(),
             muxable: true,
             levels: (true, true),
+            gpio_state: (0, 0, 0xC0),
             edge_fails: false,
         }
     }
@@ -109,6 +114,11 @@ impl ScanTarget for FakeTarget {
 
     fn live_levels(&mut self) -> Option<(bool, bool)> {
         Some(self.levels)
+    }
+
+    fn gpio_state(&mut self) -> Option<(u32, u32, u32)> {
+        self.steps.push(Step::StateRead(self.index));
+        Some(self.gpio_state)
     }
 
     fn bring_up(&mut self) -> Result<(), I2cError> {
@@ -402,6 +412,45 @@ fn the_live_levels_are_in_the_report() {
     let (out, _) = run(&mut targets);
 
     assert!(out.contains("scan: b1 lvl high sda=0 scl=1"));
+}
+
+/// Board19 carries the missing factory comparison: the complete GPIO words are
+/// visible, not only two decoded EXT_PORT bits (`E-359`).
+#[test]
+fn the_gpio_dr_ddr_and_ext_words_are_in_the_report() {
+    let mut targets = targets();
+    targets[1].gpio_state = (0x40, 0x80, 0x40);
+    let (out, _) = run(&mut targets);
+
+    assert!(out.contains("scan: b1 dr=00000040 ddr=00000080"));
+    assert!(out.contains("scan: b1 ext=00000040"));
+}
+
+/// The snapshot is taken before the controller is reset or an address phase is
+/// started. Otherwise the observation would not describe the bus's initial
+/// state and could hide the cause of the first timeout.
+#[test]
+fn the_gpio_snapshot_precedes_every_controller_transaction() {
+    let mut targets = targets();
+    run(&mut targets);
+
+    for target in targets {
+        let state = target
+            .steps
+            .iter()
+            .position(|step| *step == Step::StateRead(target.index))
+            .expect("the GPIO state was read");
+        let first_transaction = target
+            .steps
+            .iter()
+            .position(|step| matches!(step, Step::BroughtUp(_) | Step::Probed(_, _)))
+            .expect("the bus was probed");
+        assert!(
+            state < first_transaction,
+            "bus {} was probed first",
+            target.index
+        );
+    }
 }
 
 /// A bus whose pads are **not** muxed says so — a probe with the pads still
