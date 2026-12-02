@@ -134,6 +134,46 @@ impl TouchPoint {
     }
 }
 
+/// How a controller point becomes a point on the panel.
+///
+/// The quarter turn is a **parameter**, not a claim: the factory driver
+/// hands the raw coordinates to the input layer unchanged, so the direction
+/// is still `UNKNOWN` (`E-185`). A caller that has a calibration from a
+/// hardware session passes it here; a test pins the arithmetic, not the
+/// board.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TouchCalibration {
+    /// Which quarter turn the controller needs.
+    pub rotation: TouchRotation,
+    /// The panel's width, for clamping.
+    pub width: u32,
+    /// The panel's height, for clamping.
+    pub height: u32,
+}
+
+impl TouchCalibration {
+    /// A calibration for a panel of the given size.
+    ///
+    /// `rotation` is the one thing a session has to settle; the bounds are
+    /// the panel's own and are clamped after the turn.
+    pub const fn new(rotation: TouchRotation, width: u32, height: u32) -> Self {
+        TouchCalibration {
+            rotation,
+            width,
+            height,
+        }
+    }
+
+    /// Applies the turn and clamps the result to the panel.
+    pub fn apply(&self, point: TouchPoint) -> (u32, u32) {
+        let (x, y) = point.to_panel(self.rotation);
+        (
+            x.min(self.width.saturating_sub(1)),
+            y.min(self.height.saturating_sub(1)),
+        )
+    }
+}
+
 /// One touch report: the status byte and the two records.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct TouchReport {
@@ -349,6 +389,33 @@ mod tests {
                 assert!(py < 800, "y {py} is outside the panel");
             }
         }
+    }
+
+    #[test]
+    fn a_calibration_stays_inside_the_panel() {
+        let calibration = TouchCalibration::new(TouchRotation::Clockwise, 600, 800);
+        for corner in [
+            TouchPoint { x: 0, y: 0 },
+            TouchPoint { x: 799, y: 0 },
+            TouchPoint { x: 0, y: 599 },
+            TouchPoint { x: 799, y: 599 },
+        ] {
+            let (x, y) = calibration.apply(corner);
+            assert!(x < 600 && y < 800, "{corner:?} mapped to ({x}, {y})");
+        }
+        // The turn itself is checked on a known point: clockwise puts the
+        // controller's origin at the panel's bottom-left.
+        assert_eq!(
+            calibration.apply(TouchPoint { x: 0, y: 0 }),
+            (0, 799),
+            "clockwise: (0, 0) is the bottom-left of the panel"
+        );
+        let other = TouchCalibration::new(TouchRotation::CounterClockwise, 600, 800);
+        assert_eq!(
+            other.apply(TouchPoint { x: 0, y: 0 }),
+            (599, 0),
+            "counter-clockwise: (0, 0) is the top-right of the panel"
+        );
     }
 
     #[test]

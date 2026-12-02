@@ -74,14 +74,18 @@ pub fn boot_trace(
     writeln!(w, "heap used: {heap_used} bytes")?;
     writeln!(
         w,
-        "reader: books={} bytes={} pages={} page={} toc={} hits={} ink={}",
+        "reader: books={} card={} bytes={} pages={} page={} toc={} hits={} ink={} state={}/{} marks={}",
         reader.books,
+        reader.from_card,
         reader.bytes,
         reader.pages,
         reader.page,
         reader.contents,
         reader.hits,
-        reader.ink_pixels
+        reader.ink_pixels,
+        reader.state_saved,
+        reader.state_read_back,
+        reader.marks_read_back
     )?;
     writeln!(
         w,
@@ -105,12 +109,16 @@ mod tests {
     fn probe() -> ReaderProbe {
         ReaderProbe {
             books: 1,
+            from_card: 1,
             bytes: 2574,
             pages: 3,
             page: 0,
             contents: 4,
             ink_pixels: 68277,
             hits: 3,
+            state_saved: 1,
+            state_read_back: 1,
+            marks_read_back: 1,
         }
     }
 
@@ -146,7 +154,7 @@ mod tests {
         assert_eq!(lines[1], "heap used: 1234 bytes");
         assert_eq!(
             lines[2],
-            "reader: books=1 bytes=2574 pages=3 page=0 toc=4 hits=3 ink=68277"
+            "reader: books=1 card=1 bytes=2574 pages=3 page=0 toc=4 hits=3 ink=68277 state=1/1 marks=1"
         );
         assert!(lines[3].starts_with("display: mode=Full "));
         // The milestones, in order, and then the verdict.

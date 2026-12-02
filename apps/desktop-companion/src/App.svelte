@@ -51,7 +51,7 @@
 		{
 			id: 'interface',
 			label: 'INTERFACE',
-			hint: "the device's own twelve screens, its panels and its update zones",
+			hint: "the device's own thirteen screens, its panels and its update zones",
 		},
 		{ id: 'system', label: 'SYSTEM', hint: 'hardware facts with confidence' },
 		{ id: 'boot', label: 'BOOT', hint: 'milestone protocol' },

@@ -35,8 +35,8 @@ export interface PanelPlacement {
 /**
  * What a touch means, in the model's own words.
  *
- * `action` is one of `goto`, `next-page`, `previous-page`, `activate`,
- * `focus` or `none`; `target` is the screen a `goto` leads to.
+ * `action` is one of `goto`, `next-page`, `previous-page`, `menu`,
+ * `activate`, `focus` or `none`; `target` is the screen a `goto` leads to.
  */
 export interface NavigationOutcome {
 	action: string;
@@ -957,7 +957,7 @@ export const api = {
 		invoke<RegisterMap>('board_register_map', {}, () => MOCK_REGISTER_MAP),
 
 	/**
-	 * The on-device interface's layout: the twelve screens and their panels.
+	 * The on-device interface's layout: the thirteen screens and their panels.
 	 * The model is the crate the firmware uses, so this is the device's own
 	 * interface and not a drawing of it.
 	 */

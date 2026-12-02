@@ -61,6 +61,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "texet-fat32"
+version = "0.1.0"
+
+[[package]]
 name = "texet-firmware-drivers"
 version = "0.1.0"
 dependencies = [
@@ -81,6 +85,7 @@ dependencies = [
  "texet-eink-core",
  "texet-eink-raster",
  "texet-eink-simulator",
+ "texet-fat32",
  "texet-firmware-drivers",
  "texet-platform-rk29",
  "texet-ram-fs",
@@ -107,9 +112,11 @@ dependencies = [
  "texet-document-formats",
  "texet-eink-core",
  "texet-eink-raster",
+ "texet-fat32",
  "texet-ram-fs",
  "texet-reader-state",
  "texet-text-layout",
+ "texet-ui-kit",
  "texet-ui-model",
  "texet-ui-render",
 ]
@@ -127,6 +134,16 @@ version = "0.1.0"
 dependencies = [
  "texet-common",
  "texet-document-core",
+]
+
+[[package]]
+name = "texet-ui-kit"
+version = "0.1.0"
+dependencies = [
+ "texet-common",
+ "texet-eink-core",
+ "texet-eink-raster",
+ "texet-ui-model",
 ]
 
 [[package]]

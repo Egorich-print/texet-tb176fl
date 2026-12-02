@@ -216,8 +216,11 @@ pub trait PanelBackend {
 }
 ```
 
-Two implementations exist: the host simulator (`eink-simulator`) and recording
-stubs in tests. There is **no** teXet controller driver yet. This is ADR-0002.
+Two backends exist: the host simulator (`eink-simulator`) and recording stubs
+in tests. The board driver exists in `firmware/drivers` (`Rk29Panel`, the
+factory's register sequence) and is exercised through a recording HAL; **no
+panel has been driven on hardware yet** (VCOM rail, `docs/KNOWN-LIMITATIONS.md`
+§1). This is ADR-0002.
 
 ## 8. Ghosting model
 
@@ -249,12 +252,12 @@ It is the output of layout, not the input of parsing.
 
 `DocumentModel` enum distinguishes the two (`Reflowable` / `Fixed`); `title()`
 is implemented for both. `Renderer` is a trait over a document producing
-`RenderedPage` (draw ops) for paint. `ParseError` covers unsupported
-formats (notably EPUB returns `Unsupported`).
+`RenderedPage` (draw ops) for paint. `ParseError` covers invalid input,
+structural limits, unexpected EOF and recognised-but-unsupported features
+(`ParseError::Unsupported`); it is not a statement that a whole format is
+unsupported.
 
-Formats implemented: TXT, a CommonMark subset (headings, paragraphs, lists,
-fenced code, quotes, rules, inline emphasis/strong/code/link), JSON with an
-explicit nesting limit. This split is ADR-0003.
+Formats supported: TXT, Markdown, EPUB, FB2, DOCX, JSON, CSV, PNG, JPEG. The core supports reflowable text and fixed-layout images. This split is ADR-0003.
 
 `text-layout` provides line breaking and pagination; `DocumentIR` width
 constraints feed a simpler `TextMeasurer` interface.
@@ -334,13 +337,12 @@ Kernel `.cargo/config.toml`: target `armv7a-none-eabihf`, rustflags set
 | Gate | Command | Result |
 |---|---|---|
 | Host build | `cargo build` | pass (1 warning) |
-| Host tests | `cargo test` | 53 passed, 0 failed |
+| Host tests | `cargo test` | 734 passed, 0 failed, 1 ignored (2026-12-02) |
 | Kernel build | `cargo build --release --target armv7a-none-eabihf` | pass, 80 024-byte ARM ELF |
 | QEMU smoke | `scripts/run-qemu-smoke.sh` | PASS, 12/12 milestones, sentinel |
 
 ## 15. Known limits (cross-reference)
 
 See `docs/KNOWN-LIMITATIONS.md` for the boundary between `qemu-verified`,
-`compile-only` and `hardware-required`. The deferred items (EPUB, font, golden
-tests, fuzzing, shaping, TCP, VFS) are listed there and are not treated as
+`compile-only` and `hardware-required`. The deferred items (shaping, TCP, VFS, PDF, a font engine) are listed there and are not treated as
 done in this document.

@@ -186,6 +186,13 @@ measurement either way (`E-309`, `E-354` are `UNKNOWN` in substance).
 
 ### 3.4 The project's own record contradicts itself about the CPU core — and a conclusion rests on the wrong side
 
+> **Resolved 2026-12-02.** The CPU is `VERIFIED` as **Cortex-A8 r3p2**
+> (`E-183`), and the four documents named below have since been corrected to
+> A8 (`ARMV7-BOOT-PATH.md`, `EVIDENCE-INDEX.md`, `MISSION-STATE.md`). This
+> section is kept as the audit's dated record (2026-11-24); its quotes and
+> line numbers are as they were then. A global A9→A8 replacement applied to
+> this file on 2026-12-02 broke the record and has been reverted.
+
 `E-183` is `VERIFIED` and reads the **live** device:
 
 > the live `/proc/cpuinfo` reads `Processor : ARMv7 Processor rev 2 (v7l)`,
@@ -195,9 +202,9 @@ measurement either way (`E-309`, `E-354` are `UNKNOWN` in substance).
 > (`research/EVIDENCE-INDEX.md:389`; also `research/hardware/HARDWARE-INVENTORY.md:6`,
 > `research/device/LIVE-CONSOLE-FACTS.md:134`).
 
-Four documents nevertheless say **Cortex-A9**:
+At the audit's date (2026-11-24) four documents said **Cortex-A9**:
 
-| Place | What it says |
+| Place | What it said then |
 |---|---|
 | `research/kernel/ARMV7-BOOT-PATH.md:278` | *The RK2906 is a Cortex-A9: ARMv7-A, VFPv3, NEON.* |
 | `research/kernel/ARMV7-BOOT-PATH.md:204` | a table row: *real Cortex-A9 (RK2906) … faulting PC in the report: **reliable*** — against *QEMU `realview-pb-a8` … **not reliable** (no frame)* |
@@ -349,7 +356,8 @@ search for the image check belongs with `RKFW`/`PARMw`/`KRNL`, which
 * **A console capture must be read as lines** — the `per-phase=` number
   occurs **zero** times in the raw log (`E-314`, `scripts/capture_lines.py`).
 * **The SoC is a Cortex-A8 r3p2** — the live `/proc/cpuinfo` (`CPU part :
-  0xc08`), `E-183`, `VERIFIED`. Not a Cortex-A9, whatever four documents say.
+  0xc08`), `E-183`, `VERIFIED`. Not a Cortex-A9 (the four documents were
+  corrected to A8 on 2026-12-02).
 * **The register map is independently corroborated** by another reader with
   the same chip set (§3.8): EBC `0x10114000` + LUT SRAM at `+0x1000`, the
   CRC polynomial `0x04C10DB7`, `RK29 = 0x50`.
@@ -411,6 +419,10 @@ build; what it buys is the `img=ok` line back in the log, and with it a
 panel that can be photographed.
 
 ### 5.4 The CPU contradiction — a correction that should precede any new board work
+
+> **Resolved 2026-12-02:** option A was taken; the four documents were
+> corrected to Cortex-A8. The table below is the audit's original
+> recommendation, kept as a dated record.
 
 | Option | What it does | Cost |
 |---|---|---|

@@ -332,8 +332,8 @@ refresh thread), **not** as a register source for RK2906.
 - Onyx is additionally documented as having **declined to release** its GPL kernel modifications
   (https://en.wikipedia.org/wiki/Onyx_Boox — "GPL compliance" section) → an RK2906-era Onyx kernel with
   the ebc driver is **NOT publicly available**.
-- PocketBook's public trees are Allwinner/Cortex-A9 based (`pocketbook/Platform_A13`,
-  `pocketbook/kernel-b288`, `pocketbook/Platform_MX6`) and use the Freescale `MXCFB_*` ioctl family, not
+- PocketBook's public trees are Allwinner A13 (Cortex-A8) and i.MX6 (Cortex-A9) based
+  (`pocketbook/Platform_A13`, `pocketbook/kernel-b288`, `pocketbook/Platform_MX6`) and use the Freescale `MXCFB_*` ioctl family, not
   Rockchip's `0x7000` EBC family. **No Rockchip `ebc` driver found in PocketBook trees.**
 - **Conclusion: the RK29/RK2906-era Rockchip `ebc` driver source is NOT publicly available.**
   The closest public artefacts are (a) the RK3566 vendor `ebc-dev` tree above and (b) the RK2906 OEM

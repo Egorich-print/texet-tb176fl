@@ -65,7 +65,7 @@ pub fn render(layout: &Layout, frame: &mut Frame) {
             draw_text_in(
                 frame,
                 dims,
-                placement.panel.as_str(),
+                placement.panel.title(),
                 rect.x + LABEL_INSET,
                 rect.y + LABEL_INSET / 2,
                 LABEL_SCALE,
@@ -81,7 +81,7 @@ pub fn render(layout: &Layout, frame: &mut Frame) {
         draw_text(
             frame,
             dims,
-            placement.panel.as_str(),
+            placement.panel.title(),
             rect.x + LABEL_INSET,
             rect.y + LABEL_INSET,
             LABEL_SCALE,
@@ -99,39 +99,6 @@ pub fn render_overlay(layout: &Layout, frame: &mut Frame) {
     let dims = frame.dims();
     for rect in layout.partial_zones() {
         dotted_border(frame, dims, rect, INK);
-    }
-}
-
-/// The label a panel carries.
-trait PanelLabel {
-    fn as_str(&self) -> &'static str;
-}
-
-impl PanelLabel for Panel {
-    fn as_str(&self) -> &'static str {
-        match self {
-            Panel::SystemHeader => "SYSTEM",
-            Panel::Clock => "CLOCK",
-            Panel::Battery => "BATTERY",
-            Panel::Wifi => "WIFI",
-            Panel::RecentDocuments => "RECENT",
-            Panel::LibraryShortcut => "LIBRARY",
-            Panel::BrowserShortcut => "BROWSER",
-            Panel::TerminalShortcut => "TERMINAL",
-            Panel::DeviceState => "DEVICE",
-            Panel::SystemFunctions => "SYSTEM",
-            Panel::DocumentList => "DOCUMENTS",
-            Panel::Page => "PAGE",
-            Panel::FileList => "FILES",
-            Panel::AddressBar => "ADDRESS",
-            Panel::NetworkStatus => "NETWORK",
-            Panel::RemoteState => "REMOTE",
-            Panel::SettingRow => "SETTING",
-            Panel::FactRow => "FACT",
-            Panel::DiagnosticLine => "DIAGNOSTIC",
-            Panel::DeveloperRow => "DEVELOPER",
-            Panel::FirmwareFact => "FIRMWARE",
-        }
     }
 }
 

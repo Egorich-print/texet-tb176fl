@@ -88,6 +88,7 @@ extern crate std;
 
 #[allow(unsafe_code)]
 pub mod backend;
+pub mod battery;
 pub mod board;
 pub mod bringup;
 // The timer's control and count registers are device registers: the
@@ -97,6 +98,7 @@ pub mod bringup;
 pub mod clock;
 pub mod dspram;
 pub mod ebc;
+pub mod frontlight;
 pub mod handover;
 pub mod i2c;
 pub mod iomux;
@@ -106,6 +108,7 @@ pub mod mode;
 pub mod nand;
 pub mod nand_read;
 pub mod regs;
+pub mod rtc;
 pub mod touch;
 pub mod vcom;
 pub mod waveform;

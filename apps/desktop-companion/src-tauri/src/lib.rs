@@ -1378,7 +1378,7 @@ fn read_hardware_tests() -> Result<Vec<HardwareTest>, String> {
         .collect())
 }
 
-/// The on-device interface's layout: the twelve screens and their panels.
+/// The on-device interface's layout: the thirteen screens and their panels.
 ///
 /// The model is the crate the firmware would use, so the companion shows the
 /// device's own interface rather than a drawing of it.
@@ -1460,6 +1460,7 @@ fn navigate(screen: String, x: u32, y: u32) -> NavigationOutcome {
         Action::Goto(s) => ("goto", Some(s.title().to_string())),
         Action::NextPage => ("next-page", None),
         Action::PreviousPage => ("previous-page", None),
+        Action::Menu => ("menu", None),
         Action::Activate => ("activate", None),
         Action::Focus(_) => ("focus", None),
     };
@@ -2629,7 +2630,7 @@ mod tests {
     #[test]
     fn the_interface_layout_is_the_models() {
         let layouts = read_ui_layout();
-        assert_eq!(layouts.len(), 12, "the device has twelve screens");
+        assert_eq!(layouts.len(), 13, "the device has thirteen screens");
         for layout in &layouts {
             assert_eq!(layout.width, 600, "{} is not 600 wide", layout.screen);
             assert_eq!(layout.height, 800, "{} is not 800 tall", layout.screen);
@@ -2687,6 +2688,7 @@ mod tests {
                     }
                     Action::NextPage => "next-page",
                     Action::PreviousPage => "previous-page",
+                    Action::Menu => "menu",
                     Action::Activate => "activate",
                     Action::Focus(_) => "focus",
                 };

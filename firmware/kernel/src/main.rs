@@ -661,6 +661,18 @@ pub extern "C" fn rust_boot_main(r0: u32, r1: u32, r2: u32) -> ! {
     #[cfg(all(feature = "i2c-scan", feature = "rk2918", not(feature = "qemu")))]
     early!("heap:ok");
 
+    // The queue's first question, asked **before** the VCOM probe touches
+    // I²C1: what did the pads look like at this point? The snapshot is
+    // read-only — it does not mux the pads, bring a controller up or probe an
+    // address — so it cannot change the state it measures.
+    #[cfg(all(feature = "i2c-scan", feature = "rk2918", not(feature = "qemu")))]
+    {
+        let mut targets = unsafe { texet_kernel::i2c_scan::BoardTarget::all() };
+        let mut snapshot_console = make_console_raw();
+        let mut snapshot_writer = UartWriter::new(&mut snapshot_console);
+        texet_kernel::i2c_scan::snapshot(&mut targets, &mut snapshot_writer);
+    }
+
     // 8-10. Probes for hardware that is not present on this target.
     //
     // The **storage** probe is no longer a blank: there is a real store

@@ -310,6 +310,51 @@ fn scan_bus<T: ScanTarget, W: Write, D: ScanDelay>(target: &mut T, out: &mut W, 
     }
 }
 
+/// Reads every target's GPIO words **before any bus transaction**.
+///
+/// The scan's own pad report runs after the VCOM probe, so it cannot answer
+/// the first question the queue asks: were SCL/SDA already in their observed
+/// state before the kernel's first I²C1 access? This snapshot is that
+/// question, and it is **read-only**: it deliberately does not call
+/// `mux_pads`, because muxing the pads is itself a change, and it does not
+/// bring a controller up or probe an address.
+pub fn snapshot<T: ScanTarget, W: Write>(targets: &mut [T], out: &mut W) {
+    let _ = writeln!(out, "snapshot: begin");
+    for target in targets {
+        let spec = target.spec();
+        let index = spec.index;
+        if let Some(pads) = spec.pads {
+            let _ = writeln!(
+                out,
+                "scan: b{index} pads={}/{} fn=? before-mux",
+                pad_name(pads.port, pads.sda),
+                pad_name(pads.port, pads.scl),
+            );
+        }
+        if let Some((dr, ddr, ext)) = target.gpio_state() {
+            let _ = writeln!(out, "scan: b{index} dr={dr:08x} ddr={ddr:08x}");
+            let _ = writeln!(out, "scan: b{index} ext={ext:08x}");
+        }
+        if let Some((sda, scl)) = target.pull_bits() {
+            let _ = writeln!(
+                out,
+                "scan: b{index} pull set sda={} scl={}",
+                if sda { 1 } else { 0 },
+                if scl { 1 } else { 0 }
+            );
+        }
+        if let Some((sda, scl)) = target.live_levels() {
+            let _ = writeln!(
+                out,
+                "scan: b{index} lvl high sda={} scl={}",
+                if sda { 1 } else { 0 },
+                if scl { 1 } else { 0 }
+            );
+        }
+    }
+    let _ = writeln!(out, "snapshot: end");
+}
+
 /// Reports the pads: the function fields, the pull bits, the live levels.
 fn report_pads<T: ScanTarget, W: Write>(target: &mut T, out: &mut W) {
     let spec = target.spec();

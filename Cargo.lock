@@ -2378,6 +2378,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "product-bench"
+version = "0.1.0"
+dependencies = [
+ "texet-common",
+ "texet-ram-fs",
+ "texet-reader-app",
+]
+
+[[package]]
 name = "quick-xml"
 version = "0.42.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3370,6 +3379,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "texet-fat32"
+version = "0.1.0"
+
+[[package]]
 name = "texet-firmware-drivers"
 version = "0.1.0"
 dependencies = [
@@ -3411,9 +3424,12 @@ dependencies = [
  "texet-document-formats",
  "texet-eink-core",
  "texet-eink-raster",
+ "texet-fat32",
+ "texet-platform-rk29",
  "texet-ram-fs",
  "texet-reader-state",
  "texet-text-layout",
+ "texet-ui-kit",
  "texet-ui-model",
  "texet-ui-render",
 ]
@@ -3441,6 +3457,16 @@ version = "0.1.0"
 dependencies = [
  "texet-common",
  "texet-document-core",
+]
+
+[[package]]
+name = "texet-ui-kit"
+version = "0.1.0"
+dependencies = [
+ "texet-common",
+ "texet-eink-core",
+ "texet-eink-raster",
+ "texet-ui-model",
 ]
 
 [[package]]
@@ -3772,6 +3798,17 @@ name = "typenum"
 version = "1.20.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b6f5e870be6c3b371b77fe0ee0bafb859fa4964b4404c27de1d380043c4dda20"
+
+[[package]]
+name = "ui-harness"
+version = "0.1.0"
+dependencies = [
+ "texet-common",
+ "texet-eink-core",
+ "texet-ram-fs",
+ "texet-reader-app",
+ "texet-ui-model",
+]
 
 [[package]]
 name = "ui-layout-dump"

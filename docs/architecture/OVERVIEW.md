@@ -90,7 +90,7 @@ recorded as `E-001` and as lesson #2 in `docs/MISSION-STATE.md`.
 
 See `docs/KNOWN-LIMITATIONS.md` for the full boundary.
 
-## 5. Crate inventory (17 + 4 applications)
+## 5. Crate inventory (workspace members + the separate kernel)
 
 The list below is the *current* one; the authoritative list is
 `Cargo.toml`'s workspace members, and `docs/architecture/MODULE-BOUNDARIES.md`
@@ -112,21 +112,26 @@ says what may cross a boundary.
 | `streaming-protocol` | remote-render wire format | host-tested |
 | `remote-render` | the tile sender and the receiver that assembles them | host-tested |
 | `platform-rk29` | the verified-only RK29 HAL, the EBC driver, the waveform codec | host-tested |
-| `ui-model` | the device's twelve screens, their layout, the hit test and the navigation rules | host-tested |
+| `ui-model` | the device's thirteen screens, their layout, the hit test and the navigation rules | host-tested |
 | `ui-render` | draws the interface into a frame | host-tested |
+| `ui-kit` | the content inside a panel: rows, status bar, dialog, progress | host-tested |
 | `reader-state` | position, bookmarks, history — bounded, no dependency | host-tested |
 | `ram-fs` | the bounded, RAM-backed file store the books come from | host-tested |
-| `reader-app` | the reader: the shelf, opening a book, paging, find, drawing | host-tested + QEMU smoke |
+| `fat32` | FAT32: BPB, FAT, chains, 8.3 and long names, paths; writes a file on a writable device | host-tested |
+| `reader-app` | the reader: the shelf (from RAM, and from a card image), opening a book, paging, find, drawing | host-tested + QEMU smoke |
 | `firmware/drivers` | `Rk29Panel` — the real E-Ink register writes | QEMU smoke |
 | `firmware/kernel` | ARMv7 bare-metal kernel | QEMU smoke |
 | `apps/simulator-cli` | host reader + simulator | runs |
 | `apps/eink-bench` | the E-Ink benchmark suite (mission §10.5) | runs in the gate |
 | `apps/ui-layout-dump` | the interface's layout, as the companion's mock | runs |
+| `apps/ui-harness` | renders every interface screen to a PGM and pins its frame hash | runs in the gate (`cargo test`) |
+| `apps/product-bench` | times the reader's hot paths on the host | runs in the gate |
 | `apps/calibration-plan` | the E-Ink calibration pattern's plan, as JSON — what a photograph of the glass is read against | runs |
 | `apps/desktop-companion` | Tauri + Svelte engineering console | supported-with-Tauri-deps |
 
 The deferred work is recorded in `docs/KNOWN-LIMITATIONS.md` §10 (a VFS, IPC,
-a widget toolkit, a font cache, a full TCP stack, a GPU driver). None of it
+the rest of a widget toolkit — its first primitives are `crates/ui-kit` — a
+font cache, a full TCP stack, a GPU driver). None of it
 is hidden or treated as done.
 
 ## 6. Verification targets

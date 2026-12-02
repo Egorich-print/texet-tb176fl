@@ -92,41 +92,48 @@ fn draw_spans(
     for span in spans {
         let bold = span.style.bold;
         for ch in span.text.chars() {
-            let g = font::glyph(ch);
-            for col in 0..g.width {
-                // A bold run is **fake bold** — the way the factory reader
-                // makes a face bold: the *same* glyph with its strokes
-                // thickened by one base pixel (`Paint.setFakeBoldText(true)`,
-                // `research/simulator/FACTORY-READER-RESOURCES.md`). The
-                // letters stay black on white, so the word stays readable.
-                //
-                // It used to be a **knock-out** instead — the glyph drawn
-                // white inside a filled black cell. That was our own
-                // invention, and the factory reader does not do it: the
-                // knock-out made a word one solid black band, and at the
-                // body's scale the white letters inside it were too thin to
-                // read — a Russian word came out as a black blob
-                // (E-334).
-                //
-                // Before the knock-out, the bold was a **no-op**: the cell
-                // was filled with the opposite tone and the glyph was drawn
-                // in the ink, which on a white page is exactly the plain
-                // text, byte for byte (E-285).
-                let extra = if bold && col > 0 {
-                    g.cols[col as usize - 1]
-                } else {
-                    0
-                };
-                let bits = g.cols[col as usize] | extra;
-                for row in 0..font::GLYPH_HEIGHT {
-                    if bits & (1 << row) != 0 {
-                        let px = x + col * scale;
-                        let py = y + row * scale;
-                        for sy in 0..scale {
-                            for sx in 0..scale {
-                                let p = Point::new(px + sx, py + sy);
-                                if p.x < dims.width && p.y < dims.height {
-                                    frame.set(p, tone);
+            // A bold run is **fake bold** — the way the factory reader makes
+            // a face bold: the *same* glyph with its strokes thickened by
+            // one pixel. (It used to be a knock-out — white letters inside a
+            // filled black cell — and a Russian word came out as a black
+            // blob; E-334.)
+            if let Some(g) = font::aa_glyph(ch, scale) {
+                for row in 0..u32::from(g.height) {
+                    for col in 0..u32::from(g.width) {
+                        let mut cov = g.coverage(col, row);
+                        if bold && col > 0 {
+                            cov = cov.max(g.coverage(col - 1, row));
+                        }
+                        if cov == 0 {
+                            continue;
+                        }
+                        let p = Point::new(x + col, y + row);
+                        if p.x >= dims.width || p.y >= dims.height {
+                            continue;
+                        }
+                        let background = frame.get(p).unwrap_or(Gray::WHITE);
+                        frame.set(p, blend(background, tone, cov));
+                    }
+                }
+            } else {
+                let g = font::glyph(ch);
+                for col in 0..g.width {
+                    let extra = if bold && col > 0 {
+                        g.cols[col as usize - 1]
+                    } else {
+                        0
+                    };
+                    let bits = g.cols[col as usize] | extra;
+                    for row in 0..font::GLYPH_HEIGHT {
+                        if bits & (1 << row) != 0 {
+                            let px = x + col * scale;
+                            let py = y + row * scale;
+                            for sy in 0..scale {
+                                for sx in 0..scale {
+                                    let p = Point::new(px + sx, py + sy);
+                                    if p.x < dims.width && p.y < dims.height {
+                                        frame.set(p, tone);
+                                    }
                                 }
                             }
                         }
@@ -142,6 +149,19 @@ fn draw_spans(
         }
     }
     glyphs
+}
+
+/// Blends a coverage level between the background and the ink.
+///
+/// Coverage is the fraction of the pixel the glyph covers; the panel has
+/// sixteen tones, so it is quantised to 0..=15 and rounded once, on the
+/// mixed value. A full pixel is exactly the ink and an empty one exactly the
+/// background, whatever tone the run is drawn in.
+fn blend(background: Gray, ink: Gray, coverage: u8) -> Gray {
+    let c = u32::from(coverage.min(15));
+    let bg = u32::from(background.0);
+    let ink = u32::from(ink.0);
+    Gray(((bg * (15 - c) + ink * c + 7) / 15) as u8)
 }
 
 /// Draws a rendered page's commands into a frame.
@@ -453,6 +473,57 @@ mod tests {
         assert!(ink > 0, "expected ink in the rasterised page");
     }
 
+    fn page_with_scale(text: &str, scale: u16) -> Page {
+        let mut page = page_with(text);
+        page.lines[0].size_pt = scale;
+        page
+    }
+
+    /// A Russian line at the body's size must carry **partial coverage**.
+    ///
+    /// The 1-bit face has exactly two tones; the anti-aliased atlas has the
+    /// levels in between, and they are what makes the edge look like an
+    /// edge. The text is Russian on purpose: it exercises the Cyrillic
+    /// atlas, the punctuation (dashes and quotes) and the rouble sign.
+    #[test]
+    fn a_russian_line_is_anti_aliased() {
+        let text = "Привет, мир! Ёжик — «ёлка», 1 234 567 ₽.";
+        let raster = rasterize_page(&page_with_scale(text, 2), Dimensions::new(500, 40));
+        let mut levels = [0usize; 16];
+        for y in 0..40 {
+            for x in 0..500 {
+                if let Some(tone) = raster.frame.get(Point::new(x, y)) {
+                    levels[usize::from(tone.0)] += 1;
+                }
+            }
+        }
+        assert!(levels[0] > 0, "the line has no full ink");
+        assert!(levels[15] > 100, "the line has no paper");
+        let partial: usize = levels[1..15].iter().sum();
+        assert!(
+            partial > 100,
+            "the Russian line has {partial} partial pixels: it is not anti-aliased"
+        );
+    }
+
+    /// The interface's labels are drawn at scale 1; they are anti-aliased
+    /// too, and the Cyrillic atlas is what the Russian labels use.
+    #[test]
+    fn a_cyrillic_label_at_scale_one_is_anti_aliased() {
+        let raster = rasterize_page(&page_with_scale("Настройки", 1), Dimensions::new(120, 20));
+        let mut partial = 0usize;
+        for y in 0..20 {
+            for x in 0..120 {
+                if let Some(tone) = raster.frame.get(Point::new(x, y))
+                    && (1..=14).contains(&tone.0)
+                {
+                    partial += 1;
+                }
+            }
+        }
+        assert!(partial > 10, "the label has {partial} partial pixels");
+    }
+
     #[test]
     fn pgm_header_is_valid() {
         let p = page_with("HI");
@@ -509,24 +580,29 @@ mod tests {
             }
         }
 
-        // 3. The added ink is exactly **one base pixel to the right** of ink
-        //    that was already there — that is what a fake bold is.
+        // 3. The bold carries more ink in total, and **no pixel is
+        //    lighter**: fake bold thickens the coverage it already has.
+        //    With anti-aliasing the extra ink can be a partial pixel, so the
+        //    sum of coverage is the honest measure — the old test looked for
+        //    an exact black pixel one base pixel to the left, which was true
+        //    only of the 1-bit face.
         let scale = 2;
+        let mut plain_ink = 0u32;
+        let mut bold_ink = 0u32;
         for y in 0..40u32 {
             for x in 0..40u32 {
                 let point = Point::new(x, y);
-                if bold.frame.get(point) == Some(Gray::BLACK)
-                    && plain.frame.get(point) == Some(Gray::WHITE)
-                {
-                    let source = Point::new(x.saturating_sub(scale), y);
-                    assert_eq!(
-                        plain.frame.get(source),
-                        Some(Gray::BLACK),
-                        "the extra ink at ({x}, {y}) must come from the pixel to its left"
-                    );
-                }
+                let plain_level = u32::from(15 - plain.frame.get(point).unwrap_or(Gray::WHITE).0);
+                let bold_level = u32::from(15 - bold.frame.get(point).unwrap_or(Gray::WHITE).0);
+                assert!(
+                    bold_level >= plain_level,
+                    "the bold is lighter than the plain at ({x}, {y})"
+                );
+                plain_ink += plain_level;
+                bold_ink += bold_level;
             }
         }
+        assert!(bold_ink > plain_ink, "the bold carries no extra ink");
 
         // 4. The letter is still a **letter**: the counter of the 'A' —
         //    the hole inside it — is still paper. A letter that had become

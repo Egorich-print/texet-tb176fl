@@ -63,6 +63,19 @@ impl TextSize {
             .find(|size| size.title().eq_ignore_ascii_case(name))
     }
 
+    /// The next size, wrapping from the largest to the smallest.
+    ///
+    /// The sizes are a fixed ladder, so "next" is the model's own answer
+    /// rather than a table each screen keeps.
+    pub const fn next(self) -> TextSize {
+        match self {
+            TextSize::Small => TextSize::Normal,
+            TextSize::Normal => TextSize::Large,
+            TextSize::Large => TextSize::Huge,
+            TextSize::Huge => TextSize::Small,
+        }
+    }
+
     /// The pixel scale of the body text at this size.
     pub const fn body_scale(self) -> u16 {
         match self {
@@ -189,6 +202,25 @@ mod tests {
         assert_eq!(config.margin_top, 40);
         assert_eq!(config.margin_bottom, 40);
         assert_eq!(config.paragraph_spacing, 8);
+    }
+
+    #[test]
+    fn the_sizes_form_a_wrapping_ladder() {
+        let mut size = TextSize::Normal;
+        let mut seen = Vec::new();
+        for _ in 0..TextSize::ALL.len() {
+            size = size.next();
+            seen.push(size);
+        }
+        assert_eq!(
+            seen,
+            alloc::vec![
+                TextSize::Large,
+                TextSize::Huge,
+                TextSize::Small,
+                TextSize::Normal
+            ]
+        );
     }
 
     #[test]

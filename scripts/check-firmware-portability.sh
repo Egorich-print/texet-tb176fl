@@ -39,6 +39,7 @@ FIRMWARE_CRATES=(
     texet-ui-render
     texet-reader-state
     texet-ram-fs
+    texet-fat32
     texet-reader-app
     texet-remote-render
 )

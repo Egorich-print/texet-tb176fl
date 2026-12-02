@@ -19,9 +19,17 @@ texet-eink-core = { workspace = true }
 texet-eink-raster = { workspace = true }
 texet-reader-state = { workspace = true }
 texet-ram-fs = { workspace = true }
+texet-fat32 = { workspace = true }
 texet-text-layout = { workspace = true }
 texet-ui-model = { workspace = true }
 texet-ui-render = { workspace = true }
+texet-ui-kit = { workspace = true }
+
+[dev-dependencies]
+# The touch protocol and the reader meet only in a host test: the firmware's
+# touch loop is not written yet, and the test is what keeps the mapping
+# honest until it is.
+texet-platform-rk29 = { workspace = true }
 
 [lints.rust]
 unsafe_code = "forbid"

@@ -1,0 +1,22 @@
+[package]
+name = "ui-harness"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+description = "Host harness: renders every interface screen to PGM and pins its hash"
+
+[[bin]]
+name = "ui-harness"
+path = "src/main.rs"
+
+[dependencies]
+texet-common = { workspace = true }
+texet-eink-core = { workspace = true }
+texet-ui-model = { workspace = true }
+texet-ram-fs = { workspace = true }
+texet-reader-app = { workspace = true }
+
+[lints.rust]
+unsafe_code = "forbid"

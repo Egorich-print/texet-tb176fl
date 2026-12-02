@@ -13,7 +13,7 @@
 
 use crate::i2c_scan::{
     BUSES, CONTROL_ADDRESS, Pads, SETTLE_LADDER_MS, ScanDelay, ScanError, ScanTarget, pad_name,
-    scan,
+    scan, snapshot,
 };
 use texet_platform_rk29::i2c::{I2cError, I2cSnapshot};
 
@@ -561,4 +561,27 @@ fn only_the_buses_with_a_factory_function_are_muxed() {
         .map(|spec| spec.index)
         .collect();
     assert_eq!(muxed, vec![1, 2, 3]);
+}
+
+/// The early snapshot must be **read-only**: no mux, no gate, no probe.
+#[test]
+fn the_early_snapshot_reads_without_touching_the_bus() {
+    let mut targets = [FakeTarget::new(1), FakeTarget::new(2)];
+    targets[0].gpio_state = (0, 0x20, 0xfe7f205f);
+    targets[0].levels = (false, false);
+    let mut out = String::new();
+    snapshot(&mut targets, &mut out);
+    assert!(out.contains("snapshot: begin"));
+    assert!(out.contains("snapshot: end"));
+    assert!(out.contains("dr=00000000 ddr=00000020"));
+    assert!(out.contains("ext=fe7f205f"));
+    assert!(out.contains("lvl high sda=0 scl=0"));
+    for target in &targets {
+        assert_eq!(
+            target.steps,
+            vec![Step::StateRead(target.index)],
+            "the snapshot touched the bus: {:?}",
+            target.steps
+        );
+    }
 }

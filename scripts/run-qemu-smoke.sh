@@ -246,13 +246,14 @@ if ! grep -q "the glass keeps the differential stage" "$LOG"; then
     exit 1
 fi
 
-# The reader must have drawn a **book**, not a placeholder: the store holds
-# one book, it was parsed into more than one page, its outline has entries,
-# the find path found the probe word, and the frame carries ink. A boot that
-# says "the interface drew" but nothing about a book would pass the
-# milestones above while the reader was quietly broken.
-if ! grep -q "reader: books=1 " "$LOG"; then
-    echo "FAIL: the reader did not report a book on the shelf" >&2
+# The reader must have drawn a **book**, not a placeholder, and the book must
+# have come **off the card**: the store holds one book, the card put it there,
+# it was parsed into more than one page, its outline has entries, the find
+# path found the probe word, and the frame carries ink. A boot that says "the
+# interface drew" but nothing about a book would pass the milestones above
+# while the reader was quietly broken.
+if ! grep -q "reader: books=1 card=1 " "$LOG"; then
+    echo "FAIL: the reader did not report a book on the shelf that came off the card" >&2
     grep -o "reader: .*" "$LOG" >&2 || true
     exit 1
 fi
@@ -271,6 +272,21 @@ if ! printf '%s' "$READER_LINE" | grep -qE 'hits=[1-9][0-9]*'; then
 fi
 if ! printf '%s' "$READER_LINE" | grep -qE 'ink=[1-9][0-9]*'; then
     echo "FAIL: the drawn frame carries no ink: $READER_LINE" >&2
+    exit 1
+fi
+# The reader's memory must have been written to the card and read back from
+# the **remounted** bytes: the same generation on both sides, and the bookmark
+# it took before saving still in it.
+if ! printf '%s' "$READER_LINE" | grep -qE 'state=[1-9][0-9]*/[1-9][0-9]*'; then
+    echo "FAIL: the state was not saved to the card and read back: $READER_LINE" >&2
+    exit 1
+fi
+if ! printf '%s' "$READER_LINE" | grep -q 'state=\([0-9]*\)/\1'; then
+    echo "FAIL: the read-back generation is not the one that was written: $READER_LINE" >&2
+    exit 1
+fi
+if ! printf '%s' "$READER_LINE" | grep -qE 'marks=[1-9][0-9]*'; then
+    echo "FAIL: the read-back state lost its bookmark: $READER_LINE" >&2
     exit 1
 fi
 # The storage milestone must say what is actually there: a RAM store that

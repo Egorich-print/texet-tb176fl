@@ -102,6 +102,81 @@
 		]
 	},
 	{
+		"screen": "SEARCH",
+		"width": 600,
+		"height": 800,
+		"panels": [
+			{
+				"panel": "SystemHeader",
+				"x": 0,
+				"y": 0,
+				"w": 600,
+				"h": 48,
+				"zone": "Whole",
+				"touchable": false
+			},
+			{
+				"panel": "SearchResults",
+				"x": 8,
+				"y": 56,
+				"w": 584,
+				"h": 736,
+				"zone": "Partial",
+				"touchable": true
+			}
+		]
+	},
+	{
+		"screen": "NOTES",
+		"width": 600,
+		"height": 800,
+		"panels": [
+			{
+				"panel": "SystemHeader",
+				"x": 0,
+				"y": 0,
+				"w": 600,
+				"h": 48,
+				"zone": "Whole",
+				"touchable": false
+			},
+			{
+				"panel": "NoteList",
+				"x": 8,
+				"y": 56,
+				"w": 584,
+				"h": 736,
+				"zone": "Partial",
+				"touchable": true
+			}
+		]
+	},
+	{
+		"screen": "SETTINGS",
+		"width": 600,
+		"height": 800,
+		"panels": [
+			{
+				"panel": "SystemHeader",
+				"x": 0,
+				"y": 0,
+				"w": 600,
+				"h": 48,
+				"zone": "Whole",
+				"touchable": false
+			},
+			{
+				"panel": "SettingRow",
+				"x": 8,
+				"y": 56,
+				"w": 584,
+				"h": 736,
+				"zone": "Partial",
+				"touchable": true
+			}
+		]
+	},
+	{
 		"screen": "FILES",
 		"width": 600,
 		"height": 800,
@@ -121,40 +196,6 @@
 				"y": 56,
 				"w": 584,
 				"h": 736,
-				"zone": "Partial",
-				"touchable": true
-			}
-		]
-	},
-	{
-		"screen": "BROWSER",
-		"width": 600,
-		"height": 800,
-		"panels": [
-			{
-				"panel": "SystemHeader",
-				"x": 0,
-				"y": 0,
-				"w": 600,
-				"h": 48,
-				"zone": "Whole",
-				"touchable": false
-			},
-			{
-				"panel": "AddressBar",
-				"x": 8,
-				"y": 56,
-				"w": 584,
-				"h": 64,
-				"zone": "Whole",
-				"touchable": true
-			},
-			{
-				"panel": "Page",
-				"x": 8,
-				"y": 128,
-				"w": 584,
-				"h": 664,
 				"zone": "Partial",
 				"touchable": true
 			}
@@ -201,31 +242,6 @@
 			},
 			{
 				"panel": "RemoteState",
-				"x": 8,
-				"y": 56,
-				"w": 584,
-				"h": 736,
-				"zone": "Partial",
-				"touchable": true
-			}
-		]
-	},
-	{
-		"screen": "SETTINGS",
-		"width": 600,
-		"height": 800,
-		"panels": [
-			{
-				"panel": "SystemHeader",
-				"x": 0,
-				"y": 0,
-				"w": 600,
-				"h": 48,
-				"zone": "Whole",
-				"touchable": false
-			},
-			{
-				"panel": "SettingRow",
 				"x": 8,
 				"y": 56,
 				"w": 584,
@@ -286,31 +302,6 @@
 		]
 	},
 	{
-		"screen": "DEVELOPER",
-		"width": 600,
-		"height": 800,
-		"panels": [
-			{
-				"panel": "SystemHeader",
-				"x": 0,
-				"y": 0,
-				"w": 600,
-				"h": 48,
-				"zone": "Whole",
-				"touchable": false
-			},
-			{
-				"panel": "DeveloperRow",
-				"x": 8,
-				"y": 56,
-				"w": 584,
-				"h": 736,
-				"zone": "Partial",
-				"touchable": true
-			}
-		]
-	},
-	{
 		"screen": "FIRMWARE",
 		"width": 600,
 		"height": 800,
@@ -326,6 +317,31 @@
 			},
 			{
 				"panel": "FirmwareFact",
+				"x": 8,
+				"y": 56,
+				"w": 584,
+				"h": 736,
+				"zone": "Partial",
+				"touchable": true
+			}
+		]
+	},
+	{
+		"screen": "DEVELOPER",
+		"width": 600,
+		"height": 800,
+		"panels": [
+			{
+				"panel": "SystemHeader",
+				"x": 0,
+				"y": 0,
+				"w": 600,
+				"h": 48,
+				"zone": "Whole",
+				"touchable": false
+			},
+			{
+				"panel": "DeveloperRow",
 				"x": 8,
 				"y": 56,
 				"w": 584,

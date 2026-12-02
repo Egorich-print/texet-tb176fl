@@ -1,4 +1,4 @@
-//! The on-device interface: the twelve screens, their panels and the rules
+//! The on-device interface: the thirteen screens, their panels and the rules
 //! the layout obeys.
 //!
 //! This crate is the **model**, not the drawing. It knows which panels a
@@ -50,7 +50,7 @@ pub const PANEL_HEIGHT: u32 = 800;
 /// what a thumb can hit reliably.
 pub const MIN_TOUCH: u32 = 64;
 
-/// The twelve screens the mission lists.
+/// The thirteen screens the product uses (ADR-0021).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Screen {
     /// The home screen: a compact system header and the usual shortcuts.
@@ -59,41 +59,44 @@ pub enum Screen {
     Library,
     /// The reader.
     Reader,
-    /// The file manager.
-    Files,
-    /// The browser.
-    Browser,
-    /// Network and Wi-Fi.
-    Network,
-    /// The remote display.
-    Remote,
+    /// Search in the open book and in the library.
+    Search,
+    /// Bookmarks, highlights and notes.
+    Notes,
     /// Settings.
     Settings,
+    /// The file manager.
+    Files,
+    /// Network and Wi-Fi.
+    Network,
+    /// The remote display and the host-rendered browser path.
+    Remote,
     /// System information.
     SystemInfo,
     /// Hardware diagnostics.
     Diagnostics,
-    /// Developer mode.
-    Developer,
     /// Firmware and recovery information.
     Firmware,
+    /// Developer mode.
+    Developer,
 }
 
 impl Screen {
-    /// Every screen, in the mission's order.
-    pub const ALL: [Screen; 12] = [
+    /// Every screen, in the product's order (ADR-0021).
+    pub const ALL: [Screen; 13] = [
         Screen::Home,
         Screen::Library,
         Screen::Reader,
+        Screen::Search,
+        Screen::Notes,
+        Screen::Settings,
         Screen::Files,
-        Screen::Browser,
         Screen::Network,
         Screen::Remote,
-        Screen::Settings,
         Screen::SystemInfo,
         Screen::Diagnostics,
-        Screen::Developer,
         Screen::Firmware,
+        Screen::Developer,
     ];
 
     /// The screen's name, as the interface shows it.
@@ -102,15 +105,16 @@ impl Screen {
             Screen::Home => "HOME",
             Screen::Library => "LIBRARY",
             Screen::Reader => "READER",
+            Screen::Search => "SEARCH",
+            Screen::Notes => "NOTES",
+            Screen::Settings => "SETTINGS",
             Screen::Files => "FILES",
-            Screen::Browser => "BROWSER",
             Screen::Network => "NETWORK",
             Screen::Remote => "REMOTE",
-            Screen::Settings => "SETTINGS",
             Screen::SystemInfo => "SYSTEM",
             Screen::Diagnostics => "DIAGNOSTICS",
-            Screen::Developer => "DEVELOPER",
             Screen::Firmware => "FIRMWARE",
+            Screen::Developer => "DEVELOPER",
         }
     }
 
@@ -142,8 +146,8 @@ pub enum Panel {
     RecentDocuments,
     /// A shortcut to the library.
     LibraryShortcut,
-    /// A shortcut to the browser.
-    BrowserShortcut,
+    /// A shortcut to the remote display.
+    RemoteShortcut,
     /// A shortcut to the terminal.
     TerminalShortcut,
     /// The device's state.
@@ -156,8 +160,10 @@ pub enum Panel {
     Page,
     /// The file list.
     FileList,
-    /// The address bar.
-    AddressBar,
+    /// Search results.
+    SearchResults,
+    /// Bookmarks, highlights and notes.
+    NoteList,
     /// The network status.
     NetworkStatus,
     /// The remote display's state.
@@ -172,6 +178,41 @@ pub enum Panel {
     DeveloperRow,
     /// A firmware or recovery fact.
     FirmwareFact,
+}
+
+impl Panel {
+    /// The label the interface shows for this panel.
+    ///
+    /// The dictionary lives in the **model** so the firmware, the host
+    /// renderer and the companion all show the same word; before it was here
+    /// the label was private to `texet-ui-render`, and a second renderer
+    /// would have had to invent its own.
+    pub const fn title(self) -> &'static str {
+        match self {
+            Panel::SystemHeader => "SYSTEM",
+            Panel::Clock => "CLOCK",
+            Panel::Battery => "BATTERY",
+            Panel::Wifi => "WIFI",
+            Panel::RecentDocuments => "RECENT",
+            Panel::LibraryShortcut => "LIBRARY",
+            Panel::RemoteShortcut => "REMOTE",
+            Panel::TerminalShortcut => "TERMINAL",
+            Panel::DeviceState => "DEVICE",
+            Panel::SystemFunctions => "SYSTEM",
+            Panel::DocumentList => "DOCUMENTS",
+            Panel::Page => "PAGE",
+            Panel::FileList => "FILES",
+            Panel::SearchResults => "SEARCH",
+            Panel::NoteList => "NOTES",
+            Panel::NetworkStatus => "NETWORK",
+            Panel::RemoteState => "REMOTE",
+            Panel::SettingRow => "SETTING",
+            Panel::FactRow => "FACT",
+            Panel::DiagnosticLine => "DIAGNOSTIC",
+            Panel::DeveloperRow => "DEVELOPER",
+            Panel::FirmwareFact => "FIRMWARE",
+        }
+    }
 }
 
 /// Whether a panel may be refreshed on its own.
@@ -338,16 +379,18 @@ pub fn layout(screen: Screen, dims: Dimensions) -> Layout {
                 touchable: true,
             });
         }
-        Screen::Browser => {
+        Screen::Search => {
             panels.push(Placement {
-                panel: Panel::AddressBar,
-                rect: Rect::new(8, top, body_w, MIN_TOUCH),
-                zone: Zone::Whole,
+                panel: Panel::SearchResults,
+                rect: Rect::new(8, top, body_w, body_h),
+                zone: Zone::Partial,
                 touchable: true,
             });
+        }
+        Screen::Notes => {
             panels.push(Placement {
-                panel: Panel::Page,
-                rect: Rect::new(8, top + MIN_TOUCH + 8, body_w, body_h - MIN_TOUCH - 8),
+                panel: Panel::NoteList,
+                rect: Rect::new(8, top, body_w, body_h),
                 zone: Zone::Partial,
                 touchable: true,
             });
@@ -409,8 +452,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn there_are_twelve_screens() {
-        assert_eq!(Screen::ALL.len(), 12);
+    fn there_are_thirteen_screens() {
+        assert_eq!(Screen::ALL.len(), 13);
         let mut titles = Vec::new();
         for screen in Screen::ALL {
             assert!(!titles.contains(&screen.title()), "duplicate title");

@@ -275,6 +275,27 @@ pub fn parse_plain_text(input: &[u8]) -> Result<Document, ParseError> {
     Ok(doc)
 }
 
+/// A markdown document's title: its first heading, without the hashes.
+///
+/// The first line of a markdown book is usually a heading, and a library
+/// row that read "# Что за книга" would be showing the markup rather than
+/// the title. A document that does not start with a heading keeps the old
+/// rule, so a plain paragraph is still the title.
+fn markdown_title(text: &str) -> String {
+    let first = text
+        .lines()
+        .map(str::trim)
+        .find(|line| !line.is_empty())
+        .unwrap_or("");
+    if let Some(heading) = first.strip_prefix('#') {
+        let heading = heading.trim_start_matches('#').trim();
+        if !heading.is_empty() {
+            return heading.chars().take(120).collect();
+        }
+    }
+    first_line_title(text)
+}
+
 fn first_line_title(text: &str) -> String {
     text.lines()
         .map(|l| l.trim())
@@ -300,7 +321,7 @@ pub fn parse_markdown(input: &[u8]) -> Result<Document, ParseError> {
     check_input_size(input)?;
     let text = decode_utf8(input)?;
     let mut doc = Document::new();
-    doc.title = first_line_title(&text);
+    doc.title = markdown_title(&text);
     let lines: Vec<&str> = text.lines().collect();
     let mut i = 0usize;
     let mut blocks = 0usize;
@@ -1050,6 +1071,18 @@ mod tests {
         let doc = parse_plain_text(b"First para.\n\nSecond para.").unwrap();
         assert_eq!(doc.block_count(), 2);
         assert_eq!(doc.title, "First para.");
+    }
+
+    #[test]
+    fn a_markdown_books_title_is_its_first_heading() {
+        let doc = parse_markdown("# Что за книга\n\nТекст.\n".as_bytes()).expect("parses");
+        assert_eq!(doc.title, "Что за книга");
+        // Without a heading the first line is still the title.
+        let plain = parse_markdown("Просто первая строка.\n\nТекст.\n".as_bytes()).expect("parses");
+        assert_eq!(plain.title, "Просто первая строка.");
+        // A line of hashes with no words falls back to the first line.
+        let empty = parse_markdown("###\n\nТекст.\n".as_bytes()).expect("parses");
+        assert_eq!(empty.title, "###");
     }
 
     #[test]

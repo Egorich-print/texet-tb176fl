@@ -44,6 +44,60 @@ fn index_of(cp: u32) -> Option<usize> {
     None
 }
 
+/// One glyph of the anti-aliased atlas: where its coverage starts and how
+/// big it is.
+///
+/// The bitmap table in `font_table.rs` still owns the **metrics**; this
+/// table only says how much ink each pixel of a glyph carries, at the
+/// scales the reader actually draws: 1, 2, 3, 4, 6 and 8 (a heading is
+/// twice the body). A glyph is stored at the size it is drawn, so scale 2
+/// is a real 24-pixel rendering — not a doubled 12-pixel bitmap.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AaGlyph {
+    /// Byte offset into `AA_BYTES`.
+    pub offset: u32,
+    /// Width in pixels.
+    pub width: u16,
+    /// Height in pixels.
+    pub height: u16,
+}
+
+impl AaGlyph {
+    /// The ink coverage at `(x, y)`: 0 is paper, 15 is full ink.
+    ///
+    /// Two pixels share a byte, high nibble first. A point outside the
+    /// glyph is paper rather than a panic: the caller may be drawing a
+    /// clipped line.
+    pub fn coverage(&self, x: u32, y: u32) -> u8 {
+        if x >= u32::from(self.width) || y >= u32::from(self.height) {
+            return 0;
+        }
+        let index = y as usize * self.width as usize + x as usize;
+        let byte = AA_BYTES
+            .get(self.offset as usize + index / 2)
+            .copied()
+            .unwrap_or(0);
+        if index.is_multiple_of(2) {
+            byte >> 4
+        } else {
+            byte & 0x0F
+        }
+    }
+}
+
+include!("font_aa.rs");
+
+/// The anti-aliased glyph for `c` at `scale`, when the atlas covers it.
+///
+/// A scale the atlas does not cover falls back to the bitmap face.
+/// Returning `None` is the honest answer, not a blurry enlargement.
+pub fn aa_glyph(c: char, scale: u32) -> Option<AaGlyph> {
+    let scale = scale.max(1);
+    let slot = AA_SCALES.iter().position(|covered| *covered == scale)?;
+    let index = index_of(c as u32)?;
+    Some(AA_GLYPHS[slot][index])
+}
+
 /// Horizontal advance for `c` (glyph width + 1 px gap).
 pub fn advance(c: char) -> u32 {
     let cp = c as u32;
@@ -249,6 +303,73 @@ mod tests {
             &FALLBACK_COLS[..],
             "the rouble sign (U+20BD) is the fallback box"
         );
+    }
+
+    #[test]
+    fn every_russian_letter_has_an_anti_aliased_glyph() {
+        for cp in 0x0400..=0x045F {
+            let ch = char::from_u32(cp).expect("a Cyrillic codepoint is a char");
+            let g = aa_glyph(ch, 2).unwrap_or_else(|| panic!("no AA glyph for U+{cp:04X}"));
+            assert!(
+                g.width > 0 && g.height > 0,
+                "U+{cp:04X} has an empty AA glyph"
+            );
+        }
+    }
+
+    #[test]
+    fn an_anti_aliased_glyph_carries_partial_coverage() {
+        // A 1-bit glyph is 0 or 15; an anti-aliased one has the levels in
+        // between, and they are what makes the edge look like an edge.
+        let g = aa_glyph('Б', 2).expect("the letter has an AA glyph");
+        let mut full = 0;
+        let mut partial = 0;
+        for y in 0..u32::from(g.height) {
+            for x in 0..u32::from(g.width) {
+                match g.coverage(x, y) {
+                    15 => full += 1,
+                    1..=14 => partial += 1,
+                    _ => {}
+                }
+            }
+        }
+        assert!(full > 0, "the glyph has no full-ink pixel");
+        assert!(
+            partial > 20,
+            "the glyph has {partial} partial pixels: it is not anti-aliased"
+        );
+    }
+
+    #[test]
+    fn the_aa_atlas_stays_inside_the_cell_the_layout_reserved() {
+        for scale in AA_SCALES {
+            for range in RANGES {
+                for cp in range.first..=range.last {
+                    let ch = char::from_u32(cp).expect("a covered codepoint is a char");
+                    let g = aa_glyph(ch, scale).expect("a covered glyph has AA coverage");
+                    assert!(
+                        u32::from(g.width) <= advance(ch) * scale,
+                        "U+{cp:04X} at scale {scale} is {}px wide, past the {}px advance",
+                        g.width,
+                        advance(ch) * scale
+                    );
+                    assert!(
+                        u32::from(g.height) <= GLYPH_HEIGHT * scale,
+                        "U+{cp:04X} at scale {scale} is {}px tall, past the {}px cell",
+                        g.height,
+                        GLYPH_HEIGHT * scale
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn the_russian_punctuation_has_anti_aliased_glyphs() {
+        for ch in "«»„“”–—…№Ёё₽".chars() {
+            let g = aa_glyph(ch, 2).unwrap_or_else(|| panic!("no AA glyph for {ch:?}"));
+            assert!(g.width > 0, "{ch:?} is blank");
+        }
     }
 
     #[test]

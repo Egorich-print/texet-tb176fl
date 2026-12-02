@@ -1,0 +1,18 @@
+[package]
+name = "texet-ui-kit"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+description = "The teXet TB-176FL widget kit: rows, status bar, dialog, progress and text inside a panel"
+
+[dependencies]
+texet-common = { workspace = true }
+texet-eink-core = { workspace = true }
+texet-eink-raster = { workspace = true }
+texet-ui-model = { workspace = true }
+
+[lints.rust]
+unsafe_code = "forbid"
+missing_debug_implementations = "warn"

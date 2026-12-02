@@ -1,0 +1,229 @@
+{
+  "at": "2026-11-30T12:02:42+0300",
+  "probes": [
+    {
+      "label": "v",
+      "argv": [
+        "v"
+      ],
+      "rc": 0,
+      "seconds": 0.0,
+      "stdout_bytes": 0,
+      "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_first_bytes": "",
+      "stderr": [
+        "rkflashtool: info: rkflashtool v6.1",
+        "rkflashtool: info: Detected RK2918...",
+        "rkflashtool: info: interface claimed",
+        "rkflashtool: info: chip version: 290X-2010.10.01-V100"
+      ]
+    },
+    {
+      "label": "n",
+      "argv": [
+        "n"
+      ],
+      "rc": 0,
+      "seconds": 0.0,
+      "stdout_bytes": 0,
+      "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_first_bytes": "",
+      "stderr": [
+        "\tFlash Size: 4096MB",
+        "\tBlock Size: 1024KB",
+        "\tPage Size: 4KB",
+        "\tECC Bits: 24",
+        "\tAccess Time: 30",
+        "\tFlash CS: <0>"
+      ]
+    },
+    {
+      "label": "p",
+      "argv": [
+        "p"
+      ],
+      "rc": 0,
+      "seconds": 0.0,
+      "stdout_bytes": 631,
+      "stdout_sha256": "ea74f3944c0aad5c76391d7284d06c27c2038237bf2774de92b9cf3ee143ad2d",
+      "stdout_first_bytes": "4649524d574152455f5645523a312e302e310d0a4d414348494e455f4d4f4445",
+      "stderr": [
+        "rkflashtool: info: rkflashtool v6.1",
+        "rkflashtool: info: Detected RK2918...",
+        "rkflashtool: info: interface claimed",
+        "rkflashtool: info: reading parameters at offset 0x00000000",
+        "rkflashtool: info: size:  0x00000277"
+      ]
+    },
+    {
+      "label": "r-misc-0x2000",
+      "argv": [
+        "r",
+        "8192",
+        "32"
+      ],
+      "rc": 0,
+      "seconds": 0.0,
+      "stdout_bytes": 16384,
+      "stdout_sha256": "4fe7b59af6de3b665b67788cc2f99892ab827efae3a467342b3bb4e3bc8e5bfe",
+      "stdout_first_bytes": "0000000000000000000000000000000000000000000000000000000000000000",
+      "stderr": [
+        "rkflashtool: info: rkflashtool v6.1",
+        "rkflashtool: info: Detected RK2918...",
+        "rkflashtool: info: interface claimed",
+        "",
+        "rkflashtool: info: reading flash memory at offset 0x00002000... Done!"
+      ]
+    },
+    {
+      "label": "r-kernel-0x4000",
+      "argv": [
+        "r",
+        "16384",
+        "32"
+      ],
+      "rc": 0,
+      "seconds": 0.0,
+      "stdout_bytes": 16384,
+      "stdout_sha256": "794988ad43943e362294cfc07a15daa8c84198d27fe9cd2f21604b04b5370c5e",
+      "stdout_first_bytes": "0000000001000000020000000300000004000000050000000600000007000000",
+      "stderr": [
+        "rkflashtool: info: rkflashtool v6.1",
+        "rkflashtool: info: Detected RK2918...",
+        "rkflashtool: info: interface claimed",
+        "",
+        "rkflashtool: info: reading flash memory at offset 0x00004000... Done!"
+      ]
+    },
+    {
+      "label": "r-otp-0x7FE000",
+      "argv": [
+        "r",
+        "8380416",
+        "32"
+      ],
+      "rc": 0,
+      "seconds": 0.0,
+      "stdout_bytes": 16384,
+      "stdout_sha256": "794988ad43943e362294cfc07a15daa8c84198d27fe9cd2f21604b04b5370c5e",
+      "stdout_first_bytes": "0000000001000000020000000300000004000000050000000600000007000000",
+      "stderr": [
+        "rkflashtool: info: rkflashtool v6.1",
+        "rkflashtool: info: Detected RK2918...",
+        "rkflashtool: info: interface claimed",
+        "",
+        "rkflashtool: info: reading flash memory at offset 0x007fe000... Done!"
+      ]
+    },
+    {
+      "label": "r-otp-0x7FF000",
+      "argv": [
+        "r",
+        "8384512",
+        "32"
+      ],
+      "rc": 0,
+      "seconds": 0.0,
+      "stdout_bytes": 16384,
+      "stdout_sha256": "794988ad43943e362294cfc07a15daa8c84198d27fe9cd2f21604b04b5370c5e",
+      "stdout_first_bytes": "0000000001000000020000000300000004000000050000000600000007000000",
+      "stderr": [
+        "rkflashtool: info: rkflashtool v6.1",
+        "rkflashtool: info: Detected RK2918...",
+        "rkflashtool: info: interface claimed",
+        "",
+        "rkflashtool: info: reading flash memory at offset 0x007ff000... Done!"
+      ]
+    },
+    {
+      "label": "i-0",
+      "argv": [
+        "i",
+        "0",
+        "32"
+      ],
+      "rc": 0,
+      "seconds": 0.0,
+      "stdout_bytes": 16896,
+      "stdout_sha256": "28d7252cffbb42ba6da6ed1c27d5ff70edfabcea2573c2de08504df3ade4efe2",
+      "stdout_first_bytes": "3b8cdcfcbe9f9d51ea3034ce24511b98ff0cf2360550c8bb3fecddbd0685fab7",
+      "stderr": [
+        "rkflashtool: info: rkflashtool v6.1",
+        "rkflashtool: info: Detected RK2918...",
+        "rkflashtool: info: interface claimed",
+        "",
+        "rkflashtool: info: reading IDB flash memory at offset 0x00000000... Done!"
+      ]
+    },
+    {
+      "label": "i-otp-0x7FE000",
+      "argv": [
+        "i",
+        "8380416",
+        "32"
+      ],
+      "rc": 0,
+      "seconds": 0.0,
+      "stdout_bytes": 16896,
+      "stdout_sha256": "9b39f51177f1c57a15b4414da57199c044bbf4dbe8731a3b24f38c1b8c3aebf2",
+      "stdout_first_bytes": "14970000d00a0000726b663a76312e302e3130382f31362f3133000045696e6b",
+      "stderr": [
+        "rkflashtool: info: rkflashtool v6.1",
+        "rkflashtool: info: Detected RK2918...",
+        "rkflashtool: info: interface claimed",
+        "",
+        "rkflashtool: info: reading IDB flash memory at offset 0x007fe000... Done!"
+      ]
+    },
+    {
+      "label": "i-otp-0x7FF000",
+      "argv": [
+        "i",
+        "8384512",
+        "32"
+      ],
+      "rc": 0,
+      "seconds": 0.0,
+      "stdout_bytes": 16896,
+      "stdout_sha256": "9b39f51177f1c57a15b4414da57199c044bbf4dbe8731a3b24f38c1b8c3aebf2",
+      "stdout_first_bytes": "14970000d00a0000726b663a76312e302e3130382f31362f3133000045696e6b",
+      "stderr": [
+        "rkflashtool: info: rkflashtool v6.1",
+        "rkflashtool: info: Detected RK2918...",
+        "rkflashtool: info: interface claimed",
+        "",
+        "rkflashtool: info: reading IDB flash memory at offset 0x007ff000... Done!"
+      ]
+    },
+    {
+      "label": "m-wav-window",
+      "argv": [
+        "m",
+        "0x6be00000",
+        "512"
+      ],
+      "rc": 0,
+      "seconds": 0.0,
+      "stdout_bytes": 512,
+      "stdout_sha256": "e1fb57bc23b34f5721311af17408865477bbf3c212330596179c416268e31b8f",
+      "stdout_first_bytes": "14970000d00a0000726b663a76312e302e3130382f31362f3133000045696e6b",
+      "stderr": [
+        "rkflashtool: info: rkflashtool v6.1",
+        "rkflashtool: info: Detected RK2918...",
+        "rkflashtool: info: interface claimed",
+        "",
+        "rkflashtool: info: reading memory at offset 0x6be00000 size 200... Done!"
+      ]
+    },
+    {
+      "label": "m-zero",
+      "argv": [
+        "m",
+        "0",
+        "512"
+      ],
+      "rc": "timeout",
+      "seconds": 90.0
+    }
+  ]
+}

@@ -1,0 +1,1 @@
+[lan] ['tcpdump', '-i', 'en0', '-n', '-e', '-l', '-A', 'udp port 67 or udp port 68 or (arp and not ether host ff:ff:ff:ff:ff:ff)']

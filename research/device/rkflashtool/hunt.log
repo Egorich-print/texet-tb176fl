@@ -1,0 +1,41 @@
+06:23:02 waiting for a Rockchip LOADER/MASKROM device for 43200s ...
+18:23:02 timeout: no loader device appeared
+18:36:42 waiting for a Rockchip LOADER/MASKROM device for 86400s ...
+22:29:23 device answered - LOADER/MASKROM mode is live
+22:29:23 --- chip version ---
+22:29:23 rkflashtool: info: rkflashtool v6.1
+rkflashtool: info: Detected RK2918...
+rkflashtool: info: interface claimed
+rkflashtool: info: chip version: 290X-2010.10.01-V100
+22:29:23 --- NAND info ---
+22:29:23 rkflashtool: info: rkflashtool v6.1
+rkflashtool: info: Detected RK2918...
+rkflashtool: info: interface claimed
+rkflashtool: info: Flash ID: 2c 68 04 4a a9
+rkflashtool: info: Flash Info:
+	Manufacturer: Micron (4)
+	Flash Size: 4096MB
+	Block Size: 1024KB
+	Page Size: 4KB
+	ECC Bits: 24
+	Access Time: 30
+	Flash CS: <0>
+22:29:23 --- parameter block ---
+22:29:23 no partition table decoded - falling back to ['misc', 'kernel', 'boot', 'recovery', 'system', 'user']
+22:29:23 --- partition misc (offset 0 sectors) ---
+22:29:24   misc: 4194304 bytes scanned, 0 magic hit(s)
+22:29:24 --- partition kernel (offset 0 sectors) ---
+22:29:25   kernel: 8388608 bytes scanned, 0 magic hit(s)
+22:29:25 --- partition boot (offset 0 sectors) ---
+22:29:27   boot: 16777216 bytes scanned, 1 magic hit(s)
+22:29:27   *** boot: 'OED' at +4814348 (blob base +4814320, flash sector 9402)
+22:29:27   window saved: research/device/rkflashtool/waveform-boot-4814320.bin (262144 bytes)
+22:29:27       vendor rules: rejected - size field 0xffffffff exceeds the kernel limit 0x40000
+22:29:27 --- partition recovery (offset 0 sectors) ---
+22:29:28   recovery: 16777216 bytes scanned, 1 magic hit(s)
+22:29:28   *** recovery: 'OED' at +4814348 (blob base +4814320, flash sector 9402)
+22:29:28   window saved: research/device/rkflashtool/waveform-recovery-4814320.bin (262144 bytes)
+22:29:28       vendor rules: rejected - size field 0xffffffff exceeds the kernel limit 0x40000
+22:29:28 --- partition system (offset 0 sectors) ---
+22:55:18   system: 17514496 bytes scanned, 0 magic hit(s)
+22:55:18 --- partition user (offset 0 sectors) ---

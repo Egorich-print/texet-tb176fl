@@ -19,11 +19,15 @@ members = [
     "crates/reader-app",
     "crates/ui-model",
     "crates/ui-render",
+    "crates/ui-kit",
     "crates/platform-rk29",
     "firmware/drivers",
     "apps/simulator-cli",
     "apps/eink-bench",
     "apps/ui-layout-dump",
+    "apps/ui-harness",
+    "apps/product-bench",
+    "crates/fat32",
     "apps/calibration-plan",
     "apps/desktop-companion/src-tauri",
 ]
@@ -50,10 +54,14 @@ default-members = [
     "crates/reader-app",
     "crates/ui-model",
     "crates/ui-render",
+    "crates/ui-kit",
     "crates/platform-rk29",
     "firmware/drivers",
     "apps/simulator-cli",
     "apps/eink-bench",
+    "apps/ui-harness",
+    "apps/product-bench",
+    "crates/fat32",
     # apps/desktop-companion is deliberately NOT in the default set: it is a
     # desktop app needing the WebKit/GTK system libraries (and pnpm), which
     # bare Linux CI containers do not carry. The full gate (scripts/gate.sh,
@@ -84,8 +92,10 @@ texet-platform-rk29 = { path = "crates/platform-rk29", default-features = false 
 texet-ui-model = { path = "crates/ui-model", default-features = false }
 texet-reader-state = { path = "crates/reader-state", default-features = false }
 texet-ram-fs = { path = "crates/ram-fs", default-features = false }
+texet-fat32 = { path = "crates/fat32", default-features = false }
 texet-reader-app = { path = "crates/reader-app", default-features = false }
 texet-ui-render = { path = "crates/ui-render", default-features = false }
+texet-ui-kit = { path = "crates/ui-kit", default-features = false }
 texet-firmware-drivers = { path = "firmware/drivers", default-features = false }
 
 [profile.release]

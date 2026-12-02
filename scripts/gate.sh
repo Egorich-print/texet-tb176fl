@@ -274,6 +274,12 @@ step "companion frontend (the document picker)" bash -c \
 # still changes something and still produces drive codes.
 step "E-Ink benchmark suite (10 scenarios)" cargo run --release -q -p eink-bench -- --check
 
+# The product's own hot paths, timed on the host. The ceilings are loose on
+# purpose — a host number is not a device number — but a change in the shape
+# of the work (a scan that starts reading every book, a page turn that
+# re-parses the document) shows up here rather than in front of a reader.
+step "product benchmarks (host regression ceilings)" python3 scripts/product-bench.py --check
+
 # The mission's own safety rules (section 19) as a machine check.
 step "capture path (fake device)" scripts/tests/test-adb-snapshot.sh
 step "mission rules (section 19)" scripts/check-mission-rules.sh
@@ -364,7 +370,17 @@ step "RAM-boot loader payloads (hash-pinned)" python3 scripts/check-loader-paylo
 # before this check existed (an independent audit found every one), and it
 # drifted again after the last documentation pass — so the claims are now
 # machine-checked instead of editorial.
+step "card image (regenerates byte for byte)" python3 scripts/make-card.py --check
 step "documentation agrees with the code" python3 scripts/check-docs.py
+step "feature matrix (the matrix matches the tree)" python3 scripts/feature-matrix.py --check
+step "documentation index (generated from the tree)" python3 scripts/index-docs.py --check
+
+# A claim is only worth reading if its label and its evidence travel with it.
+# The checker refuses an unknown label, a cited path that does not exist, a
+# hardware claim with no evidence entry, and a claim last checked before the
+# newest release tag — the last one is what makes a release re-open the list.
+step "documented claims (label, evidence, date)" bash -c \
+    "python3 scripts/check-claims.py --self-test && python3 scripts/check-claims.py"
 
 # Navigation is a graph with a complete generated file inventory. A tracked
 # file added, removed or renamed without regenerating it is a documentation
@@ -488,6 +504,12 @@ step "the meter's reading (the voltage an image carries)" python3 scripts/vcom-f
 # it is checked against a capture in the **adapter's own format** — and the
 # **production path** is what runs, not a lookalike.
 step "session driver (a synthetic boot log)" env SELF_TEST=1 bash scripts/session-after-write.sh --image /dev/null
+
+# The VCOM session's branch, read from a capture the way a capture must be
+# read: as rebuilt lines. The self-test writes adapter-shaped captures — one
+# with the chip's id at the end of a long line — and asks the tool for each
+# branch of the queue.
+step "VCOM verdict (synthetic captures)" python3 scripts/vcom-verdict.py --self-test
 
 # The refresh timing tool's own test: it is what turns the board's console
 # capture into the **price of a phase** — the number the simulator's cost

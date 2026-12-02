@@ -27,7 +27,7 @@
 //!
 //! * the panel driver writes the factory's register sequence (the same
 //!   fact the QEMU smoke test checks on the booted kernel);
-//! * the reader opens the built-in book, paginates it and finds the probe
+//! * the reader imports the card's book, paginates it and finds the probe
 //!   word (the same numbers the boot trace prints);
 //! * the boot trace has the exact shape it is supposed to have — the
 //!   milestones, in order, with the sentinel at the end;

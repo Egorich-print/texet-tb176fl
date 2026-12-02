@@ -1,0 +1,17 @@
+[package]
+name = "product-bench"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+description = "Host timings of the reader's hot paths, against the product's budgets"
+
+[dependencies]
+texet-common = { workspace = true }
+texet-ram-fs = { workspace = true }
+texet-reader-app = { workspace = true }
+
+[lints.rust]
+unsafe_code = "forbid"
+missing_debug_implementations = "warn"

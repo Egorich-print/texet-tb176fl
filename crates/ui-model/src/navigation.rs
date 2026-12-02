@@ -1,6 +1,6 @@
 //! The navigation: what an input *means*.
 //!
-//! The model already owns the twelve screens and the hit test, so it is the
+//! The model already owns the screen model and the hit test, so it is the
 //! natural owner of the last piece: given a screen, a point on it and the
 //! list of items on it, **what should happen?**
 //!
@@ -77,6 +77,8 @@ pub enum Action {
     NextPage,
     /// Turn the page back.
     PreviousPage,
+    /// Open the reader's own menu (its contents, and the way out).
+    Menu,
     /// The focused item was chosen — the caller opens it.
     Activate,
     /// The focus moved to an item.
@@ -177,8 +179,14 @@ impl Navigator {
             // The page turns under the finger: the left third goes back,
             // the rest goes forward.
             Panel::Page => {
-                if x < rect.x + rect.width / 3 {
+                let third = rect.width / 3;
+                if x < rect.x + third {
                     Action::PreviousPage
+                } else if x < rect.x + 2 * third {
+                    // The middle third is the menu: a page turn is the two
+                    // outer thirds, which keeps "tap to read on" working
+                    // without a second control on the glass.
+                    Action::Menu
                 } else {
                     Action::NextPage
                 }
@@ -186,6 +194,8 @@ impl Navigator {
             // A list: the focused item is what the reader chose.
             Panel::DocumentList
             | Panel::FileList
+            | Panel::SearchResults
+            | Panel::NoteList
             | Panel::SettingRow
             | Panel::FactRow
             | Panel::DiagnosticLine
@@ -194,17 +204,16 @@ impl Navigator {
             | Panel::RecentDocuments => Action::Activate,
             // The shortcuts.
             Panel::LibraryShortcut => self.go(Screen::Library),
-            Panel::BrowserShortcut => self.go(Screen::Browser),
-            // The mission's home screen carries a *terminal* shortcut, and
-            // the twelve screens have no terminal: the developer screen is
-            // where the device's own controls live.
+            Panel::RemoteShortcut => self.go(Screen::Remote),
+            // The home screen carries a *terminal* shortcut, and the screens
+            // have no terminal: the developer screen is where the device's
+            // own controls live.
             Panel::TerminalShortcut => self.go(Screen::Developer),
             Panel::SystemFunctions => self.go(Screen::Settings),
             Panel::DeviceState => self.go(Screen::SystemInfo),
             // The clock only shows the time.
             Panel::Clock | Panel::Battery | Panel::Wifi | Panel::SystemHeader => Action::None,
-            // The address bar takes the keyboard, which is not modelled yet.
-            Panel::NetworkStatus | Panel::RemoteState | Panel::AddressBar => Action::None,
+            Panel::NetworkStatus | Panel::RemoteState => Action::None,
         }
     }
 
@@ -295,11 +304,12 @@ mod tests {
         let mid_y = page.rect.y + page.rect.height / 2;
         // The left third goes back...
         assert_eq!(nav.pointer(page.rect.x + 2, mid_y), Action::PreviousPage);
-        // ...and the rest goes forward.
+        // ...the middle third opens the menu...
         assert_eq!(
             nav.pointer(page.rect.x + page.rect.width / 2, mid_y),
-            Action::NextPage
+            Action::Menu
         );
+        // ...and the right third goes forward.
         assert_eq!(
             nav.pointer(page.rect.x + page.rect.width - 2, mid_y),
             Action::NextPage

@@ -177,7 +177,7 @@ These are now **closed** — the corresponding work is recorded in the docs.
 | Area | Direction |
 |---|---|
 | **Buildroot** | Keep as a **diagnostic** tool, never as the primary OS. | Already ADR 0010. |
-| **Vivanta** | Do **not** port. The project's own ARMv7 runtime already runs under QEMU, so there is nothing to gain from an AArch64 code base. | No action; recorded so it is not revisited. |
+| **Vivanta** | **ADR-0013 (2026-11-09) supersedes this row.** The firmware starts from Vivanta's base in two phases, and the book's firmware is GPLv3; the earlier "do not port" note is historical. | See `docs/adr/0013-vivanta-as-the-base.md`; Phase 2 lives in the Vivanta repository. |
 | **IronFox / Gecko** | Keep as **long-term research**; the remote-browser architecture comes first. | Already ADR-adjacent in `research/browser/BROWSER-FEASIBILITY.md`. |
 | **H.264** | **Raise its priority** after the E-Ink driver and the hardware bring-up. | Moved up in `docs/ROADMAP.md`; the hardware VPU is real (RK29xx VPU service present in the factory ROM) and the RK2918 datasheet substantiates H.264/VP8 decode. |
 | **AV1 / Goose** | Keep the research branches; do not let them block the kernel. | Unchanged. |

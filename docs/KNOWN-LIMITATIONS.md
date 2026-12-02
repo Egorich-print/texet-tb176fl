@@ -21,11 +21,18 @@ were written to the `boot` partition, each read back byte-for-byte, and each
 reader holding a book, and the compositor planning a full refresh of the
 whole panel.
 
-**What has *not* run on the device is the part that needs the rail.** The
-E-Ink path executes — the EBC is programmed, the waveform container is
-parsed, the codes are built — but the **panel has never been driven**:
-`panel: moved=0/480000`, because the VCOM rail did not come up
-(`E-291`, `docs/MISSION-STATE.md` §44). The device's own flash was read
+**What has *not* run on the device since the rail failed is a frame on the
+glass.** The E-Ink path executes — the EBC is programmed, the waveform
+container is parsed, the codes are built — and on **2026-11-10** it drove a
+frame to completion **once** (`img=ok`, `frame=done`, the vendor's own
+waveform, `E-258`). The later probe sessions do not: `panel:
+moved=0/480000`, because the VCOM rail did not come up (`E-291`,
+`docs/MISSION-STATE.md` §44). Whether the glass showed the frame that night
+is not established by the console.
+
+*Updated 2026-12-02:* this section used to say the panel had **never** been
+driven. `E-258` and `docs/audit/AUDIT-005.md` §3.4 say otherwise, so the
+sentence is corrected rather than left to mislead the next reader. The device's own flash was read
 through the Rockchip **LOADER** route (`rkflashtool`), and the factory
 userland answered through a recovery **adbd** shell window
 (`scripts/adb-snapshot.py`).
@@ -33,10 +40,10 @@ userland answered through a recovery **adbd** shell window
 | Claim | Actual status |
 |---|---|
 | "The kernel boots" | **True on the device** — images 5–8 booted on the book (2026-11-10/11), and on QEMU's `realview-pb-a8` (ARM Cortex-A8). |
-| "The E-Ink driver works" | The driver **runs** on the device and programs the EBC, but **the panel has never been driven**: the VCOM rail does not come up (`E-291`), so no waveform was ever sent to the glass. The register map is the factory's own (`research/eink/EPD-ABI-AND-MODES.md`). |
-| "Touch works" | No touch **driver** — the controller's part number is unknown (`Q-006`). Everything *above* it exists: the hit test and the navigation rules are the model's (`texet-ui-model`), the reader application applies them, and the console asks the same model, so the device's answer to a touch is one answer. |
+| "The E-Ink driver works" | The driver **runs** on the device and programs the EBC. On **2026-11-10** a frame ran to completion with the vendor's own waveform (`img=ok`, `frame=done`, `E-258`); later probe sessions move `0/480000` because the VCOM rail does not come up (`E-291`), so no frame has been driven since, and whether the glass showed the earlier one is not established by the console. The register map is the factory's own (`research/eink/EPD-ABI-AND-MODES.md`). |
+| "Touch works" | **Touch driver (CYTOPS)** exists (`E-170`, `E-185`) on `i2c-2` at `0x71`. Resolution 800x600, protocol A; the quarter-turn direction is **UNKNOWN**, so a host test pins both rotations through `TouchCalibration` to the Navigator. The driver is not wired into the firmware's input loop yet. |
 | "Wi-Fi works" | No network driver. The controller was identified but no bare-metal driver exists. |
-| "Storage works" | No NAND **driver** (`Q-002`). The storage *layer* exists (`crates/ram-fs`) and the reader reads from it; see §10.1. |
+| "Storage works" | **Read-only NAND driver (`NandReader`)** exists but is not yet connected to the kernel's storage layer. A **read-only FAT32 reader** (`crates/fat32`, 2026-12-02) reads a card's directory and files, but nothing has read a real card: no SD host driver is connected, and the slot itself is `UNKNOWN` (C-09). Currently boots from RAM; see §10.1. |
 
 `qemu-verified` and `hardware-required` are used consistently throughout the
 repository to keep this distinction visible.
@@ -578,7 +585,7 @@ sign). It replaced a Menlo-based ASCII-only face that drew every Russian
 letter as a box — on a reader whose formats, search and encodings are all
 Cyrillic-aware.
 
-**The panel is sixteen-level grey — the text is what has no anti-aliasing.**
+**The panel is sixteen-level grey — and the text now uses all of them.**
 The driver's own frame format is **4 bits per pixel** (`PixelFormat::Gray4`,
 greys 0…15 packed four to a word), and the `0xD1` waveform row the
 compositor's full and partial refreshes use drives **all sixteen levels**
@@ -586,12 +593,18 @@ compositor's full and partial refreshes use drives **all sixteen levels**
 device agree: the library screen shows grey-shaded covers, and the bare
 panel shows a continuous-tone picture.
 
-What is 1-bit is **our face**, not the panel. Our glyphs come from a bitmap
-subset and are painted in pure black, so our *text* has no anti-aliased
-edge — while a picture on the same page (`DrawOp::Image`) carries its 4-bit
-greys straight into the frame and reaches the glass as real tones. The frame
-format would not have to change for an anti-aliased face: the rasteriser is
-the seam, and only the glyph source and the measurer would move.
+*Updated 2026-12-02:* **our text is anti-aliased now.** The face carries a
+pre-generated 4-bit coverage atlas at every scale the reader uses — the
+body sizes 1–4 and the heading sizes 6 and 8 (`font_aa.rs` +
+`font_aa.bin`, generated from the same sha-pinned TTF by
+`tools/gen-font-aa.py`), and the rasteriser blends each glyph's coverage
+between the background and the ink on the panel's own sixteen levels. A
+picture on the same page (`DrawOp::Image`) still reaches the glass as real
+tones; the difference is that a letter now uses the same levels. The bitmap
+table remains the **metric** source — coverage is clipped to the advance it
+reserved — so pagination did not move. A scale outside that set (an
+arbitrary future size) falls back to the bitmap face; the reader never asks
+for one.
 
 The console's `THRESHOLD` and `DITHER` view modes are **not** the panel
 being two-level: they model how a grey target is driven by the
@@ -599,8 +612,9 @@ being two-level: they model how a grey target is driven by the
 path. `GRAYSCALE` is the faithful view of the sixteen-level path.
 
 This is also why the golden corpus is compared with **zero** tolerance: the
-renderer is fully deterministic (a fixed bitmap face, integer metrics, no
-floating point), so any differing pixel is a real change.
+renderer is fully deterministic (a fixed bitmap face with a fixed coverage
+atlas, integer metrics, no floating point), so any differing pixel is a real
+change.
 
 **Bold is a thickened stroke, not a heavier face.** A bitmap face has no bold
 weight to draw, so a bold run is the **same glyph with its strokes thickened
@@ -613,25 +627,24 @@ byte — and the test that pinned it only asked for "some black and some
 white", which every page has (`E-285`). The **knock-out** that replaced the
 no-op — the glyph in white inside a filled black cell — was legible only
 under a magnifier: a word became one solid black band, and at the body's
-scale a Russian word was a blob (`E-334`). The test now asks for the bold
-frame to *differ* from the plain one, to **never lighten** a stroke, to add
-every pixel exactly one base pixel to the right of an ink pixel, and to keep
-the letter's counter.
+scale a Russian word was a blob (`E-334`). The test now asks for the bold frame to *differ* from the plain one, to
+**never lighten** a stroke, to carry more ink in total, and to keep the
+letter's counter — with anti-aliasing, the extra ink can be a partial pixel,
+so the sum of coverage is the honest measure.
 
 What is still missing:
 
-* **It is a bitmap at one size.** The text size is therefore an *integer
-  scale* of the face (1×, 2×, 3×, 4×), not a smooth slider: there is no
-  glyph between the steps. A real device would want either several rasterised
-  sizes or a scalable face.
-* **The face has no grey levels**, so the text on our pages is 1-bit while
-  the panel can show sixteen. **The factory's side of this is settled — and
-  not on the hardware:** the factory reader draws its text with
-  anti-aliasing **by default** (`E-288`: the reader's own profile sets the
-  anti-alias preference to `true`, and every one of the 29 shipped faces is
-  an outline font). **⇒ our pages will look heavier than the device's**, and
-  that is a *known* difference, not an open question — there is nothing left
-  to measure, and no reason to go to the book for it.
+* **It is a bitmap with six rasterised scales.** The body sizes 1–4 and
+  the heading sizes 6 and 8 each have a real anti-aliased atlas, rendered
+  from the outline at 12 × scale pixels. The text size is therefore still an
+  *integer scale*, not a smooth slider — there is no glyph between the
+  steps.
+* **The face has grey levels now**, at every scale the reader uses: the
+  text uses the panel's sixteen tones. The factory reader has always
+  anti-aliased (`E-288`: its profile
+  sets the preference to `true`, and all 29 shipped faces are outline
+  fonts), so this closes a known difference rather than measuring one: the
+  remaining gap is the face and the metrics, not the edges.
 * **Our typography is not the factory's**, and the factory's numbers are
   known (`research/simulator/factory-reader-resources.json`, all `VERIFIED`):
 
@@ -641,7 +654,7 @@ What is still missing:
   | margins | **32 px** | 24 px |
   | line box | the face's own `descent − ascent + leading` | the face's cell height plus a fixed 4 px leading |
   | page indicator | `"%d/%d"` | none |
-  | anti-aliasing | on | none (1-bit) |
+  | anti-aliasing | on | on, at every scale the reader uses |
 
   **⇒ the simulator predicts *our* reader exactly** — it runs the same
   renderer crate the kernel does, so a page in the preview is the page our
@@ -822,8 +835,9 @@ does **not** show is the board's own flash:
 ## 10. Things that are deliberately not built yet
 
 To keep the first vertical slice honest, the following were *not* added
-because nothing depends on them yet: a VFS, IPC, a widget toolkit, a font
-cache, a full TCP stack, a GPU driver.
+because nothing depends on them yet: a VFS, IPC, the rest of a widget
+toolkit (its first primitives are in `crates/ui-kit`), a font cache, a full
+TCP stack, a GPU driver.
 
 (The **refresh scheduler** is *not* in that list: it is the centre of
 `crates/eink-core` — `SchedulerPolicy`, `RefreshPlan`, the failure path to a
@@ -840,11 +854,39 @@ is the application, and the kernel opens a book, paginates it at the panel's
 geometry and drives the EBC with the page (`scripts/run-qemu-smoke.sh`
 asserts the numbers). What it is *not* is a **flash** reader:
 
-* the store is RAM, so the book is a constant in the image
-  (`firmware/kernel/src/book.md`) — a sample, not a library;
-* the NAND driver does not exist: the RK2906 controller's command set is
-  unknown (`Q-002`), and writing to the flash is forbidden by the mission
-  rules anyway;
+* the store is RAM, and the card it fills from is an **image inside the
+  kernel binary** (`assets/card.img`, built by `scripts/make-card.py` from
+  `assets/card/`) — a sample, not a library, and not a card in a slot;
+* a read-only NAND driver (`NandReader`) exists but is not yet integrated into the kernel's VFS; the RK2906 command set is partially understood but ECC is unknown, and writing to the flash is forbidden by the mission rules anyway;
+* a read-only **FAT32 reader** exists (`crates/fat32`, 2026-12-02): it mounts a volume from a
+  `BlockDevice`, lists 8.3 and long names, and reads a file's chain — with the FAT read
+  once, a directory capped at 1 MiB, a file at 32 MiB, and a loop refused by Floyd's
+  tortoise and hare before its bytes are trusted. Its tests build a synthetic image on the
+  host. What it has never done is read a real card: no SD host driver is connected, the
+  slot's physical presence is still `UNKNOWN` (C-09), and a stale long-name checksum falls
+  back to the 8.3 name rather than being trusted;
+* the card can be **written** on the host (`crates/fat32/src/write.rs`: create, replace, rename,
+  free, flush — under an 8.3 name, in a directory that already exists), which is what the
+  state file will use. It has written to an image in RAM and to nothing else: there is no
+  directory creation, no long-name writing, no SD host, and the board's card is a constant in
+  the program;
+* the reader's **memory is saved to the card on the host** (`crates/reader-app/src/persist.rs`:
+  two slots written alternately, a generation and a checksum per slot, the newest valid one wins),
+  which is what makes positions and settings survive a remount. The **kernel saves once, at boot,
+  as a probe** — and reads it back off the remounted bytes (C-28) — but it has **no input loop**:
+  a reader's own page turn on the board is not saved, and the boot still starts from whatever the
+  image holds, which is always a fresh card;
+* a book is shown under the **title its bytes declare**, which costs a whole-document parse at 
+  import: a book over 2 MiB keeps its file name as its label, and a book that was never imported
+  (or was refused for room) has no title at all;
+* the **Files screen** browses the tree the import recorded (Settings → CARD), but it is a
+  **snapshot**: a card changed after the boot is not re-read until the next import, and there
+  is no refresh action yet;
+* the application can **fill its shelf from a card image**: `ReaderApp::import_card` mounts the
+  image, walks four directories deep, keeps the reflowable documents, skips dot-files and
+  pictures, and copies what the bounded store will take (reporting the rest as refused). What
+  it has not done is read a card out of a slot — the image comes from memory, because there is
+  no SD host driver to ask;
 * a book is opened **whole**, so the whole document is in memory at once.
   That is the right shape for the formats the project reads (they are all
   bounded by the parsers), and it is the shape the NAND driver will have to

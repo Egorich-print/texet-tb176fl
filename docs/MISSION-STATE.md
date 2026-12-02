@@ -9,7 +9,9 @@
 > `research/device/TEARDOWN-EVIDENCE.md`; index rows `E-002b`, `E-008b`, `E-029b`,
 > `E-090`–`E-095`.
 
-_Last updated: 2026-11-08 (later) — the **energy wave**: the owner's GPU question is answered with the board's own numbers — the CPU is busy **0.28 %** of wall time while the book is awake, there is **no `/dev/mali`** at all, and the factory reader renders with MuPDF and the *software* compositor (`E-196`…`E-198`, `research/device/POWER-EXPERIMENT.md`). Earlier the same day: the **live device** wave: the console turned out to be a **root shell**; the peripheral map, the I²C bus map, the touch geometry, the MTD layout and the **waveform source** are now measured facts (`E-180`…`E-193`, `research/device/LIVE-CONSOLE-FACTS.md`)._
+_Last updated: 2026-12-02 — a Phase 0 documentation pass; the current hardware state is §109 (board19, 2026-11-30). The wave notes below keep their own dates._
+
+_2026-11-08 (later) — the **energy wave**: the owner's GPU question is answered with the board's own numbers — the CPU is busy **0.28 %** of wall time while the book is awake, there is **no `/dev/mali`** at all, and the factory reader renders with MuPDF and the *software* compositor (`E-196`…`E-198`, `research/device/POWER-EXPERIMENT.md`). Earlier the same day: the **live device** wave: the console turned out to be a **root shell**; the peripheral map, the I²C bus map, the touch geometry, the MTD layout and the **waveform source** are now measured facts (`E-180`…`E-193`, `research/device/LIVE-CONSOLE-FACTS.md`)._
 
 This file is the handover point. A new session should be able to continue from
 here **without re-running any research**.
@@ -21,12 +23,12 @@ here **without re-running any research**.
 > `codes=1200000/10ph`) and the drive path has been gated on a VCOM-rail
 > probe ever since; and the record contradicts itself about the CPU core —
 > `E-183` reads **Cortex-A8 r3p2** off the live `/proc/cpuinfo`, while four
-> documents say Cortex-A8. Read the audit before trusting §0, §1 and §6 below:
+> documents said Cortex-A9; they have since been corrected to A8 (AUDIT-005 §3.4). Read the audit before trusting §0, §1 and §6 below:
 > they still describe October.
 
 ---
 
-## 0. Where the project stands (2026-11-05)
+## 0. Where the project stands (2026-11-05; current state: §109)
 
 > ### ✅ 2026-11-08 (latest) — the energy wave: the GPU question, answered with the board's own numbers
 >
@@ -551,7 +553,7 @@ PocketBook A13 material is an *architecture* reference only.
    value; the board's real DRAM must cover `0x6BF00000` (≥ 192 MiB, likely a
    256 MiB part). `INFERRED` (strong) (`E-029b`).
 3. **The SoC verdict is refined**: RK2908/RK2918-class silicon, RK2926/2928
-   excluded (Cortex-A8 vs the factory kernel's `mach-rk29`/Cortex-A8).
+   excluded (RK292x is Cortex-A9; the factory kernel is `mach-rk29`/Cortex-A8).
    `research/rk29-reference/RK29-CHIP-IDENTIFICATION.md`.
 4. **The "controller UNKNOWN" gap is closed** — the vendor EBC driver lives
    inside the factory kernel and was reconstructed symbol-accurately
@@ -761,6 +763,18 @@ reads it, the real paginator lays it out at the panel's geometry, the find
 path finds the probe word, and the frame that goes to the EBC carries the
 book's own text — 68 277 ink pixels. The storage milestone says
 `ram-fs=ok,nand=absent`: the store is real, the NAND driver is not (`Q-002`).
+
+*Updated 2026-12-02:* the bytes no longer come from a constant string. They
+come off a **card image** compiled into the program (`assets/card.img`, built
+by `scripts/make-card.py` from `assets/card/`), and the trace line says so:
+`reader: books=1 card=1 bytes=2894 pages=3 page=0 toc=4 hits=1 ink=77576`. The
+store is still RAM and the card is still an image; what changed is that the
+path from bytes to shelf is now the product's own storage path.
+
+*Update 2026-12-02 (later):* the same boot now saves its memory to the card
+and reads it back off the bytes it wrote — the trace line ends
+`state=1/1 marks=1`, and `scripts/run-qemu-smoke.sh` asserts the generation
+is the same on both sides and the bookmark survived (`E-366`, C-28).
 
 Five real bugs were found and fixed by actually running it, not by reading it:
 QEMU's ELF loader does not set SP at all (fixed with an assembly trampoline),

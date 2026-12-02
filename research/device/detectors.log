@@ -1,0 +1,10 @@
+18:06:09 armed tpl-watchdog.sh (pid 52764)
+18:06:09 armed device-watch.sh (pid 52768)
+18:06:09 NOTE: lan-dhcp-watch.py needs root for tcpdump; run: sudo scripts/lan-dhcp-watch.py
+18:06:09 NOTE: the passive tcpdump needs root; run: sudo tcpdump -i en0 -w /tmp/lan.pcap 'arp or udp port 67 or 68 or icmp'
+18:06:15 --- status ---
+05:15:55 armed tpl-watchdog.sh (pid 45567)
+05:15:55 armed device-watch.sh (pid 45571)
+05:15:55 NOTE: lan-dhcp-watch.py and the passive capture need root.
+05:15:55       Run them with:  sudo scripts/arm-detectors.sh
+05:16:01 --- status ---

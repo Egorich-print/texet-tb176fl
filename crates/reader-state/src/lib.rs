@@ -54,13 +54,65 @@ pub const MAX_PATH: usize = 1024;
 /// The longest a bookmark's label may be, in bytes.
 pub const MAX_LABEL: usize = 256;
 
+/// The longest quote a note may carry.
+pub const MAX_QUOTE: usize = 80;
+
+/// The largest page count the state will record — a sanity cap, not a limit
+/// the reader is expected to reach.
+pub const MAX_PAGES: u32 = 1_000_000;
+
 /// A bookmark: a page, and a label the reader gave it.
+///
+/// A note carries a **quote** — a short excerpt from the page it was written
+/// on. The page moves when the typography changes; the quote does not, so the
+/// note can be re-anchored to the page the quote now lives on.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Bookmark {
     /// The page the bookmark is on.
     pub page: u32,
     /// The reader's own name for it.
     pub label: String,
+    /// The quote the note is anchored to, if it is a note.
+    pub quote: Option<String>,
+}
+
+/// How the library orders its books.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum LibrarySort {
+    /// By name, case-insensitively.
+    #[default]
+    Name,
+    /// By size, largest first.
+    Size,
+    /// By the reading history, most recent first.
+    Recent,
+}
+
+impl LibrarySort {
+    /// The name the state keeps.
+    pub const fn title(self) -> &'static str {
+        match self {
+            LibrarySort::Name => "NAME",
+            LibrarySort::Size => "SIZE",
+            LibrarySort::Recent => "RECENT",
+        }
+    }
+
+    /// The sort with the given store name.
+    pub fn from_name(name: &str) -> Option<LibrarySort> {
+        [LibrarySort::Name, LibrarySort::Size, LibrarySort::Recent]
+            .into_iter()
+            .find(|sort| sort.title().eq_ignore_ascii_case(name))
+    }
+
+    /// The next sort in the cycle.
+    pub const fn next(self) -> LibrarySort {
+        match self {
+            LibrarySort::Name => LibrarySort::Size,
+            LibrarySort::Size => LibrarySort::Recent,
+            LibrarySort::Recent => LibrarySort::Name,
+        }
+    }
 }
 
 /// What the reader remembers about one document.
@@ -70,6 +122,8 @@ pub struct DocumentState {
     pub path: String,
     /// The page the reader was on.
     pub page: u32,
+    /// The document's page count, when it has been paginated; 0 is unknown.
+    pub total: u32,
     /// The bookmarks, in the order they were added.
     pub bookmarks: Vec<Bookmark>,
 }
@@ -83,6 +137,8 @@ pub struct ReaderState {
     pub history: Vec<String>,
     /// The typographic settings the reader chose.
     pub settings: ReaderSettings,
+    /// How the library orders its books.
+    pub library_sort: LibrarySort,
 }
 
 impl ReaderState {
@@ -121,6 +177,7 @@ impl ReaderState {
             self.documents.push(DocumentState {
                 path: path.to_string(),
                 page: 0,
+                total: 0,
                 bookmarks: Vec::new(),
             });
         }
@@ -146,6 +203,7 @@ impl ReaderState {
         self.documents.push(DocumentState {
             path: path.to_string(),
             page,
+            total: 0,
             bookmarks: Vec::new(),
         });
     }
@@ -158,6 +216,39 @@ impl ReaderState {
             .map(|d| d.page)
     }
 
+    /// How the library orders its books.
+    pub fn library_sort(&self) -> LibrarySort {
+        self.library_sort
+    }
+
+    /// Sets the library's order.
+    pub fn set_library_sort(&mut self, sort: LibrarySort) {
+        self.library_sort = sort;
+    }
+
+    /// The document's page count, when it has been paginated.
+    pub fn total_pages(&self, path: &str) -> Option<u32> {
+        self.documents
+            .iter()
+            .find(|d| d.path == path)
+            .map(|d| d.total)
+            .filter(|total| *total > 0)
+    }
+
+    /// Records the page count of a document the reader has opened.
+    ///
+    /// Returns whether the document was known and the count accepted.
+    pub fn set_total_pages(&mut self, path: &str, total: u32) -> bool {
+        if total == 0 || total > MAX_PAGES {
+            return false;
+        }
+        let Some(document) = self.documents.iter_mut().find(|d| d.path == path) else {
+            return false;
+        };
+        document.total = total;
+        true
+    }
+
     /// Adds a bookmark.
     ///
     /// Returns `false` when the bookmark could not be added: the label is
@@ -165,6 +256,27 @@ impl ReaderState {
     /// A bookmark on a page that already has one replaces it — a reader
     /// does not want two bookmarks on the same page.
     pub fn add_bookmark(&mut self, path: &str, page: u32, label: &str) -> bool {
+        self.add_bookmark_at(path, page, label, None)
+    }
+
+    /// Adds a note: a bookmark with a **quote** from the page.
+    ///
+    /// The quote is what re-anchors the note after a typography change; it
+    /// must be short, and it is refused when empty or over the bound.
+    pub fn add_anchored_bookmark(
+        &mut self,
+        path: &str,
+        page: u32,
+        label: &str,
+        quote: &str,
+    ) -> bool {
+        if quote.is_empty() || quote.len() > MAX_QUOTE {
+            return false;
+        }
+        self.add_bookmark_at(path, page, label, Some(quote))
+    }
+
+    fn add_bookmark_at(&mut self, path: &str, page: u32, label: &str, quote: Option<&str>) -> bool {
         if label.len() > MAX_LABEL {
             return false;
         }
@@ -173,6 +285,7 @@ impl ReaderState {
         };
         if let Some(existing) = document.bookmarks.iter_mut().find(|b| b.page == page) {
             existing.label = label.to_string();
+            existing.quote = quote.map(String::from);
             return true;
         }
         if document.bookmarks.len() >= MAX_BOOKMARKS {
@@ -181,7 +294,30 @@ impl ReaderState {
         document.bookmarks.push(Bookmark {
             page,
             label: label.to_string(),
+            quote: quote.map(String::from),
         });
+        true
+    }
+
+    /// Moves an anchored bookmark from one page to another.
+    ///
+    /// The quote stays with the bookmark; only its page changes. Returns
+    /// whether a bookmark was moved.
+    pub fn reanchor_bookmark(&mut self, path: &str, from: u32, to: u32) -> bool {
+        let Some(document) = self.documents.iter_mut().find(|d| d.path == path) else {
+            return false;
+        };
+        let Some(bookmark) = document
+            .bookmarks
+            .iter_mut()
+            .find(|bookmark| bookmark.page == from)
+        else {
+            return false;
+        };
+        if bookmark.page == to {
+            return false;
+        }
+        bookmark.page = to;
         true
     }
 
@@ -228,12 +364,18 @@ impl ReaderState {
             out.push_str(&escape(&document.path));
             out.push(' ');
             out.push_str(&document.page.to_string());
+            out.push(' ');
+            out.push_str(&document.total.to_string());
             out.push('\n');
             for bookmark in &document.bookmarks {
-                out.push_str("b ");
+                out.push_str(if bookmark.quote.is_some() { "q " } else { "b " });
                 out.push_str(&escape(&document.path));
                 out.push(' ');
                 out.push_str(&bookmark.page.to_string());
+                if let Some(quote) = &bookmark.quote {
+                    out.push(' ');
+                    out.push_str(&escape(quote));
+                }
                 out.push(' ');
                 out.push_str(&escape(&bookmark.label));
                 out.push('\n');
@@ -244,6 +386,9 @@ impl ReaderState {
             out.push_str(&escape(path));
             out.push('\n');
         }
+        out.push_str("o ");
+        out.push_str(self.library_sort.title());
+        out.push('\n');
         out.push_str("s ");
         out.push_str(self.settings.size.title());
         out.push(' ');
@@ -270,17 +415,21 @@ impl ReaderState {
             // of their own: the fields are unambiguous. The label is the
             // *rest* of the line, so a hand-edited label may still contain
             // spaces.
-            let mut parts = line.splitn(4, ' ');
+            let mut parts = line.splitn(5, ' ');
             let kind = parts.next().unwrap_or("");
             match kind {
                 "d" => {
-                    let (Some(path), Some(page), _) = (parts.next(), parts.next(), parts.next())
-                    else {
+                    let (Some(path), Some(page)) = (parts.next(), parts.next()) else {
                         continue;
                     };
                     let Ok(page) = page.parse::<u32>() else {
                         continue;
                     };
+                    let total = parts
+                        .next()
+                        .and_then(|value| value.parse::<u32>().ok())
+                        .filter(|total| *total <= MAX_PAGES)
+                        .unwrap_or(0);
                     let path = unescape(path);
                     if path.is_empty() || path.len() > MAX_PATH {
                         continue;
@@ -294,6 +443,7 @@ impl ReaderState {
                     state.documents.push(DocumentState {
                         path,
                         page,
+                        total,
                         bookmarks: Vec::new(),
                     });
                 }
@@ -317,7 +467,52 @@ impl ReaderState {
                     if document.bookmarks.len() >= MAX_BOOKMARKS {
                         continue;
                     }
-                    document.bookmarks.push(Bookmark { page, label });
+                    document.bookmarks.push(Bookmark {
+                        page,
+                        label,
+                        quote: None,
+                    });
+                }
+                "q" => {
+                    let (Some(path), Some(page), Some(quote), Some(label)) =
+                        (parts.next(), parts.next(), parts.next(), parts.next())
+                    else {
+                        continue;
+                    };
+                    let Ok(page) = page.parse::<u32>() else {
+                        continue;
+                    };
+                    let path = unescape(path);
+                    let quote = unescape(quote);
+                    let label = unescape(label);
+                    if path.is_empty()
+                        || path.len() > MAX_PATH
+                        || quote.is_empty()
+                        || quote.len() > MAX_QUOTE
+                        || label.len() > MAX_LABEL
+                    {
+                        continue;
+                    }
+                    let Some(document) = state.documents.iter_mut().find(|d| d.path == path) else {
+                        continue;
+                    };
+                    if document.bookmarks.len() >= MAX_BOOKMARKS {
+                        continue;
+                    }
+                    document.bookmarks.push(Bookmark {
+                        page,
+                        label,
+                        quote: Some(quote),
+                    });
+                }
+                "o" => {
+                    let Some(name) = parts.next() else {
+                        continue;
+                    };
+                    let Some(sort) = LibrarySort::from_name(name) else {
+                        continue;
+                    };
+                    state.library_sort = sort;
                 }
                 "s" => {
                     let (Some(name), Some(margin), Some(leading)) =
@@ -633,6 +828,87 @@ mod tests {
         assert_eq!(state.settings.size, TextSize::Normal);
         state.settings.size = TextSize::Small;
         assert_eq!(state.settings.size, TextSize::Small);
+    }
+
+    #[test]
+    fn the_page_count_survives_a_round_trip() {
+        let mut state = ReaderState::new();
+        state.open("/books/a.txt", 3);
+        assert!(state.set_total_pages("/books/a.txt", 120));
+        let back = ReaderState::from_text(&state.to_text());
+        assert_eq!(back.position("/books/a.txt"), Some(3));
+        assert_eq!(back.total_pages("/books/a.txt"), Some(120));
+    }
+
+    #[test]
+    fn an_old_line_without_a_total_loads_with_an_unknown_total() {
+        let state = ReaderState::from_text("d /books/a.txt 4\n");
+        assert_eq!(state.position("/books/a.txt"), Some(4));
+        assert_eq!(state.total_pages("/books/a.txt"), None);
+    }
+
+    #[test]
+    fn the_page_count_is_bounded() {
+        let mut state = ReaderState::new();
+        state.open("a", 0);
+        assert!(!state.set_total_pages("a", 0));
+        assert!(!state.set_total_pages("a", MAX_PAGES + 1));
+        assert!(!state.set_total_pages("unknown", 10));
+        assert!(state.set_total_pages("a", 10));
+        assert_eq!(state.total_pages("a"), Some(10));
+    }
+
+    #[test]
+    fn an_anchored_note_survives_a_round_trip() {
+        let mut state = ReaderState::new();
+        state.open("a", 2);
+        assert!(state.add_anchored_bookmark("a", 2, "note", "the quote"));
+        let back = ReaderState::from_text(&state.to_text());
+        let bookmarks = back.bookmarks("a");
+        assert_eq!(bookmarks.len(), 1);
+        assert_eq!(bookmarks[0].page, 2);
+        assert_eq!(bookmarks[0].label, "note");
+        assert_eq!(bookmarks[0].quote.as_deref(), Some("the quote"));
+    }
+
+    #[test]
+    fn an_old_bookmark_line_has_no_quote() {
+        let state = ReaderState::from_text("d a 1\nb a 1 old\n");
+        assert_eq!(state.bookmarks("a")[0].quote, None);
+    }
+
+    #[test]
+    fn a_note_can_be_reanchored_without_losing_its_quote() {
+        let mut state = ReaderState::new();
+        state.open("a", 2);
+        state.add_anchored_bookmark("a", 2, "note", "quote");
+        assert!(state.reanchor_bookmark("a", 2, 5));
+        let bookmark = &state.bookmarks("a")[0];
+        assert_eq!(bookmark.page, 5);
+        assert_eq!(bookmark.quote.as_deref(), Some("quote"));
+    }
+
+    #[test]
+    fn the_library_sort_survives_a_round_trip() {
+        let mut state = ReaderState::new();
+        assert_eq!(state.library_sort(), LibrarySort::Name);
+        state.set_library_sort(LibrarySort::Size);
+        let back = ReaderState::from_text(&state.to_text());
+        assert_eq!(back.library_sort(), LibrarySort::Size);
+    }
+
+    #[test]
+    fn an_old_state_has_the_name_sort() {
+        let state = ReaderState::from_text("d a 1\n");
+        assert_eq!(state.library_sort(), LibrarySort::Name);
+    }
+
+    #[test]
+    fn the_sorts_form_a_wrapping_cycle() {
+        assert_eq!(LibrarySort::Name.next(), LibrarySort::Size);
+        assert_eq!(LibrarySort::Size.next(), LibrarySort::Recent);
+        assert_eq!(LibrarySort::Recent.next(), LibrarySort::Name);
+        assert_eq!(LibrarySort::from_name("recent"), Some(LibrarySort::Recent));
     }
 
     #[test]

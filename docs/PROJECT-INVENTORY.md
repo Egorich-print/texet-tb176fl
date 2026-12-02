@@ -23,9 +23,10 @@ python3 scripts/project-inventory.py --check
 | `.github` | 5 |
 | `Root and project policy` | 14 |
 | `apps` | 51 |
+| `assets` | 1 |
 | `crates` | 139 |
 | `docs` | 65 |
-| `firmware` | 35 |
+| `firmware` | 34 |
 | `goose` | 6 |
 | `research` | 221 |
 | `scripts` | 90 |
@@ -182,7 +183,7 @@ python3 scripts/project-inventory.py --check
 | [`scripts/waveform-balance.py`](../scripts/waveform-balance.py) | Python tool or test |
 | [`scripts/waveform-loader-probe.py`](../scripts/waveform-loader-probe.py) | Python tool or test |
 
-## Firmware (35)
+## Firmware (34)
 
 | Path | File role |
 |---|---|
@@ -201,7 +202,6 @@ python3 scripts/project-inventory.py --check
 | [`firmware/kernel/data/factory_sram_stub.provenance.md`](../firmware/kernel/data/factory_sram_stub.provenance.md) | Markdown documentation |
 | [`firmware/kernel/linker/board.ld`](../firmware/kernel/linker/board.ld) | linker script |
 | [`firmware/kernel/linker/qemu.ld`](../firmware/kernel/linker/qemu.ld) | linker script |
-| [`firmware/kernel/src/book.md`](../firmware/kernel/src/book.md) | Markdown documentation |
 | [`firmware/kernel/src/bootinfo.rs`](../firmware/kernel/src/bootinfo.rs) | Rust source or test |
 | [`firmware/kernel/src/clock.rs`](../firmware/kernel/src/clock.rs) | Rust source or test |
 | [`firmware/kernel/src/display.rs`](../firmware/kernel/src/display.rs) | Rust source or test |
@@ -233,7 +233,7 @@ python3 scripts/project-inventory.py --check
 | [`goose/experiments/runtime.c`](../goose/experiments/runtime.c) | C source |
 | [`goose/ffi/lib.rs`](../goose/ffi/lib.rs) | Rust source or test |
 
-## Root and project policy (14)
+## Root and project policy (15)
 
 | Path | File role |
 |---|---|
@@ -250,6 +250,7 @@ python3 scripts/project-inventory.py --check
 | [`PORTING.md`](../PORTING.md) | safe workflow for a new hardware port |
 | [`README.md`](../README.md) | project entry point and current status |
 | [`SECURITY.md`](../SECURITY.md) | security reporting and hardware-safety policy |
+| [`assets/card/Books/Что читаем.md`](../assets/card/Books/Что читаем.md) | Markdown documentation |
 | [`rust-toolchain.toml`](../rust-toolchain.toml) | pinned Rust toolchain and ARM targets |
 
 ## Shared fixtures and golden outputs (83)

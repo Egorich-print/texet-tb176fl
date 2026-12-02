@@ -32,7 +32,7 @@ A from-scratch reader environment for electronic paper, with:
 - a separate bare-metal ARMv7-A kernel and an RK29 reference port for the teXet
   TB-176FL.
 
-Rust **1.100.0** is pinned in `rust-toolchain.toml`. The host workspace has 25
+Rust **1.100.0** is pinned in `rust-toolchain.toml`. The host workspace has 28
 members; `firmware/kernel` is deliberately a separate Cargo workspace. Firmware
 crates remain dependency-free. The desktop companion is a development tool, not
 a firmware dependency or the book's product UI.

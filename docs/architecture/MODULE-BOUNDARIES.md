@@ -31,8 +31,9 @@ must never depend on Tauri, Svelte or host crates.
 | `remote-render` | Tiles a frame to the device's budget and pushes it; the receiver assembles it back | `common`, `eink-core`, `streaming-protocol`, `network-core` | transport, HTTP |
 | `eink-raster` | The rasteriser and the bitmap face | `common`, `document-core`, `text-layout` | MMIO, hardware |
 | `platform-rk29` | The **verified-only** RK29 HAL: the EBC register block, the modes, the waveform codec | `common`, `eink-core` | any *unverified* address — every MMIO constant here is `VERIFIED` or `PROVISIONAL` and labelled |
-| `ui-model` | The device's twelve screens, their layout, the hit test and the navigation rules — what a touch *means* | `common` | hardware, UI toolkit |
+| `ui-model` | The device's thirteen screens, their layout, the hit test and the navigation rules — what a touch *means* | `common` | hardware, UI toolkit |
 | `ui-render` | Draws the interface into a frame | `common`, `eink-core`, `ui-model`, `eink-raster` | hardware |
+| `ui-kit` | The content inside a panel: list rows, the status bar, a dialog, a progress view | `common`, `eink-core`, `eink-raster`, `ui-model` | hardware, I/O |
 | `reader-state` | Position, bookmarks, history | `common` (alloc) | file I/O beyond the host adapter, any dependency |
 | `ram-fs` | The bounded, RAM-backed file store: a named file is a sequence of bytes | `common` (alloc) | the flash, MMIO, any driver |
 | `reader-app` | The reader itself: the shelf, opening a book, paging, find, and drawing the page into the interface's page panel | `common`, `document-core`, `document-formats`, `text-layout`, `eink-core`, `eink-raster`, `ui-model`, `ui-render`, `reader-state`, `ram-fs` | the flash, MMIO, any driver, Tauri |

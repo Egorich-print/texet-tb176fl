@@ -183,6 +183,9 @@ texet-platform-rk29 = { path = "../../crates/platform-rk29", default-features = 
 # not implement a reader of its own — it asks the application, exactly as
 # the host tools do.
 texet-ram-fs = { path = "../../crates/ram-fs", default-features = false }
+# The card: the kernel mounts the image, imports its books and writes the
+# reader's memory back to it — the same crate the host tests use.
+texet-fat32 = { path = "../../crates/fat32", default-features = false }
 texet-reader-app = { path = "../../crates/reader-app", default-features = false }
 texet-ui-model = { path = "../../crates/ui-model", default-features = false }
 texet-ui-render = { path = "../../crates/ui-render", default-features = false }

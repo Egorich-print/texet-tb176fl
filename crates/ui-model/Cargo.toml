@@ -5,7 +5,7 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 authors.workspace = true
-description = "The teXet TB-176FL on-device interface: twelve screens, their panels and their layout rules"
+description = "The teXet TB-176FL on-device interface: thirteen screens, their panels and their layout rules"
 
 [dependencies]
 texet-common = { workspace = true }

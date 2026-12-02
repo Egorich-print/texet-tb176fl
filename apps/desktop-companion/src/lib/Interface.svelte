@@ -3,7 +3,7 @@
 
 	/**
 	 * The device's own interface, drawn from the same model the firmware
-	 * uses (`crates/ui-model`): the twelve screens, the panels each is made
+	 * uses (`crates/ui-model`): the thirteen screens, the panels each is made
 	 * of, where they sit on the real 600×800 panel, and which of them may be
 	 * refreshed on their own.
 	 *
