@@ -24,7 +24,7 @@ Every screen carries the same 48-pixel bar at the top, in three segments:
 |---|---|---|
 | left | the screen's name | `READER` |
 | centre | the page, the percentage and the chapter, when they exist | `12/345 3% Chapter two` |
-| right | the count, the book, or the recent count | `1/20`, `book.md`, `3 recent` |
+| right | the count, the book's title, or the recent count | `1/20`, `Повесть с обложкой`, `3 recent` |
 
 The bar is inverted: ink background, paper text. Text that does not fit is
 cut at a character boundary; the middle segment is dropped rather than
@@ -88,10 +88,13 @@ changes case, `?123`/`ABC` opens a digits-and-punctuation page, and
 target; the keys are ink on paper, the labels paper on ink.
 
 `OK` searches **what is on the rendered pages**, case-insensitively, and
-lists up to twenty hits as `p.N` with a short window of the page **around
-the match** (an ellipsis marks a cut). A tap on a hit opens the book at
-that page. `Back` leaves the screen. An empty query
-or no hits says `NOTHING FOUND`; the query itself is shown as `> …`.
+lists up to **two hundred** hits as `p.N` with a short window of the page
+**around the match** (an ellipsis marks a cut). The panel shows as many rows
+as fit and **scrolls**: the up and down keys move the focus, `OK` opens the
+page the focused hit is on, and the status bar's right segment says which hit
+of how many (`12/037`). A tap opens the hit it lands on, window or not.
+`Back` leaves the screen. An empty query or no hits says `NOTHING FOUND`; the
+query itself is shown as `> …`.
 
 ## Home
 
@@ -101,10 +104,21 @@ count is known. A tap reopens that book at that page. Books
 removed from the store are not listed. The status bar's right segment shows
 how many recent books there are.
 
+The recent rows reserve the cover's width exactly as the library's do — on
+every row of the screen when any of the listed books has a cover, on none
+otherwise — and the cover is drawn in that space. "Continue reading" is a
+book you recognise, not only a line of text.
+
 The `CLOCK` panel shows the time the clock service last read, and `DEVICE`
 shows the battery line, the supply state and the shelf's size. Until the
 firmware has read the RTC or the ADC the panels say `--:--` and
 `BATTERY --` / `NO BATTERY DATA` — never a made-up time or charge.
+
+The `SYSTEM` panel is **one touch target**: the model routes a tap anywhere
+in it to the settings screen, so the first thing it says is `SETTINGS ›`.
+Under that row it carries what the device knows on the way in — whether a
+card is mounted and how much room it has (`CARD 232K free`, or `NO CARD`),
+and how full the store is (`STORE 149K OF 256K`).
 
 ## Library and Settings
 
@@ -117,15 +131,22 @@ or **RECENT** (reading history, then by name); the Settings row cycles the
 same ladder and the choice travels in the reader state, so a restart keeps
 it.
 
+- When any book on the shelf has a cover, **every** row reserves its width at
+  the left (45 px plus a gap) and the book's cover is drawn there; a shelf
+  with no covers uses the full width for text. The reservation is per screen,
+  not per row: labels that start at two different places read as a mistake.
 - A row is labelled with the **title the book declares** when the card's
   import could read it (a markdown book's first heading, an EPUB's or FB2's
   own title), and with the file's name otherwise.
 - A tap on a **library** row opens that book. An opened book shows its
-  percentage and a progress bar instead of its size; an unopened one shows
-  the size.
+  percentage and a progress bar; an unopened one shows its **format**
+  (`EPUB`, `FB2`, `MD`, `TXT`, `CSV`, `DOCX`, `PNG`, `JPG`) — a byte count
+  tells a reader nothing. A name whose extension names no format says `?`.
 - A tap on a **settings** row applies it.
 - A tap on a blank row area, or in the margin between the rows and the panel
   border, does nothing — it must not open the focused row by accident.
+- **Back returns to the row you left**, not to the top of the list: the
+  navigator remembers each screen's focus with the screen it came from.
 
 Settings ladders:
 
@@ -154,11 +175,25 @@ saw — the screen holds a snapshot of the card, not the card itself.
 |---|---|
 | a **directory** row (marked `DIR`) | enters it; the status bar's middle segment shows the path |
 | a **book** row (a reflowable format) | opens it — the book was imported into the store at boot |
+| a **book** row the store could not take (marked `NOT LOADED`) | listed, and a tap does nothing: there was no room for it |
 | any other file row (marked `FILE`) | listed, and not opened: this reader does not read it |
 | **back** key | walks up one directory; at the card's root it leaves the screen |
 
-An empty card says `THE CARD IS EMPTY` rather than showing nothing. The rows
-come directories first, then by name.
+An empty card says `THE CARD IS EMPTY` rather than showing nothing, and a card
+that is not mounted at all says `NO CARD - INSERT A CARD` on both the Files
+and Library screens — an empty library is not a missing one. The status bar's
+right segment carries the card's free space (`232K free`). The rows come
+directories first, then by name.
+
+## The rules the page keeps
+
+- A paragraph does not end on a line of one word: the word is pulled down
+  from the line above when there is room (C-34).
+- A heading is never the last thing on a page: the page breaks before it
+  unless the space left holds the heading **and two lines of its text**
+  (C-38).
+- The page's lines are at least as tall as the glyphs they hold; a heading
+  at twice the body's scale gets the taller line it needs.
 
 ## The rules the drawing keeps
 

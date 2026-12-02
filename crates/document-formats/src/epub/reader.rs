@@ -41,25 +41,35 @@ pub fn parse_epub(input: &[u8]) -> Result<Document, ParseError> {
 
     // 3. Spine items → blocks.
     let base = opf_dir(&opf_path);
+    // Read the cover's location before the package's fields move into the
+    // document.
+    let cover_href = package.cover_href().map(str::to_string);
     let mut doc = Document {
         title: package.title,
         author: package.creator,
         language: package.language,
         metadata: Vec::new(),
+        cover: None,
         blocks: Vec::new(),
     };
     for idref in &package.spine {
         let href = package
             .manifest
             .iter()
-            .find(|(id, _)| id == idref)
-            .map(|(_, href)| href)
+            .find(|item| &item.id == idref)
+            .map(|item| item.href.as_str())
             .ok_or_else(|| {
                 ParseError::InvalidFormat(format!("spine idref {idref:?} not in manifest"))
             })?;
         let full = join_path(&base, href);
         let item = read_item(&archive, &full)?;
         parse_xhtml(&item, &mut doc.blocks)?;
+    }
+    // The cover is best effort: a package that names one and does not carry
+    // it is a book without a cover, not a book that will not open.
+    if let Some(href) = cover_href {
+        let full = join_path(&base, &href);
+        doc.cover = read_item(&archive, &full).ok();
     }
     Ok(doc)
 }
@@ -88,12 +98,41 @@ fn rootfile_path(container_xml: &[u8]) -> Result<String, ParseError> {
     ))
 }
 
+/// One item of the OPF manifest.
+struct ManifestItem {
+    id: String,
+    href: String,
+    /// The properties attribute: EPUB 3 marks a cover with cover-image, and
+    /// EPUB 2 uses a meta name="cover" element instead.
+    properties: String,
+}
+
 struct OpfPackage {
     title: String,
     creator: Option<String>,
     language: Option<String>,
-    manifest: Vec<(String, String)>,
+    manifest: Vec<ManifestItem>,
     spine: Vec<String>,
+    /// The EPUB 2 cover id, from meta name="cover" content="...".
+    cover_id: Option<String>,
+}
+
+impl OpfPackage {
+    /// The href of the package's cover image, by either standard.
+    fn cover_href(&self) -> Option<&str> {
+        if let Some(item) = self.manifest.iter().find(|item| {
+            item.properties
+                .split_whitespace()
+                .any(|property| property == "cover-image")
+        }) {
+            return Some(&item.href);
+        }
+        let id = self.cover_id.as_deref()?;
+        self.manifest
+            .iter()
+            .find(|item| item.id == id)
+            .map(|item| item.href.as_str())
+    }
 }
 
 fn parse_opf(opf_xml: &[u8]) -> Result<OpfPackage, ParseError> {
@@ -104,6 +143,7 @@ fn parse_opf(opf_xml: &[u8]) -> Result<OpfPackage, ParseError> {
         language: None,
         manifest: Vec::new(),
         spine: Vec::new(),
+        cover_id: None,
     };
     let mut current_dc: Option<String> = None;
     while let Some(ev) = p.next_event().map_err(xml_err)? {
@@ -136,7 +176,17 @@ fn parse_opf(opf_xml: &[u8]) -> Result<OpfPackage, ParseError> {
                 "dc:title" | "dc:creator" | "dc:language" => current_dc = Some(name),
                 "item" => {
                     if let (Some(id), Some(href)) = (attr(&attrs, "id"), attr(&attrs, "href")) {
-                        package.manifest.push((id, href));
+                        package.manifest.push(ManifestItem {
+                            id,
+                            href,
+                            properties: attr(&attrs, "properties").unwrap_or_default(),
+                        });
+                    }
+                }
+                "meta" => {
+                    // EPUB 2 names the cover out of band.
+                    if attr(&attrs, "name").as_deref() == Some("cover") {
+                        package.cover_id = attr(&attrs, "content");
                     }
                 }
                 "itemref" => {
@@ -501,6 +551,7 @@ pub(crate) mod tests {
         assert_eq!(doc.title, "Test Book");
         assert_eq!(doc.author.as_deref(), Some("A. Author"));
         assert_eq!(doc.language.as_deref(), Some("en"));
+        assert!(doc.cover.is_none(), "this package names no cover");
         // h1, p, ul, blockquote
         assert_eq!(doc.blocks.len(), 4);
         assert!(matches!(&doc.blocks[0], Block::Heading { level: 1, .. }));
@@ -513,6 +564,73 @@ pub(crate) mod tests {
             } if items.len() == 2
         ));
         assert!(matches!(&doc.blocks[3], Block::Quote { .. }));
+    }
+
+    const OPF_WITH_COVER: &str = r#"<?xml version="1.0"?>
+<package xmlns="http://www.idpf.org/2007/opf" version="2.0">
+  <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
+    <dc:title>Covered</dc:title>
+    <meta name="cover" content="img1"/>
+  </metadata>
+  <manifest>
+    <item id="img1" href="images/cover.png" media-type="image/png"/>
+    <item id="c1" href="text/ch1.xhtml" media-type="application/xhtml+xml"/>
+  </manifest>
+  <spine><itemref idref="c1"/></spine>
+</package>"#;
+
+    const OPF_COVER_IMAGE: &str = r#"<?xml version="1.0"?>
+<package xmlns="http://www.idpf.org/2007/opf" version="3.0">
+  <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
+    <dc:title>Covered three</dc:title>
+  </metadata>
+  <manifest>
+    <item id="img1" href="images/cover.png" media-type="image/png" properties="cover-image"/>
+    <item id="c1" href="text/ch1.xhtml" media-type="application/xhtml+xml"/>
+  </manifest>
+  <spine><itemref idref="c1"/></spine>
+</package>"#;
+
+    const COVER: &[u8] = b"\x89PNG\r\n\x1a\n not really a png, but bytes";
+
+    #[test]
+    fn an_epub2_cover_is_carried_with_its_bytes() {
+        let zip = build_zip(&[
+            ("mimetype", b"application/epub+zip"),
+            ("META-INF/container.xml", CONTAINER.as_bytes()),
+            ("OEBPS/content.opf", OPF_WITH_COVER.as_bytes()),
+            ("OEBPS/text/ch1.xhtml", CH1.as_bytes()),
+            ("OEBPS/images/cover.png", COVER),
+        ]);
+        let doc = super::super::super::parse(zip.as_slice(), crate::Format::Epub).unwrap();
+        assert_eq!(doc.title, "Covered");
+        assert_eq!(doc.cover.as_deref(), Some(COVER));
+    }
+
+    #[test]
+    fn an_epub3_cover_image_is_carried_too() {
+        let zip = build_zip(&[
+            ("mimetype", b"application/epub+zip"),
+            ("META-INF/container.xml", CONTAINER.as_bytes()),
+            ("OEBPS/content.opf", OPF_COVER_IMAGE.as_bytes()),
+            ("OEBPS/text/ch1.xhtml", CH1.as_bytes()),
+            ("OEBPS/images/cover.png", COVER),
+        ]);
+        let doc = super::super::super::parse(zip.as_slice(), crate::Format::Epub).unwrap();
+        assert_eq!(doc.cover.as_deref(), Some(COVER));
+    }
+
+    #[test]
+    fn a_missing_cover_file_is_a_book_without_a_cover() {
+        let zip = build_zip(&[
+            ("mimetype", b"application/epub+zip"),
+            ("META-INF/container.xml", CONTAINER.as_bytes()),
+            ("OEBPS/content.opf", OPF_WITH_COVER.as_bytes()),
+            ("OEBPS/text/ch1.xhtml", CH1.as_bytes()),
+        ]);
+        let doc = super::super::super::parse(zip.as_slice(), crate::Format::Epub).unwrap();
+        assert!(doc.cover.is_none());
+        assert_eq!(doc.blocks.len(), 4, "the book still parses");
     }
 
     #[test]

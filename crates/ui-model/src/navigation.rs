@@ -91,6 +91,9 @@ pub struct Navigator {
     screen: Screen,
     focus: usize,
     stack: [Screen; STACK_DEPTH],
+    /// The focus each screen had when the reader left it, so going back
+    /// returns to the row that was being read, not to the top of the list.
+    focus_at: [usize; STACK_DEPTH],
     depth: usize,
 }
 
@@ -107,6 +110,7 @@ impl Navigator {
             screen,
             focus: 0,
             stack: [Screen::Home; STACK_DEPTH],
+            focus_at: [0; STACK_DEPTH],
             depth: 0,
         }
     }
@@ -135,6 +139,7 @@ impl Navigator {
         if screen != self.screen {
             if self.depth < STACK_DEPTH {
                 self.stack[self.depth] = self.screen;
+                self.focus_at[self.depth] = self.focus;
                 self.depth += 1;
             }
             self.screen = screen;
@@ -155,7 +160,8 @@ impl Navigator {
         }
         self.depth -= 1;
         self.screen = self.stack[self.depth];
-        self.focus = 0;
+        // The row the reader was on, not the top of the list.
+        self.focus = self.focus_at[self.depth];
         Some(Action::Goto(self.screen))
     }
 
@@ -330,6 +336,20 @@ mod tests {
         assert_eq!(nav.pointer(300, 2), Action::None);
         // And a point past the panel's edge is not on the panel at all.
         assert_eq!(nav.pointer(10_000, 10_000), Action::None);
+    }
+
+    #[test]
+    fn going_back_returns_to_the_row_that_was_open() {
+        let mut nav = Navigator::new(Screen::Library);
+        nav.set_focus(5);
+        nav.go(Screen::Reader);
+        assert_eq!(nav.back(), Some(Action::Goto(Screen::Library)));
+        assert_eq!(nav.focus(), 5, "the shelf is where it was left");
+        // A screen entered from the top still returns to the top.
+        nav.set_focus(0);
+        nav.go(Screen::Notes);
+        nav.back();
+        assert_eq!(nav.focus(), 0);
     }
 
     #[test]

@@ -137,23 +137,45 @@ if [ "$BOARD_ONLY_FAILED" -ne 0 ]; then
     exit 1
 fi
 
-# A **panel-driving** image may only be built with a **measured** voltage.
+# A **panel-driving** image may only be built with a voltage that can be
+# **traced** — a meter reading, or a source that says where the number came
+# from.
 #
 # The probe (`vcom-probe`) replaces the panel drive, so it may carry the
 # project's own unconfirmed default — measuring the voltage is its whole
 # job. The panel drive puts the bias on the glass, so the kernel refuses
-# that configuration outright when the build carries no measurement
-# (`firmware/kernel/src/vcom_hw.rs`). The refusal is checked here: the
-# build must fail **with that message**, and it must fail when the
-# environment is clean.
-echo "==> a panel-driving image needs a measured VCOM voltage"
-PANEL_OUTPUT="$(env -u TEXET_VCOM_MV -u TEXET_VCOM_MEASURED \
+# that configuration outright when the build carries neither a measurement
+# nor a source (`firmware/kernel/src/vcom_hw.rs`). The refusal is checked
+# here: the build must fail **with that message**, and it must fail when the
+# environment is clean — every one of the three variables cleared, because a
+# source left over in the environment would (rightly) let the build through.
+echo "==> a panel-driving image needs a traceable VCOM voltage"
+PANEL_OUTPUT="$(env -u TEXET_VCOM_MV -u TEXET_VCOM_MEASURED -u TEXET_VCOM_SOURCE \
     cargo build --lib --target armv7a-none-eabihf \
     --features rk2918,ebc-window,atag-block,panel-hw 2>&1 || true)"
-if printf '%s' "$PANEL_OUTPUT" | grep -q "needs a measured VCOM voltage"; then
-    echo "    PASS: the panel configuration is refused without a measured voltage"
+if printf '%s' "$PANEL_OUTPUT" | grep -q "needs a VCOM voltage that can be traced"; then
+    echo "    PASS: the panel configuration is refused without a traceable voltage"
 else
-    echo "    FAIL: the panel configuration built without a measured voltage" >&2
+    echo "    FAIL: the panel configuration built without a traceable voltage" >&2
     printf '%s\n' "$PANEL_OUTPUT" | tail -20 >&2
+    exit 1
+fi
+
+# And the other half of the rule: a **source** must let the build through —
+# a rule that refuses everything is satisfied by refusing everything.
+#
+# The number here is the factory's own held VCOM code on this board
+# (1730 mV, read 2026-11-30 through the factory's working I2C stack —
+# `research/eink/VCOM-FACTORY-HELD-CODE.md`), and it is inside the glass's
+# own band.
+PANEL_SOURCE_OUTPUT="$(env -u TEXET_VCOM_MEASURED \
+    TEXET_VCOM_MV=1730 TEXET_VCOM_SOURCE="2026-11-30 the factory's own held VCOM register" \
+    cargo build --lib --target armv7a-none-eabihf \
+    --features rk2918,ebc-window,atag-block,panel-hw 2>&1 || true)"
+if printf '%s' "$PANEL_SOURCE_OUTPUT" | grep -q "Finished"; then
+    echo "    PASS: the panel configuration builds with a source"
+else
+    echo "    FAIL: the panel configuration was refused with a source" >&2
+    printf '%s\n' "$PANEL_SOURCE_OUTPUT" | tail -20 >&2
     exit 1
 fi

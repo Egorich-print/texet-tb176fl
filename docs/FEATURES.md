@@ -27,8 +27,11 @@ occur in it.
 | Storage | Book imported from a FAT32 card image (QEMU) | `working` | `firmware/kernel/src/reader.rs` |
 | Storage | Reader state saved to two card slots, newest valid wins, only when changed | `host-only` | `crates/reader-app/src/persist.rs` |
 | Storage | State saved and read back off the remounted card (QEMU) | `working` | `firmware/kernel/src/reader.rs` |
-| Files | Card browser: directories, sizes, a book opens from its row | `working` | `crates/reader-app/src/lib.rs` |
+| Files | Card browser: directories, sizes, free space, a book opens from its row | `working` | `crates/reader-app/src/lib.rs` |
+| Storage | Card absent or removed: NO CARD on screen, the shelf keeps its books | `working` | `crates/reader-app/src/lib.rs` |
+| Storage | A hundred-book card image imports (host timing in the gate) | `host-only` | `apps/product-bench/src/main.rs` |
 | Library | A book is listed under the title its own bytes declare | `working` | `crates/reader-app/src/card.rs` |
+| Library | A cover thumbnail (EPUB 2/3, FB2) drawn in the book's row | `working` | `crates/reader-app/src/cover.rs` |
 | Storage | FAT32 reader: BPB, FAT, chains, 8.3 and long names, paths | `host-only` | `crates/fat32/src/lib.rs` |
 | Storage | FAT32 write: create, replace, rename, free (8.3 names, RAM image) | `host-only` | `crates/fat32/src/write.rs` |
 | Storage | VFS: a mounted card as a path tree | `absent` | `crates/fat32/src/lib.rs` |

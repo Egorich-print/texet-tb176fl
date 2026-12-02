@@ -48,16 +48,35 @@ fn fixture() -> ReaderApp {
     ReaderApp::new(fs, Dimensions::new(WIDTH, HEIGHT))
 }
 
+/// The reader with the card the kernel reads already imported.
+///
+/// The Library and Files frames are made of this card, so their pictures are
+/// of the product's own storage path and not of a fixture store.
+fn card_app() -> ReaderApp {
+    let bytes = fs::read(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../assets/card.img"
+    ))
+    .expect("the card image is in the tree");
+    let mut app = ReaderApp::new(
+        FileSystem::new(256 * 1024, 32),
+        Dimensions::new(WIDTH, HEIGHT),
+    );
+    app.import_card(&bytes).expect("the card image mounts");
+    app
+}
+
 fn frame_for(screen: Screen) -> Frame {
     let mut app = fixture();
     match screen {
         Screen::Home => {
-            // The home screen's job is "continue reading": a book is opened
-            // once, so the frame shows the recent row rather than an empty
-            // panel.
-            app.open("book-00.txt")
-                .expect("the home fixture book opens");
-            let _ = app.go_to_page(6);
+            // The home screen's job is "continue reading", so the frame is
+            // the card's own book, opened once and closed: a recent row with
+            // its title and its cover, not a placeholder.
+            app = card_app();
+            app.open("Книга с обложкой.epub")
+                .expect("the card's EPUB opens");
+            let _ = app.next_page();
             app.close();
             let _ = app.go_to_screen(Screen::Home);
             app.set_device_status(DeviceStatus {
@@ -67,12 +86,7 @@ fn frame_for(screen: Screen) -> Frame {
                 charging: false,
             });
         }
-        Screen::Library => {
-            app.open("book-00.txt")
-                .expect("the library fixture book opens");
-            let _ = app.go_to_page(6);
-            app.close();
-        }
+
         Screen::Reader => {
             app.open("book-00.txt").expect("the fixture book opens");
             let _ = app.next_page();
@@ -84,19 +98,17 @@ fn frame_for(screen: Screen) -> Frame {
             let _ = app.go_to_screen(Screen::Notes);
         }
         Screen::Files => {
-            // The browser's frame is the card's own: the image the kernel
-            // reads, mounted by the same import, so the picture is of a real
-            // tree and not of an empty screen.
-            let bytes = fs::read(concat!(
-                env!("CARGO_MANIFEST_DIR"),
-                "/../../assets/card.img"
-            ))
-            .expect("the card image is in the tree");
-            app.import_card(&bytes).expect("the card image mounts");
+            app = card_app();
             let _ = app.go_to_screen(Screen::Files);
             // The frame is the book's own row, not the root: the path in the
             // status bar, the long Cyrillic name and its size in one picture.
             assert!(app.files_open(0), "the card has a directory to enter");
+        }
+        Screen::Library => {
+            // The shelf the card gives, not a synthetic store: titles, format
+            // labels and the EPUB's cover in one picture.
+            app = card_app();
+            let _ = app.go_to_screen(Screen::Library);
         }
         other => {
             let _ = app.go_to_screen(other);

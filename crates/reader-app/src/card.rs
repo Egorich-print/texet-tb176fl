@@ -93,8 +93,10 @@ pub struct CardNode {
 pub struct BookMeta {
     /// The name on the shelf.
     pub name: String,
-    /// The title the document gives itself.
+    /// The title the document gives itself; empty when it declares none.
     pub title: String,
+    /// The book's cover, scaled to one library row, when it carries one.
+    pub cover: Option<crate::cover::Cover>,
 }
 
 /// What an import did.
@@ -196,11 +198,8 @@ fn walk<S: CardSource>(
         };
         if store.write(&entry.name, &bytes).is_ok() {
             state.report.imported += 1;
-            if let Some(title) = book_title(&bytes, &entry.name) {
-                state.report.meta.push(BookMeta {
-                    name: entry.name.clone(),
-                    title,
-                });
+            if let Some(meta) = book_meta(&bytes, &entry.name) {
+                state.report.meta.push(meta);
             }
         } else {
             state.report.refused += 1;
@@ -232,8 +231,12 @@ pub fn is_book(name: &str) -> bool {
 /// book is listed under its file name instead.
 const META_MAX_BYTES: usize = 2 * 1024 * 1024;
 
-/// The title a book declares, if it is small enough to parse for it.
-fn book_title(bytes: &[u8], name: &str) -> Option<String> {
+/// What a book declares about itself, if it is small enough to parse for it.
+///
+/// One parse answers both questions the shelf asks — the title and the cover
+/// — and the cover is scaled here, so the library never holds a cover's
+/// megabytes, only a row's worth of them.
+pub(crate) fn book_meta(bytes: &[u8], name: &str) -> Option<BookMeta> {
     if bytes.len() > META_MAX_BYTES {
         return None;
     }
@@ -243,12 +246,16 @@ fn book_title(bytes: &[u8], name: &str) -> Option<String> {
         return None;
     }
     let model = texet_document_formats::parse_model(bytes, format).ok()?;
-    let title = model.title().trim();
-    if title.is_empty() {
-        None
-    } else {
-        Some(title.chars().take(120).collect())
+    let title: String = model.title().trim().chars().take(120).collect();
+    let cover = model.cover().and_then(crate::cover::thumbnail);
+    if title.is_empty() && cover.is_none() {
+        return None;
     }
+    Some(BookMeta {
+        name: String::from(name),
+        title,
+        cover,
+    })
 }
 
 fn join(path: &str, name: &str) -> String {
@@ -451,6 +458,45 @@ mod tests {
         assert!(reader.page_count() >= 1);
     }
 
+    #[test]
+    fn a_card_that_will_not_mount_leaves_the_shelf_alone() {
+        let mut app = ReaderApp::new(FileSystem::new(64 * 1024, 8), Dimensions::new(600, 800));
+        app.add_book("kept.txt", "# Kept\n\nText.\n".as_bytes())
+            .expect("the book fits");
+        assert!(!app.card_present(), "no card has been mounted");
+        assert_eq!(
+            app.import_card(b"this is not a volume").unwrap_err(),
+            AppError::Storage
+        );
+        assert!(!app.card_present());
+        assert_eq!(app.shelf_len(), 1, "the shelf keeps what it had");
+        assert!(app.open("kept.txt").is_ok(), "and the book still opens");
+    }
+
+    #[test]
+    fn taking_the_card_out_keeps_the_books_it_imported() {
+        let bytes = include_bytes!("../../../assets/card.img");
+        let mut app = ReaderApp::new(FileSystem::new(64 * 1024, 16), Dimensions::new(600, 800));
+        app.import_card(bytes).expect("the card mounts");
+        assert!(app.card_present());
+        assert!(
+            app.card_free_bytes().expect("a mounted card has room") > 0,
+            "the free space is reported after the import"
+        );
+        assert_eq!(app.files_entries().len(), 1, "the card's tree is there");
+
+        app.eject_card();
+        assert!(!app.card_present());
+        assert!(app.card_free_bytes().is_none());
+        assert!(
+            app.files_entries().is_empty(),
+            "the tree went with the card"
+        );
+        assert_eq!(app.shelf_len(), 3, "the books it imported stay");
+        app.open("Что читаем.md")
+            .expect("and it still opens with no card in");
+    }
+
     /// The Files screen, over the same card the import is tested with.
 
     #[test]
@@ -458,10 +504,41 @@ mod tests {
         let bytes = include_bytes!("../../../assets/card.img");
         let mut app = ReaderApp::new(FileSystem::new(64 * 1024, 16), Dimensions::new(600, 800));
         app.import_card(bytes).expect("the card mounts");
-        assert_eq!(app.title_of("Что читаем.md"), "Что за книга");
+        assert_eq!(
+            app.title_of("Что читаем.md"),
+            "Что за книга",
+            "a markdown book's title is its heading"
+        );
+        assert!(
+            app.cover_of("Что читаем.md").is_none(),
+            "a markdown book carries no cover"
+        );
+        assert_eq!(
+            app.title_of("Книга с обложкой.epub"),
+            "Книга с обложкой",
+            "the EPUB's title is its own"
+        );
+        assert!(
+            app.cover_of("Книга с обложкой.epub").is_some(),
+            "the EPUB carries its cover"
+        );
+        assert_eq!(
+            app.title_of("Повесть с обложкой.fb2"),
+            "Повесть с обложкой",
+            "the FB2's title is its book-title"
+        );
+        assert!(
+            app.cover_of("Повесть с обложкой.fb2").is_some(),
+            "the FB2 carries its cover out of its binary"
+        );
         assert_eq!(
             app.shelf_labels(),
-            alloc::vec![String::from("Что за книга")]
+            alloc::vec![
+                String::from("Книга с обложкой"),
+                String::from("Повесть с обложкой"),
+                String::from("Что за книга"),
+            ],
+            "the shelf shows all three titles, sorted by file name"
         );
         // The browser still names files by their names, not by their titles.
         assert!(app.go_to_screen(texet_ui_model::Screen::Files));

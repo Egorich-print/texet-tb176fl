@@ -2036,6 +2036,9 @@ pub struct PreparedVcom {
     pub mv: Option<u32>,
     pub code: Option<u32>,
     pub measured: Option<String>,
+    /// Where a voltage that is **not** a meter reading came from — the
+    /// factory's own held register, for instance.
+    pub source: Option<String>,
     pub state: String,
 }
 
@@ -2130,6 +2133,8 @@ struct ManifestVcom {
     #[serde(default)]
     measured: Option<String>,
     #[serde(default)]
+    source: Option<String>,
+    #[serde(default)]
     state: String,
 }
 
@@ -2202,6 +2207,7 @@ pub fn prepared_images() -> Result<Vec<PreparedImage>, String> {
                     mv: image.stamp.vcom.mv,
                     code: image.stamp.vcom.code,
                     measured: image.stamp.vcom.measured,
+                    source: image.stamp.vcom.source,
                     state: image.stamp.vcom.state,
                 },
                 source: PreparedSource {
@@ -2453,12 +2459,14 @@ mod tests {
                 assert_eq!(code, mv / 10, "{}: the code is the voltage", image.id);
             }
 
-            // The kernel refuses to build a panel image without a measured
-            // voltage, so the manifest cannot claim one either.
+            // The kernel refuses to build a panel image without a voltage
+            // that can be **traced**: a meter reading, or a source that says
+            // where the number came from. The manifest cannot claim one
+            // either.
             if image.variant == "panel" {
                 assert!(
-                    image.vcom.measured.is_some(),
-                    "{} is a panel image with an unmeasured voltage",
+                    image.vcom.measured.is_some() || image.vcom.source.is_some(),
+                    "{} is a panel image with an untraceable voltage",
                     image.id
                 );
             }

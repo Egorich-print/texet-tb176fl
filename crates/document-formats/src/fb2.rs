@@ -18,6 +18,9 @@ enum Coin {
     Lang,
 }
 
+/// The most base64 text kept while looking for a cover: a large photograph.
+const MAX_BINARY_TEXT: usize = 4 * 1024 * 1024;
+
 pub fn parse_fb2(input: &[u8]) -> Result<Document, ParseError> {
     if input.len() > MAX_INPUT {
         return Err(ParseError::LimitExceeded {
@@ -37,6 +40,10 @@ pub fn parse_fb2(input: &[u8]) -> Result<Document, ParseError> {
     let mut section_depth: usize = 0;
     let mut quote_depth: usize = 0;
     let mut in_binary = false;
+    let mut binary_id: Option<String> = None;
+    let mut binary_text = String::new();
+    let mut in_coverpage = false;
+    let mut cover_id: Option<String> = None;
     let mut in_title_info = false;
     let mut in_description = false;
     let mut collect_heading = false;
@@ -140,11 +147,17 @@ pub fn parse_fb2(input: &[u8]) -> Result<Document, ParseError> {
                         flush_para!();
                     }
                     "image" => {
-                        flush_para!();
                         let src = attr(&attrs, "l:href")
                             .or_else(|| attr(&attrs, "href"))
                             .or_else(|| attr(&attrs, "xlink:href"))
                             .unwrap_or_default();
+                        if in_coverpage {
+                            // The cover page does not draw: it names the
+                            // binary that holds the picture.
+                            cover_id = Some(src.trim_start_matches('#').to_string());
+                            continue;
+                        }
+                        flush_para!();
                         blocks.push(Block::Image {
                             src,
                             alt: String::new(),
@@ -159,9 +172,12 @@ pub fn parse_fb2(input: &[u8]) -> Result<Document, ParseError> {
                             });
                         }
                     }
+                    "coverpage" => in_coverpage = true,
                     "binary" => {
                         flush_para!();
                         in_binary = true;
+                        binary_id = attr(&attrs, "id");
+                        binary_text.clear();
                     }
                     "emphasis" | "i" => {
                         flush_text!();
@@ -200,6 +216,12 @@ pub fn parse_fb2(input: &[u8]) -> Result<Document, ParseError> {
             }
             Event::Text(t) => {
                 if in_binary {
+                    // The parser only needs one binary: the cover's. It is
+                    // decoded at the binary's end, and the bound is a base64
+                    // text's worth of a large photograph.
+                    if binary_text.len() < MAX_BINARY_TEXT {
+                        binary_text.push_str(&t);
+                    }
                     continue;
                 }
                 if in_title_info {
@@ -308,7 +330,17 @@ pub fn parse_fb2(input: &[u8]) -> Result<Document, ParseError> {
                 "v" | "text-author" => {
                     flush_para!();
                 }
-                "binary" => in_binary = false,
+                "binary" => {
+                    in_binary = false;
+                    if let Some(id) = binary_id.take()
+                        && cover_id.as_deref() == Some(id.as_str())
+                        && doc.cover.is_none()
+                    {
+                        doc.cover = decode_base64(&binary_text);
+                    }
+                    binary_text.clear();
+                }
+                "coverpage" => in_coverpage = false,
                 "emphasis" | "i" => {
                     flush_text!();
                     current_style.italic = false;
@@ -349,6 +381,16 @@ pub fn parse_fb2(input: &[u8]) -> Result<Document, ParseError> {
                                 limit: MAX_BLOCKS as u64,
                             });
                         }
+                    }
+                    // A self-closing <image/> arrives here, not in the Start
+                    // arm: the cover page's one must name the binary rather
+                    // than become a block.
+                    "image" if in_coverpage => {
+                        let src = attr(&attrs, "l:href")
+                            .or_else(|| attr(&attrs, "href"))
+                            .or_else(|| attr(&attrs, "xlink:href"))
+                            .unwrap_or_default();
+                        cover_id = Some(src.trim_start_matches('#').to_string());
                     }
                     "image" => {
                         flush_para!();
@@ -440,12 +482,73 @@ fn contains(hay: &[u8], needle: &[u8]) -> bool {
     hay.windows(needle.len()).any(|w| w == needle)
 }
 
+/// Decodes base64, the encoding FB2 stores its pictures in.
+///
+/// Whitespace is skipped (real files wrap it), padding ends the input, and a
+/// character outside the alphabet makes the whole thing `None` — a cover is
+/// not worth guessing at.
+fn decode_base64(input: &str) -> Option<Vec<u8>> {
+    let mut out = Vec::with_capacity(input.len() * 3 / 4);
+    let mut buffer = 0u32;
+    let mut bits = 0u32;
+    for byte in input.bytes() {
+        let value = match byte {
+            b'A'..=b'Z' => byte - b'A',
+            b'a'..=b'z' => byte - b'a' + 26,
+            b'0'..=b'9' => byte - b'0' + 52,
+            b'+' => 62,
+            b'/' => 63,
+            b'=' => break,
+            b' ' | b'\n' | b'\r' | b'\t' => continue,
+            _ => return None,
+        };
+        buffer = (buffer << 6) | u32::from(value);
+        bits += 6;
+        if bits >= 8 {
+            bits -= 8;
+            out.push((buffer >> bits) as u8);
+            buffer &= (1 << bits) - 1;
+        }
+    }
+    Some(out)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     fn small_fb2() -> &'static str {
         r##"<FictionBook><description><title-info><book-title>Test Book</book-title><author><first-name>Ivan</first-name><last-name>Petrov</last-name></author><lang>ru</lang></title-info></description><body><section><title><p>Chapter 1</p></title><p>Hello <strong>world</strong>.</p><empty-line/><subtitle>Sub</subtitle><image l:href="#img1"/></section></body><binary id="img1" content-type="image/png">AAAA</binary></FictionBook>"##
     }
+    #[test]
+    fn an_fb2_cover_is_decoded_from_its_binary() {
+        let xml = r##"<FictionBook><description><title-info><book-title>With a cover</book-title><coverpage><image l:href="#cover"/></coverpage></title-info></description><body><section><p>Text.</p></section></body><binary id="cover" content-type="image/png">aGVsbG8=</binary></FictionBook>"##;
+        let doc = super::parse_fb2(xml.as_bytes()).expect("the book parses");
+        assert_eq!(doc.title, "With a cover");
+        assert_eq!(
+            doc.cover.as_deref(),
+            Some(&b"hello"[..]),
+            "the cover is the decoded binary"
+        );
+        assert_eq!(doc.blocks.len(), 1, "the body still has its paragraph");
+    }
+
+    #[test]
+    fn a_cover_id_without_its_binary_is_no_cover() {
+        let xml = r##"<FictionBook><description><title-info><book-title>No cover</book-title><coverpage><image l:href="#missing"/></coverpage></title-info></description><body><section><p>Text.</p></section></body></FictionBook>"##;
+        let doc = super::parse_fb2(xml.as_bytes()).expect("the book parses");
+        assert!(doc.cover.is_none());
+        assert_eq!(doc.blocks.len(), 1);
+    }
+
+    #[test]
+    fn base64_survives_wrapping_and_refuses_rubbish() {
+        assert_eq!(
+            super::decode_base64("aGVs\n bG8=").as_deref(),
+            Some(&b"hello"[..])
+        );
+        assert!(super::decode_base64("!!!!").is_none());
+    }
+
     #[test]
     fn small_document() {
         let doc = parse_fb2(small_fb2().as_bytes()).unwrap();

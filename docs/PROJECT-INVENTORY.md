@@ -14,7 +14,7 @@ python3 scripts/project-inventory.py
 python3 scripts/project-inventory.py --check
 ```
 
-**Total: 749 tracked files in 71 sorted groups.**
+**Total: 801 tracked files in 81 sorted groups.**
 
 ## Top-level totals
 
@@ -22,18 +22,18 @@ python3 scripts/project-inventory.py --check
 |---|---:|
 | `.github` | 5 |
 | `Root and project policy` | 14 |
-| `apps` | 51 |
-| `assets` | 1 |
-| `crates` | 139 |
-| `docs` | 65 |
+| `apps` | 55 |
+| `assets` | 2 |
+| `crates` | 152 |
+| `docs` | 81 |
 | `firmware` | 34 |
 | `goose` | 6 |
-| `research` | 221 |
-| `scripts` | 90 |
-| `tests` | 83 |
-| `tools` | 40 |
+| `research` | 231 |
+| `scripts` | 96 |
+| `tests` | 84 |
+| `tools` | 41 |
 
-## Analysis and extraction tools (40)
+## Analysis and extraction tools (41)
 
 | Path | File role |
 |---|---|
@@ -41,6 +41,7 @@ python3 scripts/project-inventory.py --check
 | [`tools/factory-mmio-read/upload-uart.py`](../tools/factory-mmio-read/upload-uart.py) | Python tool or test |
 | [`tools/firmware-extract/extract-boot-images.py`](../tools/firmware-extract/extract-boot-images.py) | Python tool or test |
 | [`tools/firmware-extract/extract_firmware.py`](../tools/firmware-extract/extract_firmware.py) | Python tool or test |
+| [`tools/gen-font-aa.py`](../tools/gen-font-aa.py) | Python tool or test |
 | [`tools/gen-font.py`](../tools/gen-font.py) | Python tool or test |
 | [`tools/kernel-recover/act8931_rails.py`](../tools/kernel-recover/act8931_rails.py) | Python tool or test |
 | [`tools/kernel-recover/analyze_sram_stub.py`](../tools/kernel-recover/analyze_sram_stub.py) | Python tool or test |
@@ -88,7 +89,7 @@ python3 scripts/project-inventory.py --check
 | [`.github/pull_request_template.md`](../.github/pull_request_template.md) | Markdown documentation |
 | [`.github/workflows/ci.yml`](../.github/workflows/ci.yml) | YAML configuration |
 
-## Build, verification and device-session tools (90)
+## Build, verification and device-session tools (96)
 
 | Path | File role |
 |---|---|
@@ -102,6 +103,7 @@ python3 scripts/project-inventory.py --check
 | [`scripts/capture_lines.py`](../scripts/capture_lines.py) | Python tool or test |
 | [`scripts/check-board-linker.py`](../scripts/check-board-linker.py) | Python tool or test |
 | [`scripts/check-board-partitions.py`](../scripts/check-board-partitions.py) | Python tool or test |
+| [`scripts/check-claims.py`](../scripts/check-claims.py) | Python tool or test |
 | [`scripts/check-companion-frontend.py`](../scripts/check-companion-frontend.py) | Python tool or test |
 | [`scripts/check-companion-mocks.py`](../scripts/check-companion-mocks.py) | Python tool or test |
 | [`scripts/check-cp1251-reference.py`](../scripts/check-cp1251-reference.py) | Python tool or test |
@@ -126,11 +128,13 @@ python3 scripts/project-inventory.py --check
 | [`scripts/energy-report.py`](../scripts/energy-report.py) | Python tool or test |
 | [`scripts/factory-boot-preflight.py`](../scripts/factory-boot-preflight.py) | Python tool or test |
 | [`scripts/fb0-geometry.py`](../scripts/fb0-geometry.py) | Python tool or test |
+| [`scripts/feature-matrix.py`](../scripts/feature-matrix.py) | Python tool or test |
 | [`scripts/fill-panel-measurements.py`](../scripts/fill-panel-measurements.py) | Python tool or test |
 | [`scripts/frontlight-energy.py`](../scripts/frontlight-energy.py) | Python tool or test |
 | [`scripts/gate.sh`](../scripts/gate.sh) | complete local and CI verification entry point |
 | [`scripts/git-hooks/pre-commit`](../scripts/git-hooks/pre-commit) | project configuration or source file |
 | [`scripts/golden-to-png.py`](../scripts/golden-to-png.py) | Python tool or test |
+| [`scripts/index-docs.py`](../scripts/index-docs.py) | Python tool or test |
 | [`scripts/install-git-hooks.sh`](../scripts/install-git-hooks.sh) | shell automation |
 | [`scripts/lan-dhcp-watch.py`](../scripts/lan-dhcp-watch.py) | Python tool or test |
 | [`scripts/loader-container-pull.py`](../scripts/loader-container-pull.py) | Python tool or test |
@@ -139,9 +143,11 @@ python3 scripts/project-inventory.py --check
 | [`scripts/loader-tail-read.py`](../scripts/loader-tail-read.py) | Python tool or test |
 | [`scripts/loader-window-verify.py`](../scripts/loader-window-verify.py) | Python tool or test |
 | [`scripts/make-boot-image.py`](../scripts/make-boot-image.py) | Python tool or test |
+| [`scripts/make-card.py`](../scripts/make-card.py) | Python tool or test |
 | [`scripts/nand-partition-backup.py`](../scripts/nand-partition-backup.py) | Python tool or test |
 | [`scripts/power-probe.py`](../scripts/power-probe.py) | Python tool or test |
 | [`scripts/prepared-images.py`](../scripts/prepared-images.py) | Python tool or test |
+| [`scripts/product-bench.py`](../scripts/product-bench.py) | Python tool or test |
 | [`scripts/project-inventory.py`](../scripts/project-inventory.py) | generator and completeness check for this inventory |
 | [`scripts/ram-boot-image.py`](../scripts/ram-boot-image.py) | Python tool or test |
 | [`scripts/ram-boot-run.py`](../scripts/ram-boot-run.py) | Python tool or test |
@@ -179,6 +185,7 @@ python3 scripts/project-inventory.py --check
 | [`scripts/uart-window-dump.py`](../scripts/uart-window-dump.py) | Python tool or test |
 | [`scripts/usb-mode-watch.py`](../scripts/usb-mode-watch.py) | Python tool or test |
 | [`scripts/vcom-from-meter.py`](../scripts/vcom-from-meter.py) | Python tool or test |
+| [`scripts/vcom-verdict.py`](../scripts/vcom-verdict.py) | Python tool or test |
 | [`scripts/wake-book.py`](../scripts/wake-book.py) | Python tool or test |
 | [`scripts/waveform-balance.py`](../scripts/waveform-balance.py) | Python tool or test |
 | [`scripts/waveform-loader-probe.py`](../scripts/waveform-loader-probe.py) | Python tool or test |
@@ -233,7 +240,7 @@ python3 scripts/project-inventory.py --check
 | [`goose/experiments/runtime.c`](../goose/experiments/runtime.c) | C source |
 | [`goose/ffi/lib.rs`](../goose/ffi/lib.rs) | Rust source or test |
 
-## Root and project policy (15)
+## Root and project policy (16)
 
 | Path | File role |
 |---|---|
@@ -250,10 +257,11 @@ python3 scripts/project-inventory.py --check
 | [`PORTING.md`](../PORTING.md) | safe workflow for a new hardware port |
 | [`README.md`](../README.md) | project entry point and current status |
 | [`SECURITY.md`](../SECURITY.md) | security reporting and hardware-safety policy |
+| [`assets/card.img`](../assets/card.img) | project configuration or source file |
 | [`assets/card/Books/Что читаем.md`](../assets/card/Books/Что читаем.md) | Markdown documentation |
 | [`rust-toolchain.toml`](../rust-toolchain.toml) | pinned Rust toolchain and ARM targets |
 
-## Shared fixtures and golden outputs (83)
+## Shared fixtures and golden outputs (84)
 
 | Path | File role |
 |---|---|
@@ -340,6 +348,7 @@ python3 scripts/project-inventory.py --check
 | [`tests/golden/ui-settings.pgm`](../tests/golden/ui-settings.pgm) | golden framebuffer image |
 | [`tests/golden/ui-settings.pgm.sha256`](../tests/golden/ui-settings.pgm.sha256) | SHA-256 integrity record |
 | [`tests/golden/ui-settings.png`](../tests/golden/ui-settings.png) | rendered or documentary image |
+| [`tests/golden/ui/screens.fnv`](../tests/golden/ui/screens.fnv) | project configuration or source file |
 
 ## apps / calibration-plan (2)
 
@@ -403,12 +412,26 @@ python3 scripts/project-inventory.py --check
 | [`apps/eink-bench/src/main.rs`](../apps/eink-bench/src/main.rs) | Rust source or test |
 | [`apps/eink-bench/src/scenarios.rs`](../apps/eink-bench/src/scenarios.rs) | Rust source or test |
 
+## apps / product-bench (2)
+
+| Path | File role |
+|---|---|
+| [`apps/product-bench/Cargo.toml`](../apps/product-bench/Cargo.toml) | build or package configuration |
+| [`apps/product-bench/src/main.rs`](../apps/product-bench/src/main.rs) | Rust source or test |
+
 ## apps / simulator-cli (2)
 
 | Path | File role |
 |---|---|
 | [`apps/simulator-cli/Cargo.toml`](../apps/simulator-cli/Cargo.toml) | build or package configuration |
 | [`apps/simulator-cli/src/main.rs`](../apps/simulator-cli/src/main.rs) | Rust source or test |
+
+## apps / ui-harness (2)
+
+| Path | File role |
+|---|---|
+| [`apps/ui-harness/Cargo.toml`](../apps/ui-harness/Cargo.toml) | build or package configuration |
+| [`apps/ui-harness/src/main.rs`](../apps/ui-harness/src/main.rs) | Rust source or test |
 
 ## apps / ui-layout-dump (2)
 
@@ -515,12 +538,14 @@ python3 scripts/project-inventory.py --check
 | [`crates/eink-core/src/lib.rs`](../crates/eink-core/src/lib.rs) | Rust source or test |
 | [`crates/eink-core/src/pattern.rs`](../crates/eink-core/src/pattern.rs) | Rust source or test |
 
-## crates / eink-raster (9)
+## crates / eink-raster (11)
 
 | Path | File role |
 |---|---|
 | [`crates/eink-raster/Cargo.toml`](../crates/eink-raster/Cargo.toml) | build or package configuration |
 | [`crates/eink-raster/src/font.rs`](../crates/eink-raster/src/font.rs) | Rust source or test |
+| [`crates/eink-raster/src/font_aa.bin`](../crates/eink-raster/src/font_aa.bin) | binary fixture or committed extracted artefact |
+| [`crates/eink-raster/src/font_aa.rs`](../crates/eink-raster/src/font_aa.rs) | Rust source or test |
 | [`crates/eink-raster/src/font_table.rs`](../crates/eink-raster/src/font_table.rs) | Rust source or test |
 | [`crates/eink-raster/src/lib.rs`](../crates/eink-raster/src/lib.rs) | Rust source or test |
 | [`crates/eink-raster/tests/common/mod.rs`](../crates/eink-raster/tests/common/mod.rs) | Rust source or test |
@@ -537,6 +562,15 @@ python3 scripts/project-inventory.py --check
 | [`crates/eink-simulator/src/lib.rs`](../crates/eink-simulator/src/lib.rs) | Rust source or test |
 | [`crates/eink-simulator/tests/golden_frames.rs`](../crates/eink-simulator/tests/golden_frames.rs) | Rust source or test |
 
+## crates / fat32 (4)
+
+| Path | File role |
+|---|---|
+| [`crates/fat32/Cargo.toml`](../crates/fat32/Cargo.toml) | build or package configuration |
+| [`crates/fat32/src/lib.rs`](../crates/fat32/src/lib.rs) | Rust source or test |
+| [`crates/fat32/src/tests.rs`](../crates/fat32/src/tests.rs) | Rust source or test |
+| [`crates/fat32/src/write.rs`](../crates/fat32/src/write.rs) | Rust source or test |
+
 ## crates / media-core (2)
 
 | Path | File role |
@@ -551,17 +585,19 @@ python3 scripts/project-inventory.py --check
 | [`crates/network-core/Cargo.toml`](../crates/network-core/Cargo.toml) | build or package configuration |
 | [`crates/network-core/src/lib.rs`](../crates/network-core/src/lib.rs) | Rust source or test |
 
-## crates / platform-rk29 (31)
+## crates / platform-rk29 (34)
 
 | Path | File role |
 |---|---|
 | [`crates/platform-rk29/Cargo.toml`](../crates/platform-rk29/Cargo.toml) | build or package configuration |
 | [`crates/platform-rk29/src/backend.rs`](../crates/platform-rk29/src/backend.rs) | Rust source or test |
+| [`crates/platform-rk29/src/battery.rs`](../crates/platform-rk29/src/battery.rs) | Rust source or test |
 | [`crates/platform-rk29/src/board.rs`](../crates/platform-rk29/src/board.rs) | Rust source or test |
 | [`crates/platform-rk29/src/bringup.rs`](../crates/platform-rk29/src/bringup.rs) | Rust source or test |
 | [`crates/platform-rk29/src/clock.rs`](../crates/platform-rk29/src/clock.rs) | Rust source or test |
 | [`crates/platform-rk29/src/dspram.rs`](../crates/platform-rk29/src/dspram.rs) | Rust source or test |
 | [`crates/platform-rk29/src/ebc.rs`](../crates/platform-rk29/src/ebc.rs) | Rust source or test |
+| [`crates/platform-rk29/src/frontlight.rs`](../crates/platform-rk29/src/frontlight.rs) | Rust source or test |
 | [`crates/platform-rk29/src/handover.rs`](../crates/platform-rk29/src/handover.rs) | Rust source or test |
 | [`crates/platform-rk29/src/i2c.rs`](../crates/platform-rk29/src/i2c.rs) | Rust source or test |
 | [`crates/platform-rk29/src/iomux.rs`](../crates/platform-rk29/src/iomux.rs) | Rust source or test |
@@ -573,6 +609,7 @@ python3 scripts/project-inventory.py --check
 | [`crates/platform-rk29/src/nand.rs`](../crates/platform-rk29/src/nand.rs) | Rust source or test |
 | [`crates/platform-rk29/src/nand_read.rs`](../crates/platform-rk29/src/nand_read.rs) | Rust source or test |
 | [`crates/platform-rk29/src/regs.rs`](../crates/platform-rk29/src/regs.rs) | Rust source or test |
+| [`crates/platform-rk29/src/rtc.rs`](../crates/platform-rk29/src/rtc.rs) | Rust source or test |
 | [`crates/platform-rk29/src/touch.rs`](../crates/platform-rk29/src/touch.rs) | Rust source or test |
 | [`crates/platform-rk29/src/vcom.rs`](../crates/platform-rk29/src/vcom.rs) | Rust source or test |
 | [`crates/platform-rk29/src/waveform.rs`](../crates/platform-rk29/src/waveform.rs) | Rust source or test |
@@ -594,12 +631,14 @@ python3 scripts/project-inventory.py --check
 | [`crates/ram-fs/Cargo.toml`](../crates/ram-fs/Cargo.toml) | build or package configuration |
 | [`crates/ram-fs/src/lib.rs`](../crates/ram-fs/src/lib.rs) | Rust source or test |
 
-## crates / reader-app (3)
+## crates / reader-app (5)
 
 | Path | File role |
 |---|---|
 | [`crates/reader-app/Cargo.toml`](../crates/reader-app/Cargo.toml) | build or package configuration |
+| [`crates/reader-app/src/card.rs`](../crates/reader-app/src/card.rs) | Rust source or test |
 | [`crates/reader-app/src/lib.rs`](../crates/reader-app/src/lib.rs) | Rust source or test |
+| [`crates/reader-app/src/persist.rs`](../crates/reader-app/src/persist.rs) | Rust source or test |
 | [`crates/reader-app/tests/page_geometry.rs`](../crates/reader-app/tests/page_geometry.rs) | Rust source or test |
 
 ## crates / reader-state (2)
@@ -636,6 +675,13 @@ python3 scripts/project-inventory.py --check
 | [`crates/text-layout/tests/column_overflow.rs`](../crates/text-layout/tests/column_overflow.rs) | Rust source or test |
 | [`crates/text-layout/tests/horizontal_rule.rs`](../crates/text-layout/tests/horizontal_rule.rs) | Rust source or test |
 
+## crates / ui-kit (2)
+
+| Path | File role |
+|---|---|
+| [`crates/ui-kit/Cargo.toml`](../crates/ui-kit/Cargo.toml) | build or package configuration |
+| [`crates/ui-kit/src/lib.rs`](../crates/ui-kit/src/lib.rs) | Rust source or test |
+
 ## crates / ui-model (3)
 
 | Path | File role |
@@ -657,17 +703,35 @@ python3 scripts/project-inventory.py --check
 |---|---|
 | [`docs/BOOT-ARCHITECTURE-DECISION.md`](../docs/BOOT-ARCHITECTURE-DECISION.md) | Markdown documentation |
 
+## docs / CLAIMS.md (1)
+
+| Path | File role |
+|---|---|
+| [`docs/CLAIMS.md`](../docs/CLAIMS.md) | Markdown documentation |
+
 ## docs / DECISIONS-REQUIRED.md (1)
 
 | Path | File role |
 |---|---|
 | [`docs/DECISIONS-REQUIRED.md`](../docs/DECISIONS-REQUIRED.md) | Markdown documentation |
 
+## docs / FEATURES.md (1)
+
+| Path | File role |
+|---|---|
+| [`docs/FEATURES.md`](../docs/FEATURES.md) | Markdown documentation |
+
 ## docs / HANDOFF.md (1)
 
 | Path | File role |
 |---|---|
 | [`docs/HANDOFF.md`](../docs/HANDOFF.md) | Markdown documentation |
+
+## docs / INDEX.md (1)
+
+| Path | File role |
+|---|---|
+| [`docs/INDEX.md`](../docs/INDEX.md) | Markdown documentation |
 
 ## docs / KNOWN-LIMITATIONS.md (1)
 
@@ -693,6 +757,18 @@ python3 scripts/project-inventory.py --check
 |---|---|
 | [`docs/MISSION-STATE.md`](../docs/MISSION-STATE.md) | dated engineering history and current hardware state |
 
+## docs / PERFORMANCE.md (1)
+
+| Path | File role |
+|---|---|
+| [`docs/PERFORMANCE.md`](../docs/PERFORMANCE.md) | Markdown documentation |
+
+## docs / PRODUCT-ROADMAP.md (1)
+
+| Path | File role |
+|---|---|
+| [`docs/PRODUCT-ROADMAP.md`](../docs/PRODUCT-ROADMAP.md) | Markdown documentation |
+
 ## docs / PROJECT-GRAPH.md (1)
 
 | Path | File role |
@@ -717,7 +793,13 @@ python3 scripts/project-inventory.py --check
 |---|---|
 | [`docs/THIRD-PARTY-LICENSES.md`](../docs/THIRD-PARTY-LICENSES.md) | Markdown documentation |
 
-## docs / adr (14)
+## docs / UI-GUIDE.md (1)
+
+| Path | File role |
+|---|---|
+| [`docs/UI-GUIDE.md`](../docs/UI-GUIDE.md) | Markdown documentation |
+
+## docs / adr (22)
 
 | Path | File role |
 |---|---|
@@ -735,6 +817,14 @@ python3 scripts/project-inventory.py --check
 | [`docs/adr/0012-eink-panel-is-parallel-ebc-not-spi.md`](../docs/adr/0012-eink-panel-is-parallel-ebc-not-spi.md) | Markdown documentation |
 | [`docs/adr/0013-vivanta-as-the-base.md`](../docs/adr/0013-vivanta-as-the-base.md) | Markdown documentation |
 | [`docs/adr/0014-boot-architecture-option-a.md`](../docs/adr/0014-boot-architecture-option-a.md) | Markdown documentation |
+| [`docs/adr/0015-product-architecture-and-app-model.md`](../docs/adr/0015-product-architecture-and-app-model.md) | Markdown documentation |
+| [`docs/adr/0016-user-data-on-sd-system-storage-read-only.md`](../docs/adr/0016-user-data-on-sd-system-storage-read-only.md) | Markdown documentation |
+| [`docs/adr/0017-pre-generated-antialiased-text-atlases.md`](../docs/adr/0017-pre-generated-antialiased-text-atlases.md) | Markdown documentation |
+| [`docs/adr/0018-russian-first-localization.md`](../docs/adr/0018-russian-first-localization.md) | Markdown documentation |
+| [`docs/adr/0019-versioned-atomic-state-files.md`](../docs/adr/0019-versioned-atomic-state-files.md) | Markdown documentation |
+| [`docs/adr/0020-offline-first-network-host-assisted-https.md`](../docs/adr/0020-offline-first-network-host-assisted-https.md) | Markdown documentation |
+| [`docs/adr/0021-screen-map-browser-to-remote-search-notes.md`](../docs/adr/0021-screen-map-browser-to-remote-search-notes.md) | Markdown documentation |
+| [`docs/adr/0022-power-states-and-sleep-contract.md`](../docs/adr/0022-power-states-and-sleep-contract.md) | Markdown documentation |
 
 ## docs / architecture (3)
 
@@ -760,14 +850,16 @@ python3 scripts/project-inventory.py --check
 |---|---|
 | [`docs/board/HANDOVER-TABLE.md`](../docs/board/HANDOVER-TABLE.md) | Markdown documentation |
 
-## docs / development (4)
+## docs / development (6)
 
 | Path | File role |
 |---|---|
 | [`docs/development/BUILD.md`](../docs/development/BUILD.md) | Markdown documentation |
+| [`docs/development/DEVICE-ACCEPTANCE.md`](../docs/development/DEVICE-ACCEPTANCE.md) | Markdown documentation |
 | [`docs/development/HARDWARE-BRINGUP.md`](../docs/development/HARDWARE-BRINGUP.md) | Markdown documentation |
 | [`docs/development/TESTING.md`](../docs/development/TESTING.md) | Markdown documentation |
 | [`docs/development/TOOLCHAIN.md`](../docs/development/TOOLCHAIN.md) | Markdown documentation |
+| [`docs/development/VCOM-QUEUE.md`](../docs/development/VCOM-QUEUE.md) | Markdown documentation |
 
 ## docs / flashing (7)
 
@@ -886,7 +978,7 @@ python3 scripts/project-inventory.py --check
 | [`research/browser/KOREADER-COMPARISON.md`](../research/browser/KOREADER-COMPARISON.md) | Markdown documentation |
 | [`research/browser/REMOTE-RENDERING-PROTOCOL.md`](../research/browser/REMOTE-RENDERING-PROTOCOL.md) | Markdown documentation |
 
-## research / device (56)
+## research / device (66)
 
 | Path | File role |
 |---|---|
@@ -906,7 +998,9 @@ python3 scripts/project-inventory.py --check
 | [`research/device/adb/cmdline.txt`](../research/device/adb/cmdline.txt) | text evidence, fixture or record |
 | [`research/device/adb/raw-session-A.txt`](../research/device/adb/raw-session-A.txt) | text evidence, fixture or record |
 | [`research/device/adb/raw-session-plain.txt`](../research/device/adb/raw-session-plain.txt) | text evidence, fixture or record |
+| [`research/device/detectors.log`](../research/device/detectors.log) | project configuration or source file |
 | [`research/device/hardware-tests.json`](../research/device/hardware-tests.json) | structured data or manifest |
+| [`research/device/lan-dhcp.log`](../research/device/lan-dhcp.log) | project configuration or source file |
 | [`research/device/panel/photo1-library-screen.jpg`](../research/device/panel/photo1-library-screen.jpg) | photographic evidence or fixture |
 | [`research/device/panel/photo2-bare-panel.jpg`](../research/device/panel/photo2-bare-panel.jpg) | photographic evidence or fixture |
 | [`research/device/prepared-images.json`](../research/device/prepared-images.json) | board-image identity, approval and write registry |
@@ -916,7 +1010,12 @@ python3 scripts/project-inventory.py --check
 | [`research/device/probes/chip-version.txt`](../research/device/probes/chip-version.txt) | text evidence, fixture or record |
 | [`research/device/probes/device-parameter.bin`](../research/device/probes/device-parameter.bin) | binary fixture or committed extracted artefact |
 | [`research/device/probes/nand-info.txt`](../research/device/probes/nand-info.txt) | text evidence, fixture or record |
+| [`research/device/rkflashtool/board18-loader/chip-version.txt`](../research/device/rkflashtool/board18-loader/chip-version.txt) | text evidence, fixture or record |
+| [`research/device/rkflashtool/board18-loader/nand-info.txt`](../research/device/rkflashtool/board18-loader/nand-info.txt) | text evidence, fixture or record |
 | [`research/device/rkflashtool/chip-version.txt`](../research/device/rkflashtool/chip-version.txt) | text evidence, fixture or record |
+| [`research/device/rkflashtool/factory-after-board18-loader/chip-version.txt`](../research/device/rkflashtool/factory-after-board18-loader/chip-version.txt) | text evidence, fixture or record |
+| [`research/device/rkflashtool/factory-after-board18-loader/nand-info.txt`](../research/device/rkflashtool/factory-after-board18-loader/nand-info.txt) | text evidence, fixture or record |
+| [`research/device/rkflashtool/hunt.log`](../research/device/rkflashtool/hunt.log) | project configuration or source file |
 | [`research/device/rkflashtool/kernel-from-device.sha256`](../research/device/rkflashtool/kernel-from-device.sha256) | SHA-256 integrity record |
 | [`research/device/rkflashtool/live-20261108/chip-version.txt`](../research/device/rkflashtool/live-20261108/chip-version.txt) | text evidence, fixture or record |
 | [`research/device/rkflashtool/live-20261108/nand-info.txt`](../research/device/rkflashtool/live-20261108/nand-info.txt) | text evidence, fixture or record |
@@ -926,9 +1025,11 @@ python3 scripts/project-inventory.py --check
 | [`research/device/rkflashtool/live-20261109/container-pull-report.json`](../research/device/rkflashtool/live-20261109/container-pull-report.json) | structured data or manifest |
 | [`research/device/rkflashtool/live-20261109/ebc-window-verify.json`](../research/device/rkflashtool/live-20261109/ebc-window-verify.json) | structured data or manifest |
 | [`research/device/rkflashtool/live-20261109/loader-probe-report.json`](../research/device/rkflashtool/live-20261109/loader-probe-report.json) | structured data or manifest |
+| [`research/device/rkflashtool/live-20261130/loader-probe-report.json`](../research/device/rkflashtool/live-20261130/loader-probe-report.json) | structured data or manifest |
 | [`research/device/rkflashtool/loader-partition-table.md`](../research/device/rkflashtool/loader-partition-table.md) | Markdown documentation |
 | [`research/device/rkflashtool/nand-info.txt`](../research/device/rkflashtool/nand-info.txt) | text evidence, fixture or record |
 | [`research/device/rkflashtool/parameter-block.err`](../research/device/rkflashtool/parameter-block.err) | recorded diagnostic output |
+| [`research/device/rkflashtool/watch.log`](../research/device/rkflashtool/watch.log) | project configuration or source file |
 | [`research/device/teardown/markings/board-portrait.jpg`](../research/device/teardown/markings/board-portrait.jpg) | photographic evidence or fixture |
 | [`research/device/teardown/markings/board-rf-module.jpg`](../research/device/teardown/markings/board-rf-module.jpg) | photographic evidence or fixture |
 | [`research/device/teardown/markings/board-silkscreen.jpg`](../research/device/teardown/markings/board-silkscreen.jpg) | photographic evidence or fixture |
@@ -945,6 +1046,7 @@ python3 scripts/project-inventory.py --check
 | [`research/device/teardown/photo2-board-full.jpg`](../research/device/teardown/photo2-board-full.jpg) | photographic evidence or fixture |
 | [`research/device/teardown/photo3-wifi-module.jpg`](../research/device/teardown/photo3-wifi-module.jpg) | photographic evidence or fixture |
 | [`research/device/tpl-listener.out`](../research/device/tpl-listener.out) | recorded command output |
+| [`research/device/tpl-watch.log`](../research/device/tpl-watch.log) | project configuration or source file |
 | [`research/device/write-authorisation.json`](../research/device/write-authorisation.json) | structured data or manifest |
 
 ## research / eink (32)

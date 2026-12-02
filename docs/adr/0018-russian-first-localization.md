@@ -39,4 +39,6 @@ per-release task; pluralisation needs a small rule set.
 ## Links
 
 * `docs/PRODUCT-ROADMAP.md` Phase 6
-* `scripts/check-strings.py` (planned)
+* the string checker this decision expects is **not written yet**; when it is,
+  it will live at scripts/check-strings.py (plain text, because a link to a
+  file that does not exist is worse than no link — the gate says so)

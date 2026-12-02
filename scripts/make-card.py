@@ -31,7 +31,9 @@ SECTORS_PER_CLUSTER = 1
 CLUSTER_BYTES = BYTES_PER_SECTOR * SECTORS_PER_CLUSTER
 RESERVED_SECTORS = 32
 FAT_COUNT = 2
-TOTAL_SECTORS = 512
+# The smallest volume this script writes. A bigger tree grows it — see
+# choose_total() — so a hundred-book card for the scan benchmark fits.
+MIN_SECTORS = 512
 VOLUME_ID = 0x20261202
 LABEL = b"CARD       "
 
@@ -162,27 +164,115 @@ def entry(short: bytes, attributes: int, cluster: int, size: int) -> bytes:
     return bytes(out)
 
 
-def geometry() -> tuple[int, int, int]:
-    """(fat_sectors, data_sector, cluster_count), solved to a fixed point."""
+def geometry(total: int) -> tuple[int, int, int]:
+    """(fat_sectors, data_sector, cluster_count) for a volume of this size.
+
+    The solve is **monotone**: a FAT that is already large enough is
+    accepted, rather than insisting on the smallest. Insisting oscillates —
+    one more FAT sector moves the data area and can make one sector fewer
+    needed again — which is how a hundred-book volume failed to build.
+    """
     fat_sectors = 1
-    for _ in range(8):
+    for _ in range(64):
         data_sector = RESERVED_SECTORS + FAT_COUNT * fat_sectors
-        clusters = (TOTAL_SECTORS - data_sector) // SECTORS_PER_CLUSTER
+        clusters = (total - data_sector) // SECTORS_PER_CLUSTER
+        if clusters <= 0:
+            raise SystemExit("make-card: the volume is too small for its own FAT")
         needed = (clusters + 2) * 4
         wanted = max(1, -(-needed // BYTES_PER_SECTOR))
-        if wanted == fat_sectors:
+        if wanted <= fat_sectors:
             return fat_sectors, data_sector, clusters
         fat_sectors = wanted
     raise SystemExit("make-card: the geometry does not settle")
 
 
+def clusters_needed(tree: Node) -> int:
+    """Clusters the tree's data and directories need, sized generously."""
+    needed = 0
+    for node in walk(tree):
+        if node.is_dir:
+            # Two entries of its own, and at most two slots per child: one
+            # long name and one short one.
+            slots = 2 + 2 * len(node.children) + 2
+            needed += max(1, -(-(slots * 32) // CLUSTER_BYTES))
+        elif node.size:
+            needed += max(1, -(-node.size // CLUSTER_BYTES))
+    return needed
+
+
+def choose_total(tree: Node) -> int:
+    """The smallest volume that holds this tree."""
+    total = MIN_SECTORS
+    for _ in range(16):
+        _, data_sector, clusters = geometry(total)
+        needed = clusters_needed(tree)
+        if clusters >= needed + 2:
+            return total
+        total = data_sector + needed + 10
+    raise SystemExit("make-card: the volume does not grow to fit these books")
+
+
+def book_text(index: int) -> str:
+    """One synthetic book: a heading and a few pages of ordinary prose."""
+    lines = [
+        f"# Книга {index:03}",
+        "",
+        f"Это книга номер {index} на карте. Её читают, чтобы проверить скан.",
+        "",
+    ]
+    for paragraph in range(20):
+        lines.append(
+            f"Абзац {paragraph}: обычная проза, которую читатель встретит на странице. "
+            "Длинные слова, короткие слова и знаки препинания — всё на месте."
+        )
+        lines.append("")
+    return "\n".join(lines)
+
+
+def synthetic_tree(books: int) -> Node:
+    """A card of books books, spread over directories of ten."""
+    root = Node("", True)
+    for index in range(books):
+        folder_name = f"BOOKS{index // 10:02}"
+        folder = next((c for c in root.children if c.is_dir and c.name == folder_name), None)
+        if folder is None:
+            folder = Node(folder_name, True)
+            folder.parent = root
+            root.children.append(folder)
+        # Every fifth book carries a Cyrillic long name, as a Russian
+        # reader's own card would.
+        name = f"Книга {index:03}.md" if index % 5 == 0 else f"book-{index:03}.md"
+        leaf = Node(name, False, book_text(index).encode("utf-8"))
+        leaf.parent = folder
+        folder.children.append(leaf)
+    for node in walk(root):
+        node.children.sort(key=lambda child: (not child.is_dir, child.name))
+    return root
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--check", action="store_true", help="fail if the image would change")
+    parser.add_argument(
+        "--books",
+        type=int,
+        default=0,
+        metavar="N",
+        help="build a card of N synthetic books instead of assets/card/",
+    )
+    parser.add_argument(
+        "--out",
+        type=Path,
+        default=None,
+        metavar="PATH",
+        help="write the image here instead of assets/card.img",
+    )
     arguments = parser.parse_args()
 
-    tree = build_tree()
-    fat_sectors, data_sector, cluster_count = geometry()
+    out = arguments.out if arguments.out is not None else OUT
+    tree = synthetic_tree(arguments.books) if arguments.books else build_tree()
+    total = choose_total(tree)
+    fat_sectors, data_sector, cluster_count = geometry(total)
     cluster_bytes = CLUSTER_BYTES
 
     # Short names, and how many clusters each node needs.
@@ -205,7 +295,7 @@ def main() -> int:
     if cursor - 2 > cluster_count:
         raise SystemExit(f"make-card: the card needs {cursor - 2} clusters, it has {cluster_count}")
 
-    image = bytearray(TOTAL_SECTORS * BYTES_PER_SECTOR)
+    image = bytearray(total * BYTES_PER_SECTOR)
     fat = [0] * (cluster_count + 2)
     fat[0] = 0x0FFFFFF8
     fat[1] = 0x0FFFFFFF
@@ -253,7 +343,7 @@ def main() -> int:
     boot[21] = 0xF8
     boot[24:26] = (63).to_bytes(2, "little")
     boot[26:28] = (255).to_bytes(2, "little")
-    boot[32:36] = TOTAL_SECTORS.to_bytes(4, "little")
+    boot[32:36] = total.to_bytes(4, "little")
     boot[36:40] = fat_sectors.to_bytes(4, "little")
     boot[44:48] = tree.cluster.to_bytes(4, "little")
     boot[48:50] = (1).to_bytes(2, "little")
@@ -279,13 +369,13 @@ def main() -> int:
     bytes_out = bytes(image)
     digest = hashlib.sha256(bytes_out).hexdigest()
     if arguments.check:
-        if not OUT.exists():
-            print(f"make-card: {OUT} is missing", file=sys.stderr)
+        if not out.exists():
+            print(f"make-card: {out} is missing", file=sys.stderr)
             return 1
-        current = OUT.read_bytes()
+        current = out.read_bytes()
         if current != bytes_out:
             print(
-                f"make-card: {OUT} does not match assets/card/ "
+                f"make-card: {out} does not match its sources "
                 f"(committed {hashlib.sha256(current).hexdigest()[:12]}, built {digest[:12]})",
                 file=sys.stderr,
             )
@@ -293,10 +383,12 @@ def main() -> int:
         print(f"make-card: ok ({len(bytes_out)} bytes, sha256 {digest[:12]})")
         return 0
 
-    OUT.parent.mkdir(parents=True, exist_ok=True)
-    OUT.write_bytes(bytes_out)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_bytes(bytes_out)
     books = [node.name for node in order if not node.is_dir]
-    print(f"wrote {OUT.relative_to(ROOT)} ({len(bytes_out)} bytes, sha256 {digest[:12]}, books: {', '.join(books)})")
+    shown = ", ".join(books[:3]) + (f", ... {len(books)} in all" if len(books) > 3 else "")
+    label = out.relative_to(ROOT) if out.is_relative_to(ROOT) else out
+    print(f"wrote {label} ({len(bytes_out)} bytes, sha256 {digest[:12]}, books: {shown})")
     return 0
 
 

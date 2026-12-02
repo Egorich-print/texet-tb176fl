@@ -45,6 +45,7 @@ use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 
 pub mod card;
+pub mod cover;
 pub mod persist;
 
 use self::card::CardNode;
@@ -177,6 +178,9 @@ struct NoteEntry {
 
 /// How tall one search result row is.
 const SEARCH_RESULT_ROW: u32 = 40;
+/// How many hits a search keeps. A common word in a long book can occur
+/// hundreds of times; the panel scrolls through them.
+const SEARCH_HITS: usize = 200;
 
 /// The longest query or note the on-screen keyboard will hold.
 const TEXT_MAX_CHARS: usize = 200;
@@ -239,6 +243,9 @@ struct SearchState {
     results: Vec<PageHit>,
     submitted: bool,
     keyboard: KeyboardState,
+    /// Which hit the reader is looking at: the results scroll, a long book
+    /// can have more occurrences than the panel has rows.
+    focus: usize,
 }
 
 /// The note editor: the text and its keyboard.
@@ -282,6 +289,10 @@ pub struct ReaderApp {
     files_dir: Vec<String>,
     /// The titles the card declared for its books, by shelf name.
     meta: Vec<card::BookMeta>,
+    /// Whether a card mounted. A shelf without a card is not a broken shelf.
+    card_present: bool,
+    /// The card's free space in bytes, when one is mounted.
+    card_free: Option<u64>,
     /// The memory as it was when it was last saved or loaded. Comparing it
     /// with the memory now is what "there is something to save" means — a
     /// flag at every mutation site could be forgotten, a comparison cannot.
@@ -305,6 +316,8 @@ impl ReaderApp {
             card_tree: Vec::new(),
             files_dir: Vec::new(),
             meta: Vec::new(),
+            card_present: false,
+            card_free: None,
             saved_state: ReaderState::new().to_text(),
         }
     }
@@ -413,11 +426,18 @@ impl ReaderApp {
 
     /// The label a book is shown under: the title it declares, or its name.
     pub fn title_of<'a>(&'a self, name: &'a str) -> &'a str {
+        match self.meta.iter().find(|meta| meta.name == name) {
+            Some(meta) if !meta.title.is_empty() => &meta.title,
+            _ => name,
+        }
+    }
+
+    /// The cover the card's book carried, scaled to one library row.
+    pub fn cover_of(&self, name: &str) -> Option<&cover::Cover> {
         self.meta
             .iter()
             .find(|meta| meta.name == name)
-            .map(|meta| meta.title.as_str())
-            .unwrap_or(name)
+            .and_then(|meta| meta.cover.as_ref())
     }
 
     /// The shelf as the reader sees it: a label per book, in shelf order.
@@ -581,9 +601,47 @@ impl ReaderApp {
     /// is the same import the board will run, with the volume handed to it
     /// instead of being found on a bus.
     pub fn import_card(&mut self, image: &[u8]) -> Result<card::CardImport, AppError> {
-        let mut volume =
-            texet_fat32::Fat32::mount(BytesDevice::new(image)).map_err(|_| AppError::Storage)?;
-        Ok(self.import_books(&mut volume))
+        let mut volume = match texet_fat32::Fat32::mount(BytesDevice::new(image)) {
+            Ok(volume) => volume,
+            Err(_) => {
+                // A card that will not mount is not a broken reader: the
+                // screens say there is no card, and every book already in the
+                // store stays readable.
+                self.card_present = false;
+                self.card_free = None;
+                return Err(AppError::Storage);
+            }
+        };
+        self.card_present = true;
+        let report = self.import_books(&mut volume);
+        self.card_free = Some(volume.free_bytes());
+        Ok(report)
+    }
+
+    /// Whether a card is mounted.
+    ///
+    /// A shelf is not empty because it is broken: with no card the library
+    /// screen says so, and the reader still reads what it already has.
+    pub fn card_present(&self) -> bool {
+        self.card_present
+    }
+
+    /// The mounted card's free space in bytes, when there is a card.
+    pub fn card_free_bytes(&self) -> Option<u64> {
+        self.card_free
+    }
+
+    /// The card was taken out: forget its tree and its titles, keep the books.
+    ///
+    /// The books were copied into the store when the card was read, so a
+    /// reader who pulls the card mid-book keeps the page, the bookmarks and
+    /// the pages after it — which is what the plan asks for.
+    pub fn eject_card(&mut self) {
+        self.card_present = false;
+        self.card_free = None;
+        self.card_tree.clear();
+        self.meta.clear();
+        self.files_dir.clear();
     }
 
     /// The entries of the card directory the Files screen is in.
@@ -1146,7 +1204,8 @@ impl ReaderApp {
                 .recent_names()
                 .iter()
                 .map(|name| {
-                    let row = UiRow::new(clip(self.title_of(name), 44).to_string());
+                    let row = UiRow::new(clip(self.title_of(name), 44).to_string())
+                        .with_lead(self.shelf_lead());
                     match self.book_progress(name) {
                         Some((page, total, percent)) => row
                             .with_value(format!("p.{}/{}", page.saturating_add(1), total))
@@ -1164,12 +1223,13 @@ impl ReaderApp {
                 .shelf_entries()
                 .iter()
                 .map(|entry| {
-                    let row = UiRow::new(clip(self.title_of(&entry.name), 44).to_string());
+                    let row = UiRow::new(clip(self.title_of(&entry.name), 44).to_string())
+                        .with_lead(self.shelf_lead());
                     match self.book_progress(&entry.name) {
                         Some((_, _, percent)) => {
                             row.with_value(format!("{percent}%")).with_progress(percent)
                         }
-                        None => row.with_value(entry.size.to_string()),
+                        None => row.with_value(format_label(&entry.name)),
                     }
                 })
                 .collect(),
@@ -1185,8 +1245,12 @@ impl ReaderApp {
                     let row = UiRow::new(clip(&node.name, 40).to_string());
                     if node.is_dir {
                         row.with_value(String::from("DIR"))
-                    } else if card::is_book(&node.name) {
+                    } else if card::is_book(&node.name) && self.fs.contains(&node.name) {
                         row.with_value(node.size.to_string())
+                    } else if card::is_book(&node.name) {
+                        // The import could not take it — there was no room.
+                        // A tap does nothing, and the row says why.
+                        row.with_value(String::from("NOT LOADED"))
                     } else {
                         row.with_value(String::from("FILE"))
                     }
@@ -1451,10 +1515,11 @@ impl ReaderApp {
                     let rect = self.search_results_rect();
                     if rect.contains(point) {
                         let row = ((y - rect.y) / SEARCH_RESULT_ROW) as usize;
+                        let (first, _) = self.search_window();
                         let hit = self
                             .search
                             .as_ref()
-                            .and_then(|state| state.results.get(row))
+                            .and_then(|state| state.results.get(first + row))
                             .cloned();
                         if let Some(hit) = hit {
                             self.search = None;
@@ -1466,8 +1531,71 @@ impl ReaderApp {
                 }
                 false
             }
-            Input::Key(_) => false,
+            Input::Key(key) => self.search_keyboard_key(key),
         }
+    }
+
+    /// The arrow and OK keys while the hits are shown.
+    ///
+    /// The panel shows a window of them; moving the focus scrolls the
+    /// window, and OK opens the page the focused hit is on — which is what a
+    /// find that reports a page number is for.
+    fn search_keyboard_key(&mut self, key: Key) -> bool {
+        let ready = self
+            .search
+            .as_ref()
+            .is_some_and(|state| state.submitted && !state.results.is_empty());
+        if !ready {
+            return false;
+        }
+        match key {
+            Key::Up | Key::Down => {
+                let Some(state) = &mut self.search else {
+                    return false;
+                };
+                let last = state.results.len().saturating_sub(1);
+                let next = if key == Key::Up {
+                    state.focus.saturating_sub(1)
+                } else {
+                    (state.focus + 1).min(last)
+                };
+                let moved = next != state.focus;
+                state.focus = next;
+                moved
+            }
+            Key::Ok => {
+                let hit = self
+                    .search
+                    .as_ref()
+                    .and_then(|state| state.results.get(state.focus).cloned());
+                let Some(hit) = hit else {
+                    return false;
+                };
+                self.search = None;
+                self.nav.go(Screen::Reader);
+                let _ = self.go_to_page(hit.page);
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// The slice of hits the panel shows, as (first, count).
+    fn search_window(&self) -> (usize, usize) {
+        let rect = self.search_results_rect();
+        let visible = (rect.height / SEARCH_RESULT_ROW).max(1) as usize;
+        let Some(state) = &self.search else {
+            return (0, 0);
+        };
+        let total = state.results.len();
+        let count = visible.min(total);
+        if count == 0 {
+            return (0, 0);
+        }
+        let focus = state.focus.min(total - 1);
+        // The focused hit sits as near the middle as the ends allow.
+        let first = focus.saturating_sub(count / 2).min(total - count);
+        (first, count)
     }
 
     /// Applies one key of the search keyboard.
@@ -1476,10 +1604,11 @@ impl ReaderApp {
             let Some(query) = self.search.as_ref().map(|state| state.query.clone()) else {
                 return false;
             };
-            let results: Vec<PageHit> = self.search(&query).into_iter().take(20).collect();
+            let results: Vec<PageHit> = self.search(&query).into_iter().take(SEARCH_HITS).collect();
             if let Some(state) = &mut self.search {
                 state.results = results;
                 state.submitted = true;
+                state.focus = 0;
                 return true;
             }
             return false;
@@ -1814,8 +1943,23 @@ impl ReaderApp {
                     Gray::BLACK,
                 );
             } else {
-                let visible = (rect.height / SEARCH_RESULT_ROW) as usize;
-                for (index, hit) in results.iter().take(visible).enumerate() {
+                let (first, count) = self.search_window();
+                let focus = self.search.as_ref().map(|state| state.focus).unwrap_or(0);
+                for slot in 0..count {
+                    let index = first + slot;
+                    let Some(hit) = results.get(index) else {
+                        continue;
+                    };
+                    let row = Rect::new(
+                        rect.x,
+                        rect.y + slot as u32 * SEARCH_RESULT_ROW,
+                        rect.width,
+                        SEARCH_RESULT_ROW.saturating_sub(4),
+                    );
+                    let focused = index == focus;
+                    if focused {
+                        frame.fill_rect(row, Gray::BLACK);
+                    }
                     let label = format!(
                         "p.{} {}",
                         hit.page.saturating_add(1),
@@ -1825,10 +1969,10 @@ impl ReaderApp {
                         frame,
                         frame.dims(),
                         &label,
-                        rect.x,
-                        rect.y + index as u32 * SEARCH_RESULT_ROW + 8,
+                        row.x + 4,
+                        row.y + 8,
                         1,
-                        Gray::BLACK,
+                        if focused { Gray::WHITE } else { Gray::BLACK },
                     );
                 }
             }
@@ -1894,15 +2038,17 @@ impl ReaderApp {
             Screen::Library => {
                 let books = self.fs.len();
                 if books == 0 {
-                    bar.with_right("0")
+                    bar.with_right(if self.card_present { "0" } else { "NO CARD" })
                 } else {
                     bar.with_right(format!("{}/{}", (self.nav.focus() + 1).min(books), books))
                 }
             }
             Screen::Files => {
-                let count = self.files_entries().len();
-                bar.with_center(self.files_path())
-                    .with_right(format!("{count}"))
+                let right = match self.card_free {
+                    Some(free) => free_text(free),
+                    None => String::from("NO CARD"),
+                };
+                bar.with_center(self.files_path()).with_right(right)
             }
             Screen::Reader => match &self.book {
                 Some(book) => {
@@ -1932,10 +2078,20 @@ impl ReaderApp {
                             chapter
                         )
                     };
+                    // The book's own title, not the file's name: the shelf
+                    // calls it by name, the reader should too.
+                    let label = self.title_of(&book.name);
                     bar.with_center(center)
-                        .with_right(clip(&book.name, 28).to_string())
+                        .with_right(clip(label, 28).to_string())
                 }
                 None => bar,
+            },
+            Screen::Search => match &self.search {
+                Some(state) if state.submitted && !state.results.is_empty() => {
+                    let total = state.results.len();
+                    bar.with_right(format!("{}/{}", state.focus.min(total - 1) + 1, total))
+                }
+                _ => bar,
             },
             _ => bar,
         }
@@ -1953,7 +2109,59 @@ impl ReaderApp {
     fn draw_home(&self, frame: &mut Frame) {
         self.draw_home_clock(frame);
         self.draw_home_state(frame);
+        self.draw_home_system(frame);
         self.draw_list_screen(frame, Screen::Home);
+        self.draw_covers(frame, Screen::Home);
+    }
+
+    /// The `SYSTEM` panel: where its tap goes, and what the device knows.
+    ///
+    /// The whole panel is one touch target — the model routes it to the
+    /// settings screen — so the first thing it says is where a finger leads.
+    /// Under that it carries the two facts a reader looks for on the way in:
+    /// whether there is a card and how much room it has, and how full the
+    /// store is.
+    fn draw_home_system(&self, frame: &mut Frame) {
+        let Some(rect) = self.home_panel_rect(Panel::SystemFunctions) else {
+            return;
+        };
+        let mut y = rect.y + 36;
+        let _ = draw_text_in(
+            frame,
+            frame.dims(),
+            "SETTINGS",
+            rect.x + 12,
+            y,
+            2,
+            Gray::BLACK,
+        );
+        let _ = draw_text_in(
+            frame,
+            frame.dims(),
+            ">",
+            rect.x + rect.width.saturating_sub(28),
+            y,
+            2,
+            Gray::BLACK,
+        );
+        y += 44;
+        let card = match (self.card_present, self.card_free) {
+            (true, Some(free)) => format!("CARD {}", free_text(free)),
+            (true, None) => String::from("CARD"),
+            (false, _) => String::from("NO CARD"),
+        };
+        let lines = [
+            card,
+            format!(
+                "STORE {}K OF {}K",
+                self.fs.used() / 1024,
+                self.fs.capacity() / 1024
+            ),
+        ];
+        for line in lines {
+            let _ = draw_text_in(frame, frame.dims(), &line, rect.x + 12, y, 1, Gray::BLACK);
+            y += 20;
+        }
     }
 
     /// A Home panel's rectangle, from the model's own layout.
@@ -2014,6 +2222,57 @@ impl ReaderApp {
     /// Draws the shelf as rows in the library's document panel.
     fn draw_library(&self, frame: &mut Frame) {
         self.draw_list_screen(frame, Screen::Library);
+        self.draw_covers(frame, Screen::Library);
+    }
+
+    /// The space a shelf row reserves for a cover.
+    ///
+    /// It is reserved on **every** row of the screen or on none: a list whose
+    /// labels start at two different places reads as a mistake.
+    fn shelf_lead(&self) -> u32 {
+        if self.meta.iter().any(|meta| meta.cover.is_some()) {
+            cover::COVER_WIDTH + 12
+        } else {
+            0
+        }
+    }
+
+    /// The books a list screen shows, in the order it shows them.
+    fn names_on(&self, screen: Screen) -> Vec<String> {
+        match screen {
+            Screen::Library => self
+                .shelf_entries()
+                .iter()
+                .map(|entry| entry.name.clone())
+                .collect(),
+            Screen::Home => self.recent_names(),
+            _ => Vec::new(),
+        }
+    }
+
+    /// Draws each book's cover into the space its row reserved.
+    fn draw_covers(&self, frame: &mut Frame, screen: Screen) {
+        let (Some(rect), Some(list)) = (self.list_rect(screen), self.list_for(screen)) else {
+            return;
+        };
+        for (index, name) in self.names_on(screen).iter().enumerate() {
+            let Some(image) = self.cover_of(name) else {
+                continue;
+            };
+            let Some(row) = list.row_rect(rect, index) else {
+                continue;
+            };
+            let x0 = row.x + 6;
+            let y0 = row.y + (row.height.saturating_sub(image.height)) / 2;
+            for y in 0..image.height {
+                for x in 0..image.width {
+                    let dst = Point::new(x0 + x, y0 + y);
+                    if dst.x < frame.dims().width && dst.y < frame.dims().height {
+                        frame.set(dst, Gray::new(image.tone(x, y)));
+                    }
+                }
+            }
+        }
     }
 
     /// Draws the reading settings as rows in the settings panel.
@@ -2034,7 +2293,9 @@ impl ReaderApp {
             let message = match screen {
                 Screen::Home => "NO RECENT BOOKS",
                 Screen::Notes => "NO NOTES YET",
-                Screen::Files => "THE CARD IS EMPTY",
+                Screen::Files if self.card_present => "THE CARD IS EMPTY",
+                Screen::Library if self.card_present => "NO BOOKS - PUT A BOOK ON THE CARD",
+                Screen::Files | Screen::Library => "NO CARD - INSERT A CARD",
                 _ => "NO BOOKS - PUT A BOOK ON THE CARD",
             };
             draw_text_in(
@@ -2116,6 +2377,40 @@ impl ReaderApp {
         frame.fill(Gray::WHITE);
         self.render(&mut frame);
         frame
+    }
+}
+
+/// A book's format, as a library row says it: short, and never a guess.
+///
+/// A byte count tells a reader nothing; the format tells them what they are
+/// about to open. A name whose extension names no format says so.
+fn format_label(name: &str) -> &'static str {
+    let extension = name.rsplit('.').next().unwrap_or("");
+    match Format::from_extension(extension) {
+        Format::PlainText => "TXT",
+        Format::Markdown => "MD",
+        Format::Json => "JSON",
+        Format::Csv => "CSV",
+        Format::Epub => "EPUB",
+        Format::Fb2 => "FB2",
+        Format::Docx => "DOCX",
+        Format::Png => "PNG",
+        Format::Jpeg => "JPG",
+        Format::Unknown => "?",
+    }
+}
+
+/// A free-space figure the status bar can carry: whole megabytes, whole
+/// kilobytes, or bytes when it is less than one.
+fn free_text(bytes: u64) -> String {
+    const KB: u64 = 1024;
+    const MB: u64 = 1024 * 1024;
+    if bytes >= MB {
+        format!("{}M free", bytes / MB)
+    } else if bytes >= KB {
+        format!("{}K free", bytes / KB)
+    } else {
+        format!("{bytes} free")
     }
 }
 
@@ -3027,8 +3322,8 @@ And a body paragraph under it.
         app.go_to_page(3);
         app.close();
         let list = app.list_for(Screen::Library).expect("the library list");
-        assert_eq!(list.rows[0].value, "44%");
-        assert_eq!(list.rows[0].progress, Some(44));
+        assert_eq!(list.rows[0].value, "40%");
+        assert_eq!(list.rows[0].progress, Some(40));
     }
 
     #[test]
@@ -3039,8 +3334,11 @@ And a body paragraph under it.
         app.close();
         assert!(app.go_to_screen(Screen::Home));
         let list = app.list_for(Screen::Home).expect("the Home list");
-        assert_eq!(list.rows[0].value, "p.4/9");
-        assert_eq!(list.rows[0].progress, Some(44));
+        // Ten pages, not nine: the orphan rule keeps a paragraph from
+        // starting with one line at a page's foot, and this fixture's second
+        // chapter gained the page that costs.
+        assert_eq!(list.rows[0].value, "p.4/10");
+        assert_eq!(list.rows[0].progress, Some(40));
     }
 
     #[test]
@@ -3287,6 +3585,179 @@ And a body paragraph under it.
         let list = app.list_for(Screen::Settings).expect("the settings list");
         assert_eq!(list.rows[5].label, "LIBRARY SORT");
         assert_eq!(list.rows[5].value, "SIZE");
+    }
+
+    #[test]
+    fn a_library_row_names_the_format() {
+        assert_eq!(format_label("book.epub"), "EPUB");
+        assert_eq!(format_label("BOOK.FB2"), "FB2");
+        assert_eq!(format_label("notes.md"), "MD");
+        assert_eq!(format_label("plain.txt"), "TXT");
+        assert_eq!(format_label("table.csv"), "CSV");
+        assert_eq!(format_label("no-extension"), "?");
+    }
+
+    #[test]
+    fn a_book_with_a_cover_draws_it_in_its_row() {
+        fn app_with_cover(with_cover: bool) -> ReaderApp {
+            let mut app = ReaderApp::new(FileSystem::new(64 * 1024, 8), Dimensions::new(600, 800));
+            app.add_book("aaa.txt", b"Plain book.").expect("fits");
+            app.add_book("zzz.txt", b"Covered book.").expect("fits");
+            if with_cover {
+                let pixels = alloc::vec![0u8;
+                    (crate::cover::COVER_WIDTH * crate::cover::COVER_HEIGHT / 2) as usize];
+                app.meta.push(crate::card::BookMeta {
+                    name: String::from("zzz.txt"),
+                    title: String::from("Covered"),
+                    cover: Some(crate::cover::Cover {
+                        width: crate::cover::COVER_WIDTH,
+                        height: crate::cover::COVER_HEIGHT,
+                        pixels,
+                    }),
+                });
+            }
+            assert!(app.go_to_screen(Screen::Library));
+            app
+        }
+
+        let covered = app_with_cover(true);
+        let plain = app_with_cover(false);
+        let frame = covered.render_to_frame();
+        let bare = plain.render_to_frame();
+        let rect = covered
+            .list_rect(Screen::Library)
+            .expect("the library lists");
+        let list = covered.list_for(Screen::Library).expect("it has rows");
+        let row = list.row_rect(rect, 1).expect("the second row is shown");
+        let mut any_white = false;
+        for x in (row.x + 6)..(row.x + 6 + crate::cover::COVER_WIDTH) {
+            for y in (row.y + 8)..(row.y + row.height - 8) {
+                let point = Point::new(x, y);
+                assert_ne!(
+                    frame.get(point),
+                    Some(Gray::WHITE),
+                    "the cover fills the row's lead at {point:?}"
+                );
+                any_white |= bare.get(point) == Some(Gray::WHITE);
+            }
+        }
+        assert!(
+            any_white,
+            "a row without a cover leaves that space as paper"
+        );
+    }
+
+    #[test]
+    fn a_recent_book_with_a_cover_draws_it_on_home() {
+        fn app_with_cover(with_cover: bool) -> ReaderApp {
+            let mut app = ReaderApp::new(FileSystem::new(64 * 1024, 8), Dimensions::new(600, 800));
+            app.add_book("zzz.txt", b"Recent book.").expect("fits");
+            app.open("zzz.txt").expect("the book opens");
+            app.close();
+            if with_cover {
+                // A white cover: the focused row is an ink bar, so a white
+                // thumbnail is what proves the picture is on top of it.
+                let pixels = alloc::vec![0xFFu8;
+                    (crate::cover::COVER_WIDTH * crate::cover::COVER_HEIGHT / 2) as usize];
+                app.meta.push(crate::card::BookMeta {
+                    name: String::from("zzz.txt"),
+                    title: String::from("Recent"),
+                    cover: Some(crate::cover::Cover {
+                        width: crate::cover::COVER_WIDTH,
+                        height: crate::cover::COVER_HEIGHT,
+                        pixels,
+                    }),
+                });
+            }
+            assert!(app.go_to_screen(Screen::Home));
+            app
+        }
+
+        let covered = app_with_cover(true);
+        let bare = app_with_cover(false);
+        let lead_of = |app: &ReaderApp| {
+            app.list_for(Screen::Home)
+                .expect("home has rows")
+                .rows
+                .first()
+                .expect("the recent book is listed")
+                .lead
+        };
+        assert_eq!(
+            lead_of(&covered),
+            crate::cover::COVER_WIDTH + 12,
+            "a screen with a cover reserves its space on the recent row"
+        );
+        assert_eq!(lead_of(&bare), 0, "no cover, no reservation");
+        // And the picture itself is the library row's job, pinned there.
+        assert!(covered.cover_of("zzz.txt").is_some());
+    }
+
+    #[test]
+    fn the_search_results_scroll_and_open_the_focused_hit() {
+        let mut text = String::new();
+        for index in 0..60 {
+            text.push_str("Иголка лежит в стоге сена. ");
+            text.push_str(&format!("Строка {index}.\n\n"));
+        }
+        let mut app = ReaderApp::new(FileSystem::new(256 * 1024, 8), Dimensions::new(600, 800));
+        app.add_book("book.md", text.as_bytes())
+            .expect("the book fits");
+        app.open("book.md").expect("the book opens");
+        assert!(app.go_to_screen(Screen::Search));
+        if let Some(state) = &mut app.search {
+            state.query = String::from("иголка");
+        }
+        assert!(app.search_key(SearchKey::Enter));
+        let total = app
+            .search
+            .as_ref()
+            .map(|state| state.results.len())
+            .unwrap_or(0);
+        assert!(total > 1, "the search found {total} hits");
+        assert_eq!(app.search_window().0, 0, "the first hit is in view");
+        assert!(
+            !app.search_keyboard_key(Key::Up),
+            "the first hit has nothing above it"
+        );
+
+        let target = app
+            .search
+            .as_ref()
+            .and_then(|state| state.results.get(1))
+            .map(|hit| hit.page)
+            .expect("there is a second hit");
+        assert!(app.search_keyboard_key(Key::Down));
+        assert!(app.search_keyboard_key(Key::Ok));
+        assert_eq!(app.screen(), Screen::Reader);
+        assert_eq!(app.current_page(), target);
+    }
+
+    #[test]
+    fn the_results_window_follows_the_focus() {
+        let mut app = ReaderApp::new(FileSystem::new(1024, 4), Dimensions::new(600, 800));
+        assert!(app.go_to_screen(Screen::Search));
+        let total = 30usize;
+        if let Some(state) = &mut app.search {
+            state.results = (0..total)
+                .map(|page| PageHit {
+                    page,
+                    text: String::from("a hit"),
+                })
+                .collect();
+            state.submitted = true;
+            state.focus = total - 1;
+        }
+        let (first, count) = app.search_window();
+        assert!(
+            count > 0 && count < total,
+            "the window is smaller than the list: {count}"
+        );
+        assert_eq!(first + count, total, "the last hit ends the window");
+        assert!(
+            first < total && total - 1 < first + count,
+            "the focused hit is inside the window"
+        );
     }
 
     #[test]

@@ -288,6 +288,16 @@ impl<D: BlockDevice> Fat32<D> {
         self.device
     }
 
+    /// The size of one cluster in bytes.
+    pub fn cluster_bytes(&self) -> u32 {
+        self.bytes_per_cluster
+    }
+
+    /// The volume's size in bytes.
+    pub fn volume_bytes(&self) -> u64 {
+        u64::from(self.cluster_count) * u64::from(self.bytes_per_cluster)
+    }
+
     /// How many clusters are free.
     pub fn free_clusters(&self) -> u32 {
         let mut free = 0;
@@ -297,6 +307,11 @@ impl<D: BlockDevice> Fat32<D> {
             }
         }
         free
+    }
+
+    /// How many bytes are free.
+    pub fn free_bytes(&self) -> u64 {
+        u64::from(self.free_clusters()) * u64::from(self.bytes_per_cluster)
     }
 
     /// Lists the root directory.

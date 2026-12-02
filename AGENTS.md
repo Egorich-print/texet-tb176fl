@@ -87,6 +87,13 @@ Before declaring a change complete, run:
 - `scripts/check-mission-rules.sh`
 - `cargo test` (host crates) and `cargo check` for touched crates.
 
+When a test is added beside an existing one, anchor the insertion **above the
+existing test's `#[test]`**, not between the attribute and its function: an
+insertion there silently steals the attribute, the old test stops running,
+and the count looks unchanged. It happened twice in one session
+(2026-12-02, `texet-document-formats` and `texet-reader-app`), and only clippy's
+dead-code warning caught the second one.
+
 The first of these is also a git hook, so that it cannot be forgotten:
 `bash scripts/install-git-hooks.sh` installs `scripts/git-hooks/pre-commit`,
 which refuses a commit while rule 19.1 does not hold. The hook does not

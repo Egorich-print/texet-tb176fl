@@ -11,6 +11,32 @@ the honest boundary between what has been built and what has been *proven*.
 run on the book. That stopped being true on 2026-11-10, and the difference
 matters, so the boundary is now drawn where it actually is.
 
+*Updated 2026-12-02:* the **twentieth** image was written and verified — the
+newest product tree (the card's books, the reader's memory, the typographic
+rules), scan variant — and the board left loader mode after the reset. Its
+boot trace was **not captured**: no UART adapter was attached. The glass was
+not driven, and cannot be until the rail's SCL fault is resolved and a VCOM is
+measured (`E-383`).
+
+*Updated 2026-12-02 (later the same day):* the **twenty-first** image replaced
+it on the board — variant **panel**, the first one that drives the glass. Its
+VCOM is **1730 mV**, the voltage the **factory's own** stack left in the
+chip's held register on this board (read 2026-11-30 through the factory's
+working I²C stack, `VCOM1=0xAD`); that number is a **register read, not a
+meter reading of the rail** — the owner's multimeter does not read the
+voltage — and the tree now says so in the build input, in the stamp and on
+the console. The image was written, read back and verified byte for byte, and
+the board left loader mode (`E-384`).
+
+**Whether the glass showed anything is not established.** Two things are
+missing at once: nobody has **looked at the screen** (no one was there to
+look), and there is **no console** to read the boot trace with — the WCH
+USB-TTL adapter that worked on 2026-11-30 is not connected. And the picture
+depends on the **bus**, not on the number: **I²C1 does not answer for this
+kernel** (`E-361`), while the **factory's** stack answers on the very same
+bus and the very same chip — so the bus is healthy in hardware and the fault
+is ours. Until that is fixed, no voltage reaches the glass from this kernel.
+
 **Our kernel runs on the book.** The fifth, sixth, seventh and eighth images
 were written to the `boot` partition, each read back byte-for-byte, and each
 **booted on the device**: the eighth image's trace is archived in
@@ -676,6 +702,17 @@ and a glyph source are the only two things that would change.
 
 ---
 
+**Not done (2026-12-02).** Hyphenation and justification: both are named in
+`docs/PRODUCT-ROADMAP.md` Phase 3, and neither is implemented. Hyphenation
+needs a pattern set, and every Russian set in circulation carries its own
+licence (the classic ru patterns are LPPL 1.2+, and LibreOffice's Russian set
+has no named licence at all) — a decision for the owner, not a silent import.
+The facts are written down in `research/typography/HYPHENATION-SOURCES.md`. Justification without hyphenation produces rivers in a narrow
+column, so it waits for the same decision. What *is* done: anti-aliased text
+at every scale, first-line rules for headings, lists and quotes, a paragraph
+that does not end on a line of one word (C-34), and a heading that keeps its
+first lines with it rather than being stranded at the foot of a page (C-38).
+
 ## 7. Media
 
 * `crates/media-core` defines the pipeline and a mock backend. **No decoder
@@ -876,9 +913,27 @@ asserts the numbers). What it is *not* is a **flash** reader:
   as a probe** — and reads it back off the remounted bytes (C-28) — but it has **no input loop**:
   a reader's own page turn on the board is not saved, and the boot still starts from whatever the
   image holds, which is always a fresh card;
+* a **cover** is read, scaled and drawn: an EPUB's cover becomes a 45×60 four-bit thumbnail (EPUB 2
+  and EPUB 3, C-32) and the library paints it in the book's row. The repository's card carries one
+  the card carries two (an EPUB from `scripts/make-epub.py` and an FB2 from `scripts/make-fb2.py`),
+  so the golden Library frame shows both covers. A book whose cover names a binary it does not
+  carry simply has none, and a cover that will not decode is no cover;
 * a book is shown under the **title its bytes declare**, which costs a whole-document parse at 
   import: a book over 2 MiB keeps its file name as its label, and a book that was never imported
   (or was refused for room) has no title at all;
+* the **card scan** has a host number and no device number: `import-scan` imports a generated
+  100-book card (553 984 bytes) in about 5 ms on this machine (4.35–5.09 across runs), and the gate holds it to the plan's
+  10 s. The books are synthetic ~5 KB markdown files and the card is an image in RAM, so the
+  scenario measures the storage path's shape, not a real library's parse cost (C-31);
+* a **malformed book file** is refused, not fatal (C-36): random buffers and bit-flipped EPUB/FB2/PNG
+  copies are in the format crate's tests, and the document parsers return an error where a panic
+  would have been easier;
+* a **damaged card** is refused or read without a panic (C-35): random images, bit-flipped
+  volumes and volumes with whole damaged sectors are in the crate's tests, and the fuzzers assert
+  they actually mount and read rather than passing on an empty run;
+* a **card that will not mount** is handled by the application — the screen says so and the shelf keeps
+  its books — but the board's boot still treats a failure to mount its own compiled-in image as a
+  build defect and stops, which is a different case from a card being pulled;
 * the **Files screen** browses the tree the import recorded (Settings → CARD), but it is a
   **snapshot**: a card changed after the boot is not re-read until the next import, and there
   is no refresh action yet;

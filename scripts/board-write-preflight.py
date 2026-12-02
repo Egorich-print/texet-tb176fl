@@ -592,6 +592,15 @@ def check_stamp(image: pathlib.Path) -> tuple[list[str], list[str]]:
                 f"  PASS  vcom             {millivolts} mV (code {vcom.get('code')}), "
                 f"measured {measured}"
             )
+        elif vcom.get("source"):
+            # A **traced** voltage — not a meter reading, but a value whose
+            # provenance is named (the factory's own held register, read on
+            # this board). The kernel accepts it for a panel image
+            # (`vcom_hw.rs`), and this preflight accepts the same one.
+            lines.append(
+                f"  PASS  vcom             {millivolts} mV (code {vcom.get('code')}), "
+                f"FROM {vcom.get('source')} — not a measurement of the rail"
+            )
         else:
             # The stamp's own wording says "UNCONFIRMED — …"; here the
             # unconfirmedness is the headline and the stamp's reason follows.

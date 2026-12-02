@@ -186,6 +186,83 @@ fn words(text: &str) -> Vec<&str> {
     out
 }
 
+/// How many words a line holds.
+fn word_count(line: &[Span]) -> usize {
+    line.iter()
+        .map(|span| span.text.split_whitespace().count())
+        .sum()
+}
+
+/// The text a line holds, as one string.
+fn line_text(line: &[Span]) -> String {
+    line.iter().map(|span| span.text.as_str()).collect()
+}
+
+/// A paragraph must not end on a line of one word.
+///
+/// The greedy break cannot see this coming: it fills each line as far as it
+/// goes, so the last line gets the remainder — sometimes a single short word
+/// on a line of its own, and the eye runs off the column to read it. Pulling
+/// that word down from the line above costs nothing (the line above only gets
+/// shorter) and the last line still fits, because the fit is checked rather
+/// than assumed. The line above keeps at least two words: a paragraph whose
+/// second-to-last line is already short is left alone rather than made worse.
+fn avoid_widow(lines: &mut [Vec<Span>], width: u32, size_pt: u16, measurer: &dyn TextMeasurer) {
+    if lines.len() < 2 {
+        return;
+    }
+    let split = lines.len() - 1;
+    let (head, tail) = lines.split_at_mut(split);
+    let Some(previous) = head.last_mut() else {
+        return;
+    };
+    let last = &mut tail[0];
+    if word_count(last) != 1 || word_count(previous) < 3 {
+        return;
+    }
+    let Some(index) = previous
+        .iter()
+        .rposition(|span| !span.text.trim_end().is_empty())
+    else {
+        return;
+    };
+    let trimmed = String::from(previous[index].text.trim_end());
+    let start = trimmed.rfind(' ').map(|space| space + 1);
+    match start {
+        // The whole span is the word: move the span itself.
+        None => {
+            let mut span = previous.remove(index);
+            span.text.truncate(span.text.trim_end().len());
+            let joined = format!("{} {}", span.text, line_text(last).trim_start());
+            if measurer.measure(joined.trim_end(), size_pt) > width {
+                previous.insert(index, span);
+                return;
+            }
+            span.text.push(' ');
+            last.insert(0, span);
+        }
+        // The word sits at the end of a larger span: split it off.
+        Some(start) => {
+            let word = String::from(&trimmed[start..]);
+            let joined = format!("{} {}", word, line_text(last).trim_start());
+            if measurer.measure(joined.trim_end(), size_pt) > width {
+                return;
+            }
+            let style = previous[index].style;
+            let link = previous[index].link.clone();
+            previous[index].text.truncate(start);
+            last.insert(
+                0,
+                Span {
+                    text: format!("{word} "),
+                    style,
+                    link,
+                },
+            );
+        }
+    }
+}
+
 /// Breaks a paragraph of spans into lines that fit `max_width`.
 pub fn break_lines(
     spans: &[Span],
@@ -269,6 +346,7 @@ fn break_lines_with(
     if !current.is_empty() {
         lines.push(current);
     }
+    avoid_widow(&mut lines, rest_width, size_pt, measurer);
     lines
 }
 
@@ -394,7 +472,12 @@ impl Paginator {
                 } => {
                     let size = self.config.heading_size_pt;
                     let h = self.config.heading_line_height;
-                    if y + h > column.bottom()
+                    // A heading keeps the text under it: a title that fits but
+                    // leaves no room for at least two lines of its own text
+                    // would be the last thing on the page, and the chapter
+                    // would start overleaf from its own name.
+                    let with_text = h + 2 * self.config.line_height;
+                    if y + with_text > column.bottom()
                         && (!current_lines.is_empty() || !current_rules.is_empty())
                     {
                         push_page(
@@ -442,6 +525,24 @@ impl Paginator {
                     let size = self.config.body_size_pt;
                     let h = self.config.line_height;
                     let broken = break_lines(spans, column.width, size, measurer);
+                    // A paragraph does not begin with a single line at the
+                    // foot of a page — an orphan, the companion of the widow
+                    // the breaker already refuses. If fewer than two of its
+                    // lines fit, it starts on the next page instead.
+                    if broken.len() >= 2
+                        && y + 2 * h > column.bottom()
+                        && (!current_lines.is_empty() || !current_rules.is_empty())
+                    {
+                        push_page(
+                            &mut pages,
+                            &mut current_lines,
+                            &mut current_rules,
+                            page_index,
+                            page_size,
+                        );
+                        y = column.y;
+                        page_index += 1;
+                    }
                     for line in broken {
                         if y + h > column.bottom() {
                             push_page(
@@ -765,6 +866,127 @@ mod tests {
     /// because the rasteriser depends on **this** crate, so this crate
     /// cannot import it.
     const FACE_HEIGHT: u32 = 15;
+
+    fn span(text: &str) -> Span {
+        Span::plain(alloc::string::String::from(text))
+    }
+
+    #[test]
+    fn a_paragraph_does_not_end_on_one_word() {
+        // Five four-letter words per twenty-four character line (4n + n - 1),
+        // so sixteen words leave exactly one word on the last line.
+        let text =
+            "aaaa aaaa aaaa aaaa aaaa aaaa aaaa aaaa aaaa aaaa aaaa aaaa aaaa aaaa aaaa aaaa";
+        let lines = break_lines(&[span(text)], 24, 1, &MonospaceMeasurer { advance: 1 });
+        let counts: Vec<usize> = lines.iter().map(|line| word_count(line)).collect();
+        assert_eq!(
+            counts.last().copied(),
+            Some(2),
+            "the leftover word was pulled down: {counts:?}"
+        );
+        assert_eq!(counts[counts.len() - 2], 4, "and the line above gave it up");
+    }
+
+    #[test]
+    fn a_short_line_above_a_widow_is_left_alone() {
+        let mut lines = alloc::vec![
+            alloc::vec![span("aaaa bbbb ")],
+            alloc::vec![span("cccc dddd ")],
+            alloc::vec![span("eeee")],
+        ];
+        avoid_widow(&mut lines, 100, 1, &MonospaceMeasurer { advance: 1 });
+        assert_eq!(
+            word_count(&lines[2]),
+            1,
+            "the line above holds only two words: leave it be"
+        );
+    }
+
+    #[test]
+    fn a_word_is_not_pulled_down_into_a_line_that_cannot_hold_it() {
+        let mut lines = alloc::vec![alloc::vec![span("a b c ")], alloc::vec![span("aaaaaaaaaa")],];
+        avoid_widow(&mut lines, 10, 1, &MonospaceMeasurer { advance: 1 });
+        assert_eq!(word_count(&lines[1]), 1, "the last line has no room");
+        assert_eq!(
+            word_count(&lines[0]),
+            3,
+            "and the line above keeps its word"
+        );
+    }
+
+    #[test]
+    fn a_heading_is_never_the_last_thing_on_a_page() {
+        // A page of 300x400 holds seventeen twenty-pixel lines; sixteen lines
+        // of body text leave room for the heading alone, which is exactly the
+        // case this rule is about.
+        let mut doc = Document::new();
+        doc.blocks.push(Block::Paragraph {
+            spans: vec![Span::plain("aaaa ".repeat(800))],
+        });
+        doc.blocks.push(Block::Heading {
+            level: 1,
+            spans: vec![Span::plain(String::from("H"))],
+        });
+        doc.blocks.push(Block::Paragraph {
+            spans: vec![Span::plain("bbbb ".repeat(20))],
+        });
+
+        let config = LayoutConfig::default();
+        let paginator = Paginator::new(config);
+        let pages = paginator.paginate_document(
+            &doc,
+            Dimensions::new(300, 400),
+            &MonospaceMeasurer { advance: 1 },
+        );
+        assert!(pages.len() >= 2, "the document needs two pages");
+        let heading = config.heading_size_pt;
+        assert!(
+            pages[0].lines.iter().all(|line| line.size_pt != heading),
+            "the heading is the last thing on the first page"
+        );
+        assert_eq!(
+            pages[1].lines.first().map(|line| line.size_pt),
+            Some(heading),
+            "and it opens the second page, with its text under it"
+        );
+    }
+
+    #[test]
+    fn a_paragraph_does_not_begin_with_one_line_at_the_page_foot() {
+        // Sixteen lines fill the page to within one line; the paragraph that
+        // follows must not start with that one line.
+        let mut doc = Document::new();
+        doc.blocks.push(Block::Paragraph {
+            spans: vec![Span::plain("aaaa ".repeat(800))],
+        });
+        doc.blocks.push(Block::Paragraph {
+            spans: vec![Span::plain("bbbb ".repeat(200))],
+        });
+
+        let config = LayoutConfig::default();
+        let paginator = Paginator::new(config);
+        let pages = paginator.paginate_document(
+            &doc,
+            Dimensions::new(300, 400),
+            &MonospaceMeasurer { advance: 1 },
+        );
+        assert!(pages.len() >= 2, "the document needs two pages");
+        assert_eq!(
+            pages[0].lines.len(),
+            16,
+            "the first page holds only the first paragraph"
+        );
+        let first_text = pages[1]
+            .lines
+            .first()
+            .and_then(|line| line.spans.first())
+            .map(|span| span.text.as_str())
+            .unwrap_or("");
+        assert!(
+            first_text.starts_with("bbbb"),
+            "the second paragraph opens the next page, not the old one: {first_text:?}"
+        );
+    }
 
     #[test]
     fn the_default_layout_fits_the_glyphs_it_holds() {

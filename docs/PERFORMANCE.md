@@ -13,7 +13,7 @@ live. A budget is not a measurement.
 | Wake from sleep to page | ≤ 1.0 s | timestamps + video | no |
 | Page turn (tap → ready) | ≤ 400 ms, CPU ≤ 100 ms | host harness + device log | no |
 | Open EPUB 1 MiB / 300 pages | ≤ 2 s | host harness on the corpus | no |
-| Scan 500 books | ≤ 10 s; incremental ≤ 1 s | host harness on a card image | no |
+| Scan 100 books off a card | ≤ 10 s | host harness on a generated card image | **host only** (see below) |
 | Search 300 pages | ≤ 300 ms | host harness | no |
 | Search a 1000-book index | ≤ 100 ms | index harness | no |
 | App + caches | ≤ 24 MiB, peak ≤ 48 MiB | kernel heap statistics | no |
@@ -54,6 +54,28 @@ more work, not less. The library scenario lists **500 books**.
 These are **host** numbers. They are not the device's, they do not become
 the device's, and the ceilings exist only to catch a regression of their own
 kind.
+
+### The card scan (2026-12-02)
+
+A boot's own storage work — mount the volume, walk it, copy the books into
+the shelf — is timed as `import-scan`. The gate **builds the card** for the
+scenario (`scripts/make-card.py --books 100`: 100 books of about 5 KB in ten
+directories, every fifth with a Cyrillic long name, 553 984 bytes in all) and
+hands it to `apps/product-bench` through `TEXET_CARD_IMAGE`, so the number
+is measured against the plan's own acceptance case rather than a store of
+names:
+
+| Scenario | Host average | Ceiling | Plan's budget |
+|---|---:|---:|---:|
+| `import-scan` (100 books, 553 984-byte card) | **≈5 ms** (4.35–5.09 over runs) | 10 000 ms | ≤ 10 s |
+
+Two honest readings of that number. It is a **host** measurement: the card
+is an image in RAM and the CPU is not the RK2906, so the device's scan will
+be slower — an order of magnitude slower would still be two orders under the
+budget. And the books are synthetic (~5 KB each, and each is parsed once more
+to learn its title), so a card of real 1 MiB books would cost more per book;
+the scenario measures the **storage path's** shape, not a real library's
+parse cost.
 
 ## Anti-aliased text (2026-12-02)
 

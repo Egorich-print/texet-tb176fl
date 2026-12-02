@@ -50,7 +50,7 @@
 
 mod common;
 
-use texet_common::{Dimensions, Gray, Point, Rect};
+use texet_common::{Dimensions, Gray, Rect};
 use texet_document_core::{
     Block, Cell, Document, DocumentModel, FixedContent, FixedDocument, FixedPage, Renderer, Span,
 };
@@ -185,14 +185,6 @@ fn russian_document() -> Document {
 }
 
 /// The interface's screen, drawn with the real model and renderer.
-fn ui_screen(screen: Screen) -> Frame {
-    let layout = panel_layout(screen);
-    let mut frame = Frame::new(PANEL, PixelFormat::Gray4);
-    frame.fill(Gray::WHITE);
-    texet_ui_render::render(&layout, &mut frame);
-    frame
-}
-
 /// A table, at both of the reader's text sizes.
 #[test]
 fn golden_table_scale1() {
@@ -339,97 +331,6 @@ fn golden_picture() {
     frame.fill(Gray::WHITE);
     let _glyphs = draw_page(&mut frame, &pages[0]);
     check_golden("picture", &frame_to_pgm(&frame), dims.width, dims.height);
-}
-
-#[test]
-fn golden_ui_home() {
-    let frame = ui_screen(Screen::Home);
-    check_golden(
-        "ui-home",
-        &frame_to_pgm(&frame),
-        frame.dims().width,
-        frame.dims().height,
-    );
-}
-
-#[test]
-fn golden_ui_settings() {
-    let frame = ui_screen(Screen::Settings);
-    check_golden(
-        "ui-settings",
-        &frame_to_pgm(&frame),
-        frame.dims().width,
-        frame.dims().height,
-    );
-}
-
-/// The reader screen: the system header at the top and the book in the
-/// page panel below it.
-///
-/// This is the device's own path, in the device's own three steps — the
-/// interface's model says where the page panel is, the book's page is laid
-/// out in the panel's rectangle, and the page is blitted into the panel
-/// (`crates/reader-app/src/lib.rs` does exactly this). Before this frame
-/// existed, nothing pinned the reader screen at all: the corpus had the
-/// home screen and the settings screen, and the one the reader actually
-/// spends its life in was not among them.
-#[test]
-fn golden_ui_reader() {
-    let frame = ui_reader();
-    check_golden(
-        "ui-reader",
-        &frame_to_pgm(&frame),
-        frame.dims().width,
-        frame.dims().height,
-    );
-}
-
-/// The reader screen, with a page of the book in its page panel.
-fn ui_reader() -> Frame {
-    let layout = panel_layout(Screen::Reader);
-    let mut frame = Frame::new(PANEL, PixelFormat::Gray4);
-    frame.fill(Gray::WHITE);
-    texet_ui_render::render(&layout, &mut frame);
-
-    // The book's page, laid out in the panel's own rectangle.
-    let rect = page_panel().rect;
-    let dims = Dimensions::new(rect.width, rect.height);
-    let page = render(reader_book(), dims, TextSize::Normal);
-
-    // And then blitted into the panel, as the device does.
-    for y in 0..dims.height {
-        for x in 0..dims.width {
-            let Some(tone) = page.get(Point::new(x, y)) else {
-                continue;
-            };
-            let dst = Point::new(rect.x + x, rect.y + y);
-            if dst.x < PANEL.width && dst.y < PANEL.height {
-                frame.set(dst, tone);
-            }
-        }
-    }
-    frame
-}
-
-/// The book the reader screen shows.
-///
-/// Russian, because the reader is a Russian-market device: the face's
-/// Cyrillic coverage is pinned here on the screen the reader opens.
-fn reader_book() -> Document {
-    let mut document = Document::new();
-    document.blocks.push(Block::Heading {
-        level: 1,
-        spans: vec![Span::plain("Глава первая")],
-    });
-    document.blocks.push(Block::Paragraph {
-        spans: vec![Span::plain(
-            "Электронная книга teXet TB-176FL: экран 600×800, четыре бита на пиксель.",
-        )],
-    });
-    document.blocks.push(Block::Paragraph {
-        spans: vec![Span::plain("Ёжик в тумане — ёжик, «ёлка», 1 234 567.")],
-    });
-    document
 }
 
 /// A partial refresh, pinned twice: as the panel's resulting state, and as

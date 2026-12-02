@@ -153,12 +153,52 @@ fn main() -> ExitCode {
         let _ = shelf_app.shelf();
     }));
 
+    // The card scan: a boot's own work — mount the volume, walk it, copy the
+    // books into the shelf. The gate hands the image in, so the benchmark
+    // measures the card it built rather than a synthetic list.
+    let mut card_line = String::new();
+    if let Ok(path) = env::var("TEXET_CARD_IMAGE") {
+        let bytes = match std::fs::read(&path) {
+            Ok(bytes) => bytes,
+            Err(error) => {
+                eprintln!("product-bench: cannot read the card image {path}: {error}");
+                return ExitCode::FAILURE;
+            }
+        };
+        let fresh = || {
+            ReaderApp::new(
+                FileSystem::new(4 * 1024 * 1024, 256),
+                Dimensions::new(WIDTH, HEIGHT),
+            )
+        };
+        let mut probe = fresh();
+        let report = match probe.import_card(&bytes) {
+            Ok(report) => report,
+            Err(error) => {
+                eprintln!("product-bench: the card image does not import: {error:?}");
+                return ExitCode::FAILURE;
+            }
+        };
+        card_line = format!(
+            "fixture card-books={} card-bytes={}",
+            report.imported,
+            bytes.len()
+        );
+        measurements.push(measure("import-scan", 3, || {
+            let mut app = fresh();
+            let _ = app.import_card(&bytes);
+        }));
+    }
+
     println!(
         "product-bench host={} arch={}",
         env::consts::OS,
         env::consts::ARCH
     );
     println!("fixture pages={pages} bytes={BOOK_BYTES}");
+    if !card_line.is_empty() {
+        println!("{card_line}");
+    }
     for measurement in &measurements {
         println!(
             "bench {} {} {}",

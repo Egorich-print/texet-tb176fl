@@ -64,9 +64,15 @@ TOP_LEVEL = (
 )
 
 #: A backticked token that looks like a repository-relative file path.
+#:
+#: The character class is deliberately permissive: it admits **Unicode and
+#: spaces**, because a card's files are named in Cyrillic ("Повесть с
+#: обложкой.fb2") and an ASCII-only pattern silently skipped every such
+#: citation — the paths most likely to be mistyped were the ones never
+#: checked. Globs (`*.md`) stay out: a pattern is not a file.
 TOKEN = re.compile(
     r"`((?:apps|crates|docs|firmware|research|scripts|tests|tools)/"
-    r"[A-Za-z0-9_./+-]+\.[A-Za-z0-9]{1,12})`"
+    r"(?:[^\s`*{},=<>]| (?=[\w]))+\.[A-Za-z0-9]{1,12})`"
 )
 
 EXIT_OK = 0
@@ -205,15 +211,26 @@ def self_test(root: Path) -> int:
         work = Path(tmp)
         (work / "docs").mkdir()
         (work / "docs" / "real.md").write_text("ok", encoding="utf-8")
+        # A card's files are named in Cyrillic, with spaces: a checker that
+        # only sees ASCII paths skips exactly the citations most likely to be
+        # mistyped.
+        (work / "docs" / "Повесть с обложкой.fb2").write_text("ok", encoding="utf-8")
         (work / "docs" / "cited.md").write_text(
             "a real one `docs/real.md`, a broken one `docs/gone.md`, "
             "a glob `docs/assets/index-*.js`, a range `docs/adr/0001..0010`, "
-            "and a bare name `main.rs`",
+            "a bare name `main.rs`, "
+            "a real Cyrillic one `docs/Повесть с обложкой.fb2`, "
+            "a broken Cyrillic one `docs/Нет такой книги.fb2`",
             encoding="utf-8",
         )
         pairs = citations(work)
         tokens = sorted(token for token, _ in pairs)
-        expected = ["docs/gone.md", "docs/real.md"]
+        expected = [
+            "docs/gone.md",
+            "docs/real.md",
+            "docs/Нет такой книги.fb2",
+            "docs/Повесть с обложкой.fb2",
+        ]
         if tokens != expected:
             print(f"doc-links: self-test FAILED — the checker saw {tokens}, "
                   f"expected {expected}", file=sys.stderr)

@@ -204,8 +204,8 @@ mod tests {
     #[test]
     fn the_reader_opens_the_cards_book() {
         let (app, probe) = build(display::panel_geometry()).expect("the reader must build");
-        assert_eq!(probe.books, 1, "the shelf holds the card's book");
-        assert_eq!(probe.from_card, 1, "the book came off the card");
+        assert_eq!(probe.books, 3, "the shelf holds the card's three books");
+        assert_eq!(probe.from_card, 3, "all three came off the card");
         assert!(probe.state_saved >= 1, "the memory was saved to the card");
         assert_eq!(
             probe.state_read_back, probe.state_saved,

@@ -16,6 +16,7 @@
       "mv": 4700,
       "code": 470,
       "measured": null,
+      "source": null,
       "state": "UNCONFIRMED — the project's own default, not a measured voltage"
     },
     "source": {
@@ -57,6 +58,7 @@
       "mv": 4700,
       "code": 470,
       "measured": null,
+      "source": null,
       "state": "UNCONFIRMED — the project's own default, not a measured voltage"
     },
     "source": {
@@ -98,6 +100,7 @@
       "mv": 4700,
       "code": 470,
       "measured": null,
+      "source": null,
       "state": "UNCONFIRMED — the project's own default, not a measured voltage"
     },
     "source": {
@@ -139,6 +142,7 @@
       "mv": null,
       "code": null,
       "measured": null,
+      "source": null,
       "state": "not programmed — this image does not drive the panel's rail"
     },
     "source": {
@@ -180,6 +184,7 @@
       "mv": null,
       "code": null,
       "measured": null,
+      "source": null,
       "state": "not programmed — this image does not drive the panel's rail"
     },
     "source": {
@@ -221,6 +226,7 @@
       "mv": null,
       "code": null,
       "measured": null,
+      "source": null,
       "state": "not programmed — this image does not drive the panel's rail"
     },
     "source": {
@@ -262,6 +268,7 @@
       "mv": null,
       "code": null,
       "measured": null,
+      "source": null,
       "state": "not the panel's bias — this image holds the rail up for a measurement and never touches the glass"
     },
     "source": {
@@ -303,6 +310,7 @@
       "mv": 1500,
       "code": 150,
       "measured": null,
+      "source": null,
       "state": "UNCONFIRMED — the project's own default, not a measured voltage"
     },
     "source": {
@@ -349,6 +357,7 @@
       "mv": 1500,
       "code": 150,
       "measured": null,
+      "source": null,
       "state": "UNCONFIRMED — the project's own default, not a measured voltage"
     },
     "source": {
@@ -395,6 +404,7 @@
       "mv": 1500,
       "code": 150,
       "measured": null,
+      "source": null,
       "state": "UNCONFIRMED — the project's own default, not a measured voltage"
     },
     "source": {
@@ -441,6 +451,7 @@
       "mv": 1500,
       "code": 150,
       "measured": null,
+      "source": null,
       "state": "UNCONFIRMED — the project's own default, not a measured voltage"
     },
     "source": {
@@ -487,6 +498,7 @@
       "mv": 1500,
       "code": 150,
       "measured": null,
+      "source": null,
       "state": "UNCONFIRMED — the project's own default, not a measured voltage"
     },
     "source": {
@@ -533,6 +545,7 @@
       "mv": null,
       "code": null,
       "measured": null,
+      "source": null,
       "state": "not programmed — this payload is the factory's own image, and the factory's own stack drives the panel (we program no voltage here)"
     },
     "source": {
@@ -579,6 +592,7 @@
       "mv": 1500,
       "code": 150,
       "measured": null,
+      "source": null,
       "state": "UNCONFIRMED — the project's own default, not a measured voltage"
     },
     "source": {
@@ -625,6 +639,7 @@
       "mv": 1500,
       "code": 150,
       "measured": null,
+      "source": null,
       "state": "UNCONFIRMED — the project's own default, not a measured voltage"
     },
     "source": {
@@ -691,6 +706,7 @@
       "mv": 1500,
       "code": 150,
       "measured": null,
+      "source": null,
       "state": "UNCONFIRMED — the project's own default, not a measured voltage"
     },
     "source": {
@@ -756,6 +772,7 @@
       "mv": 1500,
       "code": 150,
       "measured": null,
+      "source": null,
       "state": "UNCONFIRMED — the project's own default, not a measured voltage"
     },
     "source": {
@@ -821,6 +838,7 @@
       "mv": 1500,
       "code": 150,
       "measured": null,
+      "source": null,
       "state": "UNCONFIRMED — the project's own default, not a measured voltage"
     },
     "source": {
@@ -848,6 +866,100 @@
       "by": "the agent",
       "sha256": "80f180a613990b41c736da52de294e3954dae0974e897adcee6ad8a7944a2262",
       "scope": "write this exact board19 GPIO snapshot image into boot after a fresh full backup and passing live preflight; read-back, loader verification and UART capture are mandatory; diagnostic scan only"
+    }
+  },
+  {
+    "id": "board20-card-reader",
+    "title": "the twentieth image — the newest product tree on the board",
+    "why": "the books of the card and the memory of the reader on the real board: the first image after the card, storage and typography work; the scan variant reports the rail and the bus without exciting the glass",
+    "variant": "scan",
+    "status": "written",
+    "status_note": "written after a fresh 5120-sector backup and a live preflight; read-back passed every carried byte. No UART adapter was attached, so the boot trace was not captured and the glass was not driven",
+    "written": "2026-12-02",
+    "archive": "build/board20-card-reader",
+    "record": "build/board20-card-reader/WRITE-RECORD.txt",
+    "stamp_kind": "build",
+    "container": "our-boot.bin",
+    "features": "rk2918,ebc-window,atag-block,panel-hw,vcom-probe,i2c-scan",
+    "vcom": {
+      "mv": 1500,
+      "code": 150,
+      "measured": null,
+      "source": null,
+      "state": "UNCONFIRMED — the project's own default, not a measured voltage"
+    },
+    "source": {
+      "commit": "fb893e5447943071621923de24f2671480b25e5a",
+      "branch": "main",
+      "state": "the tree the build ran in"
+    },
+    "files": [
+      {
+        "name": "our-boot.bin",
+        "bytes": 2621440,
+        "sha256": "f30caf7078d6eac132c700ff602273bee68a38d3c3506c37c8d5d510eac156e0",
+        "present": true
+      },
+      {
+        "name": "tb176fl-kernel.bin",
+        "bytes": 2603336,
+        "sha256": "7356472c14da3a30c08c2c2061943ad27b21ef3cc3ab955072bae487c6f27a87",
+        "present": true
+      }
+    ],
+    "archive_present": true,
+    "approval": {
+      "date": "2026-12-02",
+      "by": "the agent",
+      "sha256": "f30caf7078d6eac132c700ff602273bee68a38d3c3506c37c8d5d510eac156e0",
+      "scope": ""
+    }
+  },
+  {
+    "id": "board21-panel-picture",
+    "title": "the twenty-first image - the first picture: the glass is driven for real",
+    "why": "The newest product tree, and the first image that puts a picture on the glass: variant panel, the EBC driven with the board own waveform container (the loader stages it into the EBC window), the reader first page. VCOM 1730 mV - the factory own held register on this board, read 2026-11-30 through the factory working I2C stack (VCOM1=0xAD, code 173). The owner cannot measure the rail with a multimeter, so the number is the factory own and the stamp says it is NOT a measurement of the rail. It is inside the glass own band (300-2500 mV, E Ink ED060).",
+    "variant": "panel",
+    "status": "written",
+    "status_note": "written after a fresh 5120-sector backup (sha256 a5849e0e...) and a live preflight; read-back passed every carried byte. No UART adapter was attached, so the boot trace was not captured and nobody has looked at the screen yet",
+    "written": "2026-12-02",
+    "archive": "build/board21-panel-picture",
+    "record": "build/board21-panel-picture/WRITE-RECORD.txt",
+    "stamp_kind": "build",
+    "container": "our-boot.bin",
+    "features": "rk2918,ebc-window,atag-block,panel-hw",
+    "vcom": {
+      "mv": 1730,
+      "code": 173,
+      "measured": null,
+      "source": "2026-11-30 the factory's own held VCOM register on this board (VCOM1=0xAD, code 173), read through the factory's working I2C stack - NOT a measurement of the rail",
+      "state": "a traced value, NOT a measurement of the rail — 2026-11-30 the factory's own held VCOM register on this board (VCOM1=0xAD, code 173), read through the factory's working I2C stack - NOT a measurement of the rail"
+    },
+    "source": {
+      "commit": "fb893e5447943071621923de24f2671480b25e5a",
+      "branch": "main",
+      "state": "the tree the build ran in"
+    },
+    "files": [
+      {
+        "name": "our-boot.bin",
+        "bytes": 2621440,
+        "sha256": "dc676edb4a08519f189255b1184e8bbb2648a5635e55dd36ed29bbf3661a9ed5",
+        "present": true
+      },
+      {
+        "name": "tb176fl-kernel.bin",
+        "bytes": 2599864,
+        "sha256": "27340483056a49ef6d50facd64b121e414b05ad26f3c7c464f6069a63705bede",
+        "present": true
+      }
+    ],
+    "archive_present": true,
+    "approval": {
+      "date": "2026-12-02",
+      "by": "the agent",
+      "sha256": "dc676edb4a08519f189255b1184e8bbb2648a5635e55dd36ed29bbf3661a9ed5",
+      "scope": "the write of this file into the boot partition"
     }
   }
 ]

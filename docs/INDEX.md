@@ -22,21 +22,21 @@ Markdown document under `docs/`, with its first heading and its size.
 | Document | Title | Size |
 |---|---|---|
 | `BOOT-ARCHITECTURE-DECISION.md` | Boot architecture — the advice, and the decision | 23.3 KB |
-| `CLAIMS.md` | Claims — what this project asserts, and how it is known | 8.2 KB |
+| `CLAIMS.md` | Claims — what this project asserts, and how it is known | 12.7 KB |
 | `DECISIONS-REQUIRED.md` | Decisions Required from the Owner | 10.7 KB |
-| `FEATURES.md` | Feature matrix — current state | 8.8 KB |
+| `FEATURES.md` | Feature matrix — current state | 9.2 KB |
 | `HANDOFF.md` | Handoff — current project briefing | 10.2 KB |
-| `KNOWN-LIMITATIONS.md` | Known Limitations | 55.1 KB |
+| `KNOWN-LIMITATIONS.md` | Known Limitations | 59.1 KB |
 | `LICENSE-DECISION.md` | Licence Decision | 6.2 KB |
 | `MISSION-002-BRIEF.md` | MISSION-002 — RK2918 Hardware Reconstruction & EPD Driver Foundation | 17.1 KB |
-| `MISSION-STATE.md` | Mission State — teXet TB-176FL | 425.3 KB |
-| `PERFORMANCE.md` | Performance — budgets and measurements | 3.3 KB |
+| `MISSION-STATE.md` | Mission State — teXet TB-176FL | 425.4 KB |
+| `PERFORMANCE.md` | Performance — budgets and measurements | 4.5 KB |
 | `PRODUCT-ROADMAP.md` | Product roadmap — from a proven slice to a daily reader (2026–2030) | 7.6 KB |
 | `PROJECT-GRAPH.md` | Project graph — what connects to what | 6.5 KB |
-| `PROJECT-INVENTORY.md` | Complete project inventory | 89.0 KB |
+| `PROJECT-INVENTORY.md` | Complete project inventory | 95.2 KB |
 | `ROADMAP.md` | Roadmap | 34.9 KB |
 | `THIRD-PARTY-LICENSES.md` | Third-Party Licenses | 19.1 KB |
-| `UI-GUIDE.md` | UI guide — the screens, the touch zones and the keys | 7.3 KB |
+| `UI-GUIDE.md` | UI guide — the screens, the touch zones and the keys | 9.6 KB |
 
 ## adr/
 
@@ -59,7 +59,7 @@ Markdown document under `docs/`, with its first heading and its size.
 | `adr/0015-product-architecture-and-app-model.md` | ADR-0015: One image with an app registry; IPC is a later transport | 2.0 KB |
 | `adr/0016-user-data-on-sd-system-storage-read-only.md` | ADR-0016: User data lives on SD; system storage is read-only | 2.3 KB |
 | `adr/0017-pre-generated-antialiased-text-atlases.md` | ADR-0017: Text is drawn from pre-generated 4-bit anti-aliased atlases | 2.4 KB |
-| `adr/0018-russian-first-localization.md` | ADR-0018: The UI is Russian-first, English second | 1.7 KB |
+| `adr/0018-russian-first-localization.md` | ADR-0018: The UI is Russian-first, English second | 1.8 KB |
 | `adr/0019-versioned-atomic-state-files.md` | ADR-0019: State files are versioned, line-oriented and written atomically | 3.0 KB |
 | `adr/0020-offline-first-network-host-assisted-https.md` | ADR-0020: Network is offline-first; HTTPS is terminated by the companion | 1.9 KB |
 | `adr/0021-screen-map-browser-to-remote-search-notes.md` | ADR-0021: The screen map grows to 13; Browser becomes Remote; Search and Notes are screens | 1.9 KB |

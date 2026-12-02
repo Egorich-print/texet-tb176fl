@@ -307,7 +307,21 @@ pub const VCOM_MV_INPUT: Option<&str> = option_env!("TEXET_VCOM_MV");
 /// says where the number came from. A voltage **without** it is refused
 /// while the crate is compiled: a number nobody can trace is not a
 /// measurement.
-const VCOM_MEASURED_INPUT: Option<&str> = option_env!("TEXET_VCOM_MEASURED");
+const VCOM_MEASURED_INPUT: Option<&str> = non_empty(option_env!("TEXET_VCOM_MEASURED"));
+
+/// An **empty** environment variable is **not** a value.
+///
+/// The build script exports a variable only when it has something to say, but
+/// a shell that exports an empty string has still *set* it — and
+/// `option_env!` sees a set variable, empty or not. Without this, an
+/// exported-but-empty `TEXET_VCOM_MEASURED` would read as a measurement of
+/// nothing, and the panel guard would accept it.
+const fn non_empty(text: Option<&str>) -> Option<&str> {
+    match text {
+        Some(value) if !value.is_empty() => Some(value),
+        _ => None,
+    }
+}
 
 /// The voltage this image programs, in millivolts.
 ///
@@ -331,10 +345,45 @@ pub const VCOM_MEASUREMENT: Option<&str> = match (VCOM_MV_INPUT, VCOM_MEASURED_I
     (None, Some(_)) => panic!(
         "TEXET_VCOM_MEASURED is set but TEXET_VCOM_MV is not: a measurement without a voltage says nothing"
     ),
-    (Some(_), None) => panic!(
-        "TEXET_VCOM_MV is set but TEXET_VCOM_MEASURED is not: a voltage without its measurement is not a measurement"
-    ),
+    // A voltage without a measurement is **not** a measurement — but it may
+    // carry a **provenance** instead, which the panel guard below accepts.
+    (Some(_), None) => None,
     (Some(_), Some(measurement)) => Some(measurement),
+};
+
+/// The build-time **provenance** — where a voltage that is **not** a
+/// measurement of the rail came from.
+///
+/// A multimeter on the rail is the only *measurement* of VCOM this project
+/// has ever had, and the owner cannot take one (2026-11-30 … 2026-12-02: the
+/// meter does not read the voltage). But the **factory's own stack** can be
+/// asked: on 2026-11-30 the chip's held "VCOM1" register read **0xAD**
+/// through the factory's working I2C stack — code 173, **1730 mV** — the
+/// voltage the factory itself programs on this board
+/// ("research/device/uart/vcom-register-read-20261130.txt").
+///
+/// ⚠ **That is not a measurement of the rail**: it is the chip's own
+/// register. It is nevertheless a **traceable** number, it is the number the
+/// factory puts on **this** panel, and it sits inside the glass's own band
+/// (300 – 2500 mV, E Ink's ED060 datasheet). ⇒ it may drive the glass,
+/// **provided it says where it came from** — which is what this constant
+/// carries, and why a voltage with neither a measurement nor a provenance is
+/// refused.
+///
+/// "TEXET_VCOM_SOURCE" and "TEXET_VCOM_MEASURED" are **mutually
+/// exclusive**: a number has one provenance, and printing a register read as
+/// "measured" would be a lie the console would repeat.
+const VCOM_SOURCE_INPUT: Option<&str> = non_empty(option_env!("TEXET_VCOM_SOURCE"));
+
+/// The provenance this image was built with — "None" when the voltage is a
+/// measurement, or the project's own unconfirmed default.
+pub const VCOM_PROVENANCE: Option<&str> = match (VCOM_MEASURED_INPUT, VCOM_SOURCE_INPUT) {
+    (Some(_), Some(_)) => panic!(
+        "TEXET_VCOM_MEASURED and TEXET_VCOM_SOURCE are both set: a voltage has one provenance"
+    ),
+    (None, None) => None,
+    (None, Some(source)) => Some(source),
+    (Some(_), None) => None,
 };
 
 /// The TPS65185's VCOM amplifier: **10 – 5110 mV**.
@@ -408,11 +457,12 @@ const fn parse_vcom_mv(raw: &str) -> u16 {
 /// holds however the image is built.
 #[cfg(all(feature = "panel-hw", not(feature = "vcom-probe")))]
 const _: () = {
-    if VCOM_MEASUREMENT.is_none() {
+    if VCOM_MEASUREMENT.is_none() && VCOM_PROVENANCE.is_none() {
         panic!(
-            "a panel-driving image needs a measured VCOM voltage: build it with \
-             TEXET_VCOM_MV and TEXET_VCOM_MEASURED set (scripts/build-board-image.sh, \
-             BOARD_VARIANT=panel)"
+            "a panel-driving image needs a VCOM voltage that can be traced: build it with \
+             TEXET_VCOM_MV and either TEXET_VCOM_MEASURED (a meter reading of the rail) \
+             or TEXET_VCOM_SOURCE (where the number came from — e.g. the factory's own \
+             held register) set (scripts/build-board-image.sh, BOARD_VARIANT=panel)"
         );
     }
 };
@@ -1340,12 +1390,21 @@ where
     //    the reading looks like a number of the wrong sign, and the number
     //    that goes into the next image is the magnitude.
     let millivolts = echoed * 10;
-    match VCOM_MEASUREMENT {
-        Some(measurement) if echoed == written => {
+    match (VCOM_MEASUREMENT, VCOM_PROVENANCE) {
+        (Some(measurement), _) if echoed == written => {
             let _ = writeln!(
                 out,
                 "{prefix}code={echoed} ({millivolts} mV — the rail reads −{}.{:03} V against GND, \
                  MEASURED {measurement}) — rail up, measure now",
+                millivolts / 1000,
+                millivolts % 1000
+            );
+        }
+        (_, Some(source)) if echoed == written => {
+            let _ = writeln!(
+                out,
+                "{prefix}code={echoed} ({millivolts} mV — the rail reads −{}.{:03} V against GND, \
+                 FROM {source} — NOT a measurement of the rail) — rail up, measure now",
                 millivolts / 1000,
                 millivolts % 1000
             );

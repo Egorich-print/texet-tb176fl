@@ -225,6 +225,9 @@ pub struct Row {
     pub value: String,
     /// A progress percentage, drawn as a bar under the label.
     pub progress: Option<u8>,
+    /// Space reserved at the row's left, for a picture the caller draws into
+    /// the row afterwards. Zero means none, and the label starts at the edge.
+    pub lead: u32,
 }
 
 impl Row {
@@ -234,7 +237,18 @@ impl Row {
             label: label.into(),
             value: String::new(),
             progress: None,
+            lead: 0,
         }
+    }
+
+    /// Reserves room at the row's left for a picture.
+    ///
+    /// The list only leaves the space empty and moves the label past it: what
+    /// goes in the space is the caller's decision (a cover, an icon), and it
+    /// is drawn after the list with [`List::row_rect`].
+    pub fn with_lead(mut self, width: u32) -> Self {
+        self.lead = width;
+        self
     }
 
     /// Adds the value on the right.
@@ -382,23 +396,39 @@ impl List {
         }
     }
 
+    /// The rectangle a row is drawn in, when the list is showing it.
+    ///
+    /// A caller that draws into a row's reserved lead area uses this, so the
+    /// picture lands where the label expects it.
+    pub fn row_rect(&self, rect: Rect, index: usize) -> Option<Rect> {
+        if rect.is_empty() || self.row_height == 0 || index >= self.rows.len() {
+            return None;
+        }
+        let (first, end) = self.window(rect.height);
+        if index < first || index >= end {
+            return None;
+        }
+        let slot = (index - first) as u32;
+        let row_rect = Rect::new(
+            rect.x + ROW_INSET,
+            rect.y + slot * self.row_height,
+            rect.width.saturating_sub(2 * ROW_INSET),
+            self.row_height.saturating_sub(ROW_GAP),
+        );
+        (!row_rect.is_empty()).then_some(row_rect)
+    }
+
     /// Draws the list into `rect`.
     pub fn draw(&self, frame: &mut Frame, rect: Rect) {
         if rect.is_empty() || self.row_height == 0 {
             return;
         }
         let (first, end) = self.window(rect.height);
-        for (slot, index) in (first..end).enumerate() {
+        for index in first..end {
             let row = &self.rows[index];
-            let row_rect = Rect::new(
-                rect.x + ROW_INSET,
-                rect.y + slot as u32 * self.row_height,
-                rect.width.saturating_sub(2 * ROW_INSET),
-                self.row_height.saturating_sub(ROW_GAP),
-            );
-            if row_rect.is_empty() {
+            let Some(row_rect) = self.row_rect(rect, index) else {
                 continue;
-            }
+            };
             let focused = index == self.focus;
             let tone = if focused {
                 fill_rect(frame, row_rect, INK);
@@ -428,7 +458,7 @@ impl List {
             return;
         }
         let y = row_rect.y + (row_rect.height - glyph_height) / 2;
-        let left = row_rect.x + 6;
+        let left = row_rect.x + 6 + row.lead;
         let right = row_rect.right().saturating_sub(6);
 
         let value = fit_text(&row.value, row_rect.width / 3, scale);
@@ -436,6 +466,7 @@ impl List {
         let label_max = row_rect
             .width
             .saturating_sub(12)
+            .saturating_sub(row.lead)
             .saturating_sub(value_width)
             .saturating_sub(if value.is_empty() { 0 } else { 8 });
         let label = fit_text(&row.label, label_max, scale);
@@ -1140,5 +1171,43 @@ mod tests {
         assert!(text.starts_with(cut));
         assert!(cut.len() < text.len());
         assert!(text.is_char_boundary(cut.len()));
+    }
+
+    #[test]
+    fn a_row_with_a_lead_starts_its_label_after_it() {
+        let frame_of = |lead: u32| {
+            let mut list = List::new(alloc::vec![Row::new("H").with_lead(lead)]);
+            // No row focused: a focused row is an ink bar, and a bar hides
+            // what the lead is there to show.
+            list.focus = 1;
+            let mut frame = Frame::new(Dimensions::new(200, 100), PixelFormat::Gray4);
+            frame.fill(Gray::WHITE);
+            list.draw(&mut frame, Rect::new(0, 0, 200, 80));
+            frame
+        };
+        // Whether a strip of the row carries ink at all.
+        let inked = |frame: &Frame, from: u32, width: u32| {
+            (from..from + width).any(|x| {
+                (0..ROW_HEIGHT / 2 + 6).any(|y| {
+                    frame
+                        .get(Point::new(x, y))
+                        .is_some_and(|tone| !tone.is_white())
+                })
+            })
+        };
+        let plain = frame_of(0);
+        let leaded = frame_of(40);
+        assert!(
+            inked(&plain, ROW_INSET + 6, 8),
+            "without a lead the label is at the row's edge"
+        );
+        assert!(
+            !inked(&leaded, ROW_INSET + 6, 40),
+            "the lead is left empty for the picture"
+        );
+        assert!(
+            inked(&leaded, ROW_INSET + 6 + 40, 8),
+            "the label starts after the lead"
+        );
     }
 }

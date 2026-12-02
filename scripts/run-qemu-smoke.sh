@@ -247,12 +247,12 @@ if ! grep -q "the glass keeps the differential stage" "$LOG"; then
 fi
 
 # The reader must have drawn a **book**, not a placeholder, and the book must
-# have come **off the card**: the store holds one book, the card put it there,
+# have come **off the card**: the store holds the card's three books, it put them there,
 # it was parsed into more than one page, its outline has entries, the find
 # path found the probe word, and the frame carries ink. A boot that says "the
 # interface drew" but nothing about a book would pass the milestones above
 # while the reader was quietly broken.
-if ! grep -q "reader: books=1 card=1 " "$LOG"; then
+if ! grep -q "reader: books=3 card=3 " "$LOG"; then
     echo "FAIL: the reader did not report a book on the shelf that came off the card" >&2
     grep -o "reader: .*" "$LOG" >&2 || true
     exit 1

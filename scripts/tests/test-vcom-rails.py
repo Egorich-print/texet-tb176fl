@@ -12,7 +12,7 @@ hold:
 * the **script** (`scripts/build-board-image.sh`) — the early, readable one:
   it refuses before anything is built, and it says why;
 * the **kernel** (`firmware/kernel/src/vcom_hw.rs`) — the compile-time one:
-  a panel-driving image whose build carries no measurement, or a voltage the
+  a panel-driving image whose build carries no provenance, or a voltage the
   panel or the chip could not take, **does not compile**.
 
 What must be refused, in both layers:
@@ -24,7 +24,7 @@ What must be refused, in both layers:
 | **1505 mV** — not a whole number of 10 mV steps | the chip's code is the voltage in units of 10 mV; rounding it would put a bias on the glass that nobody measured |
 | **0 mV** | the amplifier's range starts at 10 mV |
 | **6000 mV** | outside the chip's own range (10 … 5110 mV) |
-| a voltage **without** a measurement, and a measurement **without** a voltage | one of the two says nothing on its own |
+| a voltage **without** provenance, and provenance **without** a voltage | one of the two says nothing on its own |
 | a measurement that does **not say when** it was taken | the provenance of the one number that can hurt the glass must name the day it was read, so it can be traced back to a session (`E-335`) |
 
 What must be **accepted**:
@@ -68,7 +68,7 @@ def check(name: str, ok: bool, detail: str = "") -> None:
 def script_refuses(env: dict[str, str], needle: str, name: str) -> None:
     """The build script must refuse — and say why."""
     environment = dict(os.environ)
-    for key in ("TEXET_VCOM_MV", "TEXET_VCOM_MEASURED"):
+    for key in ("TEXET_VCOM_MV", "TEXET_VCOM_MEASURED", "TEXET_VCOM_SOURCE"):
         environment.pop(key, None)
     environment.update(env)
     environment["BOARD_VARIANT"] = "panel"
@@ -93,15 +93,23 @@ PANEL_FEATURES = "rk2918,ebc-window,atag-block,panel-hw"
 PROBE_FEATURES = "rk2918,ebc-window,atag-block,panel-hw,vcom-probe"
 
 
-def kernel_check(millivolts: str | None, measured: str | None, features: str) -> tuple[int, str]:
+def kernel_check(
+    millivolts: str | None,
+    measured: str | None,
+    features: str,
+    source: str | None = None,
+) -> tuple[int, str]:
     """What the kernel does with this build-time voltage."""
     environment = dict(os.environ)
     environment.pop("TEXET_VCOM_MV", None)
     environment.pop("TEXET_VCOM_MEASURED", None)
+    environment.pop("TEXET_VCOM_SOURCE", None)
     if millivolts is not None:
         environment["TEXET_VCOM_MV"] = millivolts
     if measured is not None:
         environment["TEXET_VCOM_MEASURED"] = measured
+    if source is not None:
+        environment["TEXET_VCOM_SOURCE"] = source
     result = subprocess.run(
         [
             "cargo", "check", "--lib", "--target", "armv7a-none-eabihf",
@@ -126,7 +134,7 @@ def kernel_refuses(millivolts: str | None, measured: str | None, needle: str, na
 
 def main() -> int:
     print("the build script refuses a panel image it must refuse")
-    script_refuses({}, "needs a **measured** VCOM voltage", "no voltage at all")
+    script_refuses({}, "needs a VCOM voltage that can be **traced**", "no voltage at all")
     script_refuses(
         {"TEXET_VCOM_MV": "4700", "TEXET_VCOM_MEASURED": "2026-11-11"},
         "the panel's own range",
@@ -141,8 +149,8 @@ def main() -> int:
                    "is zero", "0 mV")
     script_refuses({"TEXET_VCOM_MV": "6000", "TEXET_VCOM_MEASURED": "2026-11-11"},
                    "outside the TPS65185's VCOM range", "6000 mV")
-    script_refuses({"TEXET_VCOM_MV": "1500"}, "without its measurement",
-                    "a voltage without its measurement")
+    script_refuses({"TEXET_VCOM_MV": "1500"}, "without its provenance",
+                    "a voltage without its provenance")
     script_refuses({"TEXET_VCOM_MEASURED": "2026-11-11"}, "a measurement without a voltage",
                     "a measurement without its voltage")
     script_refuses(
@@ -152,15 +160,15 @@ def main() -> int:
     )
 
     print("the kernel refuses a panel build it must refuse")
-    kernel_refuses(None, None, "needs a measured VCOM voltage", "no voltage at all")
+    kernel_refuses(None, None, "needs a VCOM voltage that can be traced", "no voltage at all")
     kernel_refuses("4700", "2026-11-11", "a voltage the panel can take",
                     "4700 mV — inside the chip's range, outside the panel's")
     kernel_refuses("1505", "2026-11-11", "whole number of 10 mV steps",
                     "1505 mV — not a whole number of steps")
     kernel_refuses("0", "2026-11-11", "is zero", "0 mV")
     kernel_refuses("6000", "2026-11-11", "outside the TPS65185's VCOM range", "6000 mV")
-    kernel_refuses("1500", None, "without its measurement",
-                    "a voltage without its measurement")
+    kernel_refuses("1500", None, "needs a VCOM voltage that can be traced",
+                    "a voltage without its provenance")
     kernel_refuses(None, "2026-11-11", "a measurement without a voltage",
                     "a measurement without its voltage")
 
@@ -168,6 +176,11 @@ def main() -> int:
     status, output = kernel_check("1500", "2026-11-11, the owner's multimeter",
                                   PANEL_FEATURES)
     check("1500 mV with a measurement compiles", status == 0, output.strip()[:300])
+    status, output = kernel_check(
+        "1730", None, PANEL_FEATURES,
+        "2026-11-30 factory-held VCOM1 register 0xAD",
+    )
+    check("1730 mV with traced factory provenance compiles", status == 0, output.strip()[:300])
     status, output = kernel_check(None, None, PROBE_FEATURES)
     check("the probe image compiles with no voltage at all", status == 0, output.strip()[:300])
 
@@ -178,7 +191,7 @@ def main() -> int:
             print(f"  - {failure}")
         return 1
     print("test-vcom-rails: all checks passed")
-    print("  a panel-driving image is refused without a measured voltage")
+    print("  a panel-driving image is refused without a traceable voltage")
     print("  and with a voltage the glass could not take (both layers)")
     print("  the probe image — whose job is to measure it — still builds")
     return 0

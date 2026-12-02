@@ -108,8 +108,8 @@ mod tests {
 
     fn probe() -> ReaderProbe {
         ReaderProbe {
-            books: 1,
-            from_card: 1,
+            books: 3,
+            from_card: 3,
             bytes: 2574,
             pages: 3,
             page: 0,
@@ -154,7 +154,7 @@ mod tests {
         assert_eq!(lines[1], "heap used: 1234 bytes");
         assert_eq!(
             lines[2],
-            "reader: books=1 card=1 bytes=2574 pages=3 page=0 toc=4 hits=3 ink=68277 state=1/1 marks=1"
+            "reader: books=3 card=3 bytes=2574 pages=3 page=0 toc=4 hits=3 ink=68277 state=1/1 marks=1"
         );
         assert!(lines[3].starts_with("display: mode=Full "));
         // The milestones, in order, and then the verdict.

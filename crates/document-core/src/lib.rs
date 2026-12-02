@@ -127,6 +127,12 @@ pub struct Document {
     pub author: Option<String>,
     pub language: Option<String>,
     pub metadata: Vec<(String, String)>,
+    /// The cover image's own bytes, when the document carries one.
+    ///
+    /// The parser does **not** decode it: a library decides what size a cover
+    /// is drawn at, and an application that never draws covers should not pay
+    /// for a decoder.
+    pub cover: Option<Vec<u8>>,
     pub blocks: Vec<Block>,
 }
 
@@ -265,6 +271,16 @@ pub enum DocumentModel {
 }
 
 impl DocumentModel {
+    /// The cover image's own bytes, when the document carries one.
+    ///
+    /// A fixed-layout document *is* its pages, so it has no separate cover.
+    pub fn cover(&self) -> Option<&[u8]> {
+        match self {
+            DocumentModel::Reflowable(document) => document.cover.as_deref(),
+            DocumentModel::Fixed(_) => None,
+        }
+    }
+
     pub fn title(&self) -> &str {
         match self {
             DocumentModel::Reflowable(d) => &d.title,
@@ -373,6 +389,7 @@ mod tests {
     #[test]
     fn document_model_title() {
         let d = Document {
+            cover: None,
             title: "X".into(),
             ..Default::default()
         };

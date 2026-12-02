@@ -94,26 +94,31 @@ def voltage_failures(image_id: str, variant: str, vcom: dict) -> list[str]:
             f"chip's code is the voltage in units of {CODE_STEP} mV"
         )
 
-    # The kernel's own rule: a panel-driving image cannot be built with an
-    # unconfirmed voltage at all.
-    if variant == "panel" and not vcom.get("measured"):
+    # The kernel's own rule: a panel-driving image cannot be built with a
+    # voltage nobody can trace. There are **two** kinds of provenance — a
+    # meter reading (`measured`) and a **source** (a value read out of a
+    # register, e.g. the factory's own held VCOM code) — and one of them has
+    # to be there.
+    if variant == "panel" and not vcom.get("measured") and not vcom.get("source"):
         failures.append(
             f"{image_id} is a panel image with an unconfirmed voltage "
-            f"({millivolts} mV) — the kernel refuses to build such an image"
+            f"({millivolts} mV) — the kernel refuses to build such an image: a "
+            f"voltage with neither a measurement nor a source cannot be traced"
         )
 
-    # And the measurement must say **when** it was taken. The voltage is the
+    # And the provenance must say **when** it was taken. The voltage is the
     # one number that can hurt the glass, and a provenance that does not name
     # a day cannot be traced back to the session it came from — it is a claim
     # without a witness (`E-335`).
-    if variant == "panel" and vcom.get("measured"):
-        measured = str(vcom["measured"])
-        if not MEASUREMENT_DATE.match(measured):
-            failures.append(
-                f"{image_id} is a panel image whose measurement does not say "
-                f"when it was taken: '{measured}' — the measurement must begin "
-                f"with the date (YYYY-MM-DD), then the note"
-            )
+    if variant == "panel":
+        for field, label in (("measured", "measurement"), ("source", "source")):
+            value = vcom.get(field)
+            if value and not MEASUREMENT_DATE.match(str(value)):
+                failures.append(
+                    f"{image_id} is a panel image whose {label} does not say "
+                    f"when it was taken: '{value}' — the {label} must begin "
+                    f"with the date (YYYY-MM-DD), then the note"
+                )
 
     # The second rule: the **panel's** own range. The chip's amplifier
     # reaches 5110 mV; the glass takes 300 … 2500 mV (E Ink's ED060
@@ -226,6 +231,28 @@ def self_test() -> int:
             {"mv": 1490, "code": 149, "measured": ""},
             True,
             "unconfirmed voltage",
+        ),
+        (
+            "a traced voltage with a date",
+            {
+                "mv": 1730,
+                "code": 173,
+                "measured": None,
+                "source": "2026-11-30 the factory's own held VCOM register",
+            },
+            False,
+            "",
+        ),
+        (
+            "a source without a day",
+            {
+                "mv": 1730,
+                "code": 173,
+                "measured": None,
+                "source": "the factory's own held VCOM register",
+            },
+            True,
+            "does not say when it was taken",
         ),
         (
             "a voltage the glass could not take",

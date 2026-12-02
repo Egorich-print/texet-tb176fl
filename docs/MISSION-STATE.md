@@ -767,9 +767,11 @@ book's own text — 68 277 ink pixels. The storage milestone says
 *Updated 2026-12-02:* the bytes no longer come from a constant string. They
 come off a **card image** compiled into the program (`assets/card.img`, built
 by `scripts/make-card.py` from `assets/card/`), and the trace line says so:
-`reader: books=1 card=1 bytes=2894 pages=3 page=0 toc=4 hits=1 ink=77576`. The
-store is still RAM and the card is still an image; what changed is that the
-path from bytes to shelf is now the product's own storage path.
+`reader: … state=1/1 marks=1` — the **shape** of that line rather than its
+numbers, which move with every typographic rule and every sample book added
+since (the smoke test is the source for the current ones). The store is still
+RAM and the card is still an image; what changed is that the path from bytes
+to shelf is now the product's own storage path.
 
 *Update 2026-12-02 (later):* the same boot now saves its memory to the card
 and reads it back off the bytes it wrote — the trace line ends

@@ -89,6 +89,9 @@ def project(image: dict) -> dict:
         "mv": stamp["vcom"].get("mv"),
         "code": stamp["vcom"].get("code"),
         "measured": stamp["vcom"].get("measured"),
+        # Where a voltage that is **not** a meter reading came from — the
+        # factory's own held register, for instance.
+        "source": stamp["vcom"].get("source"),
         "state": stamp["vcom"]["state"],
     }
     out["source"] = {

@@ -433,3 +433,130 @@ fn a_directorys_name_cannot_be_taken_by_a_file() {
     assert_eq!(fs.rename("A.TXT", "SUBDIR"), Err(Error::Exists));
     assert_eq!(fs.read_path("A.TXT").expect("reads"), b"alpha");
 }
+
+/// A deterministic byte soup: xorshift, so a failure is reproducible.
+fn next_random(state: &mut u64) -> u64 {
+    let mut x = *state;
+    x ^= x << 13;
+    x ^= x >> 7;
+    x ^= x << 17;
+    *state = x;
+    x
+}
+
+#[test]
+fn a_thousand_random_images_never_panic() {
+    let mut state = 0x5DEECE66Du64;
+    for _ in 0..1000 {
+        let mut bytes = Vec::new();
+        for _ in 0..(64 * 1024) {
+            bytes.push((next_random(&mut state) & 0xFF) as u8);
+        }
+        // The boot sector almost never passes, which is the point: the
+        // refusal must be an error, never a panic.
+        if let Ok(mut volume) = Fat32::mount(BytesDevice::new(&bytes)) {
+            let _ = volume.list_root();
+            let _ = volume.list_path("A");
+            let _ = volume.read_path("A.TXT");
+            let _ = volume.free_clusters();
+        }
+    }
+}
+
+#[test]
+fn flipping_bits_in_a_real_card_never_panics() {
+    let base = image_with_dir();
+    let mut state = 0x0BADF00Du64;
+    for _ in 0..300 {
+        let mut bytes = base.clone();
+        // A handful of flips: the shape of a card that rotted, not of noise.
+        for _ in 0..8 {
+            let position = (next_random(&mut state) as usize) % bytes.len();
+            let bit = (next_random(&mut state) % 8) as u8;
+            bytes[position] ^= 1 << bit;
+        }
+        if let Ok(mut volume) = Fat32::mount(BytesDevice::new(&bytes)) {
+            if let Ok(entries) = volume.list_root() {
+                for entry in entries.iter().take(8) {
+                    let _ = volume.read_file(entry);
+                }
+            }
+            let _ = volume.list_path("SUBDIR");
+            let _ = volume.read_path("SUBDIR/INNER.TXT");
+        }
+    }
+}
+
+#[test]
+fn random_writer_calls_never_panic() {
+    let mut volume = Fat32::mount(RamDevice::new(image())).expect("the image mounts");
+    let mut state = 0x1234_5678u64;
+    for _ in 0..400 {
+        let index = next_random(&mut state) % 40;
+        let name = format!("F{index:03}.TXT");
+        let other = format!("G{index:03}.TXT");
+        match next_random(&mut state) % 5 {
+            0 => {
+                let size = (next_random(&mut state) % 2000) as usize;
+                let _ = volume.write_file(&name, &vec![0xA5u8; size]);
+            }
+            1 => {
+                let _ = volume.remove_file(&name);
+            }
+            2 => {
+                let _ = volume.rename(&name, &other);
+            }
+            3 => {
+                let _ = volume.read_path(&name);
+            }
+            _ => {
+                let _ = volume.write_file(&name, b"");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_card_with_noise_in_its_sectors_never_panics() {
+    // The boot sector stays valid, so the mount succeeds and the fuzzer
+    // reaches the FAT, the directory entries and the chains — where a byte
+    // read out of bounds would be.
+    let base = image_with_dir();
+    let mut state = 0x00C0_FFEEu64;
+    let mut mounted = 0u32;
+    let mut entries_read = 0u32;
+    for _ in 0..300 {
+        let mut bytes = base.clone();
+        let sectors = bytes.len() / 512;
+        for _ in 0..(1 + next_random(&mut state) % 8) {
+            let sector = 1 + (next_random(&mut state) as usize) % (sectors - 1);
+            for byte in &mut bytes[sector * 512..(sector + 1) * 512] {
+                *byte = (next_random(&mut state) & 0xFF) as u8;
+            }
+        }
+        let mut volume = match Fat32::mount(BytesDevice::new(&bytes)) {
+            Ok(volume) => volume,
+            Err(_) => continue,
+        };
+        mounted += 1;
+        if let Ok(entries) = volume.list_root() {
+            entries_read += entries.len() as u32;
+            for entry in entries.iter().take(8) {
+                let _ = volume.read_file(entry);
+            }
+        }
+        let _ = volume.list_path("SUBDIR");
+        let _ = volume.read_path("SUBDIR/INNER.TXT");
+        let _ = volume.free_clusters();
+    }
+    // The fuzzer has to reach the code it is fuzzing: a test that skipped
+    // every damaged card would pass while proving nothing.
+    assert!(
+        mounted >= 250,
+        "only {mounted} of 300 damaged cards mounted: the noise hit the boot sector"
+    );
+    assert!(
+        entries_read > 0,
+        "no directory entry was ever read off a damaged card"
+    );
+}

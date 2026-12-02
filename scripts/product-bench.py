@@ -19,8 +19,10 @@ work, not a noisy afternoon. The check is a floor, not a promise.
 from __future__ import annotations
 
 import argparse
+import os
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -33,7 +35,16 @@ CEILINGS_MS: dict[str, float] = {
     "open-pages": 1000.0,
     "search": 500.0,
     "library-scan": 100.0,
+    # The plan's own acceptance number for scanning a card ("100 books in
+    # 10 seconds"), not ten times a host measurement: the scan mounts a
+    # volume, walks it and parses each book for its title, and the device is
+    # an order of magnitude slower than this machine.
+    "import-scan": 10_000.0,
 }
+
+# The card the scan scenario is about. The gate builds it, so the number in
+# the plan is the number the benchmark runs against.
+CARD_BOOKS = 100
 
 # The fixture must paginate to at least this many pages, or the page-turn and
 # search scenarios would be measuring a pamphlet.
@@ -82,6 +93,11 @@ def classify(
     """The reasons the measurement does not pass. Empty means it does."""
     errors: list[str] = []
     pages = fixture.get("pages", 0)
+    if "import-scan" in benches and fixture.get("card-books", 0) < CARD_BOOKS:
+        errors.append(
+            f"the card held {fixture.get('card-books', 0)} books, "
+            f"under the {CARD_BOOKS} the scan is about"
+        )
     if pages < min_pages:
         errors.append(
             f"the fixture paginated to {pages} pages, under the {min_pages} the benchmark needs"
@@ -101,15 +117,43 @@ def classify(
     return errors
 
 
+def card_image(directory: Path) -> Path:
+    """Builds the hundred-book card the scan scenario imports."""
+    path = directory / "card100.img"
+    result = subprocess.run(
+        [
+            sys.executable,
+            "scripts/make-card.py",
+            "--books",
+            str(CARD_BOOKS),
+            "--out",
+            str(path),
+        ],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        timeout=300,
+    )
+    if result.returncode != 0:
+        sys.stderr.write(result.stderr)
+        raise SystemExit("product-bench: cannot build the card image")
+    return path
+
+
 def run() -> tuple[dict[str, int], dict[str, dict[str, int]], str]:
     try:
-        result = subprocess.run(
-            ["cargo", "run", "--release", "-q", "-p", "product-bench"],
-            cwd=ROOT,
-            capture_output=True,
-            text=True,
-            timeout=900,
-        )
+        with tempfile.TemporaryDirectory() as directory:
+            card = card_image(Path(directory))
+            result = subprocess.run(
+                ["cargo", "run", "--release", "-q", "-p", "product-bench"],
+                cwd=ROOT,
+                capture_output=True,
+                text=True,
+                timeout=900,
+                env=dict(os.environ, TEXET_CARD_IMAGE=str(card)),
+            )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise SystemExit(f"product-bench: cannot run the benchmark: {exc}")
     except (OSError, subprocess.TimeoutExpired) as exc:
         raise SystemExit(f"product-bench: cannot run the benchmark: {exc}")
     if result.returncode != 0:
@@ -126,6 +170,11 @@ def print_table(
         f"fixture: {fixture.get('pages', '?')} pages, "
         f"{fixture.get('bytes', '?')} bytes"
     )
+    if fixture.get("card-books"):
+        print(
+            f"card: {fixture['card-books']} books, "
+            f"{fixture.get('card-bytes', '?')} bytes, imported by the benchmark"
+        )
     print()
     print("| Scenario | Iterations | Host average | Regression ceiling |")
     print("|---|---:|---:|---:|")
@@ -149,8 +198,9 @@ def self_test() -> int:
         "open-pages": {"iterations": 3, "micros": 60_000},
         "search": {"iterations": 20, "micros": 10_000},
         "library-scan": {"iterations": 50, "micros": 10},
+        "import-scan": {"iterations": 3, "micros": 4_652},
     }
-    fixture = {"pages": 1919, "bytes": 1_500_000}
+    fixture = {"pages": 1919, "bytes": 1_500_000, "card-books": 100, "card-bytes": 553_984}
 
     checks: list[tuple[str, list[str]]] = []
     checks.append(("a good measurement passes", classify(fixture, good)))
@@ -175,6 +225,10 @@ def self_test() -> int:
     empty: dict[str, dict[str, int]] = {}
     checks.append(("an empty measurement fails", classify(fixture, empty)))
 
+    few = dict(fixture)
+    few["card-books"] = 37
+    checks.append(("a card with too few books fails", classify(few, good)))
+
     failures = 0
     for description, errors in checks:
         should_pass = description.startswith("a good")
@@ -187,7 +241,7 @@ def self_test() -> int:
     if failures:
         print(f"product-bench: self-test FAILED ({failures})", file=sys.stderr)
         return 1
-    print("product-bench: self-test ok (6 cases)")
+    print(f"product-bench: self-test ok ({len(checks)} cases)")
     return 0
 
 

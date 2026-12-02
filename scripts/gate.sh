@@ -119,6 +119,11 @@ step "cargo test --workspace" cargo test --workspace ${WORKSPACE_ARGS[@]+"${WORK
 # match its frame must not pass the build quietly (E-341).
 step "golden frames (the pictures are in step with the frames)" \
     python3 scripts/golden-to-png.py --check tests/golden
+# A picture of a screen is committed so a person can look at what the tests
+# compare. The manifest pins the frame's hash; nothing pinned the picture —
+# and three of them had stayed from an older run (E-382).
+step "interface pictures (the committed pictures are their frames)" \
+    python3 scripts/check-ui-pictures.py
 
 # clippy: the project policy is zero warnings (docs/HANDOFF.md §4).
 CLIPPY_LOG="$(mktemp)"
@@ -370,6 +375,8 @@ step "RAM-boot loader payloads (hash-pinned)" python3 scripts/check-loader-paylo
 # before this check existed (an independent audit found every one), and it
 # drifted again after the last documentation pass — so the claims are now
 # machine-checked instead of editorial.
+step "card's sample EPUB (regenerates byte for byte)" python3 scripts/make-epub.py --check
+step "card's sample FB2 (regenerates byte for byte)" python3 scripts/make-fb2.py --check
 step "card image (regenerates byte for byte)" python3 scripts/make-card.py --check
 step "documentation agrees with the code" python3 scripts/check-docs.py
 step "feature matrix (the matrix matches the tree)" python3 scripts/feature-matrix.py --check

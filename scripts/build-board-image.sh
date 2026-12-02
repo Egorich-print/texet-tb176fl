@@ -148,15 +148,33 @@ esac
 # The millivolts the kernel programs, and the measurement they came from.
 VCOM_MV="${TEXET_VCOM_MV:-}"
 VCOM_MEASURED="${TEXET_VCOM_MEASURED:-}"
+VCOM_SOURCE="${TEXET_VCOM_SOURCE:-}"
 
-# A voltage and a measurement always come together: one without the other
-# says nothing, and the kernel refuses the build (`vcom_hw.rs`).
-if [ -n "$VCOM_MV" ] && [ -z "$VCOM_MEASURED" ]; then
-    echo "build-board-image: TEXET_VCOM_MV is set but TEXET_VCOM_MEASURED is not: a voltage without its measurement is not a measurement" >&2
+# A voltage and its **provenance** always come together: one without the
+# other says nothing, and the kernel refuses the build (`vcom_hw.rs`).
+#
+# There are **two** kinds of provenance, and they are not the same thing:
+#
+#   * `TEXET_VCOM_MEASURED` — a **meter reading of the rail**;
+#   * `TEXET_VCOM_SOURCE` — the number came from somewhere else, and the
+#     note says where. The factory's **own held register** is one of those:
+#     on 2026-11-30 the chip's VCOM1 read 0xAD through the factory's working
+#     I2C stack (code 173 → 1730 mV), the voltage the factory itself puts
+#     on this panel. It is **not** a measurement of the rail — the note says
+#     so, and the stamp says so.
+#
+# A number has **one** provenance: both set is refused, because calling a
+# register read "measured" would be a lie the console would repeat.
+if [ -n "$VCOM_MV" ] && [ -z "$VCOM_MEASURED" ] && [ -z "$VCOM_SOURCE" ]; then
+    echo "build-board-image: TEXET_VCOM_MV is set but neither TEXET_VCOM_MEASURED nor TEXET_VCOM_SOURCE is: a voltage without its provenance is not a number anyone can trace" >&2
     exit 2
 fi
-if [ -z "$VCOM_MV" ] && [ -n "$VCOM_MEASURED" ]; then
-    echo "build-board-image: TEXET_VCOM_MEASURED is set but TEXET_VCOM_MV is not: a measurement without a voltage says nothing" >&2
+if [ -z "$VCOM_MV" ] && { [ -n "$VCOM_MEASURED" ] || [ -n "$VCOM_SOURCE" ]; }; then
+    echo "build-board-image: a VCOM provenance is set but TEXET_VCOM_MV is not: a measurement without a voltage says nothing" >&2
+    exit 2
+fi
+if [ -n "$VCOM_MEASURED" ] && [ -n "$VCOM_SOURCE" ]; then
+    echo "build-board-image: TEXET_VCOM_MEASURED and TEXET_VCOM_SOURCE are both set: a voltage has one provenance" >&2
     exit 2
 fi
 
@@ -181,15 +199,32 @@ if [ -n "$VCOM_MEASURED" ]; then
     esac
 fi
 
+# A **source** must say when it was read, for the same reason: the number is
+# the one that can hurt the glass, and the date is what makes it traceable
+# back to the session that produced it.
+if [ -n "$VCOM_SOURCE" ]; then
+    case "$VCOM_SOURCE" in
+        [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]*) ;;
+        *)
+            echo "build-board-image: TEXET_VCOM_SOURCE must begin with the date the number was read (YYYY-MM-DD), and the note may follow: '${VCOM_SOURCE}'" >&2
+            echo "  a number without a session cannot be traced back to the reading it claims to be — and this is the one number that can hurt the glass." >&2
+            exit 2
+            ;;
+    esac
+fi
+
 if [ "$BOARD_VARIANT" = "panel" ] && [ -z "$VCOM_MV" ]; then
     cat >&2 <<'EOF'
-build-board-image: BOARD_VARIANT=panel needs a **measured** VCOM voltage.
+build-board-image: BOARD_VARIANT=panel needs a VCOM voltage that can be **traced**.
 
   TEXET_VCOM_MV        the voltage in millivolts — a whole number of the
                        chip's 10 mV steps, inside its range (10 … 5110 mV)
                        AND inside the **panel's** own range (300 … 2500 mV:
                        E Ink's ED060 datasheet states VCOM as −2.5 … −0.3 V)
-  TEXET_VCOM_MEASURED  the measurement it came from — a date, a note
+  TEXET_VCOM_MEASURED  the **meter reading** it came from — a date, a note
+  TEXET_VCOM_SOURCE    or, instead of a measurement, **where the number came
+                       from** — a date, a note (e.g. the factory's own held
+                       register, read on this board). Exactly one of the two.
 
   For example:
 
@@ -271,9 +306,21 @@ fi
 # so a build without a measurement must see no variable at all.
 if [ -n "$VCOM_MV" ]; then
     export TEXET_VCOM_MV="$VCOM_MV"
-    export TEXET_VCOM_MEASURED="$VCOM_MEASURED"
+    # Only the provenance that is actually there is exported: an exported
+    # **empty** variable is a set variable, and the kernel reads it as one
+    # (`option_env!` cannot tell an empty string from a value).
+    if [ -n "$VCOM_MEASURED" ]; then
+        export TEXET_VCOM_MEASURED="$VCOM_MEASURED"
+    else
+        unset TEXET_VCOM_MEASURED
+    fi
+    if [ -n "$VCOM_SOURCE" ]; then
+        export TEXET_VCOM_SOURCE="$VCOM_SOURCE"
+    else
+        unset TEXET_VCOM_SOURCE
+    fi
 else
-    unset TEXET_VCOM_MV TEXET_VCOM_MEASURED
+    unset TEXET_VCOM_MV TEXET_VCOM_MEASURED TEXET_VCOM_SOURCE
 fi
 
 cd "$ROOT/firmware/kernel"
@@ -300,7 +347,11 @@ export CARGO_TARGET_DIR="$BOARD_TARGET_DIR"
 echo "==> board image: variant ${BOARD_VARIANT} — ${VARIANT_REASON}"
 echo "==> board image: features ${FEATURES}"
 if [ -n "$VCOM_VALUE" ]; then
-    echo "==> board image: VCOM ${VCOM_VALUE} mV (code $((VCOM_VALUE / 10))), measured ${VCOM_MEASURED}"
+    if [ -n "$VCOM_SOURCE" ]; then
+        echo "==> board image: VCOM ${VCOM_VALUE} mV (code $((VCOM_VALUE / 10))), FROM ${VCOM_SOURCE} — not a measurement of the rail"
+    else
+        echo "==> board image: VCOM ${VCOM_VALUE} mV (code $((VCOM_VALUE / 10))), measured ${VCOM_MEASURED}"
+    fi
 else
     echo "==> board image: VCOM ${DEFAULT_MV} mV (code $((DEFAULT_MV / 10))), UNCONFIRMED — the project's own default, not a factory value"
 fi
@@ -343,7 +394,7 @@ STAMP_ARGS=(
     --file tb176fl-kernel.bin
 )
 if [ -n "$VCOM_VALUE" ]; then
-    STAMP_ARGS+=(--vcom-mv "$VCOM_VALUE" --vcom-measured "$VCOM_MEASURED")
+    STAMP_ARGS+=(--vcom-mv "$VCOM_VALUE" --vcom-measured "$VCOM_MEASURED" --vcom-source "$VCOM_SOURCE")
 else
     # A **probe** image has no measured voltage — that is the whole point of
     # it — but it still **programs** one: the kernel's own default, which the

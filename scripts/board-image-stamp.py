@@ -113,7 +113,7 @@ def git_state() -> dict:
     return state
 
 
-def vcom_state(millivolts: int | None, measured: str | None) -> dict:
+def vcom_state(millivolts: int | None, measured: str | None, source: str | None = None) -> dict:
     """What the image says about its VCOM — and whether that is a fact.
 
     A voltage without a measurement is not a measurement: the kernel's own
@@ -139,7 +139,21 @@ def vcom_state(millivolts: int | None, measured: str | None) -> dict:
             "mv": millivolts,
             "code": millivolts // 10,
             "measured": measured,
+            "source": None,
             "state": f"measured — {measured}",
+        }
+    if source:
+        # ⚠ The wording matters here as much as in the measured case: this
+        # number is **not** a meter reading of the rail. It is a value read
+        # out of a register (the factory's own held VCOM code, read through
+        # the factory's working I2C stack) — traceable, and the voltage the
+        # factory itself programs on this board, but a register read.
+        return {
+            "mv": millivolts,
+            "code": millivolts // 10,
+            "measured": None,
+            "source": source,
+            "state": f"a traced value, NOT a measurement of the rail — {source}",
         }
     return {
         "mv": millivolts,
@@ -182,7 +196,7 @@ def make_stamp(args: argparse.Namespace, kind: str) -> dict:
         "kind": kind,
         "variant": args.variant,
         "features": args.features,
-        "vcom": vcom_state(args.vcom_mv, args.vcom_measured),
+        "vcom": vcom_state(args.vcom_mv, args.vcom_measured, args.vcom_source),
         "source": source_state(args, kind),
         "files": files,
     }
@@ -327,6 +341,8 @@ def add_common(sub: argparse.ArgumentParser, kind: str) -> None:
                      help="the VCOM voltage in millivolts, if the image programs one")
     sub.add_argument("--vcom-measured", default=None,
                      help="when the voltage was measured — a voltage without a measurement is not one")
+    sub.add_argument("--vcom-source", default=None,
+                     help="where a voltage that is not a measurement came from — a date, a note")
     sub.add_argument("--file", action="append", default=None,
                      help="a file in the directory the stamp describes (repeatable; "
                           "default: " + ", ".join(DEFAULT_FILES) + ")")
