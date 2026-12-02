@@ -883,6 +883,9 @@ pub extern "C" fn rust_boot_main(r0: u32, r1: u32, r2: u32) -> ! {
         let mut targets = unsafe { texet_kernel::i2c_scan::BoardTarget::all() };
         let mut delay = vcom_hw::BoardDelay;
         texet_kernel::i2c_scan::scan(&mut targets, &mut w, &mut delay);
+        if let Some(i2c1) = targets.get_mut(1) {
+            texet_kernel::i2c_scan::sweep_i2c1(i2c1, &mut w);
+        }
         let _ = w.write_str("scan: end\n");
     }
 

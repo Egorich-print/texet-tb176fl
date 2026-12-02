@@ -594,6 +594,107 @@ impl BoardTarget {
             gpio,
         }
     }
+
+    fn set_i2c1_mux(&mut self, function: u32) {
+        use texet_platform_rk29::iomux;
+        let _ = iomux::set_function(&mut self.grf, 1, crate::vcom_hw::I2C1_SDA_PIN, function);
+        let _ = iomux::set_function(&mut self.grf, 1, crate::vcom_hw::I2C1_SCL_PIN, function);
+    }
+
+    fn close_gate(&mut self) {
+        use texet_platform_rk29::bringup::{Block, Bus};
+        let offset = texet_platform_rk29::clock::gate_register_offset(self.spec.gate_id);
+        let bit = texet_platform_rk29::clock::gate_bit(self.spec.gate_id);
+        let value = self.bus.read32(Block::Cru, offset);
+        self.bus.write32(Block::Cru, offset, value | bit);
+    }
+}
+
+/// Tries only documented I²C1/GPIO mux states and address-only transactions.
+/// It never writes a device register or drives the panel.
+#[cfg(feature = "i2c-scan")]
+pub fn sweep_i2c1<W: Write>(target: &mut BoardTarget, out: &mut W) {
+    use texet_platform_rk29::bringup::{GPIO_DDR_OFFSET, GPIO_EXT_PORT_OFFSET};
+    use texet_platform_rk29::iomux;
+    use texet_platform_rk29::touch::I2cHal;
+
+    const SDA: u8 = crate::vcom_hw::I2C1_SDA_PIN;
+    const SCL: u8 = crate::vcom_hw::I2C1_SCL_PIN;
+
+    let _ = writeln!(out, "sw: begin addr=7f");
+    target.controller.assert_reset();
+    crate::clock::sleep_ms(crate::vcom_hw::I2C_RESET_SETTLE_MS as u64);
+
+    // GPIO function 0 with both pins as inputs releases the controller from
+    // the wires; leave them as inputs while the peripheral mux is restored.
+    target.set_i2c1_mux(iomux::FUNCTION_GPIO);
+    let pin_mask = (1 << SDA) | (1 << SCL);
+    let Some(gpio) = target.port.as_mut() else {
+        let _ = writeln!(out, "sw gpio port missing");
+        target.set_i2c1_mux(crate::vcom_hw::I2C1_FUNCTION);
+        return;
+    };
+    let ddr = gpio.read32(GPIO_DDR_OFFSET);
+    gpio.write32(GPIO_DDR_OFFSET, ddr & !pin_mask);
+    crate::clock::sleep_ms(2);
+    let levels = gpio.read32(GPIO_EXT_PORT_OFFSET);
+    let _ = writeln!(
+        out,
+        "sw gpio sda={} scl={}",
+        u8::from(levels & (1 << SDA) != 0),
+        u8::from(levels & (1 << SCL) != 0),
+    );
+    target.set_i2c1_mux(crate::vcom_hw::I2C1_FUNCTION);
+
+    // The reserved address must NACK on a working controller. Each case
+    // starts from reset so a timeout cannot contaminate the next result.
+    let cases: [(&str, u32, bool, bool); 6] = [
+        ("m-r100", 100_000, true, false),
+        ("m-r50", 50_000, true, false),
+        ("r-m100", 100_000, false, false),
+        ("r-m50", 50_000, false, false),
+        ("gate50", 50_000, true, true),
+        ("gate100", 100_000, true, true),
+    ];
+    for (name, rate, mux_first, gate_cycle) in cases {
+        if mux_first {
+            target.set_i2c1_mux(crate::vcom_hw::I2C1_FUNCTION);
+        }
+        target.controller.assert_reset();
+        crate::clock::sleep_ms(crate::vcom_hw::I2C_RESET_SETTLE_MS as u64);
+        if gate_cycle {
+            target.close_gate();
+            crate::clock::sleep_ms(2);
+            target.open_gate();
+        }
+        if !mux_first {
+            target.set_i2c1_mux(crate::vcom_hw::I2C1_FUNCTION);
+        }
+        target.controller.release_reset();
+        let started = target
+            .controller
+            .start(crate::vcom_hw::i2c_source_hz(), rate);
+        let result = match started {
+            Ok(()) => target.controller.write(CONTROL_ADDRESS, &[]),
+            Err(error) => Err(error),
+        };
+        let snapshot = target.controller.snapshot();
+        let _ = writeln!(out, "sw {name} -> {}", outcome_text(&result));
+        let _ = writeln!(
+            out,
+            "sw st={:02x} ev={:02x} en={:02x}",
+            snapshot.status, snapshot.events, snapshot.enable
+        );
+        let levels = target
+            .port
+            .as_ref()
+            .map(|gpio| gpio.read32(GPIO_EXT_PORT_OFFSET));
+        if let Some(levels) = levels {
+            let _ = writeln!(out, "sw ext={levels:08x}");
+        }
+    }
+    target.set_i2c1_mux(crate::vcom_hw::I2C1_FUNCTION);
+    let _ = writeln!(out, "sw: end mux=1");
 }
 
 /// The block a GPIO port lives in, or `None` for a port the platform's block
