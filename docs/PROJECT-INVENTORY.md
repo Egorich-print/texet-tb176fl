@@ -14,7 +14,7 @@ python3 scripts/project-inventory.py
 python3 scripts/project-inventory.py --check
 ```
 
-**Total: 801 tracked files in 81 sorted groups.**
+**Total: 814 tracked files in 82 sorted groups.**
 
 ## Top-level totals
 
@@ -23,13 +23,13 @@ python3 scripts/project-inventory.py --check
 | `.github` | 5 |
 | `Root and project policy` | 14 |
 | `apps` | 55 |
-| `assets` | 2 |
-| `crates` | 152 |
+| `assets` | 4 |
+| `crates` | 154 |
 | `docs` | 81 |
 | `firmware` | 34 |
 | `goose` | 6 |
-| `research` | 231 |
-| `scripts` | 96 |
+| `research` | 236 |
+| `scripts` | 100 |
 | `tests` | 84 |
 | `tools` | 41 |
 
@@ -89,7 +89,7 @@ python3 scripts/project-inventory.py --check
 | [`.github/pull_request_template.md`](../.github/pull_request_template.md) | Markdown documentation |
 | [`.github/workflows/ci.yml`](../.github/workflows/ci.yml) | YAML configuration |
 
-## Build, verification and device-session tools (96)
+## Build, verification and device-session tools (100)
 
 | Path | File role |
 |---|---|
@@ -101,6 +101,7 @@ python3 scripts/project-inventory.py --check
 | [`scripts/boot-readback-verify.py`](../scripts/boot-readback-verify.py) | Python tool or test |
 | [`scripts/build-board-image.sh`](../scripts/build-board-image.sh) | shell automation |
 | [`scripts/capture_lines.py`](../scripts/capture_lines.py) | Python tool or test |
+| [`scripts/card_image.py`](../scripts/card_image.py) | Python tool or test |
 | [`scripts/check-board-linker.py`](../scripts/check-board-linker.py) | Python tool or test |
 | [`scripts/check-board-partitions.py`](../scripts/check-board-partitions.py) | Python tool or test |
 | [`scripts/check-claims.py`](../scripts/check-claims.py) | Python tool or test |
@@ -120,6 +121,7 @@ python3 scripts/project-inventory.py --check
 | [`scripts/check-panel-measurements.py`](../scripts/check-panel-measurements.py) | Python tool or test |
 | [`scripts/check-prepared-images.py`](../scripts/check-prepared-images.py) | Python tool or test |
 | [`scripts/check-tauri-launch.py`](../scripts/check-tauri-launch.py) | Python tool or test |
+| [`scripts/check-ui-pictures.py`](../scripts/check-ui-pictures.py) | Python tool or test |
 | [`scripts/check-xml-reference.py`](../scripts/check-xml-reference.py) | Python tool or test |
 | [`scripts/console-commands/simulator-harvest.txt`](../scripts/console-commands/simulator-harvest.txt) | text evidence, fixture or record |
 | [`scripts/console_lines.py`](../scripts/console_lines.py) | Python tool or test |
@@ -144,6 +146,8 @@ python3 scripts/project-inventory.py --check
 | [`scripts/loader-window-verify.py`](../scripts/loader-window-verify.py) | Python tool or test |
 | [`scripts/make-boot-image.py`](../scripts/make-boot-image.py) | Python tool or test |
 | [`scripts/make-card.py`](../scripts/make-card.py) | Python tool or test |
+| [`scripts/make-epub.py`](../scripts/make-epub.py) | Python tool or test |
+| [`scripts/make-fb2.py`](../scripts/make-fb2.py) | Python tool or test |
 | [`scripts/nand-partition-backup.py`](../scripts/nand-partition-backup.py) | Python tool or test |
 | [`scripts/power-probe.py`](../scripts/power-probe.py) | Python tool or test |
 | [`scripts/prepared-images.py`](../scripts/prepared-images.py) | Python tool or test |
@@ -240,7 +244,7 @@ python3 scripts/project-inventory.py --check
 | [`goose/experiments/runtime.c`](../goose/experiments/runtime.c) | C source |
 | [`goose/ffi/lib.rs`](../goose/ffi/lib.rs) | Rust source or test |
 
-## Root and project policy (16)
+## Root and project policy (18)
 
 | Path | File role |
 |---|---|
@@ -258,6 +262,8 @@ python3 scripts/project-inventory.py --check
 | [`README.md`](../README.md) | project entry point and current status |
 | [`SECURITY.md`](../SECURITY.md) | security reporting and hardware-safety policy |
 | [`assets/card.img`](../assets/card.img) | project configuration or source file |
+| [`assets/card/Books/Книга с обложкой.epub`](../assets/card/Books/Книга с обложкой.epub) | EPUB fixture |
+| [`assets/card/Books/Повесть с обложкой.fb2`](../assets/card/Books/Повесть с обложкой.fb2) | FB2 fixture |
 | [`assets/card/Books/Что читаем.md`](../assets/card/Books/Что читаем.md) | Markdown documentation |
 | [`rust-toolchain.toml`](../rust-toolchain.toml) | pinned Rust toolchain and ARM targets |
 
@@ -463,7 +469,7 @@ python3 scripts/project-inventory.py --check
 | [`crates/document-core/src/lib.rs`](../crates/document-core/src/lib.rs) | Rust source or test |
 | [`crates/document-core/src/reader.rs`](../crates/document-core/src/reader.rs) | Rust source or test |
 
-## crates / document-formats (55)
+## crates / document-formats (56)
 
 | Path | File role |
 |---|---|
@@ -518,6 +524,7 @@ python3 scripts/project-inventory.py --check
 | [`crates/document-formats/tests/fixtures/xml/unquoted-attribute.xml`](../crates/document-formats/tests/fixtures/xml/unquoted-attribute.xml) | XML source, configuration or fixture |
 | [`crates/document-formats/tests/fixtures/xml/unterminated-entity.xml`](../crates/document-formats/tests/fixtures/xml/unterminated-entity.xml) | XML source, configuration or fixture |
 | [`crates/document-formats/tests/fixtures/xml/whitespace.xml`](../crates/document-formats/tests/fixtures/xml/whitespace.xml) | XML source, configuration or fixture |
+| [`crates/document-formats/tests/malformed_input.rs`](../crates/document-formats/tests/malformed_input.rs) | Rust source or test |
 | [`crates/document-formats/tests/parser_junk.rs`](../crates/document-formats/tests/parser_junk.rs) | Rust source or test |
 | [`crates/document-formats/tests/png_junk.rs`](../crates/document-formats/tests/png_junk.rs) | Rust source or test |
 | [`crates/document-formats/tests/properties.rs`](../crates/document-formats/tests/properties.rs) | Rust source or test |
@@ -631,12 +638,13 @@ python3 scripts/project-inventory.py --check
 | [`crates/ram-fs/Cargo.toml`](../crates/ram-fs/Cargo.toml) | build or package configuration |
 | [`crates/ram-fs/src/lib.rs`](../crates/ram-fs/src/lib.rs) | Rust source or test |
 
-## crates / reader-app (5)
+## crates / reader-app (6)
 
 | Path | File role |
 |---|---|
 | [`crates/reader-app/Cargo.toml`](../crates/reader-app/Cargo.toml) | build or package configuration |
 | [`crates/reader-app/src/card.rs`](../crates/reader-app/src/card.rs) | Rust source or test |
+| [`crates/reader-app/src/cover.rs`](../crates/reader-app/src/cover.rs) | Rust source or test |
 | [`crates/reader-app/src/lib.rs`](../crates/reader-app/src/lib.rs) | Rust source or test |
 | [`crates/reader-app/src/persist.rs`](../crates/reader-app/src/persist.rs) | Rust source or test |
 | [`crates/reader-app/tests/page_geometry.rs`](../crates/reader-app/tests/page_geometry.rs) | Rust source or test |
@@ -978,7 +986,7 @@ python3 scripts/project-inventory.py --check
 | [`research/browser/KOREADER-COMPARISON.md`](../research/browser/KOREADER-COMPARISON.md) | Markdown documentation |
 | [`research/browser/REMOTE-RENDERING-PROTOCOL.md`](../research/browser/REMOTE-RENDERING-PROTOCOL.md) | Markdown documentation |
 
-## research / device (66)
+## research / device (69)
 
 | Path | File role |
 |---|---|
@@ -1047,9 +1055,12 @@ python3 scripts/project-inventory.py --check
 | [`research/device/teardown/photo3-wifi-module.jpg`](../research/device/teardown/photo3-wifi-module.jpg) | photographic evidence or fixture |
 | [`research/device/tpl-listener.out`](../research/device/tpl-listener.out) | recorded command output |
 | [`research/device/tpl-watch.log`](../research/device/tpl-watch.log) | project configuration or source file |
+| [`research/device/uart/board21-panel-picture-20261202-lines.txt`](../research/device/uart/board21-panel-picture-20261202-lines.txt) | text evidence, fixture or record |
+| [`research/device/uart/board21-panel-picture-20261202.log`](../research/device/uart/board21-panel-picture-20261202.log) | project configuration or source file |
+| [`research/device/uart/board21-panel-picture-20261202.log.bin`](../research/device/uart/board21-panel-picture-20261202.log.bin) | binary fixture or committed extracted artefact |
 | [`research/device/write-authorisation.json`](../research/device/write-authorisation.json) | structured data or manifest |
 
-## research / eink (32)
+## research / eink (33)
 
 | Path | File role |
 |---|---|
@@ -1071,6 +1082,7 @@ python3 scripts/project-inventory.py --check
 | [`research/eink/EPD-MODE-ENUMERATION.md`](../research/eink/EPD-MODE-ENUMERATION.md) | Markdown documentation |
 | [`research/eink/EPD-REVERSE-METHOD.md`](../research/eink/EPD-REVERSE-METHOD.md) | Markdown documentation |
 | [`research/eink/EPD-USERSPACE-MODE-CHAIN.md`](../research/eink/EPD-USERSPACE-MODE-CHAIN.md) | Markdown documentation |
+| [`research/eink/VCOM-FACTORY-HELD-CODE.md`](../research/eink/VCOM-FACTORY-HELD-CODE.md) | Markdown documentation |
 | [`research/eink/VCOM-I2C-THE-FACTORY-PATH.md`](../research/eink/VCOM-I2C-THE-FACTORY-PATH.md) | Markdown documentation |
 | [`research/eink/VCOM-MEASURED-VOLTAGE.md`](../research/eink/VCOM-MEASURED-VOLTAGE.md) | Markdown documentation |
 | [`research/eink/VCOM-WHERE-IT-LIVES.md`](../research/eink/VCOM-WHERE-IT-LIVES.md) | Markdown documentation |
@@ -1200,6 +1212,12 @@ python3 scripts/project-inventory.py --check
 | [`research/simulator/SIMULATOR-REVIEW.md`](../research/simulator/SIMULATOR-REVIEW.md) | Markdown documentation |
 | [`research/simulator/factory-reader-resources.json`](../research/simulator/factory-reader-resources.json) | structured data or manifest |
 | [`research/simulator/panel-measurements.json`](../research/simulator/panel-measurements.json) | structured data or manifest |
+
+## research / typography (1)
+
+| Path | File role |
+|---|---|
+| [`research/typography/HYPHENATION-SOURCES.md`](../research/typography/HYPHENATION-SOURCES.md) | Markdown documentation |
 
 ## research / unknown-aspects (10)
 

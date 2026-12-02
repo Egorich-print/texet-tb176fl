@@ -1028,7 +1028,7 @@
       "why": "The newest product tree, and the first image that puts a picture on the glass: variant panel, the EBC driven with the board own waveform container (the loader stages it into the EBC window), the reader first page. VCOM 1730 mV - the factory own held register on this board, read 2026-11-30 through the factory working I2C stack (VCOM1=0xAD, code 173). The owner cannot measure the rail with a multimeter, so the number is the factory own and the stamp says it is NOT a measurement of the rail. It is inside the glass own band (300-2500 mV, E Ink ED060).",
       "variant": "panel",
       "status": "written",
-      "status_note": "written after a fresh 5120-sector backup (sha256 a5849e0e...) and a live preflight; read-back passed every carried byte. No UART adapter was attached, so the boot trace was not captured and nobody has looked at the screen yet",
+      "status_note": "written after a fresh 5120-sector backup and live preflight; live read-back passed every carried byte. UART capture 2026-12-02 confirms TB176FL_BOOT_OK and the reader loaded, but panel drive stopped before any EBC writes: the VCOM rail failed with I2C Bus(Timeout); no picture is established (E-385)",
       "written": "2026-12-02",
       "archive": "build/board21-panel-picture",
       "record": "build/board21-panel-picture/WRITE-RECORD.txt",

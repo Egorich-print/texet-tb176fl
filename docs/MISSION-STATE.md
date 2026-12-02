@@ -7816,3 +7816,37 @@ the kernel's first I²C1 transaction of the boot. The result excludes GPIO
 output mode at the snapshot; it does not distinguish an I²C controller holding
 SCL from an external device, and does not repair I²C1/VCOM. **Evidence:**
 `E-361`.
+
+## 110. Board21 boots, but the panel stops at the VCOM bus (2026-12-02)
+
+The live read-back of the current 5120-sector `boot` range matches the
+`board21-panel-picture` image on every carried page; the page-wise verifier
+reports 583 data pages, 3 erased and 54 zero empty pages, with no partially
+written data page. The loader reset returned 0 and the device left loader mode.
+
+The UART capture, reconstructed as logical lines, confirms all twelve boot
+milestones and `TB176FL_BOOT_OK`. The reader found three books on the card and
+laid out the first of four pages. The clock measurement is **74,838,240 Hz**.
+At 91.724 s the panel path reports:
+
+```
+panel: hw=mmio mode=0 chunks=0 bytes=0 ... frame=NO-DONE
+       refresh=unmeasured error=the VCOM rail failed: Bus(Timeout)
+panel: geometry=600x800 words=0 ... img=BAD codes=0/0ph
+panel: moved=0/480000
+```
+
+The EBC sent no frame, so this run did not produce the first real picture.
+There is no chip-held VCOM read-back and no rail-up result. The earlier board19
+capture (`E-361`) provides the useful boundary: the I²C1 pads begin high/high,
+then after the failed retry sequence SCL is low while the controller reports
+busy with no events. This localizes the failure to I²C1 activity; it does not
+yet show which transaction or controller state holds SCL low. The next image
+should report the GPIO levels and controller snapshot after each individual
+attempt, before retrying or resetting the controller. No meter reading is
+needed for that diagnostic.
+
+The capture began with buffered UART data, so its first line is marked as a
+fragment. The panel error line is complete, and the reconstructed capture ends
+on a complete line. **Evidence:** `E-385`; files under
+`research/device/uart/board21-panel-picture-20261202*`.

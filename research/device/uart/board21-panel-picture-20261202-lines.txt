@@ -1,0 +1,50 @@
+# capture: opened at 0.000s; the first chunk arrived with the open (0.000s) — the adapter had bytes buffered, so the capture BEGAN MID-LINE and its first line is a FRAGMENT
+[    0.000s] \x00
+[    0.000s] Loader DDR Init Version 2.06
+[    3.188s] size=256MB
+[    3.188s] OUT
+[    3.591s] BUILD=====16368064
+[    3.604s] F:32 1061 2 1 24
+[    3.616s] GetRemapTbl flag = 0
+[    3.672s] OK! 16448375
+[    3.672s] unsigned!
+[    3.672s] SecureBootEn = 0
+[    3.672s] Boot ver: 2013-03-08#2.37
+[    3.685s] wav_addr = 6be00000
+[    3.685s] OtpBlk 7fe 7ff
+[    3.717s] OtpBlk 7fe 7ff
+[    3.750s] wav = 9714
+[    3.750s] start_linux=====16527707
+[    4.039s]  16815110 Starting kernel...@0x60408000
+[    4.039s] <blank console line>
+[   17.906s] TB176FL-HANDOVER r0=0x00000000 r1=0x00000b71 r2=0x60000800
+[   17.906s] vbar=0x60408000 cpacr=0x00f00000 sctlr=0x00c50078 fpexc=0x40000000
+[   17.906s]                   clock: source=timer3 ref=uart115200 rate=74838240 Hz (+/-23399 ppm spread over 16 bytes) nominal=36000000 Hz dev=1078840 ppm
+[   18.027s] clock: check sleep(100 ms) elapsed=100.282689 ms error=2826 ppm
+[   18.033s] bootinfo: ram_base=0x60000000 ram_size=0x0be00000 source=fallback reason=no-mem atag_addr=0x60000800 cmdline=console=ttyS1,115200n8n androidboot.console=ttyS1 init=/init initrd=0x62000000,0x030000 mtdparts=rk29xxnand:0x00002000@0x00002000(misc),0x00004000@0x00004000(kernel),0x00008000@0x00008000(boot),0x00008000@0x00010000(recovery),0x00078000@0x00018000(backup),0x0003a000@0x00090000(cache),0x00100000@0x000ca000(userdata),0x00002000@0x001ca000(kpanic),0x00080000@0x001cc000(system),-@0x0024c000(user) bootver=2013-03-08#2.37 firmware_ver=1.0.1
+[   85.551s] panel: drive start
+[   91.724s] panel: hw=mmio mode=0 chunks=0 bytes=0 nz=0 crc=0x00000000 frame=NO-DONE refresh=unmeasured error=the VCOM rail failed: Bus(Timeout) waveform=container
+[   91.724s] panel: geometry=600x800 words=0 irq=0x00000000 img=BAD codes=0/0ph win=0x00000000
+[   91.724s] panel: moved=0/480000
+[   91.746s] panel: residue: the experiment is over — the glass keeps the nothing stage
+[   91.746s] panel: residue: patches=0
+[   91.746s] --- tb176fl boot trace ---
+[   91.746s] heap used: 6028341 bytes
+[   91.746s] reader: books=3 card=3 bytes=2894 pages=4 page=0 toc=4 hits=1 ink=69402 state=1/1 marks=1
+[   91.746s] display: mode=Full phases=54 region=600x800+0+0 changed=69402 measured=true
+[   91.746s] [00] BOOT_ENTER board:tb176fl-rk2906
+[   91.746s] [01] STACK_READY sp=__stack_top
+[   91.746s] [02] BSS_READY bss+data=ok
+[   91.746s] [03] EXCEPTIONS_READY vectors=16,vbar=set
+[   91.746s] [04] MMIO_READY uart=ok
+[   91.746s] [05] TIMER_READY clock=up
+[   91.746s] [06] MEMORY_READY heap=16M,alloc=ok
+[   91.746s] [07] STORAGE_PROBE ram-fs=ok,nand=absent
+[   91.746s] [08] DISPLAY_PROBE plan=measured
+[   91.746s] [09] INPUT_PROBE skipped:no-touch-driver
+[   91.746s] [10] NETWORK_PROBE skipped
+[   91.746s] [11] UI_READY boot-complete
+[   91.746s] TB176FL_BOOT_OK
+[   91.746s] clock: source=timer3 ref=uart115200 rate=74838240 Hz (+/-23399 ppm spread over 16 bytes) nominal=36000000 Hz dev=1078840 ppm
+[   91.880s] power-key: armed (gpio199=gpio6_a7, level 0x2003e050)
+# final logical line cut: False
