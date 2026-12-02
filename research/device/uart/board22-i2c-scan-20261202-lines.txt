@@ -1,0 +1,162 @@
+# capture: opened at 0.000s; the first chunk arrived with the open (0.000s) — the adapter had bytes buffered, so the capture BEGAN MID-LINE and its first line is a FRAGMENT
+[    0.000s] \\x00
+[    0.000s] Loader DDR Init Version 2.06
+[    3.197s] size=256MB
+[    3.197s] OUT
+[    3.599s] BUILD=====22784653
+[    3.613s] F:32 1061 2 1 24
+[    3.624s] GetRemapTbl flag = 0
+[    3.680s] OK! 22864931
+[    3.680s] unsigned!
+[    3.680s] SecureBootEn = 0
+[    3.680s] Boot ver: 2013-03-08#2.37
+[    3.694s] wav_addr = 6be00000
+[    3.694s] OtpBlk 7fe 7ff
+[    3.725s] OtpBlk 7fe 7ff
+[    3.759s] wav = 9714
+[    3.759s] start_linux=====22944283
+[    4.047s]  23231931 Starting kernel...@0x60408000
+[    4.047s] 
+[   17.915s] TB176FL-HANDOVER r0=0x00000000 r1=0x00000b71 r2=0x60000800
+[   17.915s] vbar=0x60408000 cpacr=0x00f00000 sctlr=0x00c50078 fpexc=0x40000000
+[   17.915s]                   clock: source=timer3 ref=uart115200 rate=74856240 Hz (+/-27705 ppm spread over 16 bytes) nominal=36000000 Hz dev=1079340 ppm
+[   18.036s] clock: check sleep(100 ms) elapsed=100.303261 ms error=3032 ppm
+[   18.041s] bootinfo: ram_base=0x60000000 ram_size=0x0be00000 source=fallback reason=no-mem atag_addr=0x60000800 cmdline=console=ttyS1,115200n8n androidboot.console=ttyS1 init=/init initrd=0x62000000,0x030000 mtdparts=rk29xxnand:0x00002000@0x00002000(misc),0x00004000@0x00004000(kernel),0x00008000@0x00008000(boot),0x00008000@0x00010000(recovery),0x00078000@0x00018000(backup),0x0003a000@0x00090000(cache),0x00100000@0x000ca000(userdata),0x00002000@0x001ca000(kpanic),0x00080000@0x001cc000(system),-@0x0024c000(user) bootver=2013-03-08#2.37 firmware_ver=1.0.1
+[   18.041s] early: heap:begin
+[   18.092s] early: heap:ok
+[   18.092s] snapshot: begin
+[   18.092s] scan: b0 pads=2b6/2b7 fn=? before-mux
+[   18.092s] scan: b0 pull set sda=0 scl=0
+[   18.092s] scan: b1 pads=1a6/1a7 fn=? before-mux
+[   18.092s] scan: b1 dr=00000000 ddr=00000020
+[   18.092s] scan: b1 ext=fe7f20df
+[   18.092s] scan: b1 pull set sda=0 scl=0
+[   18.092s] scan: b1 lvl high sda=1 scl=1
+[   18.092s] scan: b2 pads=5d3/5d4 fn=? before-mux
+[   18.092s] scan: b2 dr=00000000 ddr=00000000
+[   18.092s] scan: b2 ext=9800000f
+[   18.092s] scan: b2 pull set sda=0 scl=0
+[   18.092s] scan: b2 lvl high sda=1 scl=1
+[   18.092s] scan: b3 pads=2b4/2b5 fn=? before-mux
+[   18.092s] scan: b3 pull set sda=0 scl=0
+[   18.092s] snapshot: end
+[   18.092s] early: reader:begin
+[   34.662s] early: reader:ok
+[   34.662s] early: render:begin
+[   34.662s] early: render.compositor:begin
+[   35.062s] early: render.compositor:ok
+[   35.062s] early: render.phases:set
+[   35.062s] early: render.draw:begin
+[   47.776s] early: render.draw:ok
+[   47.776s] early: render.invalidate:ok
+[   47.776s] early: render.plan:begin
+[   52.256s] early: render.plan:ok
+[   52.256s] early: render.clone:begin
+[   52.335s] early: render.clone:ok
+[   52.335s] early: render.simulate:begin
+[   80.798s] early: render.simulate:ok
+[   80.798s] early: render:ok
+[   80.798s] early: window:begin
+[   80.812s] early: window:ok
+[   88.462s] early: waveform:parsed
+[   88.462s] early: panel:begin
+[   88.479s] panel: drive start
+[   95.671s] vcom-probe: no answer at 93570 Hz
+[  102.902s] vcom-probe: no answer at 374281 Hz
+[  110.133s] vcom-probe: no answer at 187140 Hz
+[  117.364s] vcom-probe: no answer at 46785 Hz
+[  117.404s] vcom-probe: no answer at any speed
+[  124.617s] vcom-probe: FAILED: the rail did not come up: Bus(Timeout)
+[  124.617s] vcom: pads sda=1 scl=1
+[  124.661s] vcom: pads0 sda=0 scl=0
+[  124.701s] vcom: gpio6 dr=0x02020000 dd=0x06020000
+[  124.742s] vcom: grf g1l=0x00005000 pull=0x00000020
+[  124.782s] vcom: ext g1=0xfe7f205f (was 0xfe7f20df) pull was 0x00000020
+[  124.825s] vcom: en=0x65 b6run d=divider
+[  124.865s] vcom: i2c1 scl=46785 Hz div=0x25
+[  124.905s] vcom: i2c1 src=74856240 Hz measured
+[  124.945s] vcom: st=0x01 b0busy b1nack
+[  124.985s] vcom: ev=0x00 b0tx b1rx b7err
+[  125.025s] vcom: cmd=0x00 5addr 4data 6stop
+[  125.065s] vcom: ctrl=0x0c b2on b3dir b4stop
+[  125.065s] vcom-probe: rail down
+[  125.065s] early: panel:ok
+[  125.065s] panel: hw=mmio mode=0 chunks=0 bytes=0 nz=0 crc=0x00000000 frame=NO-DONE refresh=unmeasured error=the VCOM rail failed: Bus(Timeout) waveform=container
+[  125.085s] panel: geometry=600x800 words=0 irq=0x00000000 img=BAD codes=0/0ph win=0x00000000
+[  125.085s] panel: moved=0/480000
+[  125.085s] panel: residue: the experiment is over — the glass keeps the nothing stage
+[  125.085s] panel: residue: patches=0
+[  125.085s] early: trace:begin
+[  125.085s] --- tb176fl boot trace ---
+[  125.085s] heap used: 6028741 bytes
+[  125.085s] reader: books=3 card=3 bytes=2894 pages=4 page=0 toc=4 hits=1 ink=69402 state=1/1 marks=1
+[  125.085s] display: mode=Full phases=54 region=600x800+0+0 changed=69402 measured=true
+[  125.085s] [00] BOOT_ENTER board:tb176fl-rk2906
+[  125.085s] [01] STACK_READY sp=__stack_top
+[  125.085s] [02] BSS_READY bss+data=ok
+[  125.085s] [03] EXCEPTIONS_READY vectors=16,vbar=set
+[  125.085s] [04] MMIO_READY uart=ok
+[  125.085s] [05] TIMER_READY clock=up
+[  125.085s] [06] MEMORY_READY heap=16M,alloc=ok
+[  125.085s] [07] STORAGE_PROBE ram-fs=ok,nand=absent
+[  125.085s] [08] DISPLAY_PROBE plan=measured
+[  125.085s] [09] INPUT_PROBE skipped:no-touch-driver
+[  125.085s] [10] NETWORK_PROBE skipped
+[  125.085s] [11] UI_READY boot-complete
+[  125.085s] TB176FL_BOOT_OK
+[  125.085s] clock: source=timer3 ref=uart115200 rate=74856240 Hz (+/-27705 ppm spread over 16 bytes) nominal=36000000 Hz dev=1079340 ppm
+[  125.085s] scan: begin
+[  125.085s] scan: b0 base=2002c000 gate=5c/26
+[  125.085s] scan: b0 gate open=yes->yes
+[  125.085s] scan: b0 pads=2b6/2b7 fn=? no-mux
+[  125.085s] scan: b0 pull set sda=0 scl=0
+[  132.209s] scan: b0 probe 51 rtc -> timeout
+[  132.209s] scan: b0 st=0 ev=0 cmd=0 ctrl=c
+[  139.242s] scan: b0 probe 7f control -> timeout
+[  139.242s] scan: b0 st=2 ev=0 cmd=0 ctrl=c
+[  139.242s] scan: b1 base=20054000 gate=64/12
+[  139.242s] scan: b1 gate open=yes->yes
+[  139.242s] scan: b1 pads=1a6/1a7 fn 1/1->1/1
+[  139.242s] scan: b1 dr=00000000 ddr=00000020
+[  139.242s] scan: b1 ext=fe7f205f
+[  139.242s] scan: b1 pull set sda=0 scl=0
+[  139.242s] scan: b1 lvl high sda=1 scl=0
+[  146.294s] scan: b1 probe 68 tps65185 -> timeout
+[  146.294s] scan: b1 st=1 ev=0 cmd=0 ctrl=c
+[  153.327s] scan: b1 probe 3d encrypt -> timeout
+[  153.327s] scan: b1 st=1 ev=0 cmd=0 ctrl=c
+[  160.361s] scan: b1 probe 7f control -> timeout
+[  160.361s] scan: b1 st=1 ev=0 cmd=0 ctrl=c
+[  160.474s] scan: b1 edge 217:0 110ms 217:1 209:1
+[  160.474s] scan: b1 edge wait 50ms
+[  160.527s] scan: b1 lvl high sda=1 scl=0
+[  167.557s] scan: b1 settle=0ms -> timeout
+[  167.557s] scan: b1 st=1 ev=0 cmd=0 ctrl=c
+[  174.690s] scan: b1 settle=100ms -> timeout
+[  174.690s] scan: b1 st=1 ev=0 cmd=0 ctrl=c
+[  182.023s] scan: b1 settle=400ms -> timeout
+[  182.023s] scan: b1 st=1 ev=0 cmd=0 ctrl=c
+[  190.054s] scan: b1 settle=1400ms -> timeout
+[  190.054s] scan: b1 st=1 ev=0 cmd=0 ctrl=c
+[  190.054s] scan: b2 base=20058000 gate=64/13
+[  190.054s] scan: b2 gate open=yes->yes
+[  190.065s] scan: b2 pads=5d3/5d4 fn 0/0->1/1
+[  190.065s] scan: b2 dr=00000000 ddr=00000000
+[  190.065s] scan: b2 ext=9800000f
+[  190.065s] scan: b2 pull set sda=0 scl=0
+[  190.065s] scan: b2 lvl high sda=1 scl=1
+[  190.093s] scan: b2 probe 71 touch -> ok
+[  190.093s] scan: b2 st=0 ev=0 cmd=0 ctrl=c
+[  190.113s] scan: b2 probe 7f control -> nack
+[  190.113s] scan: b2 st=3 ev=0 cmd=0 ctrl=c
+[  190.113s] scan: b3 base=2005c000 gate=64/14
+[  190.113s] scan: b3 gate open=yes->yes
+[  190.124s] scan: b3 pads=2b4/2b5 fn 0/0->2/2
+[  190.124s] scan: b3 pull set sda=0 scl=0
+[  190.144s] scan: b3 probe 5b act8931 -> ok
+[  190.147s] scan: b3 st=0 ev=0 cmd=0 ctrl=c
+[  190.165s] scan: b3 probe 7f control -> nack
+[  190.165s] scan: b3 st=3 ev=0 cmd=0 ctrl=c
+[  190.165s] scan: end
+[  190.238s] power-key: armed (gpio199=gpio6_a7, level 0x2003e050)
+# final logical line cut: false

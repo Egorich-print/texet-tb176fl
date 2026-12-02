@@ -7850,3 +7850,37 @@ The capture began with buffered UART data, so its first line is marked as a
 fragment. The panel error line is complete, and the reconstructed capture ends
 on a complete line. **Evidence:** `E-385`; files under
 `research/device/uart/board21-panel-picture-20261202*`.
+
+
+## 111. Board22: I²C1 drives SCL low during the VCOM attempt (2026-12-02)
+
+The board22 scan image was built from the committed tree with variant `scan`,
+features `rk2918,ebc-window,atag-block,panel-hw,vcom-probe,i2c-scan`, and
+VCOM 1730 mV sourced from the factory's held VCOM1 register `0xAD` — explicitly
+not a rail measurement. Its container is 2,621,440 bytes, SHA-256
+`d8e3dea6f275a29740944a9c5290c9204ea3ff817633c43387fbac80c2a0a297`; the
+board stack is `0x61693ce0` inside DRAM.
+
+Before writing, the boot range was backed up fresh (5120 sectors, SHA-256
+`57fbca6c18232a9cebfcca8190e790ff9db106cae67b673ed475eab1eaa0ac37`), and a
+live read-back matched that backup byte for byte. The exact-hash agent approval
+and live preflight passed. After `rkflashtool w boot`, reading the whole 16 MiB
+partition verified all 640 image pages, loader digest
+`4fe353ea…1b60` and all eight applicable loader
+rules. `scripts/loader-reset.sh` returned 0.
+
+The reconstructed UART capture confirms `TB176FL_BOOT_OK`. At the read-only
+snapshot before the panel path, GPIO1 `EXT=0xfe7f20df` (SCL high). The VCOM
+probe then timed out at 93,570, 374,281, 187,140 and 46,785 Hz. Its final
+snapshot was `EXT=0xfe7f205f`: SCL low; I2C1 status busy, no event. The
+subsequent scan reports every I2C1 address and the settle ladder timing out,
+while I2C2 touch and I2C3 ACT8931 answer and their reserved controls NACK.
+Thus the bus starts high and becomes stuck low during the VCOM transaction
+sequence; clock speed alone does not explain the failure. The exact controller
+step or external response that holds SCL low is still unknown. No EBC frame
+was sent, and this safe scan build did not drive the panel.
+
+Next diagnostic: capture GPIO1 SCL and the controller snapshot immediately
+after each individual VCOM speed attempt, before reset/retry. Do not force SCL
+high or experiment with pulls. **Evidence:** `E-386`; files under
+`research/device/uart/board22-i2c-scan-20261202*`.

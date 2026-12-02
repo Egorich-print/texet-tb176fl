@@ -961,5 +961,52 @@
       "sha256": "dc676edb4a08519f189255b1184e8bbb2648a5635e55dd36ed29bbf3661a9ed5",
       "scope": "the write of this file into the boot partition"
     }
+  },
+  {
+    "id": "board22-i2c-scan",
+    "title": "Board22 I2C bus and GPIO diagnostic",
+    "why": "Determine why the TPS65185 I2C transaction times out; scan controllers/pads without driving the panel",
+    "variant": "scan",
+    "status": "written",
+    "status_note": "Written 2026-12-02 after fresh 5120-sector backup and live preflight; full-partition read-back passed all 640 carried pages, loader digest and all 8 applicable loader rules. UART confirms TB176FL_BOOT_OK. VCOM probe still times out; I2C1 SCL is initially high, then low after the probe; I2C2 touch and I2C3 ACT8931 answer. The panel received no frame.",
+    "written": "2026-12-02",
+    "archive": "/Users/egorich/backups/2026-12-02-board22-i2c-scan/image",
+    "record": "/Users/egorich/backups/2026-12-02-board22-i2c-scan/WRITE-RECORD.txt",
+    "stamp_kind": "build",
+    "container": "our-boot.bin",
+    "features": "rk2918,ebc-window,atag-block,panel-hw,vcom-probe,i2c-scan",
+    "vcom": {
+      "mv": 1730,
+      "code": 173,
+      "measured": null,
+      "source": "2026-11-30 factory TPS65185 VCOM1 register 0xAD; not a rail measurement",
+      "state": "a traced value, NOT a measurement of the rail — 2026-11-30 factory TPS65185 VCOM1 register 0xAD; not a rail measurement"
+    },
+    "source": {
+      "commit": "034ad5b97c997044fd0e67139c6db14bb1a22ae1",
+      "branch": "main",
+      "state": "the tree the build ran in"
+    },
+    "files": [
+      {
+        "name": "our-boot.bin",
+        "bytes": 2621440,
+        "sha256": "d8e3dea6f275a29740944a9c5290c9204ea3ff817633c43387fbac80c2a0a297",
+        "present": true
+      },
+      {
+        "name": "tb176fl-kernel.bin",
+        "bytes": 2604232,
+        "sha256": "6a3e6c9aa9914c0093b2e97abcd2f6b2179ccbadc8d886b29d16bef2f5decc7c",
+        "present": true
+      }
+    ],
+    "archive_present": true,
+    "approval": {
+      "date": "2026-12-02",
+      "by": "the agent",
+      "sha256": "d8e3dea6f275a29740944a9c5290c9204ea3ff817633c43387fbac80c2a0a297",
+      "scope": "Write the I2C and GPIO diagnostic image to boot under the standing authorisation; the scan does not drive the panel"
+    }
   }
 ]
