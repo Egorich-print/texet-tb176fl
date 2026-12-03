@@ -1370,9 +1370,9 @@
       "title": "Board26 isolated I2C1 startup matrix",
       "why": "Clear RUN and reset the controller while pins are isolated as GPIO inputs, then record line levels after mux/release/RUN; reserved-address probes only",
       "variant": "scan",
-      "status": "approved",
-      "status_note": "Prepared; write pending a fresh live boot backup and preflight.",
-      "written": null,
+      "status": "written",
+      "status_note": "Written 2026-12-03 after full backup/preflight/readback verification; the full matrix confirms st=01 before any transaction and SCL low from the I2C mux onward.",
+      "written": "2026-12-03",
       "archive": "/Users/egorich/backups/2026-12-03-board26-i2c-isolated/image",
       "record": "/Users/egorich/backups/2026-12-03-board26-i2c-isolated/WRITE-RECORD.txt",
       "stamp": {
@@ -1404,7 +1404,28 @@
             "sha256": "7bf26b62403f4a751a9715a41bc8741773564345807ea50936a8304db421bf93"
           }
         ],
-        "built_at": "2026-12-03T00:35:31Z"
+        "built_at": "2026-12-03T00:35:31Z",
+        "write": {
+          "backup": {
+            "path": "/Users/egorich/backups/2026-12-03-board26-i2c-isolated/backup/boot-part.bin",
+            "bytes": 16777216,
+            "sha256": "f16600bf33b081db6dee4e3c2eee847adf1ba0198b771ac24d18d1425ce8252b",
+            "note": "fresh live read of the entire boot partition before the write; the same bytes the Board25 read-back left"
+          },
+          "preflight": {
+            "script": "scripts/board-write-preflight.py",
+            "readback": "/Users/egorich/backups/2026-12-03-board26-i2c-isolated/backup/boot-part.bin",
+            "result": "passed exact image sha256, loader rules, board link layout, prepared approval, stamp, full live boot backup and rollback coverage; rkflashtool v confirmed RK2918 loader immediately before backup and write"
+          },
+          "readback": {
+            "sha256": "1ea983492870aab638277117547f37c068229bed710b63277c034b04aac92fa7",
+            "bytes": 16777216,
+            "written_range_sha256": "11ccb54366a6693b5bfd4dd2890c6d0c32a9b970aed5df548cf3d591b7e37ae9",
+            "result": "PASS: every image byte is on the device (644 pages checked; 587 data, 3 empty-erased, 54 empty-zero, 0 partial); PASS: loader digest and all 8 applicable loader rules"
+          },
+          "loader_digest": "962daafcf26c01b29ad49be16614388873099fa3",
+          "boot": "TB176FL_BOOT_OK. VCOM probe timed out; no panel frame. I2C2 touch and I2C3 ACT8931 answered, both reserved controls NACK. I2C1: pads in GPIO input read 0xfe7f20df (both lines high); the controller reported st=01 with RUN cleared and the pads still GPIO; muxing both pads to function 1 with the controller in reset pulled SCL low and left SDA high (0xfe7f205f). All six variants timed out with st=01 ev=00. The busy bit is therefore set before any I2C1 transaction and cannot describe the bus. Reconstructed UART lines: research/device/uart/board26-i2c-isolated-20261203-lines.txt"
+        }
       },
       "approval": {
         "date": "2026-12-03",
