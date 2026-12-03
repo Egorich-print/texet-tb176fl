@@ -1437,6 +1437,58 @@
           "date": "2026-11-12"
         }
       }
+    },
+    {
+      "id": "board27-observe",
+      "title": "Board27 I2C1 observation probe",
+      "why": "Read the loader's I2C1 state, each pad alone and every pad function, whether closing the clock gate releases SCL, whether the controller registers hold writes, and one factory-sequence address phase to the reserved 0x7F - no chip register, no data byte",
+      "variant": "scan",
+      "status": "approved",
+      "status_note": "Approved by the agent under the standing authorisation; write pending a live backup and preflight.",
+      "written": null,
+      "archive": "/Users/egorich/backups/2026-12-03-board27-observe/image",
+      "record": "",
+      "stamp": {
+        "schema": 1,
+        "kind": "build",
+        "variant": "scan",
+        "features": "rk2918,ebc-window,atag-block,panel-hw,vcom-probe,i2c-scan",
+        "vcom": {
+          "mv": 1730,
+          "code": 173,
+          "measured": null,
+          "source": "2026-11-30 factory TPS65185 VCOM1 register 0xAD",
+          "state": "a traced value, NOT a measurement of the rail — 2026-11-30 factory TPS65185 VCOM1 register 0xAD"
+        },
+        "source": {
+          "commit": "08855b5607986c89367fa28b7d246728bce71726",
+          "branch": "main",
+          "state": "the tree the build ran in"
+        },
+        "files": [
+          {
+            "name": "our-boot.bin",
+            "bytes": 2637824,
+            "sha256": "1f9815f58f24913410c89a360a5b68b22ceac807a3c0f594c8271961b718565d"
+          },
+          {
+            "name": "tb176fl-kernel.bin",
+            "bytes": 2615720,
+            "sha256": "2f68ce72914bd5b1a390da37d18ad1a63ca20c72fff3cd0f4174b50dd836ba05"
+          }
+        ],
+        "built_at": "2026-12-03T13:14:45Z"
+      },
+      "approval": {
+        "date": "2026-12-03",
+        "by": "the agent",
+        "sha256": "1f9815f58f24913410c89a360a5b68b22ceac807a3c0f594c8271961b718565d",
+        "scope": "Write the I2C1 observation image; no panel frame, no chip register",
+        "standing_authorisation": {
+          "id": "write-authorisation-2026-11-12",
+          "date": "2026-11-12"
+        }
+      }
     }
   ]
 }
