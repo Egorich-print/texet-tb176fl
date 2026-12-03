@@ -530,6 +530,10 @@ pub fn pad_name(port: u8, pin: u8) -> String {
 pub struct BoardTarget {
     spec: &'static BusSpec,
     controller: texet_platform_rk29::i2c::I2cController<texet_platform_rk29::mmio::MmioWindow>,
+    /// The same controller window, opened **raw**: the observation probe has
+    /// to write and read the registers directly, because the driver's seam is
+    /// private and its idle wait is one of the things under test.
+    raw: texet_platform_rk29::mmio::MmioWindow,
     /// The CRU — the clock gates.
     bus: texet_platform_rk29::backend::MmioBus,
     /// The GRF — the pad mux and the pull registers.
@@ -569,6 +573,10 @@ impl BoardTarget {
 
         // SAFETY: the caller upholds the mapping precondition above.
         let controller = unsafe { I2cController::mmio(spec.base) };
+        // SAFETY: as above — the same controller window, for the raw register
+        // accesses the observation probe needs.
+        let raw =
+            unsafe { MmioWindow::with_size(spec.base, texet_platform_rk29::i2c::I2C_BLOCK_SIZE) };
         // SAFETY: as above — the CRU is one of the board's own blocks.
         let bus = unsafe { MmioBus::new() };
         // SAFETY: as above — the GRF is one of the board's own blocks.
@@ -588,6 +596,7 @@ impl BoardTarget {
         BoardTarget {
             spec,
             controller,
+            raw,
             bus,
             grf,
             port,
@@ -651,7 +660,11 @@ pub fn sweep_i2c1<W: Write>(target: &mut BoardTarget, out: &mut W) {
         "sw gpio-reset st={:02x} ev={:02x} en={:02x}",
         clean.status, clean.events, clean.enable
     );
-    if let Some(levels) = target.port.as_ref().map(|gpio| gpio.read32(GPIO_EXT_PORT_OFFSET)) {
+    if let Some(levels) = target
+        .port
+        .as_ref()
+        .map(|gpio| gpio.read32(GPIO_EXT_PORT_OFFSET))
+    {
         let _ = writeln!(out, "sw gpio-reset-ext={levels:08x}");
     }
 
@@ -682,7 +695,11 @@ pub fn sweep_i2c1<W: Write>(target: &mut BoardTarget, out: &mut W) {
         }
         if mux_before_release {
             target.set_i2c1_mux(crate::vcom_hw::I2C1_FUNCTION);
-            if let Some(levels) = target.port.as_ref().map(|gpio| gpio.read32(GPIO_EXT_PORT_OFFSET)) {
+            if let Some(levels) = target
+                .port
+                .as_ref()
+                .map(|gpio| gpio.read32(GPIO_EXT_PORT_OFFSET))
+            {
                 let _ = writeln!(out, "sw mux-reset ext={levels:08x}");
             }
         }
@@ -693,12 +710,20 @@ pub fn sweep_i2c1<W: Write>(target: &mut BoardTarget, out: &mut W) {
             "sw release st={:02x} ev={:02x} en={:02x}",
             released.status, released.events, released.enable
         );
-        if let Some(levels) = target.port.as_ref().map(|gpio| gpio.read32(GPIO_EXT_PORT_OFFSET)) {
+        if let Some(levels) = target
+            .port
+            .as_ref()
+            .map(|gpio| gpio.read32(GPIO_EXT_PORT_OFFSET))
+        {
             let _ = writeln!(out, "sw release-ext={levels:08x}");
         }
         if !mux_before_release {
             target.set_i2c1_mux(crate::vcom_hw::I2C1_FUNCTION);
-            if let Some(levels) = target.port.as_ref().map(|gpio| gpio.read32(GPIO_EXT_PORT_OFFSET)) {
+            if let Some(levels) = target
+                .port
+                .as_ref()
+                .map(|gpio| gpio.read32(GPIO_EXT_PORT_OFFSET))
+            {
                 let _ = writeln!(out, "sw mux-release ext={levels:08x}");
             }
         }
@@ -711,7 +736,11 @@ pub fn sweep_i2c1<W: Write>(target: &mut BoardTarget, out: &mut W) {
             "sw pre st={:02x} ev={:02x}",
             before.status, before.events
         );
-        if let Some(levels) = target.port.as_ref().map(|gpio| gpio.read32(GPIO_EXT_PORT_OFFSET)) {
+        if let Some(levels) = target
+            .port
+            .as_ref()
+            .map(|gpio| gpio.read32(GPIO_EXT_PORT_OFFSET))
+        {
             let _ = writeln!(out, "sw preext={levels:08x}");
         }
         let result = match started {
@@ -735,6 +764,353 @@ pub fn sweep_i2c1<W: Write>(target: &mut BoardTarget, out: &mut W) {
     }
     target.set_i2c1_mux(crate::vcom_hw::I2C1_FUNCTION);
     let _ = writeln!(out, "sw: end mux=1");
+}
+
+/// The bus's **live pad word** — `GPIO_EXT_PORT` of its own port, `0` when
+/// the platform map names no port for it.
+#[cfg(feature = "i2c-scan")]
+fn observed_levels(target: &BoardTarget) -> u32 {
+    use texet_platform_rk29::bringup::GPIO_EXT_PORT_OFFSET;
+    target
+        .port
+        .as_ref()
+        .map(|port| port.read32(GPIO_EXT_PORT_OFFSET))
+        .unwrap_or(0)
+}
+
+/// Reads one of the controller's raw registers.
+#[cfg(feature = "i2c-scan")]
+fn raw_read(target: &BoardTarget, offset: u16) -> u32 {
+    target.raw.read32(offset)
+}
+
+/// Writes one of the controller's raw registers.
+#[cfg(feature = "i2c-scan")]
+fn raw_write(target: &mut BoardTarget, offset: u16, value: u32) {
+    target.raw.write32(offset, value);
+}
+
+/// The **observation probe** of Board27: the loader's state, each pad alone,
+/// the controller's liveness, and the factory's own address phase.
+///
+/// Board26 left two facts that no transaction could separate: `STATUS` bit 0
+/// reads *busy* **before** any transaction, and SCL falls the instant the pad
+/// takes function 1 — even with the controller held in reset. This probe asks
+/// the board directly, step by step:
+///
+/// 1. the **CRU** words and the pad's mux and pull words, raw;
+/// 2. each pad **alone** in function 1, then every function value of each
+///    pad, with the other pad left as a GPIO input;
+/// 3. whether closing the controller's **clock gate** releases SCL — if it
+///    does, the pad is driven by the controller, not by the board;
+/// 4. whether the controller's registers **hold** what is written, and which
+///    control word releases the pad;
+/// 5. an **address phase** with no data byte, sent the way the factory sends
+///    it: its idle wait gives up after 1000 polls and **carries on**, where
+///    this project's driver reports a stuck bus and never sends the address.
+///
+/// It writes **no chip register**: the only byte on the wires is the reserved
+/// address `0x7F`, and the panel is not touched.
+#[cfg(feature = "i2c-scan")]
+pub fn observe_i2c1<W: Write>(target: &mut BoardTarget, out: &mut W) {
+    use texet_platform_rk29::bringup::{Block, Bus, GPIO_DDR_OFFSET};
+    use texet_platform_rk29::i2c::{
+        CTRL_ENABLE, CTRL_MODE, CTRL_STOP, ENABLE_RESET, ENABLE_RUN, REG_CTRL, REG_ENABLE,
+        REG_STATUS,
+    };
+    use texet_platform_rk29::iomux;
+
+    const PORT: u8 = 1;
+    const SDA: u8 = crate::vcom_hw::I2C1_SDA_PIN;
+    const SCL: u8 = crate::vcom_hw::I2C1_SCL_PIN;
+    const PIN_MASK: u32 = (1 << SDA) | (1 << SCL);
+
+    let _ = writeln!(out, "ob begin addr=7f");
+
+    // 1. The CRU words, raw. `0x64` is the gate register; its neighbours are
+    //    read too, so the whole block is on the record.
+    let g0 = target.bus.read32(Block::Cru, 0x5C);
+    let g1 = target.bus.read32(Block::Cru, 0x60);
+    let g2 = target.bus.read32(Block::Cru, 0x64);
+    let g3 = target.bus.read32(Block::Cru, 0x68);
+    let _ = writeln!(out, "ob cru 5c={g0:08x} 60={g1:08x}");
+    let _ = writeln!(out, "ob cru 64={g2:08x} 68={g3:08x}");
+    let _ = writeln!(out, "ob gate 64/12 open={}", u8::from(g2 & 0x1000 == 0));
+    // The `CLKSEL` block, once, because `pclk_periph`'s source select is the
+    // one thing the gate does not settle (`VCOM-VOLTAGE-AND-I2C-CLOCK.md`
+    // §8 item 5). This is that one read.
+    for pair in 0..9u16 {
+        let low = 0x14 + pair * 8;
+        let high = low + 4;
+        let _ = writeln!(
+            out,
+            "ob clk {low:02x}={:08x} {high:02x}={:08x}",
+            target.bus.read32(Block::Cru, low),
+            target.bus.read32(Block::Cru, high)
+        );
+    }
+
+    // 2. The controller and the pads as the loader left them.
+    let state = target.controller.snapshot();
+    let _ = writeln!(
+        out,
+        "ob pre en={:02x} st={:02x}",
+        state.enable, state.status
+    );
+    let _ = writeln!(
+        out,
+        "ob pre ev={:02x} cmd={:02x} ctrl={:02x}",
+        state.events, state.cmd, state.ctrl
+    );
+    let mux = target.grf.read32(iomux::mux_offset(PORT, SDA).unwrap_or(0));
+    let pull = target.grf.read32(iomux::pull_offset(PORT).unwrap_or(0));
+    let _ = writeln!(out, "ob grf mux={mux:08x} pull={pull:08x}");
+    let ddr = target
+        .port
+        .as_ref()
+        .map(|port| port.read32(GPIO_DDR_OFFSET))
+        .unwrap_or(0);
+    let _ = writeln!(
+        out,
+        "ob gpio ddr={ddr:08x} ext={:08x}",
+        observed_levels(target)
+    );
+
+    // 3. The pads, one at a time. Both are GPIO inputs first, so the board's
+    //    own pull-ups own the wires.
+    target.set_i2c1_mux(iomux::FUNCTION_GPIO);
+    if let Some(gpio) = target.port.as_ref() {
+        let ddr = gpio.read32(GPIO_DDR_OFFSET);
+        gpio.write32(GPIO_DDR_OFFSET, ddr & !PIN_MASK);
+    }
+    crate::clock::sleep_ms(2);
+    let _ = writeln!(out, "ob pad gpio ext={:08x}", observed_levels(target));
+
+    iomux::set_function(&mut target.grf, PORT, SDA, 1);
+    crate::clock::sleep_ms(1);
+    let _ = writeln!(out, "ob pad sda1 ext={:08x}", observed_levels(target));
+
+    iomux::set_function(&mut target.grf, PORT, SDA, iomux::FUNCTION_GPIO);
+    iomux::set_function(&mut target.grf, PORT, SCL, 1);
+    crate::clock::sleep_ms(1);
+    let _ = writeln!(out, "ob pad scl1 ext={:08x}", observed_levels(target));
+
+    iomux::set_function(&mut target.grf, PORT, SDA, 1);
+    crate::clock::sleep_ms(1);
+    let _ = writeln!(out, "ob pad both ext={:08x}", observed_levels(target));
+
+    // 4. Is the low line the **controller's**? Close its clock gate and look.
+    target.close_gate();
+    crate::clock::sleep_ms(2);
+    let _ = writeln!(out, "ob gate0 ext={:08x}", observed_levels(target));
+    target.open_gate();
+    crate::clock::sleep_ms(2);
+    let _ = writeln!(out, "ob gate1 ext={:08x}", observed_levels(target));
+
+    // 5. Every function value of each pad, the other pad a GPIO input. This
+    //    says whether function 1 is special or the pad itself is.
+    for function in 0..4u32 {
+        iomux::set_function(&mut target.grf, PORT, SDA, iomux::FUNCTION_GPIO);
+        iomux::set_function(&mut target.grf, PORT, SCL, function);
+        crate::clock::sleep_ms(1);
+        let _ = writeln!(
+            out,
+            "ob scl f{function} ext={:08x}",
+            observed_levels(target)
+        );
+    }
+    for function in 0..4u32 {
+        iomux::set_function(&mut target.grf, PORT, SCL, iomux::FUNCTION_GPIO);
+        iomux::set_function(&mut target.grf, PORT, SDA, function);
+        crate::clock::sleep_ms(1);
+        let _ = writeln!(
+            out,
+            "ob sda f{function} ext={:08x}",
+            observed_levels(target)
+        );
+    }
+    target.set_i2c1_mux(1);
+    crate::clock::sleep_ms(1);
+
+    // 6. The reset, and which control word releases the pad. The controller
+    //    is out of reset and **not running** here.
+    raw_write(
+        target,
+        REG_ENABLE,
+        raw_read(target, REG_ENABLE) & !ENABLE_RUN,
+    );
+    raw_write(
+        target,
+        REG_ENABLE,
+        raw_read(target, REG_ENABLE) | ENABLE_RESET,
+    );
+    crate::clock::sleep_ms(crate::vcom_hw::I2C_RESET_SETTLE_MS as u64);
+    let _ = writeln!(out, "ob reset st={:02x}", raw_read(target, REG_STATUS));
+    raw_write(
+        target,
+        REG_ENABLE,
+        raw_read(target, REG_ENABLE) & !ENABLE_RESET,
+    );
+    crate::clock::sleep_ms(1);
+    let _ = writeln!(out, "ob reset-rel st={:02x}", raw_read(target, REG_STATUS));
+
+    for pattern in [
+        0u32,
+        CTRL_ENABLE,
+        CTRL_ENABLE | CTRL_MODE,
+        CTRL_ENABLE | CTRL_MODE | CTRL_STOP,
+    ] {
+        raw_write(target, REG_CTRL, pattern);
+        crate::clock::sleep_ms(1);
+        let _ = writeln!(
+            out,
+            "ob ctrl {pattern:02x} rb={:02x} ext={:08x}",
+            raw_read(target, REG_CTRL),
+            observed_levels(target)
+        );
+    }
+    raw_write(target, REG_CTRL, 0);
+
+    // 7. The factory's own address phase — no data byte ever follows it.
+    raw_address_phase(target, out, "ob", CONTROL_ADDRESS);
+    crate::clock::sleep_ms(1);
+    let end = target.controller.snapshot();
+    let _ = writeln!(out, "ob end en={:02x} st={:02x}", end.enable, end.status);
+    let _ = writeln!(out, "ob end ext={:08x}", observed_levels(target));
+}
+
+/// The **control**: the same raw address phase on a bus that is known to
+/// work (I²C2, the touch controller). It proves the sequence itself — if this
+/// bus completes the phase and the I²C1 one does not, the difference is the
+/// bus, not the code.
+#[cfg(feature = "i2c-scan")]
+pub fn observe_control<W: Write>(target: &mut BoardTarget, out: &mut W) {
+    use texet_platform_rk29::iomux;
+
+    let Some(pads) = target.spec.pads else {
+        let _ = writeln!(out, "ob2 pads=none");
+        return;
+    };
+    let Some(function) = pads.function else {
+        let _ = writeln!(out, "ob2 fn=none");
+        return;
+    };
+    iomux::set_function(&mut target.grf, pads.port, pads.scl, function);
+    iomux::set_function(&mut target.grf, pads.port, pads.sda, function);
+    crate::clock::sleep_ms(1);
+    let _ = writeln!(out, "ob2 mux ext={:08x}", observed_levels(target));
+    raw_address_phase(target, out, "ob2", CONTROL_ADDRESS);
+    let _ = writeln!(out, "ob2 end ext={:08x}", observed_levels(target));
+}
+
+/// One **address phase** on the raw registers, with the factory's semantics.
+///
+/// The sequence is the factory's own (`I2C-CONTROLLER.md` §4.1): the idle
+/// wait (1000 polls, then **carry on**), the events cleared, the control
+/// `|= 0x0C`, the address byte `addr << 1`, the STOP bit off, `CMD = 5`.
+/// Then the phase is polled and **the pads are sampled on every poll**, so a
+/// controller that is really clocking leaves SCL transitions in the count.
+///
+/// Nothing is written to any chip: this is the address phase alone, and the
+/// caller's address is the reserved `0x7F`.
+#[cfg(feature = "i2c-scan")]
+fn raw_address_phase<W: Write>(target: &mut BoardTarget, out: &mut W, label: &str, addr: u8) {
+    use texet_platform_rk29::i2c::{
+        CMD_ADDRESS, CMD_DONE, CMD_STOP, CTRL_ENABLE, CTRL_MODE, CTRL_STOP, ENABLE_DIVIDER_MASK,
+        ENABLE_RESET, ENABLE_RUN, REG_CMD, REG_CTRL, REG_DATA_OUT, REG_ENABLE, REG_EVENTS,
+        REG_INT_EN, REG_STATUS, STATUS_BUSY, clock_divider,
+    };
+
+    let divider = clock_divider(crate::vcom_hw::i2c_source_hz(), 100_000).unwrap_or(0x3F);
+    let mut enable = raw_read(target, REG_ENABLE);
+    enable = (enable & !ENABLE_DIVIDER_MASK) | u32::from(divider);
+    enable &= !ENABLE_RESET;
+    enable |= ENABLE_RUN;
+    raw_write(target, REG_ENABLE, enable);
+    raw_write(target, REG_INT_EN, 0);
+    raw_write(target, REG_CMD, 0);
+    raw_write(target, REG_CMD, 0);
+    let _ = writeln!(
+        out,
+        "{label} run en={:02x} st={:02x}",
+        raw_read(target, REG_ENABLE),
+        raw_read(target, REG_STATUS)
+    );
+
+    // The factory's idle wait: **1000** polls, and then it carries on
+    // (file `0x28787C`). The project's driver gives up instead.
+    let mut polls = 0u32;
+    let mut idle = false;
+    while polls < 1000 {
+        if raw_read(target, REG_STATUS) & STATUS_BUSY == 0 {
+            idle = true;
+            break;
+        }
+        polls += 1;
+    }
+    let _ = writeln!(out, "{label} idle hit={} n={polls}", u8::from(idle));
+
+    raw_write(target, REG_EVENTS, 0);
+    let ctrl = (raw_read(target, REG_CTRL) | CTRL_ENABLE | CTRL_MODE) & !CTRL_STOP;
+    raw_write(target, REG_CTRL, ctrl);
+    raw_write(target, REG_DATA_OUT, u32::from(addr) << 1);
+    raw_write(target, REG_CMD, CMD_ADDRESS);
+
+    let scl = 1u32 << crate::vcom_hw::I2C1_SCL_PIN;
+    let mut done = u32::MAX;
+    let mut changes = 0u32;
+    let mut high = 0u32;
+    let mut last = observed_levels(target);
+    let mut index = 0u32;
+    while index < 200_000 {
+        if raw_read(target, REG_CMD) & CMD_DONE != 0 {
+            done = index;
+            break;
+        }
+        let now = observed_levels(target);
+        if now != last {
+            changes += 1;
+            last = now;
+        }
+        if now & scl != 0 {
+            high += 1;
+        }
+        index += 1;
+    }
+    if done == u32::MAX {
+        let _ = writeln!(out, "{label} addr done=none");
+    } else {
+        let _ = writeln!(out, "{label} addr done={done}");
+    }
+    let _ = writeln!(
+        out,
+        "{label} addr cmd={:02x} ev={:02x} st={:02x}",
+        raw_read(target, REG_CMD),
+        raw_read(target, REG_EVENTS),
+        raw_read(target, REG_STATUS)
+    );
+    let _ = writeln!(out, "{label} addr chg={changes}");
+    let _ = writeln!(out, "{label} addr sclhi={high}");
+    let _ = writeln!(out, "{label} addr ext={last:08x}");
+
+    raw_write(target, REG_CMD, CMD_STOP);
+    let mut stopped = false;
+    for _ in 0..100_000 {
+        if raw_read(target, REG_CMD) & CMD_DONE != 0 {
+            stopped = true;
+            break;
+        }
+    }
+    let _ = writeln!(out, "{label} stop done={}", u8::from(stopped));
+
+    raw_write(target, REG_EVENTS, 0);
+    raw_write(target, REG_INT_EN, 0);
+    raw_write(target, REG_CTRL, 0);
+    raw_write(
+        target,
+        REG_ENABLE,
+        raw_read(target, REG_ENABLE) & !ENABLE_RUN,
+    );
 }
 
 /// The block a GPIO port lives in, or `None` for a port the platform's block

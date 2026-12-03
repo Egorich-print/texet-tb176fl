@@ -673,6 +673,26 @@ pub extern "C" fn rust_boot_main(r0: u32, r1: u32, r2: u32) -> ! {
         texet_kernel::i2c_scan::snapshot(&mut targets, &mut snapshot_writer);
     }
 
+    // The **observation** probe (Board27) runs here — after the read-only
+    // snapshot and **before** the VCOM probe — so it reads the I²C1 state the
+    // loader left, not the state a failed transaction left. It muxes the
+    // pads and writes the controller's own registers, but sends **no** data
+    // byte and writes **no** chip register: the only address on the wires is
+    // the reserved `0x7F`. I²C2 is probed the same way as a control, because
+    // that bus is known to work.
+    #[cfg(all(feature = "i2c-scan", feature = "rk2918", not(feature = "qemu")))]
+    {
+        let mut targets = unsafe { texet_kernel::i2c_scan::BoardTarget::all() };
+        let mut observe_console = make_console_raw();
+        let mut observe_writer = UartWriter::new(&mut observe_console);
+        if let Some(i2c1) = targets.get_mut(1) {
+            texet_kernel::i2c_scan::observe_i2c1(i2c1, &mut observe_writer);
+        }
+        if let Some(i2c2) = targets.get_mut(2) {
+            texet_kernel::i2c_scan::observe_control(i2c2, &mut observe_writer);
+        }
+    }
+
     // 8-10. Probes for hardware that is not present on this target.
     //
     // The **storage** probe is no longer a blank: there is a real store
@@ -883,9 +903,9 @@ pub extern "C" fn rust_boot_main(r0: u32, r1: u32, r2: u32) -> ! {
         let mut targets = unsafe { texet_kernel::i2c_scan::BoardTarget::all() };
         let mut delay = vcom_hw::BoardDelay;
         texet_kernel::i2c_scan::scan(&mut targets, &mut w, &mut delay);
-        if let Some(i2c1) = targets.get_mut(1) {
-            texet_kernel::i2c_scan::sweep_i2c1(i2c1, &mut w);
-        }
+        // The six-case startup matrix ran as Board26; the observation probe
+        // that answers it runs **early** in this image (before the VCOM
+        // probe), so the late sweep is left out and the run fits the capture.
         let _ = w.write_str("scan: end\n");
     }
 
