@@ -136,3 +136,4 @@ are listed here so the rule can tell the difference.
 | `9cf8e178aa9fecc1abaec43c88972d5647a68672` | the header id of the **twenty-fourth image** (`board24-i2c-prestate`) as read back from the board on 2026-12-03 |
 | `e58216607a595a5ef8480daf3aefb534e6af3de7` | the header id of the **twenty-fifth image** (`board25-i2c-phase`) as read back from the board on 2026-12-03 |
 | `962daafcf26c01b29ad49be16614388873099fa3` | the header id of the **twenty-sixth image** (`board26-i2c-isolated`) as read back from the board on 2026-12-03 |
+| `50b2af88d97ff7c43946f27d2bf440570abe567c` | the header id of the **twenty-seventh image** (`board27-observe`) as read back from the board on 2026-12-03 |
