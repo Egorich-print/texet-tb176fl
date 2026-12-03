@@ -673,7 +673,23 @@ pub fn sweep_i2c1<W: Write>(target: &mut BoardTarget, out: &mut W) {
         if !mux_first {
             target.set_i2c1_mux(crate::vcom_hw::I2C1_FUNCTION);
         }
+        let mux_levels = target
+            .port
+            .as_ref()
+            .map(|gpio| gpio.read32(GPIO_EXT_PORT_OFFSET));
+        if let Some(levels) = mux_levels {
+            let _ = writeln!(out, "sw mux ext={levels:08x}");
+        }
         target.controller.release_reset();
+        let released = target.controller.snapshot();
+        let _ = writeln!(
+            out,
+            "sw release st={:02x} ev={:02x} en={:02x}",
+            released.status, released.events, released.enable
+        );
+        if let Some(levels) = target.port.as_ref().map(|gpio| gpio.read32(GPIO_EXT_PORT_OFFSET)) {
+            let _ = writeln!(out, "sw release-ext={levels:08x}");
+        }
         let started = target
             .controller
             .start(crate::vcom_hw::i2c_source_hz(), rate);
