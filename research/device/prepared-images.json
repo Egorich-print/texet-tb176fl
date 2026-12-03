@@ -1218,6 +1218,58 @@
           "date": "2026-11-12"
         }
       }
+    },
+    {
+      "id": "board24-i2c-prestate",
+      "title": "Board24 I2C1 pre-transaction state",
+      "why": "Test explicit controller disable/reset ordering and capture status/ext before first address phase; reserved address only, no panel frame",
+      "variant": "scan",
+      "status": "approved",
+      "status_note": "Prepared; write pending USB loader detection and live preflight.",
+      "written": null,
+      "archive": "/Users/egorich/backups/2026-12-03-board24-i2c-prestate/image",
+      "record": "/Users/egorich/backups/2026-12-03-board24-i2c-prestate/WRITE-RECORD.txt",
+      "stamp": {
+        "schema": 1,
+        "kind": "build",
+        "variant": "scan",
+        "features": "rk2918,ebc-window,atag-block,panel-hw,vcom-probe,i2c-scan",
+        "vcom": {
+          "mv": 1730,
+          "code": 173,
+          "measured": null,
+          "source": "2026-11-30 factory TPS65185 VCOM1 register 0xAD",
+          "state": "a traced value, NOT a measurement of the rail — 2026-11-30 factory TPS65185 VCOM1 register 0xAD"
+        },
+        "source": {
+          "commit": "d88ff208c0ad91c384d448aa0b8bf782366b94ca",
+          "branch": "main",
+          "state": "the tree the build ran in"
+        },
+        "files": [
+          {
+            "name": "our-boot.bin",
+            "bytes": 2637824,
+            "sha256": "fbe5104c2c23c6eefee968afc3c330eb612307e4611f1772b29eac12c72071bb"
+          },
+          {
+            "name": "tb176fl-kernel.bin",
+            "bytes": 2611736,
+            "sha256": "23ae22aeb30742a4676f89a32f3edef7084d55b131cd3ed51aadc8d35bd7f117"
+          }
+        ],
+        "built_at": "2026-12-03T00:09:52Z"
+      },
+      "approval": {
+        "date": "2026-12-03",
+        "by": "the agent",
+        "sha256": "fbe5104c2c23c6eefee968afc3c330eb612307e4611f1772b29eac12c72071bb",
+        "scope": "Write the I2C1-only diagnostic matrix with controller pre-state snapshots; reserved-address probes, panel untouched",
+        "standing_authorisation": {
+          "id": "write-authorisation-2026-11-12",
+          "date": "2026-11-12"
+        }
+      }
     }
   ]
 }
