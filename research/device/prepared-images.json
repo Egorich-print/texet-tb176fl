@@ -1291,6 +1291,79 @@
           "date": "2026-11-12"
         }
       }
+    },
+    {
+      "id": "board25-i2c-phase",
+      "title": "Board25 I2C1 startup pin transitions",
+      "why": "Record SDA/SCL and controller status after mux, reset release and RUN; reserved-address probes only, no panel frame",
+      "variant": "scan",
+      "status": "written",
+      "status_note": "Written 2026-12-03 after full backup/preflight/readback verification; full UART phase matrix captured.",
+      "written": "2026-12-03",
+      "archive": "/Users/egorich/backups/2026-12-03-board25-i2c-phase/image",
+      "record": "/Users/egorich/backups/2026-12-03-board25-i2c-phase/WRITE-RECORD.txt",
+      "stamp": {
+        "schema": 1,
+        "kind": "build",
+        "variant": "scan",
+        "features": "rk2918,ebc-window,atag-block,panel-hw,vcom-probe,i2c-scan",
+        "vcom": {
+          "mv": 1730,
+          "code": 173,
+          "measured": null,
+          "source": "2026-11-30 factory TPS65185 VCOM1 register 0xAD",
+          "state": "a traced value, NOT a measurement of the rail — 2026-11-30 factory TPS65185 VCOM1 register 0xAD"
+        },
+        "source": {
+          "commit": "1581fdd76f5f4796e0118a163b866dc3c94da3e8",
+          "branch": "main",
+          "state": "the tree the build ran in"
+        },
+        "files": [
+          {
+            "name": "our-boot.bin",
+            "bytes": 2637824,
+            "sha256": "8e79cad71ff6e775334f09c3334afd1659557f608fd68734a249a464a2e258c1"
+          },
+          {
+            "name": "tb176fl-kernel.bin",
+            "bytes": 2612184,
+            "sha256": "d77eb076fd5764896addc4c0e5113130e25294c68f3b476d40fcb6d4235ff04c"
+          }
+        ],
+        "built_at": "2026-12-03T00:25:38Z",
+        "write": {
+          "backup": {
+            "path": "/Users/egorich/backups/2026-12-03-board25-i2c-phase/backup/boot-part.bin",
+            "bytes": 16777216,
+            "sha256": "637d2a79dd32142e76ba0f8eddf6344a5cef2743de5d13173956fe40f0095d30",
+            "note": "fresh live read of the entire boot partition before the write"
+          },
+          "preflight": {
+            "script": "scripts/board-write-preflight.py",
+            "readback": "/Users/egorich/backups/2026-12-03-board25-i2c-phase/backup/boot-part.bin",
+            "result": "passed exact image sha256, loader rules, board link layout, prepared approval, stamp, full live boot backup and rollback coverage; rkflashtool v confirmed RK2918 loader"
+          },
+          "readback": {
+            "sha256": "f16600bf33b081db6dee4e3c2eee847adf1ba0198b771ac24d18d1425ce8252b",
+            "bytes": 16777216,
+            "written_range_sha256": "02487148038ac4d55f6f848a8e1fad834b67a6b910c7afed89e6c271db680aad",
+            "result": "PASS: every image byte is on the device (644 pages checked; 587 data, 3 empty-erased, 54 empty-zero, 0 partial); PASS: loader digest and all 8 applicable loader rules"
+          },
+          "loader_digest": "e58216607a595a5ef8480daf3aefb534e6af3de7",
+          "boot": "TB176FL_BOOT_OK. VCOM probe timed out; panel not driven. Six I2C1 cases timed out. GPIO baseline was high. For first mux/reset transitions, SCL was low after mux and stayed low after release-reset; sample design began after prior scan timeout, so Board26 will isolate startup from stale controller state. Reconstructed UART lines: research/device/uart/board25-i2c-phase-20261203-lines.txt"
+        }
+      },
+      "approval": {
+        "date": "2026-12-03",
+        "by": "the agent",
+        "sha256": "8e79cad71ff6e775334f09c3334afd1659557f608fd68734a249a464a2e258c1",
+        "scope": "Write the I2C1 startup pin-transition diagnostic image; no panel frame",
+        "standing_authorisation": {
+          "id": "write-authorisation-2026-11-12",
+          "date": "2026-11-12"
+        }
+      }
     }
   ]
 }

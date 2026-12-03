@@ -622,11 +622,8 @@ pub fn sweep_i2c1<W: Write>(target: &mut BoardTarget, out: &mut W) {
     const SCL: u8 = crate::vcom_hw::I2C1_SCL_PIN;
 
     let _ = writeln!(out, "sw: begin addr=7f");
-    target.controller.assert_reset();
-    crate::clock::sleep_ms(crate::vcom_hw::I2C_RESET_SETTLE_MS as u64);
-
-    // GPIO function 0 with both pins as inputs releases the controller from
-    // the wires; leave them as inputs while the peripheral mux is restored.
+    // Disconnect a controller that may have timed out before touching its
+    // state. Leave both pads as inputs so the external pull-ups own the wires.
     target.set_i2c1_mux(iomux::FUNCTION_GPIO);
     let pin_mask = (1 << SDA) | (1 << SCL);
     let Some(gpio) = target.port.as_mut() else {
@@ -644,25 +641,38 @@ pub fn sweep_i2c1<W: Write>(target: &mut BoardTarget, out: &mut W) {
         u8::from(levels & (1 << SDA) != 0),
         u8::from(levels & (1 << SCL) != 0),
     );
-    target.set_i2c1_mux(crate::vcom_hw::I2C1_FUNCTION);
+    target.controller.disable_run();
+    target.controller.assert_reset();
+    crate::clock::sleep_ms(crate::vcom_hw::I2C_RESET_SETTLE_MS as u64);
+    target.controller.release_reset();
+    let clean = target.controller.snapshot();
+    let _ = writeln!(
+        out,
+        "sw gpio-reset st={:02x} ev={:02x} en={:02x}",
+        clean.status, clean.events, clean.enable
+    );
+    if let Some(levels) = target.port.as_ref().map(|gpio| gpio.read32(GPIO_EXT_PORT_OFFSET)) {
+        let _ = writeln!(out, "sw gpio-reset-ext={levels:08x}");
+    }
 
     // The reserved address must NACK on a working controller. Each case
-    // starts from reset so a timeout cannot contaminate the next result.
-    let cases: [(&str, u32, bool, bool, bool); 6] = [
-        ("m-r100", 100_000, true, false, false),
-        ("r-m100", 100_000, false, false, false),
-        ("gate100", 100_000, true, true, false),
-        ("stop100", 100_000, true, false, true),
-        ("stop50", 50_000, true, false, true),
-        ("stopgate", 100_000, true, true, true),
+    // starts from a GPIO-isolated, RUN-cleared reset so the previous timeout
+    // cannot hold SCL low and contaminate the next result.
+    let cases: [(&str, u32, bool, bool); 6] = [
+        ("mux-r100", 100_000, true, false),
+        ("r-mux100", 100_000, false, false),
+        ("mux-r50", 50_000, true, false),
+        ("r-mux50", 50_000, false, false),
+        ("gate-mux", 100_000, true, true),
+        ("gate-r-mux", 100_000, false, true),
     ];
-    for (name, rate, mux_first, gate_cycle, stop_first) in cases {
-        if mux_first {
-            target.set_i2c1_mux(crate::vcom_hw::I2C1_FUNCTION);
+    for (name, rate, mux_before_release, gate_cycle) in cases {
+        target.set_i2c1_mux(iomux::FUNCTION_GPIO);
+        if let Some(gpio) = target.port.as_mut() {
+            let ddr = gpio.read32(GPIO_DDR_OFFSET);
+            gpio.write32(GPIO_DDR_OFFSET, ddr & !pin_mask);
         }
-        if stop_first {
-            target.controller.disable_run();
-        }
+        target.controller.disable_run();
         target.controller.assert_reset();
         crate::clock::sleep_ms(crate::vcom_hw::I2C_RESET_SETTLE_MS as u64);
         if gate_cycle {
@@ -670,15 +680,11 @@ pub fn sweep_i2c1<W: Write>(target: &mut BoardTarget, out: &mut W) {
             crate::clock::sleep_ms(2);
             target.open_gate();
         }
-        if !mux_first {
+        if mux_before_release {
             target.set_i2c1_mux(crate::vcom_hw::I2C1_FUNCTION);
-        }
-        let mux_levels = target
-            .port
-            .as_ref()
-            .map(|gpio| gpio.read32(GPIO_EXT_PORT_OFFSET));
-        if let Some(levels) = mux_levels {
-            let _ = writeln!(out, "sw mux ext={levels:08x}");
+            if let Some(levels) = target.port.as_ref().map(|gpio| gpio.read32(GPIO_EXT_PORT_OFFSET)) {
+                let _ = writeln!(out, "sw mux-reset ext={levels:08x}");
+            }
         }
         target.controller.release_reset();
         let released = target.controller.snapshot();
@@ -689,6 +695,12 @@ pub fn sweep_i2c1<W: Write>(target: &mut BoardTarget, out: &mut W) {
         );
         if let Some(levels) = target.port.as_ref().map(|gpio| gpio.read32(GPIO_EXT_PORT_OFFSET)) {
             let _ = writeln!(out, "sw release-ext={levels:08x}");
+        }
+        if !mux_before_release {
+            target.set_i2c1_mux(crate::vcom_hw::I2C1_FUNCTION);
+            if let Some(levels) = target.port.as_ref().map(|gpio| gpio.read32(GPIO_EXT_PORT_OFFSET)) {
+                let _ = writeln!(out, "sw mux-release ext={levels:08x}");
+            }
         }
         let started = target
             .controller
