@@ -673,23 +673,23 @@ pub extern "C" fn rust_boot_main(r0: u32, r1: u32, r2: u32) -> ! {
         texet_kernel::i2c_scan::snapshot(&mut targets, &mut snapshot_writer);
     }
 
-    // The **observation** probe (Board27) runs here — after the read-only
+    // The **observation** probe (Board28) runs here — after the read-only
     // snapshot and **before** the VCOM probe — so it reads the I²C1 state the
     // loader left, not the state a failed transaction left. It muxes the
     // pads and writes the controller's own registers, but sends **no** data
     // byte and writes **no** chip register: the only address on the wires is
     // the reserved `0x7F`. I²C2 is probed the same way as a control, because
-    // that bus is known to work.
+    // that bus is known to work with this driver.
     #[cfg(all(feature = "i2c-scan", feature = "rk2918", not(feature = "qemu")))]
     {
         let mut targets = unsafe { texet_kernel::i2c_scan::BoardTarget::all() };
         let mut observe_console = make_console_raw();
         let mut observe_writer = UartWriter::new(&mut observe_console);
         if let Some(i2c1) = targets.get_mut(1) {
-            texet_kernel::i2c_scan::observe_i2c1(i2c1, &mut observe_writer);
+            texet_kernel::i2c_scan::observe_bus(i2c1, &mut observe_writer, "o1");
         }
         if let Some(i2c2) = targets.get_mut(2) {
-            texet_kernel::i2c_scan::observe_control(i2c2, &mut observe_writer);
+            texet_kernel::i2c_scan::observe_bus(i2c2, &mut observe_writer, "o2");
         }
     }
 
