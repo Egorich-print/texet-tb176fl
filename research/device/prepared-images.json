@@ -1146,6 +1146,78 @@
           "date": "2026-11-12"
         }
       }
+    },
+    {
+      "id": "board23-i2c-matrix",
+      "title": "Board23 I2C1 configuration matrix",
+      "why": "Sweep known-safe I2C1 mux/reset/clock/rate combinations using only reserved address 0x7f; panel untouched",
+      "variant": "scan",
+      "status": "written",
+      "status_note": "Written 2026-12-03 after full boot-partition backup and passing live preflight; all image pages, loader digest and all 8 loader rules passed read-back verification. UART matrix pending.",
+      "written": "2026-12-03",
+      "archive": "/Users/egorich/backups/2026-12-03-board23-i2c-matrix/image",
+      "record": "/Users/egorich/backups/2026-12-03-board23-i2c-matrix/WRITE-RECORD.txt",
+      "stamp": {
+        "schema": 1,
+        "kind": "build",
+        "variant": "scan",
+        "features": "rk2918,ebc-window,atag-block,panel-hw,vcom-probe,i2c-scan",
+        "vcom": {
+          "mv": 1500,
+          "code": 150,
+          "measured": null,
+          "state": "UNCONFIRMED — the project's own default, not a measured voltage"
+        },
+        "source": {
+          "commit": "c0b3f53b85c6d1a9d4ff9e7fc0ba552af8b72fc4",
+          "branch": "main",
+          "state": "the tree the build ran in"
+        },
+        "files": [
+          {
+            "name": "our-boot.bin",
+            "bytes": 2637824,
+            "sha256": "461efac4d60b8b532a09af7e937d3e008a52eff138a76990781a664fe1f028ba"
+          },
+          {
+            "name": "tb176fl-kernel.bin",
+            "bytes": 2609560,
+            "sha256": "5ddcc161bd398f433def7f34d84132ef3841f987ab153d46c161d85f325b7b23"
+          }
+        ],
+        "built_at": "2026-12-02T23:56:09Z",
+        "write": {
+          "backup": {
+            "path": "/Users/egorich/backups/2026-12-03-board23-i2c-matrix/backup/boot-part.bin",
+            "bytes": 16777216,
+            "sha256": "0da03c7a668e04752095306f045b17088b2242e1710436a8406304f75be41320",
+            "note": "fresh live read of the entire boot partition before the write"
+          },
+          "preflight": {
+            "script": "scripts/board-write-preflight.py",
+            "readback": "/Users/egorich/backups/2026-12-03-board23-i2c-matrix/backup/boot-part.bin",
+            "result": "passed: exact image sha256, loader rules, board link layout, prepared image approval, stamp, full live boot backup and rollback coverage"
+          },
+          "readback": {
+            "sha256": "5efaa8fba3e09da88ee74489a0d0bd8f9b04e4848714ad3d1046895f35d9683a",
+            "bytes": 16777216,
+            "written_range_sha256": "e4338046e8f4671543b84e5f23e2ab4395197adb95daf9f4d9ca1ebd8f9df8a9",
+            "result": "PASS: every image byte is on the device (644 pages checked; 585 data, 3 empty-erased, 56 empty-zero, 0 partial); PASS: loader digest and all 8 applicable loader rules"
+          },
+          "loader_digest": "1d2c8303c6e3f2661d4c3503616b90f552db2799",
+          "boot": "written and read back; UART boot and I2C1 matrix not yet captured"
+        }
+      },
+      "approval": {
+        "date": "2026-12-03",
+        "by": "the agent",
+        "sha256": "461efac4d60b8b532a09af7e937d3e008a52eff138a76990781a664fe1f028ba",
+        "scope": "Write the I2C1-only diagnostic matrix; address-only probes, no panel frame",
+        "standing_authorisation": {
+          "id": "write-authorisation-2026-11-12",
+          "date": "2026-11-12"
+        }
+      }
     }
   ]
 }

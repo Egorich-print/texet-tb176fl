@@ -697,6 +697,16 @@ impl<B: RegisterBus> I2cController<B> {
         self.start(source_hz, target_hz)
     }
 
+    /// Stops the controller without changing the pads or the divider.
+    ///
+    /// This is useful before a reset when the previous transaction timed
+    /// out: clearing RUN first prevents a stale enabled state from being
+    /// carried through the reset pulse.
+    pub fn disable_run(&mut self) {
+        let enable = self.bus.read32(REG_ENABLE);
+        self.bus.write32(REG_ENABLE, enable & !ENABLE_RUN);
+    }
+
     /// Asserts the controller's reset — bit 7 of the enable register.
     ///
     /// VERIFIED (file `0x2873C0`).

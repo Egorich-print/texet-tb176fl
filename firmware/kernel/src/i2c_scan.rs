@@ -648,17 +648,20 @@ pub fn sweep_i2c1<W: Write>(target: &mut BoardTarget, out: &mut W) {
 
     // The reserved address must NACK on a working controller. Each case
     // starts from reset so a timeout cannot contaminate the next result.
-    let cases: [(&str, u32, bool, bool); 6] = [
-        ("m-r100", 100_000, true, false),
-        ("m-r50", 50_000, true, false),
-        ("r-m100", 100_000, false, false),
-        ("r-m50", 50_000, false, false),
-        ("gate50", 50_000, true, true),
-        ("gate100", 100_000, true, true),
+    let cases: [(&str, u32, bool, bool, bool); 6] = [
+        ("m-r100", 100_000, true, false, false),
+        ("r-m100", 100_000, false, false, false),
+        ("gate100", 100_000, true, true, false),
+        ("stop100", 100_000, true, false, true),
+        ("stop50", 50_000, true, false, true),
+        ("stopgate", 100_000, true, true, true),
     ];
-    for (name, rate, mux_first, gate_cycle) in cases {
+    for (name, rate, mux_first, gate_cycle, stop_first) in cases {
         if mux_first {
             target.set_i2c1_mux(crate::vcom_hw::I2C1_FUNCTION);
+        }
+        if stop_first {
+            target.controller.disable_run();
         }
         target.controller.assert_reset();
         crate::clock::sleep_ms(crate::vcom_hw::I2C_RESET_SETTLE_MS as u64);
@@ -674,6 +677,15 @@ pub fn sweep_i2c1<W: Write>(target: &mut BoardTarget, out: &mut W) {
         let started = target
             .controller
             .start(crate::vcom_hw::i2c_source_hz(), rate);
+        let before = target.controller.snapshot();
+        let _ = writeln!(
+            out,
+            "sw pre st={:02x} ev={:02x}",
+            before.status, before.events
+        );
+        if let Some(levels) = target.port.as_ref().map(|gpio| gpio.read32(GPIO_EXT_PORT_OFFSET)) {
+            let _ = writeln!(out, "sw preext={levels:08x}");
+        }
         let result = match started {
             Ok(()) => target.controller.write(CONTROL_ADDRESS, &[]),
             Err(error) => Err(error),

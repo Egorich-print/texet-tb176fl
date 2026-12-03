@@ -132,3 +132,4 @@ are listed here so the rule can tell the difference.
 | `dbe14b115f0ccc51c3f38be2e76290bd7eddbb80` | the header id of the **seventeenth image** (`board17-early-trace`) read back on 2026-11-30 |
 | `c162f946eb811cdea3b2a0e9ec7ec376a1a1eaca` | the header id of the **eighteenth image** (`board18-render-trace`), built on 2026-11-30 |
 | `4fe353ead6f4f9d5dc49360b88f73b560a641b60` | the header id of the **twenty-second image** (`board22-i2c-scan`) as read back from the board on 2026-12-02 |
+| `1d2c8303c6e3f2661d4c3503616b90f552db2799` | the header id of the **twenty-third image** (`board23-i2c-matrix`) as read back from the board on 2026-12-03 |
