@@ -1489,6 +1489,58 @@
           "date": "2026-11-12"
         }
       }
+    },
+    {
+      "id": "board28-hold",
+      "title": "Board28: who holds SCL low, asked while it is low",
+      "why": "Mux the pads, run the factory's armed address phase to the reserved 0x7F, then unmux to GPIO inputs, remux with no new phase, assert the controller's reset and close its clock gate - sampling the levels at each step, on I2C1 and on I2C2 as a control; no chip register, no data byte",
+      "variant": "scan",
+      "status": "approved",
+      "status_note": "Approved by the agent under the standing authorisation; write pending a live backup and preflight.",
+      "written": null,
+      "archive": "/Users/egorich/backups/2026-12-03-board28-hold/image",
+      "record": "",
+      "stamp": {
+        "schema": 1,
+        "kind": "build",
+        "variant": "scan",
+        "features": "rk2918,ebc-window,atag-block,panel-hw,vcom-probe,i2c-scan",
+        "vcom": {
+          "mv": 1730,
+          "code": 173,
+          "measured": null,
+          "source": "2026-11-30 factory TPS65185 VCOM1 register 0xAD",
+          "state": "a traced value, NOT a measurement of the rail — 2026-11-30 factory TPS65185 VCOM1 register 0xAD"
+        },
+        "source": {
+          "commit": "24f79b4c69cb722797157d765440e1e606560c6b",
+          "branch": "main",
+          "state": "the tree the build ran in"
+        },
+        "files": [
+          {
+            "name": "our-boot.bin",
+            "bytes": 2637824,
+            "sha256": "2c71ea8a617d6d9ffac0eb875186e30c4c2426820fb8a475c4749160afbeaeca"
+          },
+          {
+            "name": "tb176fl-kernel.bin",
+            "bytes": 2608456,
+            "sha256": "b3ad68942a251c791e39de7f88ea802909baab6a4336d0554e40effbe1639788"
+          }
+        ],
+        "built_at": "2026-12-03T13:33:09Z"
+      },
+      "approval": {
+        "date": "2026-12-03",
+        "by": "the agent",
+        "sha256": "2c71ea8a617d6d9ffac0eb875186e30c4c2426820fb8a475c4749160afbeaeca",
+        "scope": "Write the I2C1 hold diagnostic image; no panel frame, no chip register",
+        "standing_authorisation": {
+          "id": "write-authorisation-2026-11-12",
+          "date": "2026-11-12"
+        }
+      }
     }
   ]
 }
