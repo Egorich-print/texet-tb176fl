@@ -1224,9 +1224,9 @@
       "title": "Board24 I2C1 pre-transaction state",
       "why": "Test explicit controller disable/reset ordering and capture status/ext before first address phase; reserved address only, no panel frame",
       "variant": "scan",
-      "status": "approved",
-      "status_note": "Prepared; write pending USB loader detection and live preflight.",
-      "written": null,
+      "status": "written",
+      "status_note": "Written 2026-12-03 after full backup/preflight/readback verification; full UART matrix confirms I2C1 busy and SCL low before address phase.",
+      "written": "2026-12-03",
       "archive": "/Users/egorich/backups/2026-12-03-board24-i2c-prestate/image",
       "record": "/Users/egorich/backups/2026-12-03-board24-i2c-prestate/WRITE-RECORD.txt",
       "stamp": {
@@ -1258,7 +1258,28 @@
             "sha256": "23ae22aeb30742a4676f89a32f3edef7084d55b131cd3ed51aadc8d35bd7f117"
           }
         ],
-        "built_at": "2026-12-03T00:09:52Z"
+        "built_at": "2026-12-03T00:09:52Z",
+        "write": {
+          "backup": {
+            "path": "/Users/egorich/backups/2026-12-03-board24-i2c-prestate/backup/boot-part.bin",
+            "bytes": 16777216,
+            "sha256": "5efaa8fba3e09da88ee74489a0d0bd8f9b04e4848714ad3d1046895f35d9683a",
+            "note": "fresh live read of the entire boot partition before the write"
+          },
+          "preflight": {
+            "script": "scripts/board-write-preflight.py",
+            "readback": "/Users/egorich/backups/2026-12-03-board24-i2c-prestate/backup/boot-part.bin",
+            "result": "passed exact image sha256, loader rules, board link layout, prepared approval, stamp, full live boot backup and rollback coverage; rkflashtool v confirmed RK2918 loader immediately before backup and write"
+          },
+          "readback": {
+            "sha256": "637d2a79dd32142e76ba0f8eddf6344a5cef2743de5d13173956fe40f0095d30",
+            "bytes": 16777216,
+            "written_range_sha256": "7245f2a157e68ee910e79add0e206372fb08b327d0f0ec468505357bf70e354e",
+            "result": "PASS: every image byte is on the device (644 pages checked; 586 data, 3 empty-erased, 55 empty-zero, 0 partial); PASS: loader digest and all 8 applicable loader rules"
+          },
+          "loader_digest": "9cf8e178aa9fecc1abaec43c88972d5647a68672",
+          "boot": "TB176FL_BOOT_OK. VCOM probe timed out; no panel frame. I2C2 touch and I2C3 ACT8931 answered. Full I2C1 matrix: m-r100, r-m100, gate100, stop100, stop50, stopgate all timed out with st=01 ev=00; pre-address state already busy and SCL low. Reconstructed UART lines: research/device/uart/board24-i2c-prestate-20261203-lines.txt"
+        }
       },
       "approval": {
         "date": "2026-12-03",
