@@ -114,7 +114,7 @@ sources. (The Touch Lux 3 work is described at `linux-sunxi.org`.)
 
 The gate's rule 19.5(c) requires every 40-hex token in the tree to be
 accounted for: either a commit of this repository, or listed here. These
-ten are **digests of our own images and of the device's containers** — the
+rows are **digests of our own images and of the device's containers** — the
 Rockchip image format stores a SHA-1 of its own payload in the header at
 `+0x240`, and that is what they are. They are data, not sources, and they
 are listed here so the rule can tell the difference.
@@ -137,3 +137,4 @@ are listed here so the rule can tell the difference.
 | `e58216607a595a5ef8480daf3aefb534e6af3de7` | the header id of the **twenty-fifth image** (`board25-i2c-phase`) as read back from the board on 2026-12-03 |
 | `962daafcf26c01b29ad49be16614388873099fa3` | the header id of the **twenty-sixth image** (`board26-i2c-isolated`) as read back from the board on 2026-12-03 |
 | `50b2af88d97ff7c43946f27d2bf440570abe567c` | the header id of the **twenty-seventh image** (`board27-observe`) as read back from the board on 2026-12-03 |
+| `fb2c13f6311153cad50997c82bfed77d93fd11c0` | the header id of the **twenty-eighth image** (`board28-hold`) as read back from the board on 2026-12-04 |

@@ -1495,11 +1495,11 @@
       "title": "Board28: who holds SCL low, asked while it is low",
       "why": "Mux the pads, run the factory's armed address phase to the reserved 0x7F, then unmux to GPIO inputs, remux with no new phase, assert the controller's reset and close its clock gate - sampling the levels at each step, on I2C1 and on I2C2 as a control; no chip register, no data byte",
       "variant": "scan",
-      "status": "approved",
-      "status_note": "Approved by the agent under the standing authorisation; write pending a live backup and preflight.",
-      "written": null,
+      "status": "written",
+      "status_note": "Written 2026-12-04 after a live backup, preflight and read-back verification. The probe asks the question while the line is low: unmuxing the pads releases SCL (the board pull-up wins, so no device holds it), remuxing with no new phase takes it low again, and the sampled level stays low through the controller reset and the clock gate. I2C2 reproduces the same signature, so the stuck-low state belongs to the raw phase plus the pad mux, not to I2C1 (E-388).",
+      "written": "2026-12-04",
       "archive": "/Users/egorich/backups/2026-12-03-board28-hold/image",
-      "record": "",
+      "record": "/Users/egorich/backups/2026-12-04-board28-write/WRITE-RECORD.txt",
       "stamp": {
         "schema": 1,
         "kind": "build",
@@ -1540,6 +1540,33 @@
           "id": "write-authorisation-2026-11-12",
           "date": "2026-11-12"
         }
+      },
+      "write": {
+        "date": "2026-12-04",
+        "archive": "/Users/egorich/backups/2026-12-04-board28-write",
+        "backup": {
+          "file": "backup/boot-part.bin",
+          "bytes": 16777216,
+          "sha256": "c57bec2025bd3f87643c4e0806d3240d3390443032c539a4fabd40ba9a348284",
+          "note": "identical byte for byte to the state Board27 left (E-387)"
+        },
+        "readback": {
+          "image_range": {
+            "file": "after/image-range.bin",
+            "bytes": 2637824,
+            "sha256": "6d871e2c3a873df015e6e22c39cd157e4bf09186eb40fb7de9ca1b4136dcd573"
+          },
+          "partition": {
+            "file": "session/boot-readback.bin",
+            "bytes": 16777216,
+            "sha256": "9a1112f07f965e0456b94dac78654ce0924e815a4a7d302ef338e3df6a06b59a"
+          },
+          "pages": "644 checked: 587 with content, 3 erased, 54 zero, 0 partial",
+          "loader_digest": "fb2c13f6311153cad50997c82bfed77d93fd11c0",
+          "loader_rules": "all 8 accept the container as the board holds it",
+          "verified": true
+        },
+        "uart": "research/device/uart/board28-hold-20261204-lines.txt"
       }
     }
   ]

@@ -9,7 +9,7 @@
 > `research/device/TEARDOWN-EVIDENCE.md`; index rows `E-002b`, `E-008b`, `E-029b`,
 > `E-090`–`E-095`.
 
-_Last updated: 2026-12-02 — a Phase 0 documentation pass; the current hardware state is §109 (board19, 2026-11-30). The wave notes below keep their own dates._
+_Last updated: 2026-12-04 — a Phase 0 documentation pass; the current hardware state is §112 (board28, 2026-12-04). The wave notes below keep their own dates._
 
 _2026-11-08 (later) — the **energy wave**: the owner's GPU question is answered with the board's own numbers — the CPU is busy **0.28 %** of wall time while the book is awake, there is **no `/dev/mali`** at all, and the factory reader renders with MuPDF and the *software* compositor (`E-196`…`E-198`, `research/device/POWER-EXPERIMENT.md`). Earlier the same day: the **live device** wave: the console turned out to be a **root shell**; the peripheral map, the I²C bus map, the touch geometry, the MTD layout and the **waveform source** are now measured facts (`E-180`…`E-193`, `research/device/LIVE-CONSOLE-FACTS.md`)._
 
@@ -7884,3 +7884,44 @@ Next diagnostic: capture GPIO1 SCL and the controller snapshot immediately
 after each individual VCOM speed attempt, before reset/retry. Do not force SCL
 high or experiment with pulls. **Evidence:** `E-386`; files under
 `research/device/uart/board22-i2c-scan-20261202*`.
+## 112. Board28: the held line is held by the pad mux, not by a device (2026-12-04)
+
+The board28 hold image was built from the committed tree with variant `scan`,
+features `rk2918,ebc-window,atag-block,panel-hw,vcom-probe,i2c-scan`, and
+VCOM 1730 mV traced from the factory VCOM1 register `0xAD` — explicitly not a
+rail measurement. Its container is 2,637,824 bytes, SHA-256
+`2c71ea8a617d6d9ffac0eb875186e30c4c2426820fb8a475c4749160afbeaeca`; the
+board stack is `0x61694d60` inside System RAM, approved by the agent under the
+standing authorisation for that exact hash.
+
+Before writing, the whole boot partition was backed up fresh (16,777,216
+bytes, SHA-256 `c57bec2025bd3f87643c4e0806d3240d3390443032c539a4fabd40ba9a348284`),
+and it is byte-for-byte the state Board27 left. The preflight passed the
+exact-hash approval, the loader container rules, the board link layout and the
+rollback. After `rkflashtool w boot`, the image range read back as
+`6d871e2c…d573` and verified page-wise (644 pages: 587 with content, 3 erased,
+54 zero, 0 partial); the loader digest over the board bytes is
+`fb2c13f6311153cad50997c82bfed77d93fd11c0` and all eight applicable rules
+accept it. `scripts/loader-reset.sh` returned 0.
+
+The probe asks its question while the line is low. After the factory armed
+address phase to the reserved `0x7F`, I2C1 reads `scl=0 sda=1 st=03`. Then:
+
+* unmuxed to GPIO inputs — `scl=1`: the board pull-up wins, no device holds
+  the line;
+* remuxed with no new phase — `scl=0`: the controller output stage still
+  asserts low;
+* controller reset, reset released, clock gate closed — `scl=0` at every step,
+  so a reset was not shown to clear the line.
+
+I2C2, the touch bus the driver answers on, gives the identical four samples,
+and the post-probe scan then times out on I2C1 and I2C2 while I2C3, untouched,
+answers `0x5B`. The latch is therefore a property of the raw phase plus the
+pad mux, not of I2C1 — and the release that worked is returning the pads to
+GPIO, i.e. an I2C bus clear. The panel path was not driven.
+
+Next: implement the GPIO bus clear in the I2C driver, after any aborted
+phase, and re-run the scan on the same image before touching the VCOM
+sequence again. **Evidence:** `E-388`, `E-387`; files under
+`research/device/uart/board28-hold-20261204*`.
+
