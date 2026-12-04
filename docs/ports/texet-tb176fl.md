@@ -15,7 +15,9 @@ compositor, scheduler and panel-driver paths.
 The current release blocker is the panel power/control path. The bus is
 **high** at boot and before the first TPS65185 transaction (`E-392`), and it
 is our own first address phase that leaves SCL low: the controller reports
-*busy* with **no** NACK, i.e. the clock never rose, and once that has
+*busy* with **no** NACK, i.e. the clock never rose (the driver now names the two
+cases apart — `bus-busy` when no phase was ever started, `timeout` when a phase
+never ended), and once that has
 happened nothing the driver can write releases the line — not the reset, not
 the clock gate, not `CTRL`/`ENABLE`, not either pull, and not a full
 controller bring-up before the mux returns (`E-388`…`E-391`). The same clear

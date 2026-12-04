@@ -129,7 +129,7 @@ Markdown document under `docs/`, with its first heading and its size.
 |---|---|---|
 | `ports/PORT-TEMPLATE.md` | <Vendor> <model> port | 3.7 KB |
 | `ports/README.md` | Hardware ports | 958 B |
-| `ports/texet-tb176fl.md` | teXet TB-176FL reference port | 2.6 KB |
+| `ports/texet-tb176fl.md` | teXet TB-176FL reference port | 2.7 KB |
 
 ## reports/
 
