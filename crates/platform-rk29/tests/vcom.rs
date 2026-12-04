@@ -57,6 +57,9 @@ type I2cLog = Rc<RefCell<Vec<Transfer>>>;
 struct FakeI2c {
     regs: [u8; 0x11],
     log: I2cLog,
+    /// The register the last pointer write aimed at — a real TPS65185 keeps
+    /// one between the two messages of a read, and so does this fake.
+    pointer: u8,
     /// How many times INT_STATUS1 is read before it answers "ready".
     ready_after: u32,
     int_reads: u32,
@@ -67,8 +70,23 @@ impl FakeI2c {
         FakeI2c {
             regs: [0; 0x11],
             log,
+            pointer: 0,
             ready_after: 1,
             int_reads: 0,
+        }
+    }
+
+    /// What the part answers for the register the pointer aims at.
+    fn value_at_pointer(&mut self) -> u8 {
+        if self.pointer == REG_INT_STATUS1 {
+            self.int_reads += 1;
+            if self.int_reads >= self.ready_after {
+                INT_STATUS1_VCOM_READY
+            } else {
+                0
+            }
+        } else {
+            self.regs[self.pointer as usize]
         }
     }
 }
@@ -78,8 +96,18 @@ impl I2cHal for FakeI2c {
 
     fn write(&mut self, addr: u8, bytes: &[u8]) -> Result<(), Self::Error> {
         assert_eq!(addr, TPS65185_I2C_ADDR, "the part is the only client");
-        assert_eq!(bytes.len(), 2, "a register write is register + value");
-        self.regs[bytes[0] as usize] = bytes[1];
+        // Two shapes, both real: a **register write** (register + value) and
+        // the **pointer** of a read — which is one byte, and is what the
+        // driver sends first now that the read is two messages (`E-398`).
+        assert!(
+            bytes.len() == 2 || bytes.len() == 1,
+            "a write is register + value, or a one-byte pointer"
+        );
+        if let Some(value) = bytes.get(1) {
+            self.regs[bytes[0] as usize] = *value;
+        } else {
+            self.pointer = bytes[0];
+        }
         self.log.borrow_mut().push(Transfer::Write {
             addr,
             bytes: bytes.to_vec(),
@@ -90,10 +118,10 @@ impl I2cHal for FakeI2c {
     fn read(&mut self, addr: u8, buf: &mut [u8]) -> Result<(), Self::Error> {
         assert_eq!(addr, TPS65185_I2C_ADDR, "the part is the only client");
         assert_eq!(buf.len(), 1, "the factory reads one byte at a time");
-        buf[0] = 0;
+        buf[0] = self.value_at_pointer();
         self.log.borrow_mut().push(Transfer::Read {
             addr,
-            reg: 0,
+            reg: self.pointer,
             value: buf[0],
         });
         Ok(())
@@ -318,6 +346,63 @@ impl Fixture {
 fn rail(f: &mut Fixture) -> Tps65185<&mut FakeI2c, &mut FakeGpio, &mut FakeDelay> {
     let (i2c, gpio, delay) = f.parts();
     Tps65185::new(i2c, gpio, delay, 0)
+}
+
+#[test]
+fn a_register_read_is_the_pointer_write_then_the_read() {
+    let mut f = Fixture::new();
+    let logs = f.logs();
+    {
+        let mut r = rail(&mut f);
+        r.init().expect("the probe works");
+    }
+
+    // The combined transfer leaves I2C1's line low on this board, so the
+    // driver sends the two messages itself (`E-398`): a one-byte write of
+    // the register number, a STOP, then a one-byte read.
+    assert_eq!(
+        logs.transfers(),
+        vec![
+            Transfer::Write {
+                addr: TPS65185_I2C_ADDR,
+                bytes: vec![REG_REVID],
+            },
+            Transfer::Read {
+                addr: TPS65185_I2C_ADDR,
+                reg: REG_REVID,
+                value: 0,
+            },
+            Transfer::Write {
+                addr: TPS65185_I2C_ADDR,
+                bytes: vec![REG_ENABLE, 0x00],
+            },
+        ]
+    );
+}
+
+#[test]
+fn the_factory_read_is_kept_as_one_repeated_start_transaction() {
+    let mut f = Fixture::new();
+    let logs = f.logs();
+    let value = {
+        let mut r = rail(&mut f);
+        r.init().expect("the probe works");
+        logs.clear();
+        r.read_reg_factory(REG_VCOM1)
+            .expect("the factory read answers")
+    };
+    assert_eq!(value, 0, "the fake part's VCOM1 starts at zero");
+
+    // The factory's own shape (file 0x1A3FE8): the pointer and the read in
+    // **one** transaction with a repeated START. Kept whole and tested so it
+    // can come back the day this controller's repeated START is fixed
+    // (`E-398`).
+    let transfers = logs.transfers();
+    assert_eq!(transfers.len(), 1, "one transaction, not two");
+    assert!(matches!(
+        transfers[0],
+        Transfer::Read { reg: REG_VCOM1, .. }
+    ));
 }
 
 #[test]

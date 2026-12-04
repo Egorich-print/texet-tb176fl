@@ -908,12 +908,6 @@ pub trait ProbeRail: VcomRail {
         Ok(())
     }
 
-    /// The controller's `STATUS` right after its start, and after the
-    /// `None` when the rail does not record it.
-    fn ask_trace(&mut self) -> Option<(u32, u32, u32)> {
-        None
-    }
-
     /// Waits `ms` milliseconds between two steps of the sequence.
     ///
     /// The default does nothing: the host and the QEMU model have no clock to
@@ -1335,13 +1329,6 @@ where
             outcome.err().unwrap_or("unknown")
         );
         rail.pace();
-        if let Some((after_start, after_write, after_read)) = rail.ask_trace() {
-            let _ = writeln!(
-                out,
-                "{prefix}status start={after_start:02x} write={after_write:02x} read={after_read:02x}"
-            );
-            rail.pace();
-        }
     }
     if answered {
         let _ = writeln!(out, "{prefix}the chip answered");
@@ -1795,12 +1782,6 @@ pub struct VcomHw {
     /// divider was computed from, so that the report can name the speed the
     /// bus actually ran at.
     source_hz: u32,
-    /// The controller's `STATUS` right after `start()`, and again after the
-    /// failed attempt — the evidence Board36 showed is needed (`E-396`): the
-    /// idle wait failed at every rate, so the question is whether `BUSY` was
-    /// already latched by the reset, before any phase could start.
-    ask_trace: Option<(u32, u32, u32)>,
-
     /// What the I²C1 pads were, and what this kernel made them.
     pads: PadState,
     /// The pads' **live** levels and their pull register, as they were
@@ -1917,7 +1898,6 @@ impl VcomHw {
         let gpio = unsafe { RailGpio::new() };
         let rail = Tps65185::new(i2c, gpio, BoardDelay, POWER_OFF_SETTLE_MS);
         Ok(VcomHw {
-            ask_trace: None,
             rail,
             probed: false,
             source_hz,
@@ -2105,12 +2085,6 @@ impl ProbeRail for VcomHw {
     /// The divider is then written for the wanted rate — the factory's own
     /// search — and the chip is asked again, exactly as it was asked the
     /// first time.
-    /// The controller's `STATUS` around the ladder attempt —
-    /// see [`ProbeRail::ask_trace`].
-    fn ask_trace(&mut self) -> Option<(u32, u32, u32)> {
-        self.ask_trace
-    }
-
     fn ask_at_speed(&mut self, target_hz: u32) -> Result<(), &'static str> {
         let source = self.source_hz;
         {
@@ -2125,31 +2099,22 @@ impl ProbeRail for VcomHw {
                 return Err("divider");
             }
         }
-        // **What the reset left behind.** Board36 showed the idle wait fails at
-        // every rate, so no phase is ever started; the question is whether
-        // `BUSY` is latched by the reset itself and whether a STOP clears it
-        // (`E-396`).
-        let status_after_start = self.rail.hal_mut().snapshot().status;
-
-        // A register read is **two messages** — the pointer write, then the
-        // read behind a repeated START. Board37 put the failure inside one
-        // transfer, so the two are asked separately here with `STATUS` after
-        // each: that names the message which leaves the controller waiting
-        // for an idle bus (`E-397`).
-        use texet_platform_rk29::vcom::{REG_REVID, TPS65185_I2C_ADDR};
-        let mut byte = [0u8; 1];
-        let wrote = self.rail.hal_mut().write(TPS65185_I2C_ADDR, &[REG_REVID]);
-        let status_after_write = self.rail.hal_mut().snapshot().status;
-        let read = self.rail.hal_mut().read(TPS65185_I2C_ADDR, &mut byte);
-        let status_after_read = self.rail.hal_mut().snapshot().status;
-        self.ask_trace = Some((status_after_start, status_after_write, status_after_read));
-        match (wrote, read) {
-            (Err(error), _) => Err(hw_word(&error)),
-            (Ok(()), Err(error)) => Err(hw_word(&error)),
-            (Ok(()), Ok(())) => {
+        // **The chip's first question, through the driver.**
+        //
+        // Board38 sent the two messages itself: they went out, the chip
+        // answered at the first rate and the line stayed high — but the rail
+        // was left un-ready, because the hand-written pair replaced
+        // `identify()` and skipped its `ENABLE = 0` and its `ready` flag, so
+        // `power_on()` refused with `NotReady` (`E-398`). The two-message read
+        // therefore belongs to the driver ([Tps65185::read_reg]), and the
+        // ladder asks `identify()` here: the same messages on the wire, with
+        // the bookkeeping that makes the rail usable afterwards.
+        match self.rail.identify() {
+            Ok(_) => {
                 self.probed = true;
                 Ok(())
             }
+            Err(error) => Err(hw_word(&flatten(error))),
         }
     }
 }

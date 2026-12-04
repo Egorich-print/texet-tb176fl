@@ -447,13 +447,41 @@ where
         self.chip_id
     }
 
-    /// Reads one register.
+    /// Reads one register — as **two** I²C messages: the pointer write,
+    /// then the read.
     ///
-    /// The factory's read is **one** I²C transaction with a repeated
-    /// START: the register number is written, then the byte is read back
-    /// (files `0x1A3FE8`–`0x1A4024`). The seam's [`I2cHal::transfer`] is
-    /// the form that matches it.
+    /// The factory's read is **one** transaction with a repeated START
+    /// (files `0x1A3FE8`–`0x1A4024`), and [`Self::read_reg_factory`] still
+    /// performs exactly that. On this board, however, that transfer never
+    /// releases I²C1's line: the address phase ends `busy` + `NACK`, SCL
+    /// stays **low** and every later transfer is `bus-busy` (`E-398`).
+    /// The chip itself is sound — with the pointer write and the read sent
+    /// as **two separate transactions** it answered at the first ladder
+    /// rate (93 550 Hz) and both lines stayed high. The same seam's
+    /// `transfer` works on I²C2 (the touch answers there, `E-392`), so what
+    /// fails is this controller's repeated START, not the bus.
+    ///
+    /// ⇒ the driver sends the two messages itself: one `write` of the
+    /// register number (with a STOP), then one `read` of the byte behind a
+    /// fresh START. That is the form the board answered to.
     pub fn read_reg(&mut self, reg: u8) -> Result<u8, VcomError<H::Error>> {
+        self.i2c
+            .write(TPS65185_I2C_ADDR, &[reg])
+            .map_err(VcomError::Bus)?;
+        let mut byte = [0u8; 1];
+        self.i2c
+            .read(TPS65185_I2C_ADDR, &mut byte)
+            .map_err(VcomError::Bus)?;
+        Ok(byte[0])
+    }
+
+    /// The factory's own read: **one** transaction with a repeated START.
+    ///
+    /// Kept whole and named because it is what the factory's code does
+    /// (files `0x1A3FE8`–`0x1A4024`), and it has to come back the day this
+    /// controller's repeated START is fixed (`E-398`). Nothing on the board
+    /// calls it: there it leaves SCL low.
+    pub fn read_reg_factory(&mut self, reg: u8) -> Result<u8, VcomError<H::Error>> {
         let mut byte = [0u8; 1];
         self.i2c
             .transfer(TPS65185_I2C_ADDR, &[&[reg]], &mut byte)
