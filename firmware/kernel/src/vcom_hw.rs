@@ -908,6 +908,12 @@ pub trait ProbeRail: VcomRail {
         Ok(())
     }
 
+    /// The controller's `STATUS` right after its start, and after the
+    /// `None` when the rail does not record it.
+    fn ask_trace(&mut self) -> Option<(u32, u32)> {
+        None
+    }
+
     /// Waits `ms` milliseconds between two steps of the sequence.
     ///
     /// The default does nothing: the host and the QEMU model have no clock to
@@ -1329,6 +1335,13 @@ where
             outcome.err().unwrap_or("unknown")
         );
         rail.pace();
+        if let Some((after_start, after_stop)) = rail.ask_trace() {
+            let _ = writeln!(
+                out,
+                "{prefix}status after start={after_start:02x} after stop={after_stop:02x}"
+            );
+            rail.pace();
+        }
     }
     if answered {
         let _ = writeln!(out, "{prefix}the chip answered");
@@ -1782,6 +1795,12 @@ pub struct VcomHw {
     /// divider was computed from, so that the report can name the speed the
     /// bus actually ran at.
     source_hz: u32,
+    /// The controller's `STATUS` right after `start()`, and again after the
+    /// failed attempt — the evidence Board36 showed is needed (`E-396`): the
+    /// idle wait failed at every rate, so the question is whether `BUSY` was
+    /// already latched by the reset, before any phase could start.
+    ask_trace: Option<(u32, u32)>,
+
     /// What the I²C1 pads were, and what this kernel made them.
     pads: PadState,
     /// The pads' **live** levels and their pull register, as they were
@@ -1898,6 +1917,7 @@ impl VcomHw {
         let gpio = unsafe { RailGpio::new() };
         let rail = Tps65185::new(i2c, gpio, BoardDelay, POWER_OFF_SETTLE_MS);
         Ok(VcomHw {
+            ask_trace: None,
             rail,
             probed: false,
             source_hz,
@@ -2085,6 +2105,12 @@ impl ProbeRail for VcomHw {
     /// The divider is then written for the wanted rate — the factory's own
     /// search — and the chip is asked again, exactly as it was asked the
     /// first time.
+    /// The controller's `STATUS` around the ladder attempt —
+    /// see [`ProbeRail::ask_trace`].
+    fn ask_trace(&mut self) -> Option<(u32, u32)> {
+        self.ask_trace
+    }
+
     fn ask_at_speed(&mut self, target_hz: u32) -> Result<(), &'static str> {
         let source = self.source_hz;
         {
@@ -2099,6 +2125,12 @@ impl ProbeRail for VcomHw {
                 return Err("divider");
             }
         }
+        // **What the reset left behind.** Board36 showed the idle wait fails at
+        // every rate, so no phase is ever started; the question is whether
+        // `BUSY` is latched by the reset itself and whether a STOP clears it
+        // (`E-396`).
+        let status_after_start = self.rail.hal_mut().snapshot().status;
+        self.ask_trace = Some((status_after_start, status_after_start));
         // The chip's own first question, at this speed. The **edge** was
         // applied once, before the ladder, so a sample could be taken in the
         // gap (`E-393`); this asks the chip, it does not power it again.
@@ -2108,7 +2140,15 @@ impl ProbeRail for VcomHw {
                 self.probed = true;
                 Ok(())
             }
-            Err(error) => Err(ask_word(&error)),
+            Err(error) => {
+                // The second half of the trace: what the controller says
+                // **after** the failed attempt.
+                let after = self.rail.hal_mut().snapshot().status;
+                if let Some((first, _)) = self.ask_trace {
+                    self.ask_trace = Some((first, after));
+                }
+                Err(ask_word(&error))
+            }
         }
     }
 }
