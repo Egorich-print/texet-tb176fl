@@ -1568,6 +1568,58 @@
         },
         "uart": "research/device/uart/board28-hold-20261204-lines.txt"
       }
+    },
+    {
+      "id": "board29-clear",
+      "title": "Board29: clear the latched bus on the pads, then let the panel path run",
+      "why": "Board28 showed the release is the pad mux, not the controller (E-388): this image keeps the same observation, then clears I2C1 and I2C2 with nine clocks and a STOP through the GPIO pads and prints the levels, so the VCOM probe below meets a free bus instead of the state the observation just made; the scan clears each bus before it probes it. No chip register is written by the clear, no data byte is sent",
+      "variant": "scan",
+      "status": "approved",
+      "status_note": "Approved by the agent under the standing authorisation; write pending a live backup and preflight.",
+      "written": null,
+      "archive": "/Users/egorich/backups/2026-12-04-board29-clear/image",
+      "record": "",
+      "stamp": {
+        "schema": 1,
+        "kind": "build",
+        "variant": "scan",
+        "features": "rk2918,ebc-window,atag-block,panel-hw,vcom-probe,i2c-scan",
+        "vcom": {
+          "mv": 1730,
+          "code": 173,
+          "measured": null,
+          "source": "2026-11-30 factory TPS65185 VCOM1 register 0xAD",
+          "state": "a traced value, NOT a measurement of the rail — 2026-11-30 factory TPS65185 VCOM1 register 0xAD"
+        },
+        "source": {
+          "commit": "b41882561edffc626e912f5ceebe4e6d55e741c4",
+          "branch": "main",
+          "state": "the tree the build ran in"
+        },
+        "files": [
+          {
+            "name": "our-boot.bin",
+            "bytes": 2637824,
+            "sha256": "69ab7c31ca52fb1eb951acdbc9780ce0cb584a4d75c93b7920ec735d2c8f5a07"
+          },
+          {
+            "name": "tb176fl-kernel.bin",
+            "bytes": 2611864,
+            "sha256": "39446ea96f2fbd7692ec278cc39a1d212bd1b31236d690efe43ec7fc9d462f80"
+          }
+        ],
+        "built_at": "2026-12-04T01:16:14Z"
+      },
+      "approval": {
+        "date": "2026-12-04",
+        "by": "the agent",
+        "sha256": "69ab7c31ca52fb1eb951acdbc9780ce0cb584a4d75c93b7920ec735d2c8f5a07",
+        "scope": "Write the I2C1 bus-clear image; the clear drives only SCL and the STOP on the pads, and no chip register through it",
+        "standing_authorisation": {
+          "id": "write-authorisation-2026-11-12",
+          "date": "2026-11-12"
+        }
+      }
     }
   ]
 }
