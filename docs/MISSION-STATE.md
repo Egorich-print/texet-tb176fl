@@ -8098,6 +8098,16 @@ phase on that bus latches it. The failure report brackets the whole probe, so
 the next probe must sample the pads **between the power edge and the first
 transaction** — that is the one interval nobody has looked at.
 
+**Built as Board33 (approved, not written yet):** the sampling is two **named**
+moments — right after `state.establish()`, and after the speed ladder has tried
+every rate but *before* the rail is powered (`ProbeRail::pad_levels`, tree
+`650c277`). It cannot, as built, split the edge from the address phase: the
+platform's `init()` applies the edge **and** reads the chip in one call, so a
+sample between them needs that call split in two — deferred, and recorded here
+so the gap is not mistaken for a measurement. The two samples still separate
+the hypotheses: a line already low after `state.establish()` is not the address
+phase's doing, and a line that is high there but low after the ladder is.
+
 **Evidence:** `E-392`; files under
 `research/device/uart/board32-clean-bus-20261204*`.
 
