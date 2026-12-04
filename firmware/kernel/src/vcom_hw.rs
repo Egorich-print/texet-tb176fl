@@ -966,8 +966,8 @@ pub trait ProbeRail: VcomRail {
     ///
     /// The default says no — a rail with no bus of its own cannot be asked
     /// at another speed.
-    fn ask_at_speed(&mut self, _target_hz: u32) -> bool {
-        false
+    fn ask_at_speed(&mut self, _target_hz: u32) -> Result<(), &'static str> {
+        Err("not-tried")
     }
 }
 
@@ -1315,11 +1315,19 @@ where
     //    undershoots the target (`E-322`).
     let mut answered = false;
     for &target in rail.speed_ladder() {
-        if rail.ask_at_speed(target) {
+        let outcome = rail.ask_at_speed(target);
+        if outcome.is_ok() {
             answered = true;
             break;
         }
-        let _ = writeln!(out, "{prefix}no answer at {} Hz", ladder_rate(rail, target));
+        // **Why**, not just that: `bus-busy` says no phase was ever started,
+        // `timeout` says one started and the clock never rose (`E-395`).
+        let _ = writeln!(
+            out,
+            "{prefix}no answer at {} Hz ({})",
+            ladder_rate(rail, target),
+            outcome.err().unwrap_or("unknown")
+        );
         rail.pace();
     }
     if answered {
@@ -2077,18 +2085,18 @@ impl ProbeRail for VcomHw {
     /// The divider is then written for the wanted rate — the factory's own
     /// search — and the chip is asked again, exactly as it was asked the
     /// first time.
-    fn ask_at_speed(&mut self, target_hz: u32) -> bool {
+    fn ask_at_speed(&mut self, target_hz: u32) -> Result<(), &'static str> {
         let source = self.source_hz;
         {
             let hal = self.rail.hal_mut();
             hal.assert_reset();
             let mut delay = BoardDelay;
             if delay.sleep_ms(I2C_RESET_SETTLE_MS).is_err() {
-                return false;
+                return Err("reset-settle");
             }
             hal.release_reset();
             if hal.start(source, target_hz).is_err() {
-                return false;
+                return Err("divider");
             }
         }
         // The chip's own first question, at this speed. The **edge** was
@@ -2098,9 +2106,9 @@ impl ProbeRail for VcomHw {
         match self.rail.identify() {
             Ok(_) => {
                 self.probed = true;
-                true
+                Ok(())
             }
-            Err(_) => false,
+            Err(error) => Err(ask_word(&error)),
         }
     }
 }
@@ -2130,6 +2138,21 @@ impl VcomRail for VcomHw {
     /// The factory's VCOM program, in the factory's signed millivolts.
     fn program_vcom(&mut self, level: i32) -> Result<(), Self::Error> {
         self.rail.program_vcom(level).map_err(flatten)
+    }
+}
+
+/// One word for **why** the chip did not answer at a rate — the distinction
+/// `E-395` showed the reports were missing.
+fn ask_word(error: &VcomError<VcomHwError>) -> &'static str {
+    match error {
+        VcomError::Bus(VcomHwError::Bus(I2cError::BusBusy)) => "bus-busy",
+        VcomError::Bus(VcomHwError::Bus(I2cError::Timeout)) => "timeout",
+        VcomError::Bus(VcomHwError::Bus(I2cError::Nack)) => "nack",
+        VcomError::Bus(VcomHwError::Bus(_)) => "bus",
+        VcomError::Bus(VcomHwError::Gpio(_)) => "gpio",
+        VcomError::Bus(_) => "rail",
+        VcomError::NotReady => "not-ready",
+        VcomError::Timeout => "vcom-timeout",
     }
 }
 

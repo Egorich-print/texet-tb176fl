@@ -219,9 +219,13 @@ impl ProbeRail for RecordingRail {
     }
 
     /// The chip answers at **one** speed, and the probe has to find it.
-    fn ask_at_speed(&mut self, target_hz: u32) -> bool {
+    fn ask_at_speed(&mut self, target_hz: u32) -> Result<(), &'static str> {
         self.tried.push(target_hz);
-        self.answers_at_hz == Some(target_hz)
+        if self.answers_at_hz == Some(target_hz) {
+            Ok(())
+        } else {
+            Err("timeout")
+        }
     }
 }
 
