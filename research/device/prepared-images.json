@@ -1805,6 +1805,58 @@
         },
         "uart": "research/device/uart/board31-clear-run-20261204-lines.txt"
       }
+    },
+    {
+      "id": "board32-clean-bus",
+      "title": "Board32: the panel path meets a bus this firmware has never touched",
+      "why": "The early observation probe sends the reserved 0x7F phase and leaves SCL latched low on both buses, and no register the driver can write releases it (E-391). On every image from Board22 to Board31 that probe ran before the panel path, so the VCOM driver never met a clean bus. This image is the scan variant without the bus-observe-early feature: the VCOM probe runs first, on the bus the loader left, and the scan asks its own questions afterwards",
+      "variant": "scan",
+      "status": "approved",
+      "status_note": "Approved by the agent under the standing authorisation; write pending a live backup and preflight.",
+      "written": null,
+      "archive": "/Users/egorich/backups/2026-12-04-board32-clean-bus/image",
+      "record": "",
+      "stamp": {
+        "schema": 1,
+        "kind": "build",
+        "variant": "scan",
+        "features": "rk2918,ebc-window,atag-block,panel-hw,vcom-probe,i2c-scan",
+        "vcom": {
+          "mv": 1730,
+          "code": 173,
+          "measured": null,
+          "source": "2026-11-30 factory TPS65185 VCOM1 register 0xAD",
+          "state": "a traced value, NOT a measurement of the rail — 2026-11-30 factory TPS65185 VCOM1 register 0xAD"
+        },
+        "source": {
+          "commit": "ed1c794dd07891cfced66e185da15060ae29125d",
+          "branch": "main",
+          "state": "the tree the build ran in"
+        },
+        "files": [
+          {
+            "name": "our-boot.bin",
+            "bytes": 2637824,
+            "sha256": "9c31e1923bcd4439c2b64ccf0500f1692e49fe6e003bb42a56e4fed1df306948"
+          },
+          {
+            "name": "tb176fl-kernel.bin",
+            "bytes": 2606568,
+            "sha256": "f6e09b1cb2f2247973392809c9dbee5979e214743bdbcb6267e7c313f74f5809"
+          }
+        ],
+        "built_at": "2026-12-04T09:50:56Z"
+      },
+      "approval": {
+        "date": "2026-12-04",
+        "by": "the agent",
+        "sha256": "9c31e1923bcd4439c2b64ccf0500f1692e49fe6e003bb42a56e4fed1df306948",
+        "scope": "Write the clean-bus image: it sends no 0x7F phase before the panel path, and the VCOM driver talks to whatever the loader left",
+        "standing_authorisation": {
+          "id": "write-authorisation-2026-11-12",
+          "date": "2026-11-12"
+        }
+      }
     }
   ]
 }
