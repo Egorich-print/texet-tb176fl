@@ -898,16 +898,6 @@ pub trait ProbeRail: VcomRail {
         None
     }
 
-    /// Applies the rail's **power edge alone** — the factory's GPIO
-    /// sequence, with no bus traffic.
-    ///
-    /// Split from the identification so that a sample can be taken
-    /// **between** the edge and the first transaction (`E-393`). The default
-    /// does nothing: a rail that has no edge to apply is already as it is.
-    fn power_edge(&mut self) -> Result<(), Self::Error> {
-        Ok(())
-    }
-
     /// Waits `ms` milliseconds between two steps of the sequence.
     ///
     /// The default does nothing: the host and the QEMU model have no clock to
@@ -2029,11 +2019,6 @@ impl ProbeRail for VcomHw {
         let _ = delay.sleep_ms(ms);
     }
 
-    /// The rail's own power edge — see [`ProbeRail::power_edge`].
-    fn power_edge(&mut self) -> Result<(), Self::Error> {
-        self.rail.power_edge().map_err(flatten)
-    }
-
     /// The pads, read at the moment the caller asks — see
     /// [`ProbeRail::pad_levels`].
     fn pad_levels(&mut self) -> Option<(bool, bool)> {
@@ -2121,6 +2106,11 @@ impl ProbeRail for VcomHw {
 
 impl VcomRail for VcomHw {
     type Error = VcomHwError;
+
+    /// The rail's own power edge — see [`VcomRail::power_edge`].
+    fn power_edge(&mut self) -> Result<(), Self::Error> {
+        self.rail.power_edge().map_err(flatten)
+    }
 
     /// The factory's power-on: the probe first (the enable line, the chip
     /// id, `ENABLE = 0x00`), then `ENABLE = 0xAF`.
@@ -2260,6 +2250,13 @@ where
     // before the chip: the factory's chip was in that state when it
     // answered, and a chip whose supply is not up does not answer (`E-309`).
     state.establish();
+
+    // The **power edge** — the factory probe's own first move, and the one
+    // step the drive path lost when `init()` was split into `power_edge()`
+    // and `identify()` (`E-400`). Without it the chip is never powered, its
+    // I²C interface stays dead and its first transaction comes back `NACK`
+    // (`E-291`) — which is exactly what Board40's console printed.
+    rail.power_edge().map_err(DriveError::Rail)?;
 
     rail.power_on().map_err(DriveError::Rail)?;
     rail.program_vcom(vcom_level(vcom_mv))

@@ -49,6 +49,10 @@ enum Step {
     /// The board's **power state** was established — the factory's own boot
     /// state, before the chip is asked anything.
     BoardState,
+    /// The rail's **power edge** was applied — the enable line low, then
+    /// high, which is the part's power-on (`E-291`). Without it the chip's
+    /// I²C interface is dead and its first transaction is a `NACK` (`E-400`).
+    PowerEdge,
     /// The rail was brought up.
     RailUp,
     /// The VCOM voltage was programmed, in the factory's signed millivolts.
@@ -150,6 +154,11 @@ impl RecordingRail {
 
 impl VcomRail for RecordingRail {
     type Error = &'static str;
+
+    fn power_edge(&mut self) -> Result<(), Self::Error> {
+        self.log.borrow_mut().push(Step::PowerEdge);
+        Ok(())
+    }
 
     fn power_on(&mut self) -> Result<(), Self::Error> {
         if self.power_on_fails {
@@ -332,6 +341,7 @@ fn the_rail_comes_up_before_the_panel_and_goes_down_before_it() {
         steps,
         vec![
             Step::BoardState,
+            Step::PowerEdge,
             Step::RailUp,
             Step::VcomProgrammed(vcom_level(VCOM_MV_DEFAULT)),
             Step::PanelPowerUp,
@@ -343,6 +353,11 @@ fn the_rail_comes_up_before_the_panel_and_goes_down_before_it() {
 
     // The two relations the order is about, stated on their own.
     let index = |step: Step| steps.iter().position(|s| *s == step).expect("the step ran");
+    assert!(
+        index(Step::PowerEdge) < index(Step::RailUp),
+        "the rail's power edge comes before it is brought up — a chip that was never \
+         powered answers its first transaction with a NACK (E-400)"
+    );
     assert!(index(Step::RailUp) < index(Step::PanelPowerUp));
     assert!(index(Step::RailDown) < index(Step::PanelPowerDown));
 }
@@ -414,6 +429,7 @@ fn a_failed_frame_still_brings_the_panel_and_the_rail_down() {
         steps,
         vec![
             Step::BoardState,
+            Step::PowerEdge,
             Step::RailUp,
             Step::VcomProgrammed(vcom_level(VCOM_MV_DEFAULT)),
             Step::PanelPowerUp,
@@ -435,6 +451,7 @@ fn a_failed_bring_up_still_brings_the_rail_down() {
         steps,
         vec![
             Step::BoardState,
+            Step::PowerEdge,
             Step::RailUp,
             Step::VcomProgrammed(vcom_level(VCOM_MV_DEFAULT)),
             Step::PanelPowerUp,
@@ -541,6 +558,7 @@ fn the_probe_reads_the_chip_back_and_holds_the_rail_up() {
             // only after the board is in the state the factory's chip was in
             // (`E-309`).
             Step::BoardState,
+            Step::PowerEdge,
             Step::RailUp,
             // The chip is read **before** this kernel writes anything: what
             // it holds is the factory's last programmed voltage, or its own
@@ -654,7 +672,12 @@ fn the_probe_fails_closed_when_the_rail_does_not_come_up() {
     // The rail is down again, and nothing was programmed. The board's power
     // state was established first — the chip was asked in the state the
     // factory's chip was in, and it still did not answer.
-    assert_eq!(log.borrow().clone(), vec![Step::BoardState, Step::RailDown]);
+    // The edge and the board state came first, so the failure is the chip's
+    // answer and not a part that was never powered (E-291).
+    assert_eq!(
+        log.borrow().clone(),
+        vec![Step::BoardState, Step::PowerEdge, Step::RailDown]
+    );
     assert_eq!(delay.slept_ms, Vec::<u32>::new());
     assert_eq!(
         out,

@@ -371,6 +371,25 @@ pub trait VcomRail {
     /// What can go wrong.
     type Error;
 
+    /// Applies the rail's own **power edge** — the factory's probe puts the
+    /// enable line **low**, waits, then high, and that low-to-high edge is
+    /// the part's power-on (file `0x1A4168`, `E-291`).
+    ///
+    /// It is a **step** rather than part of [`Self::power_on`] for two
+    /// reasons. The probe samples the pads between the edge and the chip's
+    /// first question (`E-393`), so the two have to be separable. And the
+    /// step is what the **drive path** lost when `init()` was split into
+    /// `power_edge()` and `identify()`: it went on calling `power_on` alone,
+    /// so the chip was never powered, and its very first transaction came
+    /// back `NACK` — a dead I²C interface, exactly the failure `E-291`
+    /// describes (`E-400`).
+    ///
+    /// The default does nothing: a rail with no edge to apply is already as
+    /// it is.
+    fn power_edge(&mut self) -> Result<(), Self::Error> {
+        Ok(())
+    }
+
     /// Brings the rail up.
     fn power_on(&mut self) -> Result<(), Self::Error>;
 
