@@ -8390,6 +8390,59 @@ question becomes the panel's: does the frame reach the glass.
 **Evidence:** `E-399`; files under
 `research/device/uart/board39-split-read-20261204*`.
 
+## 123. The panel image's first answer is a NACK — the drive path lost its edge (2026-12-04)
+
+**Board40 is the first image that drives the glass** instead of replacing it with
+the probe: `state.establish()` → rail up → VCOM → the panel's power lines → the
+frame → rail down → panel down. It is built on 1730 mV whose provenance is the
+part's own register (`E-399`), and the build accepted it because the guard asks
+that the number be **traceable** — a meter reading *or* a source — not that it
+be measured.
+
+**It booted** (`TB176FL_BOOT_OK`, handover `r1=0x00000b71`) and failed at the
+rail, in the third way this report has now seen:
+
+```
+[ 85.965s] panel: hw=mmio mode=0 chunks=0 bytes=0 nz=0 crc=0x00000000 frame=NO-DONE
+            refresh=unmeasured error=the VCOM rail failed: Bus(Nack) waveform=container
+```
+
+**A NACK is not the old family.** `bus-busy` said no phase was ever started and
+`timeout` said a phase never ended; a NACK says the phase ran and the **part**
+did not answer. And a TPS65185 whose enable line never went low and high keeps
+its I²C interface dead — which is `E-291`, written down long before today.
+
+**The cause is our own sequence.** `drive_with_rail()` called `power_on()`
+without the edge. Before `96a8574`, `init()` was `power_edge()` + `identify()`
+and `power_on()` called it; after the split, `power_on()` calls `identify()`
+alone, so the **drive path** lost the step. The probe image never showed this
+because `vcom_probe()` applies the edge itself as a step — which is exactly why
+Board39 answered over the same driver on the same board.
+
+**Fixed in `784fea0`:** the edge is a step of `VcomRail`, the drive path calls it
+before `power_on()`, and the host fake records it on **both** paths — so the
+order `BoardState → PowerEdge → RailUp → VCOM → panel → frame → rail down →
+panel down` is now checked on the host, not discovered on the book. The probe's
+own edge became visible in the same change, which it had not been.
+
+**Nothing was risked.** The failure came before the panel's power lines, so the
+glass was never driven and no bias reached it — and the frame it would have
+driven was a real one: `display: mode=Full phases=54 region=600x800+0+0
+changed=69402 measured=true`, a page laid out from the card's books. So the
+next visit is not a blank panel: it is a 54-phase full refresh of that page.
+
+**The preflight refused this image once, and was right:** a re-registration had
+left the entry at `prepared`, and a prepared image may not be written. The
+approval was recorded again and the write went ahead. A guard that stops the
+agent's own mistake is the guard working.
+
+**Next (Board41):** `16695332…4d65`, built on `784fea0` — the same panel image
+with the edge in place. The question is now the panel's own: does the frame
+reach the glass, and what does the console measure.
+
+**Evidence:** `E-400`; files under
+`research/device/uart/board40-panel-frame-20261204*`.
+
 
 
 

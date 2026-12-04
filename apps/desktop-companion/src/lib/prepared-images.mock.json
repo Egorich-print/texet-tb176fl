@@ -2110,9 +2110,9 @@
     "title": "Board40: the panel driven for real, on the voltage the chip itself holds",
     "why": "Board39 carried the whole rail across I2C1 and the part held code 173 (1730 mV, VCOM1 = 0xAD) before the kernel wrote anything (E-399). The bus is no longer the question; the frame is. This is the panel variant: rail up, the panel's power lines, the frame, the rail down - the full path the probe replaces. The voltage is 1730 mV, and its provenance is now the part's own register read back on this unit, not only the factory's binary. The question: does the frame reach the glass, and what does the console measure",
     "variant": "panel",
-    "status": "prepared",
-    "status_note": "Built, not written yet. The panel variant drives the glass for the first time, with the rail coming up over the fixed two-message driver and 1730 mV whose provenance is this unit's own VCOM1 = 0xAD (E-399). The console is expected to print the frame's own numbers: chunks, bytes, nz, crc, frame=done, the refresh's duration and per-phase price.",
-    "written": null,
+    "status": "written",
+    "status_note": "Written 2026-12-04 after a live backup, preflight and read-back verification. The panel path failed at its first transaction with Bus(Nack): the controller ran the address phase and the part did not answer, because drive_with_rail() had lost the rail's power edge when init() was split into power_edge() and identify() (E-400, E-291). The probe image answers on the same driver because vcom_probe() applies the edge itself. Nothing was risked: the failure came before the panel's power lines, so the glass was never driven. The frame was ready (mode=Full phases=54 changed=69402). Fixed in 784fea0; Board41 is the same panel image with the edge in place.",
+    "written": "2026-12-04",
     "archive": "/Users/egorich/backups/2026-12-04-board40-panel-frame/image",
     "record": "/Users/egorich/backups/2026-12-04-board40-panel-frame/WRITE-RECORD.txt",
     "stamp_kind": "build",
@@ -2150,6 +2150,53 @@
       "by": "the agent",
       "sha256": "c1bf2b8c79b9f5ae46c5433ecf499f50df608eff1a42c1f709bcb67e74ab03b7",
       "scope": "Write the panel image: it drives the glass for the first time on 1730 mV, the voltage this unit's own TPS65185 holds, with the rail coming up over the fixed two-message driver"
+    }
+  },
+  {
+    "id": "board41-panel-edge",
+    "title": "Board41: the panel image with the rail's power edge in place",
+    "why": "Board40's NACK is explained by our own sequence, not the board: drive_with_rail() called power_on() without the edge the factory's probe applies, so the chip was never powered and its I2C interface stayed dead (E-400, E-291). The probe image answered on the same driver because vcom_probe() applies the edge itself. This image is Board40 with the edge as a step of VcomRail, called before power_on, and the host fake now records it in both paths so the order is checked there. Nothing else changes. The question: with the edge in place, does the rail come up and does the frame reach the glass",
+    "variant": "panel",
+    "status": "approved",
+    "status_note": "Built on 784fea0, not written yet. The same panel image as Board40 with the one thing it was missing: the rail's power edge, as a step of the sequence, on both the drive path and the probe. The probe's own edge had been invisible to the host tests too; it is recorded now.",
+    "written": null,
+    "archive": "/Users/egorich/backups/2026-12-04-board41-panel-edge/image",
+    "record": "/Users/egorich/backups/2026-12-04-board41-panel-edge/WRITE-RECORD.txt",
+    "stamp_kind": "build",
+    "container": "our-boot.bin",
+    "features": "rk2918,ebc-window,atag-block,panel-hw",
+    "vcom": {
+      "mv": 1730,
+      "code": 173,
+      "measured": null,
+      "source": "2026-12-04 this unit TPS65185 VCOM1 register 0xAD, read back by Board39 (code 173)",
+      "state": "a traced value, NOT a measurement of the rail — 2026-12-04 this unit TPS65185 VCOM1 register 0xAD, read back by Board39 (code 173)"
+    },
+    "source": {
+      "commit": "784fea007c7370f19fbd959d7336514c6f00b3f3",
+      "branch": "main",
+      "state": "the tree the build ran in"
+    },
+    "files": [
+      {
+        "name": "our-boot.bin",
+        "bytes": 2621440,
+        "sha256": "16695332d8a4a816d62264e5514b74de291803787b28696c10b43a2b089d4d65",
+        "present": true
+      },
+      {
+        "name": "tb176fl-kernel.bin",
+        "bytes": 2601000,
+        "sha256": "da2393baa37956a8b4bc7bf0cb24a52a84d7a0a53a5600406d70cfcfe96fb989",
+        "present": true
+      }
+    ],
+    "archive_present": true,
+    "approval": {
+      "date": "2026-12-04",
+      "by": "the agent",
+      "sha256": "16695332d8a4a816d62264e5514b74de291803787b28696c10b43a2b089d4d65",
+      "scope": "Write the panel image with the rail's power edge restored: the drive path now applies the edge before power_on, on 1730 mV whose provenance is this unit's own VCOM1 = 0xAD"
     }
   }
 ]
