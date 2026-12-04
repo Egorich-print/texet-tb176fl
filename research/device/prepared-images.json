@@ -1574,11 +1574,11 @@
       "title": "Board29: clear the latched bus on the pads, then let the panel path run",
       "why": "Board28 showed the release is the pad mux, not the controller (E-388): this image keeps the same observation, then clears I2C1 and I2C2 with nine clocks and a STOP through the GPIO pads, with the controller put into reset before the pads come off it and held there for the factory 17 ms across the remux, and the levels read with the mux restored, so the VCOM probe below meets a free bus instead of the state the observation just made; the scan clears each bus before it probes it. No chip register is written by the clear, no data byte is sent",
       "variant": "scan",
-      "status": "approved",
-      "status_note": "Approved by the agent under the standing authorisation; write pending a live backup and preflight.",
-      "written": null,
+      "status": "written",
+      "status_note": "Written 2026-12-04 after a live backup, preflight and read-back verification. The clear does NOT free the bus: nine clocks and a STOP on the un-muxed pads, with the controller held in its reset for the factory 17 ms across the remux, still leave SCL low once the mux is restored (o1/o2 clear sda=1 scl=0), while the un-muxed reading is high. The held reset therefore does not change Board28 result, and the low is produced with the pads on function 1 only (E-389).",
+      "written": "2026-12-04",
       "archive": "/Users/egorich/backups/2026-12-04-board29-clear/image",
-      "record": "",
+      "record": "/Users/egorich/backups/2026-12-04-board29-clear/WRITE-RECORD.txt",
       "stamp": {
         "schema": 1,
         "kind": "build",
@@ -1619,6 +1619,33 @@
           "id": "write-authorisation-2026-11-12",
           "date": "2026-11-12"
         }
+      },
+      "write": {
+        "date": "2026-12-04",
+        "archive": "/Users/egorich/backups/2026-12-04-board29-clear",
+        "backup": {
+          "file": "backup/boot-part.bin",
+          "bytes": 16777216,
+          "sha256": "9a1112f07f965e0456b94dac78654ce0924e815a4a7d302ef338e3df6a06b59a",
+          "note": "byte for byte the state Board28 left"
+        },
+        "readback": {
+          "image_range": {
+            "file": "session/boot-readback.bin (the image range of it)",
+            "bytes": 2637824,
+            "sha256": "2aa0ec97415bdd2896ac3987a6be9a2c008c3789c480246d94af153e06b14709"
+          },
+          "partition": {
+            "file": "session/boot-readback.bin",
+            "bytes": 16777216,
+            "sha256": "f3f8c374721796e708d736de070d578d3a6ee4a2b21c650371de0508d399f882"
+          },
+          "pages": "644 checked: 588 with content, 3 erased, 53 zero, 0 partial",
+          "loader_digest": "33ae5ce94d85dd7f1c983c96b17d1849ef76d401",
+          "loader_rules": "all 8 accept the container as the board holds it",
+          "verified": true
+        },
+        "uart": "research/device/uart/board29-clear-20261204-lines.txt"
       }
     }
   ]

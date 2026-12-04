@@ -7942,3 +7942,47 @@ powered into it. **Evidence:** `E-388`, `E-387`; files under
 `research/device/uart/board28-hold-20261204*`;
 `research/device/prepared-images.json` (`board29-clear`).
 
+## 113. Board29: the clear does not free the line, and the reset was never the answer (2026-12-04)
+
+The board29 image is the Board28 observation plus the bus clear, built from
+`e0157f1` (variant `scan`, VCOM 1730 mV traced from the factory VCOM1
+`0xAD`), container 2 637 824 B, SHA-256
+`59f65a0b5d7aee817bfd3b3af40e58a8f394fa68c5ea0c9537ecc997f09e841e`. The
+clear is `clear_stuck_bus` in `crates/platform-rk29/src/i2c.rs`: the
+controller run off and its reset **on** before anything else, both pads to
+function 0, both released with the latch high, SCL as an output for nine
+clocks and a STOP, the reset **held** for the factory 16 781 µs while the pads
+are still off, the mux back while the reset is still held, the reset
+released, the pads returned to inputs, and only then the levels read.
+
+Before the write the boot partition was backed up fresh (16 777 216 B,
+`9a1112f0…f882` — byte for byte the state Board28 left) and the preflight
+passed. After `rkflashtool w boot` the read-back verified all 644 pages, the
+loader digest `33ae5ce94d85dd7f1c983c96b17d1849ef76d401` and all eight rules;
+`loader-reset.sh` returned 0 and the board printed `TB176FL_BOOT_OK`.
+
+**The result is negative, and it is the useful part:** `o1 clear sda=1
+scl=0`, `o2 clear sda=1 scl=0`. Nine clocks, a STOP and a properly held
+controller reset leave SCL low the moment the mux is restored — while the
+un-muxed reading in the same probe is high (`o1 unmux scl=1`) and the remux
+with no new phase is low (`o1 back scl=0`). Three things follow. The held
+reset is **not** the missing ingredient, so Board28's one-millisecond
+reset-and-release was not why its reset failed; a controller reset is not a
+bus clear. The clocks on the pads do not change the state that takes the
+line low. And that state is produced **with the pads on function 1 only**,
+which leaves two explanations standing: a pad-level pull that is applied in
+that function, or a controller output stage that survives reset, gate and
+`CTRL = 0`.
+
+Nothing downstream improved: the scan clears each bus before probing it and
+still times out on b1 and b2, while b3 (never touched, function 2) answers
+`0x5B`; the VCOM probe fails at all four speeds and no frame is sent.
+
+Next probe: while the line is low and the pads are muxed, sweep the pads
+pull field (00/01/10/11) and read the level at each value; then clear `CTRL`
+and `RUN` and read again; then close and reopen the clock gate and read
+again. That separates the two explanations with no reset in the loop.
+**Evidence:** `E-389`; files under
+`research/device/uart/board29-clear-20261204*`.
+
+
