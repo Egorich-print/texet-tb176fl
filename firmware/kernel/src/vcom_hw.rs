@@ -2199,7 +2199,6 @@ fn hw_word(error: &VcomHwError) -> &'static str {
     }
 }
 
-
 /// Flattens the platform crate's error into this module's own.
 fn flatten(error: VcomError<VcomHwError>) -> VcomHwError {
     match error {
