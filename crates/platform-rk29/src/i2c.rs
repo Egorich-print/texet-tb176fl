@@ -625,6 +625,16 @@ pub const BUS_CLEAR_CLOCKS: u32 = 9;
 /// not held long enough is not the factory's reset.
 pub const BUS_CLEAR_RESET_TICKS: u32 = 17;
 
+/// The two rates a bus clear programmes: the controller's own clock, and the
+/// SCL rate it is asked for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct BusRate {
+    /// The `"i2c"` clock's rate — read at runtime on this board.
+    pub source_hz: u32,
+    /// The SCL rate to programme into the divider.
+    pub target_hz: u32,
+}
+
 /// Clears a bus an aborted phase left latched low — on the **pads**, with the
 /// controller's own state cleared while its output is disconnected.
 ///
@@ -680,8 +690,7 @@ pub fn clear_stuck_bus(
     controller: &mut impl RegisterBus,
     pads: BusPads,
     function: u32,
-    source_hz: u32,
-    target_hz: u32,
+    rate: BusRate,
     delay: &mut impl FnMut(),
 ) -> BusLevels {
     use crate::bringup::GPIO_EXT_PORT_OFFSET;
@@ -736,7 +745,7 @@ pub fn clear_stuck_bus(
     //    showed the pad drives SCL low in the controller function while the
     //    controller is stopped — so the remux has to meet a running
     //    controller, not a reset one (`E-390`).
-    let divider = clock_divider(source_hz, target_hz).unwrap_or(0x3F);
+    let divider = clock_divider(rate.source_hz, rate.target_hz).unwrap_or(0x3F);
     let enable =
         controller.read32(REG_ENABLE) & !ENABLE_RESET & !ENABLE_DIVIDER_MASK;
     controller.write32(REG_ENABLE, enable | u32::from(divider));
@@ -1415,8 +1424,10 @@ mod tests {
             &mut controller,
             PADS,
             1,
-            36_000_000,
-            100_000,
+            BusRate {
+                source_hz: 36_000_000,
+                target_hz: 100_000,
+            },
             &mut || edges += 1,
         );
 
@@ -1459,8 +1470,10 @@ mod tests {
             &mut controller,
             PADS,
             1,
-            36_000_000,
-            100_000,
+            BusRate {
+                source_hz: 36_000_000,
+                target_hz: 100_000,
+            },
             &mut || {},
         );
 
@@ -1482,8 +1495,10 @@ mod tests {
             &mut controller,
             PADS,
             2,
-            36_000_000,
-            100_000,
+            BusRate {
+                source_hz: 36_000_000,
+                target_hz: 100_000,
+            },
             &mut || {},
         );
 
@@ -1515,8 +1530,10 @@ mod tests {
             &mut controller,
             PADS,
             1,
-            36_000_000,
-            100_000,
+            BusRate {
+                source_hz: 36_000_000,
+                target_hz: 100_000,
+            },
             &mut || {},
         );
 

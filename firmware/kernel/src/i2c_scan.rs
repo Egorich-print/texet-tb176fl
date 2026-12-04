@@ -1259,7 +1259,7 @@ impl ScanTarget for BoardTarget {
     }
 
     fn clear_bus(&mut self, delay: &mut dyn ScanDelay) -> Option<(bool, bool)> {
-        use texet_platform_rk29::i2c::{clear_stuck_bus, BusPads};
+        use texet_platform_rk29::i2c::{clear_stuck_bus, BusPads, BusRate};
 
         let pads = self.spec.pads?;
         let function = pads.function?;
@@ -1281,8 +1281,10 @@ impl ScanTarget for BoardTarget {
                 scl: pads.scl,
             },
             function,
-            crate::vcom_hw::i2c_source_hz(),
-            crate::vcom_hw::I2C_TARGET_HZ,
+            BusRate {
+                source_hz: crate::vcom_hw::i2c_source_hz(),
+                target_hz: crate::vcom_hw::I2C_TARGET_HZ,
+            },
             &mut || delay.wait_ms(1),
         );
         Some((levels.sda_high, levels.scl_high))
