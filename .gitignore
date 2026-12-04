@@ -39,6 +39,16 @@ __pycache__/
 /tmp/
 scratch/
 
+# ---- Generated analysis and board images ------------------------------------
+# The knowledge graph graphify builds is a derived index, not evidence: it is
+# regenerated from the tree, and its cache changes on every run.
+graphify-out/
+# The containers scripts/build-board-image.sh produces are archived under
+# ~/backups/<date>-<name>/ beside their stamp (board-image.stamp.json). The
+# tree keeps the register — research/device/prepared-images.json — and the
+# hashes in it, not the bytes of an image that was never written.
+research/device/images/
+
 # ---- Device bring-up artefacts ----------------------------------------------
 # The text reports (chip version, NAND info, the device's own parameter block
 # and /proc dumps) are evidence and ARE committed. The raw partition dumps are
