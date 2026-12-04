@@ -33,6 +33,13 @@ bench = false
 
 [features]
 default = []
+# The **early** I2C observation probe (Board28's `observe_bus` plus Board30's
+# hold matrix, before the panel path). Off by default: Board31 showed that a
+# probe which sends the reserved `0x7F` phase leaves SCL latched low on both
+# buses, and nothing the driver can write releases it (`E-391`) — so the
+# panel path must meet a bus this firmware has not touched. Turn it on only
+# to ask the probe's own questions, never on an image whose job is the panel.
+bus-observe-early = []
 # The QEMU **realview-pb-a8** platform (Cortex-A8). This is the configuration
 # that is actually executed and verified in CI — `scripts/run-qemu-smoke.sh`
 # runs `-M realview-pb-a8`. (Do not use `versatileab`: it is an ARM926EJ-S,

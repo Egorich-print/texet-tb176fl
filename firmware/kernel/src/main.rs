@@ -673,14 +673,20 @@ pub extern "C" fn rust_boot_main(r0: u32, r1: u32, r2: u32) -> ! {
         texet_kernel::i2c_scan::snapshot(&mut targets, &mut snapshot_writer);
     }
 
-    // The **observation** probe (Board28) runs here — after the read-only
-    // snapshot and **before** the VCOM probe — so it reads the I²C1 state the
-    // loader left, not the state a failed transaction left. It muxes the
-    // pads and writes the controller's own registers, but sends **no** data
-    // byte and writes **no** chip register: the only address on the wires is
-    // the reserved `0x7F`. I²C2 is probed the same way as a control, because
-    // that bus is known to work with this driver.
-    #[cfg(all(feature = "i2c-scan", feature = "rk2918", not(feature = "qemu")))]
+    // The **observation** probe (Board28) and the hold matrix (Board30) —
+    // **off unless asked for**. Board31 showed what it costs: a probe that
+    // sends the reserved `0x7F` phase leaves SCL latched low on both buses,
+    // and no state the driver can write releases it (`E-391`). On every image
+    // from Board22 to Board31 this block ran **before** the panel path, so the
+    // VCOM driver never once met a bus this firmware had not abused. It now
+    // runs only with the `bus-observe-early` feature, and the scan at the end
+    // still asks its questions **after** the panel has had a clean bus.
+    #[cfg(all(
+        feature = "i2c-scan",
+        feature = "rk2918",
+        feature = "bus-observe-early",
+        not(feature = "qemu")
+    ))]
     {
         let mut targets = unsafe { texet_kernel::i2c_scan::BoardTarget::all() };
         let mut observe_console = make_console_raw();
