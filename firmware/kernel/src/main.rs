@@ -687,6 +687,10 @@ pub extern "C" fn rust_boot_main(r0: u32, r1: u32, r2: u32) -> ! {
         let mut observe_writer = UartWriter::new(&mut observe_console);
         if let Some(i2c1) = targets.get_mut(1) {
             texet_kernel::i2c_scan::observe_bus(i2c1, &mut observe_writer, "o1");
+            // Board30: while the line is still low, ask what holds it - the
+            // pad's pull, the controller's registers, or the clock gate -
+            // and read every write back (E-389).
+            texet_kernel::i2c_scan::hold_matrix(i2c1, &mut observe_writer, "m1");
         }
         if let Some(i2c2) = targets.get_mut(2) {
             texet_kernel::i2c_scan::observe_bus(i2c2, &mut observe_writer, "o2");

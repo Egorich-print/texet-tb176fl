@@ -989,6 +989,167 @@ pub fn observe_bus<W: Write>(target: &mut BoardTarget, out: &mut W, label: &str)
     report(target, out, label, "end", sda_bit, scl_bit);
 }
 
+/// The hold matrix of Board30: what holds SCL low, asked with no reset in
+/// the loop.
+///
+/// Board29 (E-389) took the bus through the observation, clocked it nine times
+/// on the pads, held the controller in its reset for the factory 16 781 us
+/// across the remux - and the line was still low the moment the mux came back,
+/// while the un-muxed reading was high. So the reset is not the release, and
+/// two explanations are left:
+///
+/// * a pad-level pull that only applies in the controller's function; or
+/// * a controller output stage that survives the reset, the clock gate and
+///   CTRL = 0.
+///
+/// This probe separates them while the line is low, and it asks each candidate
+/// WITH THE REGISTER READ BACK - Board28's own defect was trusting a write it
+/// never read again:
+///
+/// 1. both pads' pull bits, all four combinations, each read back;
+/// 2. the controller's CTRL zeroed, read back;
+/// 3. the whole ENABLE register zeroed (run, reset and divider), read back;
+/// 4. the clock gate closed and reopened, ENABLE read back each time;
+/// 5. the SCL pad's function swept 0..3, one line each;
+/// 6. everything restored to the values it had when the probe began.
+///
+/// It sends no address, writes no chip register, and drives no line: the only
+/// thing it changes is the SoC's own configuration, and every change is put
+/// back.
+#[cfg(feature = "i2c-scan")]
+pub fn hold_matrix<W: Write>(target: &mut BoardTarget, out: &mut W, label: &str) {
+    use texet_platform_rk29::i2c::{REG_CTRL, REG_ENABLE};
+    use texet_platform_rk29::iomux;
+
+    let Some(pads) = target.spec.pads else {
+        return;
+    };
+    let sda_bit = 1u32 << pads.sda;
+    let scl_bit = 1u32 << pads.scl;
+    let pull_offset = iomux::pull_offset(pads.port);
+
+    // What the state was, so it can be put back.
+    let enable_was = raw_read(target, REG_ENABLE);
+    let ctrl_was = raw_read(target, REG_CTRL);
+    let pull_was = pull_offset.map(|offset| target.grf.read32(offset));
+
+    matrix_line(target, out, label, "pre", sda_bit, scl_bit);
+
+    // 1. The pads' own pull bits: each combination, each read back.
+    if let Some(offset) = pull_offset {
+        for sda_set in 0..2u32 {
+            for scl_set in 0..2u32 {
+                let bits = (sda_set << pads.sda) | (scl_set << pads.scl);
+                let before = target.grf.read32(offset);
+                target
+                    .grf
+                    .write32(offset, (before & !(sda_bit | scl_bit)) | bits);
+                let read_back = target.grf.read32(offset) & (sda_bit | scl_bit);
+                let ext = observed_levels(target);
+                let _ = writeln!(
+                    out,
+                    "{label} pull sda={sda_set} scl={scl_set} rb={read_back:08x} scl_lvl={} sda_lvl={}",
+                    u8::from(ext & scl_bit != 0),
+                    u8::from(ext & sda_bit != 0)
+                );
+            }
+        }
+        // Back to the pull the bus arrived with before the next question.
+        let value = target.grf.read32(offset);
+        let kept = pull_was.unwrap_or(0) & (sda_bit | scl_bit);
+        target
+            .grf
+            .write32(offset, (value & !(sda_bit | scl_bit)) | kept);
+    }
+
+    // 2. The controller's control register, zeroed and read back.
+    raw_write(target, REG_CTRL, 0);
+    matrix_line_reg(target, out, label, "ctrl0", REG_CTRL, sda_bit, scl_bit);
+
+    // 3. The whole enable register, zeroed: run, reset and the divider.
+    raw_write(target, REG_ENABLE, 0);
+    matrix_line_reg(target, out, label, "en0", REG_ENABLE, sda_bit, scl_bit);
+
+    // 4. The clock gate, closed and reopened.
+    target.close_gate();
+    matrix_line_reg(target, out, label, "gate0", REG_ENABLE, sda_bit, scl_bit);
+    target.open_gate();
+    matrix_line_reg(target, out, label, "gate1", REG_ENABLE, sda_bit, scl_bit);
+
+    // 5. The SCL pad's function, every value, one line each.
+    for function in 0..4u32 {
+        iomux::set_function(&mut target.grf, pads.port, pads.scl, function);
+        let read_back = iomux::read_function(&mut target.grf, pads.port, pads.scl);
+        let ext = observed_levels(target);
+        let _ = writeln!(
+            out,
+            "{label} fn={function} rb={} scl_lvl={} sda_lvl={}",
+            read_back.unwrap_or(9),
+            u8::from(ext & scl_bit != 0),
+            u8::from(ext & sda_bit != 0)
+        );
+    }
+
+    // 6. Back to what the bus had when the probe began.
+    if let Some(function) = pads.function {
+        iomux::set_function(&mut target.grf, pads.port, pads.sda, function);
+        iomux::set_function(&mut target.grf, pads.port, pads.scl, function);
+    }
+    if let Some(offset) = pull_offset {
+        let value = target.grf.read32(offset);
+        let kept = pull_was.unwrap_or(0) & (sda_bit | scl_bit);
+        target
+            .grf
+            .write32(offset, (value & !(sda_bit | scl_bit)) | kept);
+    }
+    raw_write(target, REG_CTRL, ctrl_was);
+    raw_write(target, REG_ENABLE, enable_was);
+    matrix_line(target, out, label, "end", sda_bit, scl_bit);
+}
+
+/// One line of the hold matrix: the two levels and two register read-backs.
+#[cfg(feature = "i2c-scan")]
+fn matrix_line<W: Write>(
+    target: &BoardTarget,
+    out: &mut W,
+    label: &str,
+    tag: &str,
+    sda_bit: u32,
+    scl_bit: u32,
+) {
+    let ext = observed_levels(target);
+    let _ = writeln!(
+        out,
+        "{label} {tag} scl_lvl={} sda_lvl={} en={:08x} ctrl={:08x}",
+        u8::from(ext & scl_bit != 0),
+        u8::from(ext & sda_bit != 0),
+        raw_read(target, texet_platform_rk29::i2c::REG_ENABLE),
+        raw_read(target, texet_platform_rk29::i2c::REG_CTRL)
+    );
+}
+
+/// One line of the hold matrix after a register was written: the levels and
+/// what that register reads back now.
+#[cfg(feature = "i2c-scan")]
+fn matrix_line_reg<W: Write>(
+    target: &BoardTarget,
+    out: &mut W,
+    label: &str,
+    tag: &str,
+    register: u16,
+    sda_bit: u32,
+    scl_bit: u32,
+) {
+    let ext = observed_levels(target);
+    let _ = writeln!(
+        out,
+        "{label} {tag} scl_lvl={} sda_lvl={} rb={:08x}",
+        u8::from(ext & scl_bit != 0),
+        u8::from(ext & sda_bit != 0),
+        raw_read(target, register)
+    );
+}
+
 /// Puts both pads of a bus on `function`, both ends as **inputs**, and lets
 /// the level settle before it is read.
 #[cfg(feature = "i2c-scan")]
