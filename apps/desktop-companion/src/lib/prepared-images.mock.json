@@ -1989,11 +1989,11 @@
     "title": "Board38: the two messages of a register read, asked separately",
     "why": "Board37 showed the first attempt starts with a clean controller (status 00) and ends busy (01), so the failure is inside one transfer and not the reset (E-397). A register read is two messages - the pointer write and the read behind a repeated START - so this image sends them separately and prints STATUS after each: that names which message leaves the controller waiting for an idle bus. Nothing else changes",
     "variant": "scan",
-    "status": "approved",
-    "status_note": "Approved by the agent under the standing authorisation; write pending a live backup and preflight.",
-    "written": null,
+    "status": "written",
+    "status_note": "Written 2026-12-04 after a live backup, preflight and read-back verification. The chip ANSWERED at the first rate when the pointer write and the read were sent as two separate transactions, and the line stayed high - the combined transfer with a repeated START is what leaves SCL low, so the fault is in our own repeated-START path and not on the board (E-398). The image then stopped on NotReady, which is its own bookkeeping defect: the two messages replaced the identify() call that marks the rail ready.",
+    "written": "2026-12-04",
     "archive": "/Users/egorich/backups/2026-12-04-board38-two-messages/image",
-    "record": "docs/MISSION-STATE.md §120",
+    "record": "/Users/egorich/backups/2026-12-04-board38-two-messages/WRITE-RECORD.txt",
     "stamp_kind": "build",
     "container": "our-boot.bin",
     "features": "rk2918,ebc-window,atag-block,panel-hw,vcom-probe,i2c-scan",
@@ -2024,6 +2024,33 @@
       }
     ],
     "archive_present": true,
+    "write": {
+      "archive": "/Users/egorich/backups/2026-12-04-board38-two-messages",
+      "backup": {
+        "bytes": 16777216,
+        "file": "backup/boot-part.bin",
+        "note": "byte for byte the state Board37 left",
+        "sha256": "82002e78e8b61534f01f7c93eb3183d4b8fe4bbba3dbe869d4ecdcd32d147544"
+      },
+      "date": "2026-12-04",
+      "readback": {
+        "image_range": {
+          "bytes": 2637824,
+          "file": "session/boot-readback.bin (the image range of it)",
+          "sha256": "5b2e300ce4d67f45d04a9aa709500b143b38ed8b58738233950677562715f65f"
+        },
+        "loader_digest": "35f5a862f4e17b56e72fa3de178d741e399e837f",
+        "loader_rules": "all 8 accept the container as the board holds it",
+        "pages": "644 checked: 586 with content, 3 erased, 55 zero, 0 partial",
+        "partition": {
+          "bytes": 16777216,
+          "file": "session/boot-readback.bin",
+          "sha256": "6852299acc04f52bc9c8bf91c267dbcb2efb9da80e62eb02ebc43dc787badf3d"
+        },
+        "verified": true
+      },
+      "uart": "research/device/uart/board38-two-messages-20261204-lines.txt"
+    },
     "approval": {
       "date": "2026-12-04",
       "by": "the agent",

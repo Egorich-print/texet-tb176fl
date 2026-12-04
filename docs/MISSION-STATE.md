@@ -9,7 +9,7 @@
 > `research/device/TEARDOWN-EVIDENCE.md`; index rows `E-002b`, `E-008b`, `E-029b`,
 > `E-090`–`E-095`.
 
-_Last updated: 2026-12-04 — a Phase 0 documentation pass; the current hardware state is §120 (board37, 2026-12-04). The wave notes below keep their own dates._
+_Last updated: 2026-12-04 — a Phase 0 documentation pass; the current hardware state is §121 (board38, 2026-12-04). The wave notes below keep their own dates._
 
 _2026-11-08 (later) — the **energy wave**: the owner's GPU question is answered with the board's own numbers — the CPU is busy **0.28 %** of wall time while the book is awake, there is **no `/dev/mali`** at all, and the factory reader renders with MuPDF and the *software* compositor (`E-196`…`E-198`, `research/device/POWER-EXPERIMENT.md`). Earlier the same day: the **live device** wave: the console turned out to be a **root shell**; the peripheral map, the I²C bus map, the touch geometry, the MTD layout and the **waveform source** are now measured facts (`E-180`…`E-193`, `research/device/LIVE-CONSOLE-FACTS.md`)._
 
@@ -8282,6 +8282,43 @@ before the write message wait, after it, and before the read message wait.
 
 **Evidence:** `E-397`; files under
 `research/device/uart/board37-status-20261204*`.
+
+## 121. Board38: the chip answers — the fault is the repeated-START transfer (2026-12-04)
+
+The board38 image sends a register read as **two separate transactions** — the
+pointer write, then the read — and prints `STATUS` after each. Container
+2 637 824 B, SHA-256 `e34b157e…cf54`, tree `e65949e`; backup `82002e78…7544` (the
+state Board37 left), read-back `6852299a…df3d`, loader digest `35f5a862…e837f`,
+all eight rules accept.
+
+```
+[ 88.9s] pads after edge  sda=1 scl=1
+[ 89.5s] vcom-probe: the chip answered        <- first rate, 93550 Hz
+[ 89.5s] pads after tries sda=1 scl=1         <- and the line stayed HIGH
+[ 89.6s] FAILED: the rail did not come up: NotReady
+```
+
+**The chip answers.** Sent as two separate transactions, the pointer write and
+the read both complete at the **first** rate, and the bus stays high. So the
+controller, the pads, the rail and the chip are all sound, and what breaks the
+bus is our **combined transfer** — one address phase, the write phase, then a
+repeated START and the read phase. That overturns every earlier reading of this
+report, including the whole "who holds SCL" line: nobody does; our own
+repeated-START path leaves the controller driving SCL low.
+
+**A defect of the image, recorded so it is not read as a board fact:** after the
+success the rail was left un-ready, because the two messages replaced the
+`identify()` call that marks it ready and writes `ENABLE = 0`. `power_on()` then
+refused with `NotReady` — probe bookkeeping, not the chip.
+
+**Next (Board39):** make the driver read register-wise in two messages and keep
+the ready/enable bookkeeping, then run the ladder on the fixed driver. The host
+tests will say whether the factory's repeated-START path can be kept for buses
+that do support it.
+
+**Evidence:** `E-398`; files under
+`research/device/uart/board38-two-messages-20261204*`.
+
 
 
 
