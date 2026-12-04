@@ -2198,5 +2198,52 @@
       "sha256": "16695332d8a4a816d62264e5514b74de291803787b28696c10b43a2b089d4d65",
       "scope": "Write the panel image with the rail's power edge restored: the drive path now applies the edge before power_on, on 1730 mV whose provenance is this unit's own VCOM1 = 0xAD"
     }
+  },
+  {
+    "id": "board42-watch-poll",
+    "title": "Board42: the readiness wait sampled, not bounded",
+    "why": "Board41's panel drive stops in program_vcom's readiness poll: INT_STATUS1 (0x07) bit 0 never read as set in 32 tries, and the driver can only report VcomTimeout (E-401). Three explanations hide behind that word - the flag is late, bit 0 is not the ready bit (its meaning is recorded as UNKNOWN), or the chip's own power-good register 0x0F disagrees - and none of them can be chosen from an armchair. This probe image programs the same code with the same three writes and takes one sample of 0x07 and 0x0F per named moment: 0, 50, 100, 150, 200 ms, then 1, 2 and 5 s. It does not drive the glass",
+    "variant": "probe",
+    "status": "approved",
+    "status_note": "Built on dce6534, not written yet. The probe variant prints eight watched samples of INT_STATUS1 and the power-good register while the VCOM code settles, so the next step is a measurement rather than a guess about which bit means ready. The glass is not touched.",
+    "written": null,
+    "archive": "/Users/egorich/backups/2026-12-04-board42-watch-poll/image",
+    "record": "/Users/egorich/backups/2026-12-04-board42-watch-poll/WRITE-RECORD.txt",
+    "stamp_kind": "build",
+    "container": "our-boot.bin",
+    "features": "rk2918,ebc-window,atag-block,panel-hw,vcom-probe",
+    "vcom": {
+      "mv": 1730,
+      "code": 173,
+      "measured": null,
+      "source": "2026-12-04 this unit TPS65185 VCOM1 register 0xAD, read back by Board39 (code 173)",
+      "state": "a traced value, NOT a measurement of the rail — 2026-12-04 this unit TPS65185 VCOM1 register 0xAD, read back by Board39 (code 173)"
+    },
+    "source": {
+      "commit": "dce65340623642ff67493e796bda7d1d6a373f87",
+      "branch": "main",
+      "state": "the tree the build ran in"
+    },
+    "files": [
+      {
+        "name": "our-boot.bin",
+        "bytes": 2621440,
+        "sha256": "debf6914a728d93dc7ce6b633cd7f8f7fe0bc07b7282084df94a6d4727c682fd",
+        "present": true
+      },
+      {
+        "name": "tb176fl-kernel.bin",
+        "bytes": 2594840,
+        "sha256": "ebfee1630b0371716a534fc67aa3ce19cc1026f316f4b3e33c0ad45d4c2c7426",
+        "present": true
+      }
+    ],
+    "archive_present": true,
+    "approval": {
+      "date": "2026-12-04",
+      "by": "the agent",
+      "sha256": "debf6914a728d93dc7ce6b633cd7f8f7fe0bc07b7282084df94a6d4727c682fd",
+      "scope": "Write the watch probe: it programs the held code and prints INT_STATUS1 and the power-good register at eight named moments, without driving the glass"
+    }
   }
 ]
