@@ -8591,6 +8591,59 @@ Nothing was risked: the drive stopped in the rail, before the panel's power line
 **Evidence:** `E-404`; files under
 `research/device/uart/board44-scheduled-poll-20261204*`.
 
+## 128. The wait prints a table — and the table says the rails never come up (2026-12-04)
+
+**Board45 reads both registers at every moment**, on the factory's own 50 ms
+rhythm, and **keeps every sample**. It booted and stopped in the same place, but
+this time the failure is a measurement:
+
+```
+[ 86.941s] panel: drive start
+[ 92.691s] panel: vcom wait +0ms    int=0x00 pg=0xA0 ready=0
+[ 92.691s] panel: vcom wait +50ms   int=0x00 pg=0xFA ready=0
+   … 27 moments: +100 … +1200 every 50 ms, then +2000 and +5000
+[ 92.771s] panel: vcom wait +5000ms int=0x00 pg=0xFA ready=0
+[ 92.771s] panel: … error=the VCOM rail failed: VcomTimeout waveform=container
+```
+
+The wait ran `86.941 → 92.771 s = 5.83 s`: the 540 ms edge settle plus the 5 s
+schedule. Neither the schedule nor the clock is the defect.
+
+**The poll is confirmed right, from the bytes.** The factory's loop was
+disassembled again (file `0x1A44C8`–`0x1A44F8`, base `0xC0408000`): read `0x07`
+→ `msleep(50)` → `tst r3,#1` → `beq` back while bit 0 is clear. Bit 0 at 50 ms is
+exactly what the factory does, and Board39's strict wait has already returned
+`Ok` on this board.
+
+**The second read is withdrawn as a cause.** Board45 read `INT_STATUS1` **and**
+`POWER_GOOD` at every moment and still saw nothing, so `E-404`'s "the second read
+is what the run that saw the bit had" does not explain it.
+
+**What now stands is a split.** Every **probe** image's wait succeeds (Board39's
+strict one, Board42's watched one); every **panel** image's times out (Board41,
+43, 44, 45). In Board42 `POWER_GOOD` went `0xFA → 0xA8 → 0x20 → 0x00` by
+`+200 ms` and the ready bit set at `+1000`; here it never leaves `0xFA` for five
+seconds. If `0x00` is the rails-good state — which the factory's own success
+semantics suggest, since it treats "bit 0 set" as success — then the panel path
+never finishes powering its rails and the conversion never becomes ready. That
+reading is `INFERRED`, not datasheet-verified.
+
+The one code difference before the program is the **speed ladder**: the probe
+runs `ask_at_speed` (controller reset → 17 ms → release → `start()` →
+`identify()`), while the panel path calls `identify()` without that extra reset
+and start.
+
+Nothing was risked: the stop is in the rail, before the panel's power lines.
+
+**So the next image is a dump, not a fix**: `REVID`, `ENABLE`, `VCOM1`, `VCOM2`,
+`INT_STATUS1`, `INT_STATUS2` and `POWER_GOOD`, printed before the program and
+after the failed wait, plus one retrigger of the update and the panel path's own
+I²C rate. The dump decides between "the write does not land" (→ use the ladder)
+and "bit 0 means something else" (→ stop and read the datasheet).
+
+**Evidence:** `E-405`; files under
+`research/device/uart/board45-both-reads-20261204*`.
+
 
 
 

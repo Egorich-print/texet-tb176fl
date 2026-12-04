@@ -2339,5 +2339,52 @@
       "sha256": "a91faa3e828fa88d2765588e3609c93aca34092f4f4178ca376d91465392d28f",
       "scope": "Write the panel image whose readiness wait uses the schedule Board42 measured the flag on - the first image expected to drive a frame to the glass"
     }
+  },
+  {
+    "id": "board45-both-reads",
+    "title": "Board45: both registers at every moment, and the samples kept",
+    "why": "Board42 was the only run that ever saw the ready bit, and it is the only one that read INT_STATUS1 AND POWER_GOOD at every moment; Board41, Board43 and Board44 read INT_STATUS1 alone and saw nothing (E-404). This image's strict wait does what Board42 did - both reads at every moment - on the factory's own 50 ms rhythm (msleep(50), file 0x1A44E0), over the whole window 0..1200 ms plus 2000 and 5000. It also keeps every sample it takes and prints the table when the wait fails, so a timeout is a measurement instead of a silence. The drive path additionally holds the factory's 540 ms gap between the rail's power edge and the chip's first transaction, which the probe has always held (E-394). Everything else is Board44's sequence.",
+    "variant": "panel",
+    "status": "written",
+    "status_note": "Written 2026-12-04 after a live backup, preflight and read-back verification. Still VcomTimeout, but the wait now prints its table: 27 moments, int=0x00 at every one, pg=0xA0 then 0xFA held for five seconds. The wait ran 5.83 s (540 ms edge settle + 5 s schedule), so the schedule and the clock are not the defect. The factory's loop was re-disassembled (file 0x1A44C8-0x1A44F8: read 0x07, msleep(50), tst r3,#1, beq) and bit 0 at 50 ms is right. The second read is not the mechanism: this image read both registers at every moment and saw nothing, so that part of E-404 is withdrawn. What now stands is a split: every probe image's wait succeeds (Board39, Board42) and every panel image's times out (Board41, 43, 44, 45); in Board42 POWER_GOOD reached 0x00 by +200 ms and the bit set at +1000, while here it never leaves 0xFA - so the rails never come good in the panel path. INFERRED, not datasheet-verified. Nothing was risked: the stop is in the rail, before the panel's power lines.",
+    "written": "2026-12-04",
+    "archive": "/Users/egorich/backups/2026-12-04-board45-both-reads/image",
+    "record": "/Users/egorich/backups/2026-12-04-board45-both-reads/WRITE-RECORD.txt",
+    "stamp_kind": "build",
+    "container": "our-boot.bin",
+    "features": "rk2918,ebc-window,atag-block,panel-hw",
+    "vcom": {
+      "mv": 1730,
+      "code": 173,
+      "measured": null,
+      "source": "2026-12-04 this unit TPS65185 VCOM1 register 0xAD, read back by Board39 (code 173)",
+      "state": "a traced value, NOT a measurement of the rail — 2026-12-04 this unit TPS65185 VCOM1 register 0xAD, read back by Board39 (code 173)"
+    },
+    "source": {
+      "commit": "3f9a19273eeb33c6f4b2da49e5200a9b86527eca",
+      "branch": "main",
+      "state": "the tree the build ran in"
+    },
+    "files": [
+      {
+        "name": "our-boot.bin",
+        "bytes": 2637824,
+        "sha256": "aee451271320e29ffa140fb2931947735c3b3ccf271bd412a4f4a4c9fb681ea9",
+        "present": true
+      },
+      {
+        "name": "tb176fl-kernel.bin",
+        "bytes": 2606456,
+        "sha256": "b35e43004b90d686061a5c6ff633e375c3b494d940eb5921b874f343c2112681",
+        "present": true
+      }
+    ],
+    "archive_present": true,
+    "approval": {
+      "date": "2026-12-04",
+      "by": "the agent",
+      "sha256": "aee451271320e29ffa140fb2931947735c3b3ccf271bd412a4f4a4c9fb681ea9",
+      "scope": "one write of the boot partition, Board45, this image only"
+    }
   }
 ]

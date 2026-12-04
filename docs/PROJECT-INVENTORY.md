@@ -14,14 +14,14 @@ python3 scripts/project-inventory.py
 python3 scripts/project-inventory.py --check
 ```
 
-**Total: 826 tracked files in 82 sorted groups.**
+**Total: 827 tracked files in 82 sorted groups.**
 
 ## Top-level totals
 
 | Area | Files |
 |---|---:|
 | `.github` | 5 |
-| `Root and project policy` | 14 |
+| `Root and project policy` | 15 |
 | `apps` | 55 |
 | `assets` | 4 |
 | `crates` | 154 |
@@ -245,7 +245,7 @@ python3 scripts/project-inventory.py --check
 | [`goose/experiments/runtime.c`](../goose/experiments/runtime.c) | C source |
 | [`goose/ffi/lib.rs`](../goose/ffi/lib.rs) | Rust source or test |
 
-## Root and project policy (18)
+## Root and project policy (19)
 
 | Path | File role |
 |---|---|
@@ -254,6 +254,7 @@ python3 scripts/project-inventory.py --check
 | [`CONTRIBUTING.md`](../CONTRIBUTING.md) | contribution and review workflow |
 | [`Cargo.lock`](../Cargo.lock) | resolved Rust dependency graph |
 | [`Cargo.toml`](../Cargo.toml) | Rust workspace membership, dependencies and profiles |
+| [`HANDOFF.md`](../HANDOFF.md) | Markdown documentation |
 | [`Jenkinsfile`](../Jenkinsfile) | Jenkins verification pipeline |
 | [`LICENSE`](../LICENSE) | split-licence entry point |
 | [`LICENSE-APACHE`](../LICENSE-APACHE) | project configuration or source file |
