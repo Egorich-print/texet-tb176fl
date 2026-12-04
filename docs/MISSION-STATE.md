@@ -8554,6 +8554,43 @@ Nothing was risked: the drive stopped in the rail, before the panel's power line
 **Evidence:** `E-403`; files under
 `research/device/uart/board43-tight-poll-20261204*`.
 
+## 127. The schedule was not the schedule — and the clock was never the defect (2026-12-04)
+
+**Board44 polls the moments Board42's samples were *read* at** — `0, 50, 100, 150,
+200, 1000, 2000, 5000` ms — and stops at the first flag. It booted and stopped in
+the same place:
+
+```
+[ 92.940s] panel: … error=the VCOM rail failed: VcomTimeout waveform=container
+```
+
+with the drive started at `87.758 s`: the wait ran **5.18 s**, its whole budget, and
+the bit was not seen at any of its moments. So the schedule Board42's samples were
+**read** at is not the schedule they were **taken** at.
+
+**And that is where `E-402`'s clock defect goes.** `vcom_probe` prints the watch
+header and every sample **after** `watch_vcom_program` returns (`vcom_hw.rs`), so
+the 41–47 ms gaps between those eight lines are the probe's own 40 ms `pace()`, not
+the sleeps. The watch itself ran `89.177 → 94.225 s = 5.05 s` — exactly the five
+seconds it asked for — and Board44's wait took 5.18 s for the same schedule.
+`sleep_ms` holds its long waits, and Board41 never lost its 1.6 s budget either.
+**The "clock that cannot keep the time" is withdrawn** (`E-404`).
+
+**What is left standing is one difference.** Board42 — the only run that saw
+`0x01` — read `INT_STATUS1` **and** `POWER_GOOD` at every moment. Board41, Board43
+and Board44 read `INT_STATUS1` only. Whether the second read is the mechanism or a
+coincidence is not established, and this record does not claim it.
+
+**So the next image does what the run that worked did**: both reads at every
+moment, on the factory's own 50 ms rhythm (`msleep(50)`, file `0x1A44E0`), over the
+whole window where the bit is known to live — `0 … 1200` ms, then 2000 and 5000 —
+and it **prints every sample it takes**, so a timeout is a table and not a silence.
+
+Nothing was risked: the drive stopped in the rail, before the panel's power lines.
+
+**Evidence:** `E-404`; files under
+`research/device/uart/board44-scheduled-poll-20261204*`.
+
 
 
 

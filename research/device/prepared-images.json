@@ -2624,9 +2624,9 @@
       "title": "Board44: the readiness wait on the schedule that was measured to see it",
       "why": "Board42's sampled schedule saw the ready bit (int=0x01 at about 0.38 s) and Board43's 4096 immediate reads did not (E-402, E-403): the shape of the poll is the variable. This is the panel image whose strict wait polls at exactly the moments the chip is known to answer at - 0, 50, 100, 150, 200, 1000, 2000, 5000 ms - and stops at the first flag, with the budget taken from that schedule instead of from reads or from a clock that cannot keep the time. Everything else is Board41's sequence.",
       "variant": "panel",
-      "status": "approved",
-      "status_note": "Built on 5a99935, not written yet. The readiness wait uses the sampled schedule as its schedule and stops at the first flag; the budget is that schedule's last moment (5 s of asked time, which the board delivers faster). If the flag is caught, the rail comes up and the frame - mode=Full, phases=54, changed=69402 - is driven.",
-      "written": null,
+      "status": "written",
+      "status_note": "Written 2026-12-04 after a live backup, preflight and read-back verification. Still VcomTimeout: the 5 s schedule ran to its end - drive start at 87.758 s, verdict at 92.940 s, 5.18 s - and the ready bit was not seen at any of its moments. So the schedule Board42's samples were READ at is not the schedule Board42's samples were TAKEN at. Board42 printed its eight sample lines only after the watch returned, so the 41-47 ms gaps between those lines are the probe's own 40 ms pace and not the sleeps; that run's watch itself ran 89.177 -> 94.225 s = 5.05 s, the asked time, and this run's wait took 5.18 s of it. The clock does hold its long waits, and E-402's 'sleep_ms collapses in the long range' is that artefact (E-404). What still separates the one run that saw the bit from the three that did not is the SECOND READ: Board42 read INT_STATUS1 and POWER_GOOD at every moment, while Board41, Board43 and Board44 read only INT_STATUS1. Nothing was risked: the stop is in the rail, before the panel's power lines.",
+      "written": "2026-12-04",
       "archive": "/Users/egorich/backups/2026-12-04-board44-scheduled-poll/image",
       "record": "/Users/egorich/backups/2026-12-04-board44-scheduled-poll/WRITE-RECORD.txt",
       "stamp": {
