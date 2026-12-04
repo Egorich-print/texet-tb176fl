@@ -1697,6 +1697,11 @@ mod tests {
     /// This is the number the simulator's timings are still a placeholder for
     /// (`E-295`) — on the board it is measured between the `GO` word and the
     /// frame-done bit.
+    // The host path only: `HostPreparation` exists when the panel's own
+    // hardware path is **not** compiled in (`panel-hw` off). With the
+    // feature on, this test cannot build — and it never could, it simply
+    // had not been compiled with the board's feature set until 2026-12-04.
+    #[cfg(not(feature = "panel-hw"))]
     #[test]
     fn the_driven_frame_reports_its_own_duration() {
         let (app, _) = reader::build(panel_geometry()).expect("the reader must build");
