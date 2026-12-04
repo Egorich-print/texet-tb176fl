@@ -2121,6 +2121,58 @@
         },
         "uart": "research/device/uart/board35-factory-gap-20261204-lines.txt"
       }
+    },
+    {
+      "id": "board36-ask-why",
+      "title": "Board36: why the chip did not answer, at each rate",
+      "why": "Board35 falsified the settle hypothesis (E-395) and left one question the busy line could not answer: did the controller ever START the phase? The driver now names BusBusy apart from Timeout (6a846c3), and this image prints the word after every no-answer line, so the ladder itself says whether the idle wait failed or a phase ran and never ended. Nothing else changes: early probe off, power edge once, the factory gap, then the four rates",
+      "variant": "scan",
+      "status": "approved",
+      "status_note": "Approved by the agent under the standing authorisation; write pending a live backup and preflight.",
+      "written": null,
+      "archive": "/Users/egorich/backups/2026-12-04-board36-ask-why/image",
+      "record": "docs/MISSION-STATE.md §118",
+      "stamp": {
+        "schema": 1,
+        "kind": "build",
+        "variant": "scan",
+        "features": "rk2918,ebc-window,atag-block,panel-hw,vcom-probe,i2c-scan",
+        "vcom": {
+          "mv": 1730,
+          "code": 173,
+          "measured": null,
+          "source": "2026-11-30 factory TPS65185 VCOM1 register 0xAD",
+          "state": "a traced value, NOT a measurement of the rail — 2026-11-30 factory TPS65185 VCOM1 register 0xAD"
+        },
+        "source": {
+          "commit": "cba1e0a34b77ae363a695f4c4388b2194afddff2",
+          "branch": "main",
+          "state": "the tree the build ran in"
+        },
+        "files": [
+          {
+            "name": "our-boot.bin",
+            "bytes": 2637824,
+            "sha256": "663a193723c2d84944c1bd6f5e8b302554489cfaf86de09a6f7d6f5eaa5dce38"
+          },
+          {
+            "name": "tb176fl-kernel.bin",
+            "bytes": 2610872,
+            "sha256": "52ae365297cdd7bed8279de67fb8e3889a45e3e4c403f03af558f81790a5d98d"
+          }
+        ],
+        "built_at": "2026-12-04T10:59:19Z"
+      },
+      "approval": {
+        "date": "2026-12-04",
+        "by": "the agent",
+        "sha256": "663a193723c2d84944c1bd6f5e8b302554489cfaf86de09a6f7d6f5eaa5dce38",
+        "scope": "Write the ask-why image: it adds one word per failed rate and changes no bus behaviour",
+        "standing_authorisation": {
+          "id": "write-authorisation-2026-11-12",
+          "date": "2026-11-12"
+        }
+      }
     }
   ]
 }
