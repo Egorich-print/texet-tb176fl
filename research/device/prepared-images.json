@@ -1726,6 +1726,58 @@
         },
         "uart": "research/device/uart/board30-matrix-20261204-lines.txt"
       }
+    },
+    {
+      "id": "board31-clear-run",
+      "title": "Board31: the clear returns the mux with the controller running",
+      "why": "Board30 showed the pad holds SCL low in the controller function while the controller is stopped, and Board28 showed it reads high with RUN set and no phase (E-390). So this image clears the bus as before - un-mux, nine clocks, STOP - but then brings the controller fully up while the pads are still off it (reset held 17 ms, released, divider programmed, RUN set) and only then restores the mux, reading the levels afterwards. No chip register is written by the clear and no data byte is sent; the panel path below still runs its own probe",
+      "variant": "scan",
+      "status": "approved",
+      "status_note": "Approved by the agent under the standing authorisation; write pending a live backup and preflight.",
+      "written": null,
+      "archive": "/Users/egorich/backups/2026-12-04-board31-clear-run/image",
+      "record": "",
+      "stamp": {
+        "schema": 1,
+        "kind": "build",
+        "variant": "scan",
+        "features": "rk2918,ebc-window,atag-block,panel-hw,vcom-probe,i2c-scan",
+        "vcom": {
+          "mv": 1730,
+          "code": 173,
+          "measured": null,
+          "source": "2026-11-30 factory TPS65185 VCOM1 register 0xAD",
+          "state": "a traced value, NOT a measurement of the rail — 2026-11-30 factory TPS65185 VCOM1 register 0xAD"
+        },
+        "source": {
+          "commit": "dcd7f1a0dccb23fb1bd37945cb3a913972dbe505",
+          "branch": "main",
+          "state": "the tree the build ran in"
+        },
+        "files": [
+          {
+            "name": "our-boot.bin",
+            "bytes": 2637824,
+            "sha256": "09e919b5f3e342add7a3aa5aab5eaa5309be6a3d21809fc5e50fb79fb01ab152"
+          },
+          {
+            "name": "tb176fl-kernel.bin",
+            "bytes": 2619832,
+            "sha256": "ecb1c04db8561bbeb0c8ba0895a855685ec9b208912579e161d3baacbb81d057"
+          }
+        ],
+        "built_at": "2026-12-04T09:35:22Z"
+      },
+      "approval": {
+        "date": "2026-12-04",
+        "by": "the agent",
+        "sha256": "09e919b5f3e342add7a3aa5aab5eaa5309be6a3d21809fc5e50fb79fb01ab152",
+        "scope": "Write the bus-clear-with-running-controller image; the clear drives only SCL and the STOP on the pads, and writes no chip register",
+        "standing_authorisation": {
+          "id": "write-authorisation-2026-11-12",
+          "date": "2026-11-12"
+        }
+      }
     }
   ]
 }
