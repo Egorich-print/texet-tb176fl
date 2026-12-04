@@ -8443,6 +8443,41 @@ reach the glass, and what does the console measure.
 **Evidence:** `E-400`; files under
 `research/device/uart/board40-panel-frame-20261204*`.
 
+## 124. The edge was the NACK — and the poll is the next wall (2026-12-04)
+
+**Board41 is Board40 with the rail's power edge as a step**, and one fact comes
+out clean: with the edge in place the chip **acknowledges**. `identify()` read
+the id, `ENABLE = 0x20` and `0xAF` went out, the VCOM registers were written —
+and the failure moved:
+
+```
+[ 90.847s] panel: hw=mmio mode=0 chunks=0 bytes=0 nz=0 crc=0x00000000 frame=NO-DONE
+            refresh=unmeasured error=the VCOM rail failed: VcomTimeout waveform=container
+```
+
+**`VcomTimeout` is our own bound, not the chip's word.** `program_vcom()` writes
+VCOM1, VCOM2 and VCOM2 with the update bit, then waits for `INT_STATUS1` (`0x07`)
+bit 0 — and that bit never read as set in 32 tries 50 ms apart, about 1.6 s.
+The factory loops on it forever; our driver gives up and says so.
+
+**Three explanations remain, and none can be chosen from the armchair:** the flag
+is later than 1.6 s; bit 0 of `0x07` is not the ready bit at all (the driver
+records its meaning as `UNKNOWN`); or the chip's own power-good register `0x0F`
+reports the rails up while `0x07` stays quiet. So the next image **measures**
+instead of guessing: it samples `0x07` and `0x0F` at t0, every 50 ms for the
+first tries, then at +1 s, +2 s and +5 s, and prints what the part actually says.
+
+**One lead was checked and dismissed.** The `0x83` that `E-387` mentions is the
+I²C **controller's** event register (`0x14`), not a PMIC `INT_EN`
+(`research/eink/VCOM-I2C-THE-FACTORY-PATH.md` line 92). It would have been an
+easy story; it is not this one.
+
+**Nothing was risked:** the drive stopped in the rail, before the panel's power
+lines, so the glass was never driven.
+
+**Evidence:** `E-401`; files under
+`research/device/uart/board41-panel-edge-20261204*`.
+
 
 
 
