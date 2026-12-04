@@ -2479,9 +2479,19 @@ mod tests {
         assert_eq!(count, ids.len(), "the ids are unique");
     }
 
-    /// The seventh image is the one the owner is about to write — so the
+    /// An approved image is the one the owner is about to write — so the
     /// console must be able to say what it carries before it goes on the
     /// device.
+    ///
+    /// This test used to say more than that: that an approved image is
+    /// always a **diagnostic** one (the probe or the scan), because a panel
+    /// image could not be built until the voltage had been measured. That
+    /// stopped being true when the guard learned its second way in — a
+    /// **provenance** (`TEXET_VCOM_SOURCE`, the part's own held register) —
+    /// and Board40 is a panel image approved on exactly that (`E-399`). The
+    /// rule that was meant is the one the kernel and the build script already
+    /// hold: the voltage must be **traceable**, and the image must name what
+    /// it carries.
     #[test]
     fn the_approved_image_says_what_it_carries() {
         let images = prepared_images().expect("the manifest is readable");
@@ -2490,24 +2500,22 @@ mod tests {
             .filter(|image| image.status == "approved")
             .collect();
         for image in approved {
-            // The approved image is a **diagnostic** one: the probe (the VCOM
-            // probe) or the scan (the probe **plus** the I²C bus scan). Both
-            // carry the project's own default voltage — neither is a panel
-            // image, and a panel image may only be built with a **measured**
-            // voltage.
-            assert!(
-                matches!(image.variant.as_str(), "probe" | "scan"),
-                "{} is a diagnostic image (a probe or a scan)",
-                image.id
-            );
+            // A **panel** image puts the bias on the glass, so its voltage
+            // must be traceable — a meter reading or a source that says where
+            // the number came from (the kernel's own guard, `E-399`). The
+            // older diagnostic images predate provenance and carry the
+            // project's own default, so the rule is asked only of the panel.
+            if image.variant == "panel" {
+                assert!(
+                    image.vcom.measured.is_some() || image.vcom.source.is_some(),
+                    "{}: a panel image's voltage must be traceable — a meter reading or a source \
+                     that says where the number came from",
+                    image.id
+                );
+            }
             assert!(
                 image.vcom.mv.is_some(),
                 "{} says what voltage it carries",
-                image.id
-            );
-            assert!(
-                image.vcom.measured.is_none(),
-                "{}: a diagnostic image's voltage is the project's own default, not a measurement",
                 image.id
             );
             assert!(
