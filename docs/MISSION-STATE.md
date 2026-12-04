@@ -8177,6 +8177,11 @@ The next image should hold that gap open before the first transaction; if the
 chip then answers, the edge was simply too fresh and the fix is a settle, not a
 driver change.
 
+**Built as Board35 (`fe8abd93…174c`, approved, not written yet):** `rail_up`
+applies the edge, waits `EDGE_SETTLE_MS = 540` — the factory's own gap, 0.563 s
+to 1.105 s — and only then asks the chip; the wait is a `ProbeRail::settle_ms`
+step, so the host and the QEMU model keep their no-op and their speed.
+
 **Evidence:** `E-394`; files under
 `research/device/uart/board34-edge-gap-20261204*`.
 
