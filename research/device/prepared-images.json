@@ -2570,11 +2570,11 @@
     {
       "id": "board43-tight-poll",
       "title": "Board43: the panel image, with the readiness wait as a tight read loop",
-      "why": "Board42 settled the readiness question: bit 0 of INT_STATUS1 is the ready bit and it does set, once, about a second in, and the driver's poll slept 50 ms between reads on a clock whose long waits collapse (a requested 3000 ms wait ended in 42 ms), so Board41's timeout was our waiting, not the chip (E-402). This is the panel image with one change: the readiness wait asks again at once, bounded by a count of reads rather than by slept gaps. Everything else is Board41's sequence, with the edge in place. The question: does the rail come up and does the frame reach the glass",
+      "why": "Board42 settled the readiness question: bit 0 of INT_STATUS1 is the ready bit and it does set, once, about a second in, and the driver's poll slept 50 ms between reads on a clock whose long waits collapse (E-402). This is the panel image with one change: the readiness wait asks again at once, bounded by a count of reads rather than by slept gaps.",
       "variant": "panel",
-      "status": "approved",
-      "status_note": "Built on 4bd7083, not written yet. The readiness wait is a tight read loop: no sleep between reads, and MAX_VCOM_POLL_TRIES counts reads (4096) rather than slept gaps, because the board's long sleeps are not the time they claim. With the flag caught, the rail comes up and the frame - mode=Full, phases=54, changed=69402 - is driven.",
-      "written": null,
+      "status": "written",
+      "status_note": "Written 2026-12-04 after a live backup, preflight and read-back verification. Still VcomTimeout: 4096 immediate reads did not see the 0x01 that Board42's sampled reads saw at about 0.38 s, so the shape of the poll is the variable and not its length (E-403). Either a continuous read loop disturbs the conversion-complete latch - the factory paces its loop with msleep(50) - or the reads do not span the moment. The sampled schedule is already proven to see it, and Board44 uses exactly that schedule for the strict wait. Nothing was risked: the stop is in the rail, before the panel's power lines.",
+      "written": "2026-12-04",
       "archive": "/Users/egorich/backups/2026-12-04-board43-tight-poll/image",
       "record": "/Users/egorich/backups/2026-12-04-board43-tight-poll/WRITE-RECORD.txt",
       "stamp": {

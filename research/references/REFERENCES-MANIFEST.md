@@ -152,3 +152,4 @@ are listed here so the rule can tell the difference.
 | `2ceb64973e13cf81a1c0c01f9a03d4ab7e091190` | the header id of the **fortieth image** (`board40-panel-frame`) as read back from the board on 2026-12-04 |
 | `a9c83ca5ca0ec6f3a8b631a0fc91e4c24032492c` | the header id of the **forty-first image** (`board41-panel-edge`) as read back from the board on 2026-12-04 |
 | `76121e54239190bbc1316217db107c3d0ad97495` | the header id of the **forty-second image** (`board42-watch-poll`) as read back from the board on 2026-12-04 |
+| `b30006864f26aa9ee1d7a9f8ad182881869c126c` | the header id of the **forty-third image** (`board43-tight-poll`) as read back from the board on 2026-12-04 |

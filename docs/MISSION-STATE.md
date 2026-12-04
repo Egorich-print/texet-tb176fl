@@ -8526,6 +8526,34 @@ broken long sleep can hide the flag.
 **Evidence:** `E-402`; files under
 `research/device/uart/board42-watch-poll-20261204*`.
 
+## 126. A tight loop misses what a sampled one sees — the shape matters (2026-12-04)
+
+**Board43 takes the one change the rail seemed to need** — the readiness wait as a
+tight read loop, 4096 immediate reads, no sleeps (because the board's sleeps are
+not the time they claim, `E-402`). It booted and stopped in the same place:
+
+```
+[ 89.397s] panel: … error=the VCOM rail failed: VcomTimeout waveform=container
+```
+
+So **4096 immediate reads did not see the `0x01`** that Board42's sampled reads
+saw at about 0.38 s. Length is therefore not the variable, and the loop was not
+too short: the **shape** is. Two readings survive, and one run cannot separate
+them — a continuous read loop disturbs or clears the conversion-complete latch
+(the factory paces its own loop with `msleep(50)`, file `0x1A44E0`; that is now a
+reason, not a style), or the reads do not span the moment after all.
+
+**What is already proven is enough to move.** The **sampled schedule** — `0, 50,
+100, 150, 200, 1000, 2000, 5000` ms — *does* see the flag on this board (`E-402`).
+So the next image's strict wait is exactly that schedule: the moments the chip is
+known to answer at, stopping at the first flag. Not a stride, not a spin, and not
+a budget measured in a clock that cannot keep it.
+
+Nothing was risked: the drive stopped in the rail, before the panel's power lines.
+
+**Evidence:** `E-403`; files under
+`research/device/uart/board43-tight-poll-20261204*`.
+
 
 
 

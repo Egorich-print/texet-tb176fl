@@ -22,10 +22,10 @@ use std::rc::Rc;
 
 use texet_platform_rk29::touch::I2cHal;
 use texet_platform_rk29::vcom::{
-    Delay, Gpio, I2C1_PHYS_BASE, INT_STATUS1_VCOM_READY, MAX_VCOM_POLL_TRIES, PAPYRUS_PWR_GPIO,
-    PAPYRUS_VCOM_CTL_GPIO, REG_ENABLE, REG_INT_STATUS1, REG_POWER_GOOD, REG_REVID, REG_VCOM1,
-    REG_VCOM2, TPS65185_I2C_ADDR, Tps65185, VCOM_WATCH_MS, VcomError, VcomRail, vcom_code,
-    vcom_code_from_mv,
+    Delay, Gpio, I2C1_PHYS_BASE, INT_STATUS1_VCOM_READY, PAPYRUS_PWR_GPIO, PAPYRUS_VCOM_CTL_GPIO,
+    REG_ENABLE, REG_INT_STATUS1, REG_POWER_GOOD, REG_REVID, REG_VCOM1, REG_VCOM2,
+    TPS65185_I2C_ADDR, Tps65185, VCOM_WAIT_BUDGET_MS, VCOM_WATCH_MS, VcomError, VcomRail,
+    vcom_code, vcom_code_from_mv,
 };
 
 /// One recorded I²C transaction.
@@ -559,8 +559,9 @@ fn the_vcom_program_waits_for_the_ready_bit() {
     }
 
     // The factory reads the status, waits and tests it again — three reads
-    // for the third one to answer (file 0x1A44D4). Ours asks again at once
-    // (E-402), so the only sleeps left are the factory's settles.
+    // for the third one to answer (file 0x1A44D4). Ours waits on the same
+    // schedule the board was measured on: two 50 ms gaps to reach the third
+    // read, and the settles are the factory's (E-402, E-403).
     let status_reads = logs
         .transfers()
         .iter()
@@ -569,8 +570,8 @@ fn the_vcom_program_waits_for_the_ready_bit() {
     assert_eq!(status_reads, 3);
     assert_eq!(
         logs.sleeps(),
-        vec![10, 10, 10],
-        "the writes' settle and the two closing settles — no sleep in the wait"
+        vec![10, 50, 50, 10, 10],
+        "the settles and the schedule's two 50 ms gaps"
     );
 }
 
@@ -616,17 +617,13 @@ fn the_vcom_code_is_the_factory_s_arithmetic() {
 #[test]
 fn the_poll_budget_is_bounded() {
     // The factory polls forever; ours does not (file 0x1A44F8). The budget
-    // is counted in **reads** now, not in slept gaps: a read is two short
-    // bus transactions, and the board's long sleeps are not the time they
-    // claim (E-402). Enough reads to cover the pulse the watched samples
-    // saw, and still a bound.
-    let budget = MAX_VCOM_POLL_TRIES;
+    // is the schedule's own last moment — the schedule Board42 proved sees
+    // the ready bit (E-402), after Board43 proved a tight read loop does not
+    // (E-403). A bound the panel thread can afford, and not a stride.
+    let budget = VCOM_WAIT_BUDGET_MS;
+    assert_eq!(budget, 5_000);
     assert!(
-        budget >= 1024,
-        "enough reads to cover a pulse about a second in"
-    );
-    assert!(
-        budget <= 8192,
+        budget < 10_000,
         "and still a bound the panel thread can afford"
     );
 }
