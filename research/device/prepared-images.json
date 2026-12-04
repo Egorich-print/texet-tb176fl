@@ -2127,11 +2127,11 @@
       "title": "Board36: why the chip did not answer, at each rate",
       "why": "Board35 falsified the settle hypothesis (E-395) and left one question the busy line could not answer: did the controller ever START the phase? The driver now names BusBusy apart from Timeout (6a846c3), and this image prints the word after every no-answer line, so the ladder itself says whether the idle wait failed or a phase ran and never ended. Nothing else changes: early probe off, power edge once, the factory gap, then the four rates",
       "variant": "scan",
-      "status": "approved",
-      "status_note": "Approved by the agent under the standing authorisation; write pending a live backup and preflight.",
-      "written": null,
+      "status": "written",
+      "status_note": "Written 2026-12-04 after a live backup, preflight and read-back verification. The ladder names its failures, and at all four rates it says bus-busy: the controller never found the bus idle, so no address phase was ever started, while the pads read high right before and low after (E-396). The line therefore falls without anything being transmitted, and the next image records the STATUS the reset leaves behind.",
+      "written": "2026-12-04",
       "archive": "/Users/egorich/backups/2026-12-04-board36-ask-why/image",
-      "record": "docs/MISSION-STATE.md §118",
+      "record": "/Users/egorich/backups/2026-12-04-board36-ask-why/WRITE-RECORD.txt",
       "stamp": {
         "schema": 1,
         "kind": "build",
@@ -2172,6 +2172,33 @@
           "id": "write-authorisation-2026-11-12",
           "date": "2026-11-12"
         }
+      },
+      "write": {
+        "date": "2026-12-04",
+        "archive": "/Users/egorich/backups/2026-12-04-board36-ask-why",
+        "backup": {
+          "file": "backup/boot-part.bin",
+          "bytes": 16777216,
+          "sha256": "32d708ce8b5e649a2d185a89ce81bf4370a55c2f2a6c92c89033ee0864844ee3",
+          "note": "byte for byte the state Board35 left"
+        },
+        "readback": {
+          "image_range": {
+            "file": "session/boot-readback.bin (the image range of it)",
+            "bytes": 2637824,
+            "sha256": "cadee82e6a80e95e9b3f73c764229b2a0c830eea5a8bcea98b10f9929aacd2b1"
+          },
+          "partition": {
+            "file": "session/boot-readback.bin",
+            "bytes": 16777216,
+            "sha256": "fee74650815f213f3182922f9081fe16da9f79a0339299066067380d2abd16d4"
+          },
+          "pages": "644 checked: 586 with content, 3 erased, 55 zero, 0 partial",
+          "loader_digest": "7aaa692f5f79cc48581158fc5f6b3feb8aef9d3f",
+          "loader_rules": "all 8 accept the container as the board holds it",
+          "verified": true
+        },
+        "uart": "research/device/uart/board36-ask-why-20261204-lines.txt"
       }
     }
   ]
