@@ -236,6 +236,17 @@ pub fn i2c_source_is_measured() -> bool {
 /// kernel writes right afterwards is written into that state.
 pub const I2C_RESET_SETTLE_MS: u32 = 17;
 
+/// How long the rail is given **between its power edge and the chip's first
+/// question**, in milliseconds.
+///
+/// The factory's own timeline: the panel's power line goes up at **0.563 s**
+/// (`rk29_backlight_io_init`) and the chip answers at **1.105 s**
+/// (`papyrus: detected device with ID=65`) — about 540 ms. Board34 showed the
+/// line is still high right after the edge and low after the first phases,
+/// with the chip answering at no rate, so the edge may simply be too fresh
+/// (`E-394`).
+pub const EDGE_SETTLE_MS: u32 = 540;
+
 /// The **panel's** own VCOM range — what the glass can take.
 ///
 /// E Ink's ED060 family datasheet (§6.2, "Panel DC characteristics") states
@@ -897,6 +908,14 @@ pub trait ProbeRail: VcomRail {
         Ok(())
     }
 
+    /// Waits `ms` milliseconds between two steps of the sequence.
+    ///
+    /// The default does nothing: the host and the QEMU model have no clock to
+    /// spend and no chip to wait for. The board waits.
+    fn settle_ms(&mut self, ms: u32) {
+        let _ = ms;
+    }
+
     /// The two I²C1 pad levels **as the pads read them right now** —
     /// `true` is high — or `None` when the rail cannot see them.
     ///
@@ -1278,6 +1297,12 @@ where
         );
         rail.pace();
     }
+
+    // **The factory's own gap, held open.** Its panel power line comes up at
+    // 0.563 s and the chip is first read at 1.105 s — about 540 ms — while
+    // this probe used to wait 50 ms. If the chip answers once that gap is
+    // held, the edge was simply too fresh (`E-394`).
+    rail.settle_ms(EDGE_SETTLE_MS);
 
     // 1. The chip's **first question** — at the board's target speed, and, if
     //    the chip does not answer there, at the other rates of the ladder.
@@ -1987,6 +2012,13 @@ impl ProbeRail for VcomHw {
         let vcom1 = self.rail.read_reg(vcom::REG_VCOM1).map_err(flatten)?;
         let vcom2 = self.rail.read_reg(vcom::REG_VCOM2).map_err(flatten)?;
         Ok((vcom1, vcom2))
+    }
+
+    /// Waits between two steps of the rail's sequence — see
+    /// [`ProbeRail::settle_ms`].
+    fn settle_ms(&mut self, ms: u32) {
+        let mut delay = BoardDelay;
+        let _ = delay.sleep_ms(ms);
     }
 
     /// The rail's own power edge — see [`ProbeRail::power_edge`].
