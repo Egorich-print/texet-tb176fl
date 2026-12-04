@@ -203,6 +203,23 @@ pub trait ScanTarget {
     /// Opens the controller's clock gate.
     fn open_gate(&mut self);
 
+    /// Clears a bus that an aborted phase left latched low — nine clocks
+    /// and a STOP **on the pads themselves**, then the controller's shape
+    /// back.
+    ///
+    /// The question this answers is Board28's: with the pads released the
+    /// board's pull-ups raised SCL, and re-muxing took it low again, so the
+    /// release has to happen on the pads and not through the controller
+    /// (`E-388`).
+    ///
+    /// Returns the two pad levels **after** the clear (`true` is high) — the
+    /// answer, not a hope — or `None` for a target whose pads it does not
+    /// drive.
+    fn clear_bus(&mut self, delay: &mut dyn ScanDelay) -> Option<(bool, bool)> {
+        let _ = delay;
+        None
+    }
+
     /// The pads' function fields, **before** and **after** the mux:
     /// `(before_sda, before_scl, after_sda, after_scl)`.
     ///
@@ -292,7 +309,20 @@ fn scan_bus<T: ScanTarget, W: Write, D: ScanDelay>(target: &mut T, out: &mut W, 
         return;
     }
 
-    // 3. The pads: the function fields, the pull bits and the live levels.
+    // 3. The clear: a bus a previous phase latched low is clocked free
+    //    **before** anything here trusts it. The release happens on the
+    //    pads, because Board28 showed a controller reset does not do it
+    //    (`E-388`). The line reports what the pads read afterwards.
+    if let Some((sda, scl)) = target.clear_bus(delay) {
+        let _ = writeln!(
+            out,
+            "scan: b{index} clear sda={} scl={}",
+            u8::from(sda),
+            u8::from(scl)
+        );
+    }
+
+    // 4. The pads: the function fields, the pull bits and the live levels.
     report_pads(target, out);
 
     // 4. The probes: the bus's own devices, then the control address.
@@ -1041,6 +1071,29 @@ impl ScanTarget for BoardTarget {
         // them.
         let value = self.bus.read32(Block::Cru, offset);
         self.bus.write32(Block::Cru, offset, value & !bit);
+    }
+
+    fn clear_bus(&mut self, delay: &mut dyn ScanDelay) -> Option<(bool, bool)> {
+        use texet_platform_rk29::i2c::{clear_stuck_bus, BusPads};
+
+        let pads = self.spec.pads?;
+        let function = pads.function?;
+        let port = self.port.as_mut()?;
+        // One millisecond per edge: a bus clear is not a transfer, and a
+        // slave that has lost count across a nine-clock burst needs the
+        // edges to be slow enough to see.
+        let levels = clear_stuck_bus(
+            &mut self.grf,
+            port,
+            BusPads {
+                port: pads.port,
+                sda: pads.sda,
+                scl: pads.scl,
+            },
+            function,
+            &mut || delay.wait_ms(1),
+        );
+        Some((levels.sda_high, levels.scl_high))
     }
 
     fn mux_pads(&mut self) -> Option<(u32, u32, u32, u32)> {

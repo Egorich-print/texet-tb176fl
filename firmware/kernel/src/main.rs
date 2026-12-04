@@ -691,6 +691,29 @@ pub extern "C" fn rust_boot_main(r0: u32, r1: u32, r2: u32) -> ! {
         if let Some(i2c2) = targets.get_mut(2) {
             texet_kernel::i2c_scan::observe_bus(i2c2, &mut observe_writer, "o2");
         }
+
+        // The observation **is** what latches the line: it ends with SCL
+        // driven low, and Board28 showed that a controller reset does not
+        // release it — returning the pads to GPIO does (`E-388`). So clear
+        // both buses on the pads now, nine clocks and a STOP, and let the
+        // panel path below meet a free bus instead of the state this probe
+        // just made. The levels after the clear are printed: a line that
+        // stays low is a finding, not a failure of this code.
+        let mut clear_delay = vcom_hw::BoardDelay;
+        for index in [1usize, 2] {
+            if let Some(target) = targets.get_mut(index) {
+                let levels =
+                    texet_kernel::i2c_scan::ScanTarget::clear_bus(target, &mut clear_delay);
+                if let Some((sda, scl)) = levels {
+                    let _ = write!(
+                        observe_writer,
+                        "o{index} clear sda={} scl={}\n",
+                        u8::from(sda),
+                        u8::from(scl)
+                    );
+                }
+            }
+        }
     }
 
     // 8-10. Probes for hardware that is not present on this target.
