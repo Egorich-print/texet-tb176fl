@@ -92,13 +92,21 @@ difference between the two code paths, not luck.
 
 ### The open question
 
-**Why do the rails not come up in the panel path?** In Board45 `POWER_GOOD`
-stays `0xFA` for five seconds; in Board42 it reached `0x00` about 200 ms in, and
-the ready bit set 800 ms later. If `0x00` is the "all rails good" state (the
-factory treats "bit 0 set" as success, and in Board42 bit 0 set exactly at
-`pg=0x00`), then in the panel path the chip never finishes powering its rails, so
-the VCOM conversion never becomes ready. **This polarity is `INFERRED`, not
-datasheet-verified.** The Board46 dump below settles it.
+**Why does the update never complete in the panel path?** The polarity of
+`POWER_GOOD` is now read from the factory's own bytes, not inferred: `power_ack`
+(file `0x1A42AC`–`0x1A4354`, base `0xC0408000`) masks `0x0F` with `0xFA` and
+returns 1 only when `(value & 0xFA) == 0xFA`. So **`0xFA` is good and `0x00` is
+the rails down** — which inverts the first reading of Board45.
+
+Board45's `pg=0xFA` from `+50 ms` therefore means the panel path's **rails were
+up for the whole five seconds**, and the ready bit still never set. In Board42
+(probe) the decay `0xFA → 0xA8 → 0x20 → 0x00` is the rails going **down**, and
+the bit set at `+1000` with `pg=0x00` — so bit 0 of `0x07` is not a rail-good
+flag either.
+
+**⇒ The question is the trigger, not the power:** does `VCOM2` bit 6 (the
+update bit) ever clear, and what does `ENABLE` hold after the write. The Board46
+dump below settles it.
 
 The one code difference between the paths before the program: the probe runs the
 speed **ladder** (`ask_at_speed`: controller reset → 17 ms → release → `start()`
@@ -149,9 +157,11 @@ answers the open question instead of producing another timeout.
 1. In `crates/platform-rk29/src/vcom.rs`, extend `ReadyWatch` (or add a small
    `VcomRegisters` struct) to hold one dump of:
    `REVID (0x10)`, `ENABLE (0x01)`, `VCOM1 (0x03)`, `VCOM2 (0x04)`,
-   `INT_STATUS1 (0x07)`, `INT_STATUS2 (0x09)`, `POWER_GOOD (0x0F)`.
-   Take it **twice**: once immediately before `write_vcom_sequence` and once
-   after the wait gives up. Expose it through `VcomRail::last_ready_watch`
+   `POWER_GOOD (0x0F)`.
+   `INT_STATUS1 (0x07)` is deliberately **not** in the dump: the table already
+   carries it at every moment, and a status read can clear what it reports.
+   Take the dump **twice**: once immediately before `write_vcom_sequence` and
+   once after the wait gives up. Expose it through `VcomRail::last_ready_watch`
    (rename it if the name no longer fits — it is used in
    `firmware/kernel/src/panel_hw.rs::report_ready_watch`).
 2. Add the **second trigger**: if the first 5 s pass with no flag, write
@@ -185,7 +195,7 @@ The last lines print the image's sha256 and its **sector count** — keep both.
 python3 scripts/prepared-images.py add --id board46-regdump \
   --archive /Users/egorich/backups/2026-12-05-board46-regdump/image \
   --title "Board46: the chip's registers before and after the wait" \
-  --why "Board45's table shows the rails never reach power-good in the panel path, while every probe image reaches it. This image prints REVID, ENABLE, VCOM1, VCOM2, INT_STATUS1, INT_STATUS2 and POWER_GOOD before the program and after the failed wait, retriggers the update once, and prints the panel path's I2C rate." \
+  --why "Board45's table shows the rails are good (POWER_GOOD 0xFA, per the factory's own power_ack rule) while the ready bit never sets in the panel path, and every probe image's wait succeeds. This image prints REVID, ENABLE, VCOM1, VCOM2 and POWER_GOOD before the program and after the failed wait, retriggers the update once, and prints the panel path's I2C rate." \
   --status prepared --status-note "Built on <commit>, not written yet." --variant panel
 
 python3 scripts/prepared-images.py approve --id board46-regdump \
@@ -229,9 +239,9 @@ PY
 |---|---|---|
 | `VCOM2` bit 6 is **still 1** after 5 s, or `ENABLE != 0xAF` | the write did not land: the trigger (or the rail enable) never reached the chip | run the panel path through the same **ladder** the probe uses (`ask_at_speed`: reset → 17 ms → release → `start()` → `identify()`) before `power_on`. It is already written and proven by Board39/Board42. |
 | `VCOM2` bit 6 is **0** and `INT_STATUS1` bit 0 is 0 | the conversion ran and bit 0 is not the "ready" flag | stop and report. Re-read `research/unknown-aspects-wave2/TPS65185-REGS.md` §2.4 and the datasheet's registers 4/7; do not guess a new bit on the board. |
-| `POWER_GOOD` stays `0xFA` (never `0x00`) | the rails never come good: this is a power problem, not a VCOM one | check the `ENABLE` bits, the 209/217 GPIOs, and the settle after `ENABLE=0xAF`. Report before changing anything. |
+| `POWER_GOOD` is **not** `0xFA` after the first moments (it reads `0x00`) | the rails are down: a power problem, not a VCOM one | check the `ENABLE` bits, the 209/217 GPIOs, and the settle after `ENABLE=0xAF`. Report before changing anything. |
 | the bit sets on the **second** trigger only | the first trigger was lost while the rails ramped | lengthen the settle after `ENABLE=0xAF` and drop the retrigger. |
-| the bit sets and `pg` reaches `0x00` | the rail is up | the next image drives the frame (`mode=Full`, `phases=54`, `changed=69402`). |
+| the bit sets and `pg` reaches `0xFA` | the rail is up | the next image drives the frame (`mode=Full`, `phases=54`, `changed=69402`). |
 
 ## Hard rules (they are checked, not advice)
 

@@ -8591,7 +8591,7 @@ Nothing was risked: the drive stopped in the rail, before the panel's power line
 **Evidence:** `E-404`; files under
 `research/device/uart/board44-scheduled-poll-20261204*`.
 
-## 128. The wait prints a table — and the table says the rails never come up (2026-12-04)
+## 128. The wait prints a table: the rails are good and the ready bit never sets (2026-12-04)
 
 **Board45 reads both registers at every moment**, on the factory's own 50 ms
 rhythm, and **keeps every sample**. It booted and stopped in the same place, but
@@ -8622,11 +8622,25 @@ is what the run that saw the bit had" does not explain it.
 **What now stands is a split.** Every **probe** image's wait succeeds (Board39's
 strict one, Board42's watched one); every **panel** image's times out (Board41,
 43, 44, 45). In Board42 `POWER_GOOD` went `0xFA → 0xA8 → 0x20 → 0x00` by
-`+200 ms` and the ready bit set at `+1000`; here it never leaves `0xFA` for five
-seconds. If `0x00` is the rails-good state — which the factory's own success
-semantics suggest, since it treats "bit 0 set" as success — then the panel path
-never finishes powering its rails and the conversion never becomes ready. That
-reading is `INFERRED`, not datasheet-verified.
+`+200 ms` and the ready bit set at `+1000`; here it holds `0xFA` for five
+seconds.
+
+**The polarity is read from the bytes, and it is the opposite of the first
+reading in this section.** The factory's own `power_ack` (file `0x1A42AC`–
+`0x1A4354`, base `0xC0408000`) reads `0x0F`, masks it with `0xFA`, and returns
+`1` only when `(value & 0xFA) == 0xFA`; a masked `0x00` returns `0`, and any
+other masked value is retried ten times with `msleep(24)`. So **`0xFA` is the
+good state and `0x00` is the rails down** — the reverse of what was written
+here first, and that sentence is withdrawn.
+
+Two consequences follow. In **Board45**, `pg=0xFA` from `+50 ms` means the panel
+path's **rails were good for the whole five seconds**, so "the rails never come
+up" is wrong: the rails are up and the ready bit still never sets. In
+**Board42**, `0xFA → 0xA8 → 0x20 → 0x00` is the rails going **down**, and the
+ready bit set at `+1000` with `pg=0x00` — so bit 0 of `0x07` is not a rail-good
+indicator either. **The question therefore moves from power to the trigger:**
+does the update bit (`VCOM2` bit 6) ever clear, and what does `ENABLE` hold after
+the write.
 
 The one code difference before the program is the **speed ladder**: the probe
 runs `ask_at_speed` (controller reset → 17 ms → release → `start()` →
@@ -8635,11 +8649,11 @@ and start.
 
 Nothing was risked: the stop is in the rail, before the panel's power lines.
 
-**So the next image is a dump, not a fix**: `REVID`, `ENABLE`, `VCOM1`, `VCOM2`,
-`INT_STATUS1`, `INT_STATUS2` and `POWER_GOOD`, printed before the program and
-after the failed wait, plus one retrigger of the update and the panel path's own
-I²C rate. The dump decides between "the write does not land" (→ use the ladder)
-and "bit 0 means something else" (→ stop and read the datasheet).
+**So the next image is a dump, not a fix**: `REVID`, `ENABLE`, `VCOM1`, `VCOM2`
+and `POWER_GOOD`, printed before the program and after the failed wait, plus one
+retrigger of the update and the panel path's own I²C rate. The dump decides
+between "the write does not land" (→ use the ladder) and "the update bit clears
+but bit 0 means something else" (→ stop and read the datasheet).
 
 **Evidence:** `E-405`; files under
 `research/device/uart/board45-both-reads-20261204*`.

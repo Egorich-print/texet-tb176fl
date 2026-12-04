@@ -73,9 +73,24 @@ Requires global flag `+0xA4 != 0` else returns `-1`.
 3. `reg 0x03 (VCOM1) = cache[+0x0B]`.
 4. `reg 0x04 (VCOM2) = cache[+0x0C]`.
 5. `cache[+0x0C] |= 0x40`; `reg 0x04 = cache[+0x0C]` (**bit 6 set every program**).
-6. Poll `reg 0x07 (INT1)` until bit 0 clear; `msleep(50)` between retries (≤ 32 tries).
+6. Poll `reg 0x07 (INT1)` **until bit 0 is set**; `msleep(50)` between retries (≤ 32 tries). The loop is `tst r3,#1` / `beq` back (file `0x1A44F4`/`0x1A44F8`), so it repeats **while** the bit is clear.
 7. GPIO `0xD9 = 0`; `msleep(10)`; GPIO `0xD9 = 1`; `msleep(10)`.
 8. Verify: read `reg 0x03` and `reg 0x04` back; success iff both reads return 0.
+
+### 2.4b Power-good residues (`power_ack`, `0xC05AC2AC`)
+
+Returns **1 when the rails are good, 0 when they are down**.
+
+1. `reg 0x0F` read into a stack byte.
+2. `masked = value & 0xFA`, kept in the caller's slot.
+3. `masked == 0xFA` → success (`r7 = 1`), leave the loop.
+4. `masked == 0x00` → leave the loop without setting success.
+5. any other masked value → `msleep(24)` and retry, up to ten times (`r4 = 0xA`).
+6. Return `r7 != 0`.
+
+So **`0xFA` is the good state and `0x00` is the rails down** — the polarity
+`E-405` reads from the bytes, and the opposite of the first reading of Board45's
+table. The mask ignores bits 0 and 2, so they cannot change the verdict.
 
 ### 2.5 Temperature residues (`papyrus_hw_read_temperature`, `0xC05AC360`)
 
@@ -95,6 +110,7 @@ Requires global flag `+0xA4 != 0` else returns `-1`.
 | `0x04` | VCOM2 | cached byte `+0x0C`; bit 6 set on every program | `0xC05AC498`, `0xC05AC4AC` |
 | `0x07` | INT1 (INT_STATUS1) | polled for bit 0 during VCOM window | `0xC05AC4EC` |
 | `0x0D` | TMST1 | `0x80` start; ready bits `0x20`/`0x80` | `0xC05AC370`, `0xC05AC3A8`, `0xC05AC3B4` |
+| `0x0F` | POWER_GOOD | `power_ack` masks `0xFA`; success iff `(v & 0xFA) == 0xFA` — `0xFA` good, `0x00` down | `0xC05AC2BC` |
 | `0x10` | REVID | chip id string `TPS6518%dr%dp%d` | `0xC05AC094` |
 
 GPIOs: `0xD9 (papyrus-pwr)`, `0xD1 (papyrus-vcom-ctl)` (`0xC05AC128`–`0xC05AC140`).
@@ -149,6 +165,8 @@ reported VCOM “number” as hardware-side until metered.
    whether `0xAF`/`0x4F` are correct subsets (`Q-007`).
 4. UPSEQ/DWNSEQ slot-to-rail mapping for this panel.
 5. Electrical timing minima (10/50/110 ms, conversion poll).
+6. Why the panel path's update never completes while every probe path's does —
+   `VCOM2` bit 6 after the failed wait is the byte that decides it (`E-405`).
 
 ## 7. Safety note
 

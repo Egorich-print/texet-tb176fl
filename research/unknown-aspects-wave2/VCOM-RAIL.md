@@ -99,14 +99,18 @@ Every register number below is the number the factory's own code passes to
 | `0x04` | VCOM2 — bit 8 of the code, plus bit 6 on every program | `0x1A44A8` | VERIFIED |
 | `0x07` | INT_STATUS1 — polled while the VCOM settles | `0x1A44EC` | VERIFIED |
 | `0x0D` | TMST1 — written `0x80` to start a conversion | `0x1A4370` | VERIFIED |
-| `0x0F` | the power-good status the factory's `power_ack` reads | `0x1A42BC` | VERIFIED |
+| `0x0F` | the power-good status the factory's `power_ack` reads; `(v & 0xFA) == 0xFA` is success, so `0xFA` is good and `0x00` is down | `0x1A42BC` (read), `0x1A42E0`–`0x1A42EC` (the rule) | VERIFIED |
 | `0x10` | REVID — the chip id, read at probe | `0x1A4094` | VERIFIED |
 | `0x02` | VADJ — the factory only *caches* `0x03` for it and never writes it | `0x1A40EC` | VERIFIED (the cache) / CORROBORATED (the register number) |
 
 What the *bits* mean is datasheet-side and **not** verified here:
 
-* the name of INT_STATUS1 bit 0 — `UNKNOWN`;
-* the meaning of VCOM2 bit 6 — `UNKNOWN`;
+* the name of INT_STATUS1 bit 0 — `UNKNOWN` (the factory waits for it and
+  treats it as "the VCOM settled", but Board42 set it while `0x0F` read `0x00`
+  — the rails **down** — so it is not a rail-good flag, `E-405`);
+* the meaning of VCOM2 bit 6 — `UNKNOWN` (the factory sets it on every program
+  and the update is what bit 0 reports; whether the chip clears it is the byte
+  Board46 reads back, `E-405`);
 * which rails the ENABLE bits select, and whether `0xAF` is the right subset
   for this PCB — `UNKNOWN` (`Q-007`, `docs/hardware/POWER-TREE.md`);
 * the millivolt value behind each of the five VCOM presets — `UNKNOWN`
