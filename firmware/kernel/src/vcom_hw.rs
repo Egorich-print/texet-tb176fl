@@ -887,6 +887,16 @@ pub trait ProbeRail: VcomRail {
         None
     }
 
+    /// Applies the rail's **power edge alone** — the factory's GPIO
+    /// sequence, with no bus traffic.
+    ///
+    /// Split from the identification so that a sample can be taken
+    /// **between** the edge and the first transaction (`E-393`). The default
+    /// does nothing: a rail that has no edge to apply is already as it is.
+    fn power_edge(&mut self) -> Result<(), Self::Error> {
+        Ok(())
+    }
+
     /// The two I²C1 pad levels **as the pads read them right now** —
     /// `true` is high — or `None` when the rail cannot see them.
     ///
@@ -1245,6 +1255,24 @@ where
         let _ = writeln!(
             out,
             "{prefix}pads after state sda={} scl={}",
+            u8::from(sda),
+            u8::from(scl)
+        );
+        rail.pace();
+    }
+
+    // The **power edge**, applied once and sampled straight after it, before
+    // the chip is ever addressed. That is the interval `E-393` could not see:
+    // the line was high after the board state and low after the ladder, and
+    // this says whether the edge itself takes it down.
+    if let Err(error) = rail.power_edge() {
+        let _ = writeln!(out, "{prefix}FAILED: the rail power edge: {error:?}");
+        return Err(error);
+    }
+    if let Some((sda, scl)) = rail.pad_levels() {
+        let _ = writeln!(
+            out,
+            "{prefix}pads after edge sda={} scl={}",
             u8::from(sda),
             u8::from(scl)
         );
@@ -1961,6 +1989,11 @@ impl ProbeRail for VcomHw {
         Ok((vcom1, vcom2))
     }
 
+    /// The rail's own power edge — see [`ProbeRail::power_edge`].
+    fn power_edge(&mut self) -> Result<(), Self::Error> {
+        self.rail.power_edge().map_err(flatten)
+    }
+
     /// The pads, read at the moment the caller asks — see
     /// [`ProbeRail::pad_levels`].
     fn pad_levels(&mut self) -> Option<(bool, bool)> {
@@ -2026,9 +2059,11 @@ impl ProbeRail for VcomHw {
                 return false;
             }
         }
-        // The chip's own first question, at this speed.
+        // The chip's own first question, at this speed. The **edge** was
+        // applied once, before the ladder, so a sample could be taken in the
+        // gap (`E-393`); this asks the chip, it does not power it again.
         self.probed = false;
-        match self.rail.init() {
+        match self.rail.identify() {
             Ok(_) => {
                 self.probed = true;
                 true
@@ -2045,7 +2080,11 @@ impl VcomRail for VcomHw {
     /// id, `ENABLE = 0x00`), then `ENABLE = 0xAF`.
     fn power_on(&mut self) -> Result<(), Self::Error> {
         if !self.probed {
-            self.rail.init().map_err(flatten)?;
+            // The edge belongs to the sequence's first step; if the ladder
+            // has not identified the chip yet, identify it now — the rail is
+            // already powered, and re-edging it here would be a second
+            // power-on the factory never does.
+            self.rail.identify().map_err(flatten)?;
             self.probed = true;
         }
         self.rail.power_on().map_err(flatten)
