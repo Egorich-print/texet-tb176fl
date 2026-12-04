@@ -1963,6 +1963,58 @@
         },
         "uart": "research/device/uart/board33-pad-timing-20261204-lines.txt"
       }
+    },
+    {
+      "id": "board34-edge-gap",
+      "title": "Board34: the power edge applied once, and the pads sampled in the gap",
+      "why": "Board33 showed the line is high after the board power state and low after the speed ladder, so the fall happens at or around the first transaction (E-393). This image applies the rail power edge ONCE, before the ladder, samples the pads straight after it - the interval nobody has measured - and then asks the chip at each rate without re-edging it, which is also the factory order: power set once, then the i2c reads. The early probe stays off, so the panel path meets a clean bus",
+      "variant": "scan",
+      "status": "approved",
+      "status_note": "Approved by the agent under the standing authorisation; write pending a live backup and preflight.",
+      "written": null,
+      "archive": "/Users/egorich/backups/2026-12-04-board34-edge-gap/image",
+      "record": "docs/MISSION-STATE.md §117",
+      "stamp": {
+        "schema": 1,
+        "kind": "build",
+        "variant": "scan",
+        "features": "rk2918,ebc-window,atag-block,panel-hw,vcom-probe,i2c-scan",
+        "vcom": {
+          "mv": 1730,
+          "code": 173,
+          "measured": null,
+          "source": "2026-11-30 factory TPS65185 VCOM1 register 0xAD",
+          "state": "a traced value, NOT a measurement of the rail — 2026-11-30 factory TPS65185 VCOM1 register 0xAD"
+        },
+        "source": {
+          "commit": "b80822d10c518d2d84dc9c6cf2955b3eab14c35d",
+          "branch": "main",
+          "state": "the tree the build ran in"
+        },
+        "files": [
+          {
+            "name": "our-boot.bin",
+            "bytes": 2637824,
+            "sha256": "37b6a52219145a97699babba61d354e9fb4bca44ef2728b7039f248d1881fc89"
+          },
+          {
+            "name": "tb176fl-kernel.bin",
+            "bytes": 2611128,
+            "sha256": "e0e95cffbb8eb4b9ce15c7eaa24770da0b165acb1c41f20b1b930509f9f93147"
+          }
+        ],
+        "built_at": "2026-12-04T10:30:17Z"
+      },
+      "approval": {
+        "date": "2026-12-04",
+        "by": "the agent",
+        "sha256": "37b6a52219145a97699babba61d354e9fb4bca44ef2728b7039f248d1881fc89",
+        "scope": "Write the edge-gap image: it applies the rail power edge once and reads the pads before any transaction",
+        "standing_authorisation": {
+          "id": "write-authorisation-2026-11-12",
+          "date": "2026-11-12"
+        }
+      }
     }
   ]
 }
