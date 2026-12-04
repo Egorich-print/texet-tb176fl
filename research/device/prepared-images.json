@@ -1647,6 +1647,58 @@
         },
         "uart": "research/device/uart/board29-clear-20261204-lines.txt"
       }
+    },
+    {
+      "id": "board30-hold-matrix",
+      "title": "Board30: what holds SCL low, asked with no reset in the loop",
+      "why": "Board29 showed the clear does not free the line and that a properly held controller reset changes nothing (E-389): while the line is low and the pads are muxed, this image sweeps the pads pull bits (all four combinations), zeroes CTRL, zeroes the whole ENABLE register, closes and reopens the clock gate, and sweeps the SCL pad function 0..3, reading every register back after the write, then restores everything. No address, no chip register, no line driven by this probe",
+      "variant": "scan",
+      "status": "approved",
+      "status_note": "Approved by the agent under the standing authorisation; write pending a live backup and preflight.",
+      "written": null,
+      "archive": "/Users/egorich/backups/2026-12-04-board30-matrix/image",
+      "record": "",
+      "stamp": {
+        "schema": 1,
+        "kind": "build",
+        "variant": "scan",
+        "features": "rk2918,ebc-window,atag-block,panel-hw,vcom-probe,i2c-scan",
+        "vcom": {
+          "mv": 1730,
+          "code": 173,
+          "measured": null,
+          "source": "2026-11-30 factory TPS65185 VCOM1 register 0xAD",
+          "state": "a traced value, NOT a measurement of the rail — 2026-11-30 factory TPS65185 VCOM1 register 0xAD"
+        },
+        "source": {
+          "commit": "35e3cbd49a6d1020ce750711c2e003d832669f13",
+          "branch": "main",
+          "state": "the tree the build ran in"
+        },
+        "files": [
+          {
+            "name": "our-boot.bin",
+            "bytes": 2637824,
+            "sha256": "3d3e21c659b90a0bafdd0be343971c258f2e284e4608190cba341393897e8297"
+          },
+          {
+            "name": "tb176fl-kernel.bin",
+            "bytes": 2619400,
+            "sha256": "760b8dc67e808f73f820736f4fc8d4443d8ffdc2f97986a63be843bf8a0458c0"
+          }
+        ],
+        "built_at": "2026-12-04T01:27:56Z"
+      },
+      "approval": {
+        "date": "2026-12-04",
+        "by": "the agent",
+        "sha256": "3d3e21c659b90a0bafdd0be343971c258f2e284e4608190cba341393897e8297",
+        "scope": "Write the hold-matrix image; it changes only the SoC own pad pull, controller registers and clock gate, and restores them",
+        "standing_authorisation": {
+          "id": "write-authorisation-2026-11-12",
+          "date": "2026-11-12"
+        }
+      }
     }
   ]
 }
