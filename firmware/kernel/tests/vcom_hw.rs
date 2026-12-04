@@ -27,11 +27,11 @@
 
 use crate::uart::Uart;
 use crate::vcom_hw::{
-    BusReport, I2C_SOURCE_HZ_DEFAULT, I2C_TARGET_HZ, I2C1_FUNCTION, I2C1_SCL_PIN, I2C1_SDA_PIN,
-    PANEL_VCOM_MV_MAX, PANEL_VCOM_MV_MIN, PadState, ProbeRail, SCL_LADDER_HZ, VCOM_MEASUREMENT,
-    VCOM_MV, VCOM_MV_DEFAULT, VCOM_MV_INPUT, VCOM_MV_MAX, VcomHw, VcomHwError, drive_with_rail,
-    mux_i2c1_pads, open_i2c1_clock_gate, spin_iterations, vcom_code, vcom_hold, vcom_level,
-    vcom_probe,
+    BusReport, EDGE_SETTLE_MS, I2C_SOURCE_HZ_DEFAULT, I2C_TARGET_HZ, I2C1_FUNCTION, I2C1_SCL_PIN,
+    I2C1_SDA_PIN, PANEL_VCOM_MV_MAX, PANEL_VCOM_MV_MIN, PadState, ProbeRail, SCL_LADDER_HZ,
+    VCOM_MEASUREMENT, VCOM_MV, VCOM_MV_DEFAULT, VCOM_MV_INPUT, VCOM_MV_MAX, VcomHw, VcomHwError,
+    drive_with_rail, mux_i2c1_pads, open_i2c1_clock_gate, spin_iterations, vcom_code, vcom_hold,
+    vcom_level, vcom_probe,
 };
 use texet_platform_rk29::bringup::{self, Block};
 use texet_platform_rk29::i2c::{I2cSnapshot, clock_divider, scl_hz};
@@ -55,6 +55,9 @@ enum Step {
     /// high, which is the part's power-on (`E-291`). Without it the chip's
     /// I²C interface is dead and its first transaction is a `NACK` (`E-400`).
     PowerEdge,
+    /// The factory's gap was held between the edge and the first transaction,
+    /// in milliseconds (`E-394`, `E-404`).
+    EdgeSettled(u32),
     /// The rail was brought up.
     RailUp,
     /// The VCOM voltage was programmed, in the factory's signed millivolts.
@@ -159,6 +162,11 @@ impl VcomRail for RecordingRail {
 
     fn power_edge(&mut self) -> Result<(), Self::Error> {
         self.log.borrow_mut().push(Step::PowerEdge);
+        Ok(())
+    }
+
+    fn edge_settle_ms(&mut self, ms: u32) -> Result<(), Self::Error> {
+        self.log.borrow_mut().push(Step::EdgeSettled(ms));
         Ok(())
     }
 
@@ -363,6 +371,7 @@ fn the_rail_comes_up_before_the_panel_and_goes_down_before_it() {
         vec![
             Step::BoardState,
             Step::PowerEdge,
+            Step::EdgeSettled(EDGE_SETTLE_MS),
             Step::RailUp,
             Step::VcomProgrammed(vcom_level(VCOM_MV_DEFAULT)),
             Step::PanelPowerUp,
@@ -378,6 +387,13 @@ fn the_rail_comes_up_before_the_panel_and_goes_down_before_it() {
         index(Step::PowerEdge) < index(Step::RailUp),
         "the rail's power edge comes before it is brought up — a chip that was never \
          powered answers its first transaction with a NACK (E-400)"
+    );
+    // The factory's gap, held: its panel power line comes up at 0.563 s and
+    // it first reads the chip at 1.105 s (E-394). The drive path did not hold
+    // it, and Board44 is the run that put the difference on the table (E-404).
+    assert!(
+        index(Step::EdgeSettled(EDGE_SETTLE_MS)) < index(Step::RailUp),
+        "the factory's edge gap is held before the chip's first transaction"
     );
     assert!(index(Step::RailUp) < index(Step::PanelPowerUp));
     assert!(index(Step::RailDown) < index(Step::PanelPowerDown));
@@ -481,6 +497,7 @@ fn a_failed_frame_still_brings_the_panel_and_the_rail_down() {
         vec![
             Step::BoardState,
             Step::PowerEdge,
+            Step::EdgeSettled(EDGE_SETTLE_MS),
             Step::RailUp,
             Step::VcomProgrammed(vcom_level(VCOM_MV_DEFAULT)),
             Step::PanelPowerUp,
@@ -503,6 +520,7 @@ fn a_failed_bring_up_still_brings_the_rail_down() {
         vec![
             Step::BoardState,
             Step::PowerEdge,
+            Step::EdgeSettled(EDGE_SETTLE_MS),
             Step::RailUp,
             Step::VcomProgrammed(vcom_level(VCOM_MV_DEFAULT)),
             Step::PanelPowerUp,

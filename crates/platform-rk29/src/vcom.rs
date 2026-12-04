@@ -115,8 +115,8 @@
 //!
 //! * **The poll is bounded.** The factory loops on INT_STATUS1 forever
 //!   (file `0x1A44F8`); a driver that can hang the panel thread is not
-//!   worth copying, so this one gives up after [`MAX_VCOM_POLL_TRIES`]
-//!   reads and reports [`VcomError::Timeout`].
+//!   worth copying, so this one gives up at the last moment of
+//!   [`VCOM_READY_POLL_MS`] and reports [`VcomError::Timeout`].
 //! * **The voltage is entered in millivolts.** The factory's ioctl hands
 //!   the driver a *signed* value in millivolts (file `0x2798F8`); the
 //!   arithmetic is reproduced exactly in [`vcom_code`], but
@@ -297,13 +297,12 @@ pub const PROBE_SETTLE_MS: u32 = 110;
 pub const PROBE_SETTLE2_MS: u32 = 50;
 
 /// The wait's **budget**, taken from the schedule itself: the last moment in
-/// [`VCOM_WATCH_MS`].
+/// [`VCOM_READY_POLL_MS`].
 ///
 /// The factory polls forever (file `0x1A44F8`). This driver does not, and it
-/// no longer counts in reads or in slept gaps either: Board42 showed the
-/// sampled schedule sees the ready bit and Board43 showed a tight read loop
-/// does not (`E-402`, `E-403`), so the schedule **is** the budget.
-pub const VCOM_WAIT_BUDGET_MS: u32 = VCOM_WATCH_MS[VCOM_WATCH_MS.len() - 1];
+/// no longer counts in reads or in slept gaps either: the schedule **is** the
+/// budget (`E-404`).
+pub const VCOM_WAIT_BUDGET_MS: u32 = VCOM_READY_POLL_MS[VCOM_READY_POLL_MS.len() - 1];
 
 /// When the **watched** program samples the chip, in milliseconds after the
 /// update bit was written.
@@ -313,6 +312,55 @@ pub const VCOM_WAIT_BUDGET_MS: u32 = VCOM_WATCH_MS[VCOM_WATCH_MS.len() - 1];
 /// late. Five seconds is past the factory's whole rail sequence, so a flag
 /// that has not moved by then is not late — it is not that bit (`E-401`).
 pub const VCOM_WATCH_MS: [u32; 8] = [0, 50, 100, 150, 200, 1000, 2000, 5000];
+
+/// When the **strict** wait samples the chip, in milliseconds after the update
+/// bit was written.
+///
+/// It is the factory's own rhythm — `msleep(50)` between the reads of its loop
+/// (file `0x1A44E0`) — held over the whole window in which the ready bit has
+/// been seen, and then at 2 s and 5 s to say whether it simply comes late.
+///
+/// Why not the sparse schedule: Board44 polled the exact moments Board42's
+/// samples were read at — including the `+1000 ms` one that carried `0x01` —
+/// and saw `0x00` at every one of them (`E-404`). So the *moments* were never
+/// the difference, and a grid that straddles the bit is not a grid that finds
+/// it: the wait reads the whole window instead.
+pub const VCOM_READY_POLL_MS: [u32; 27] = [
+    0, 50, 100, 150, 200, 250, 300, 350, 400, 450, 500, 550, 600, 650, 700, 750, 800, 850, 900,
+    950, 1000, 1050, 1100, 1150, 1200, 2000, 5000,
+];
+
+/// What the **strict** wait saw, moment by moment.
+///
+/// A wait that can only say "timeout" teaches nothing (`E-401`), and Board44's
+/// taught nothing twice over: it printed no sample at all. The wait now keeps
+/// every moment it read — `INT_STATUS1` **and** the power-good register, the
+/// two reads the one run that saw the bit made (`E-404`) — so a failed wait is
+/// a table, not a silence.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ReadyWatch {
+    /// One sample per entry of [`VCOM_READY_POLL_MS`]: when it was taken, and
+    /// the bytes of `INT_STATUS1` and the power-good register at that moment.
+    pub samples: [(u32, u8, u8); VCOM_READY_POLL_MS.len()],
+    /// How many samples were taken before the flag or an error stopped the
+    /// wait.
+    pub count: usize,
+}
+
+impl ReadyWatch {
+    /// The samples that were actually taken.
+    pub fn taken(&self) -> &[(u32, u8, u8)] {
+        &self.samples[..self.count]
+    }
+
+    /// An empty record.
+    pub const fn empty() -> Self {
+        ReadyWatch {
+            samples: [(0, 0, 0); VCOM_READY_POLL_MS.len()],
+            count: 0,
+        }
+    }
+}
 
 /// What the chip said while the VCOM settled — the measurement `E-401` asks
 /// for, instead of a bounded wait that can only say "timeout".
@@ -426,6 +474,29 @@ pub trait VcomRail {
 
     /// Programs the VCOM voltage, in the factory's signed millivolts.
     fn program_vcom(&mut self, level: i32) -> Result<(), Self::Error>;
+
+    /// Holds the rail as it is for `ms` milliseconds.
+    ///
+    /// The factory leaves about **540 ms** between the rail's power edge and
+    /// its first transaction — its panel power line comes up at 0.563 s and it
+    /// reads the chip at 1.105 s (`E-394`) — and the probe has always held that
+    /// gap while the drive path did not. The drive path is given it now
+    /// (`E-404`). A rail with no delay of its own may ignore the call.
+    ///
+    /// The name is not `settle_ms`: the probe has its own, different
+    /// `settle_ms` on [`ProbeRail`], and one type implements both.
+    fn edge_settle_ms(&mut self, _ms: u32) -> Result<(), Self::Error> {
+        Ok(())
+    }
+
+    /// What the **strict** wait saw on its last run.
+    ///
+    /// A wait that can only say "timeout" teaches nothing (`E-401`), so the
+    /// rail keeps the samples and the caller can print them. The default is
+    /// `None`: a rail that does not wait has nothing to report.
+    fn last_ready_watch(&self) -> Option<&ReadyWatch> {
+        None
+    }
 }
 
 /// The TPS65185, driven the way the factory drives it.
@@ -446,6 +517,7 @@ pub struct Tps65185<H, G, D> {
     power_off_settle_ms: u32,
     chip_id: Option<u8>,
     ready: bool,
+    ready_watch: ReadyWatch,
 }
 
 impl<H, G, D> Tps65185<H, G, D>
@@ -472,6 +544,7 @@ where
             power_off_settle_ms,
             chip_id: None,
             ready: false,
+            ready_watch: ReadyWatch::empty(),
         }
     }
 
@@ -492,6 +565,15 @@ where
     /// The chip id the probe read, if the rail was brought up.
     pub fn chip_id(&self) -> Option<u8> {
         self.chip_id
+    }
+
+    /// What the **strict** wait saw on its last run — every moment it read.
+    ///
+    /// Empty before the first wait. The panel path prints it when the wait
+    /// fails, so a `VcomTimeout` carries the bytes that say what the chip was
+    /// doing instead of only the word (`E-404`).
+    pub fn ready_watch(&self) -> &ReadyWatch {
+        &self.ready_watch
     }
 
     /// Reads one register — as **two** I²C messages: the pointer write,
@@ -664,6 +746,17 @@ where
         self.wait_for_vcom_ready()?;
         self.finish_vcom_program()
     }
+
+    /// Holds the rail for `ms` — the factory's gap between its power edge and
+    /// its first transaction (`E-394`, `E-404`).
+    fn edge_settle_ms(&mut self, ms: u32) -> Result<(), Self::Error> {
+        self.delay.sleep_ms(ms).map_err(VcomError::Bus)
+    }
+
+    /// The samples the strict wait took on its last run.
+    fn last_ready_watch(&self) -> Option<&ReadyWatch> {
+        Some(&self.ready_watch)
+    }
 }
 
 impl<H, G, D> Tps65185<H, G, D>
@@ -750,26 +843,30 @@ where
         Ok(watch)
     }
 
-    /// Polls INT_STATUS1 until bit 0 is **set**.
+    /// Polls `INT_STATUS1` until bit 0 is **set**.
     ///
-    /// The factory's loop is unbounded (file `0x1A44F8`); this one stops
-    /// after [`MAX_VCOM_POLL_TRIES`] reads and reports
-    /// [`VcomError::Timeout`].
-    /// **The schedule that is known to see it.**
+    /// The factory's loop is unbounded (file `0x1A44F8`) and paces itself with
+    /// `msleep(50)` (file `0x1A44E0`); this one stops at the last moment of
+    /// [`VCOM_READY_POLL_MS`] and reports [`VcomError::Timeout`].
+    ///
+    /// **Two reads per moment, and the samples are kept.** The only run that
+    /// ever saw the bit read `INT_STATUS1` **and** the power-good register at
+    /// every moment (`E-402`); every run that read `INT_STATUS1` alone —
+    /// Board41, Board43, Board44 — saw nothing (`E-404`). Whether the second
+    /// read is the mechanism or a coincidence is not established, so the wait
+    /// does what the run that worked did and keeps the evidence either way.
     fn wait_for_vcom_ready(&mut self) -> Result<(), VcomError<H::Error>> {
-        // The flag is a **pulse**: Board42's sampled reads caught `0x01` once,
-        // at about 0.38 s real time, and zero at every later sample (`E-402`).
-        // A 50 ms stride can slip past it, and 4096 immediate reads did not
-        // see it either (`E-403`) — so a stride and a spin are both the wrong
-        // shape. The right one is the one that was **measured** to work: poll
-        // at the moments the chip is known to answer at, and stop at the flag.
+        self.ready_watch = ReadyWatch::empty();
         let mut elapsed = 0;
-        for &at in VCOM_WATCH_MS.iter() {
+        for &at in VCOM_READY_POLL_MS.iter() {
             if at > elapsed {
                 self.delay.sleep_ms(at - elapsed).map_err(VcomError::Bus)?;
                 elapsed = at;
             }
             let status = self.read_reg(REG_INT_STATUS1)?;
+            let power = self.read_reg(REG_POWER_GOOD)?;
+            self.ready_watch.samples[self.ready_watch.count] = (at, status, power);
+            self.ready_watch.count += 1;
             if status & INT_STATUS1_VCOM_READY != 0 {
                 return Ok(());
             }

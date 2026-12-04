@@ -24,8 +24,8 @@ use texet_platform_rk29::touch::I2cHal;
 use texet_platform_rk29::vcom::{
     Delay, Gpio, I2C1_PHYS_BASE, INT_STATUS1_VCOM_READY, PAPYRUS_PWR_GPIO, PAPYRUS_VCOM_CTL_GPIO,
     REG_ENABLE, REG_INT_STATUS1, REG_POWER_GOOD, REG_REVID, REG_VCOM1, REG_VCOM2,
-    TPS65185_I2C_ADDR, Tps65185, VCOM_WAIT_BUDGET_MS, VCOM_WATCH_MS, VcomError, VcomRail,
-    vcom_code, vcom_code_from_mv,
+    TPS65185_I2C_ADDR, Tps65185, VCOM_READY_POLL_MS, VCOM_WAIT_BUDGET_MS, VCOM_WATCH_MS, VcomError,
+    VcomRail, vcom_code, vcom_code_from_mv,
 };
 
 /// One recorded I²C transaction.
@@ -539,10 +539,12 @@ fn the_vcom_program_writes_both_registers_and_the_update_bit() {
     );
 
     // The status is polled, then both registers are read back (files
-    // 0x1A4530 and 0x1A4544).
+    // 0x1A4530 and 0x1A4544). The poll reads the power-good register beside
+    // the status at every moment — the second read the one run that saw the
+    // bit made (E-404).
     assert_eq!(
         logs.read_regs(),
-        vec![REG_INT_STATUS1, REG_VCOM1, REG_VCOM2]
+        vec![REG_INT_STATUS1, REG_POWER_GOOD, REG_VCOM1, REG_VCOM2]
     );
 }
 
@@ -616,14 +618,111 @@ fn the_vcom_code_is_the_factory_s_arithmetic() {
 
 #[test]
 fn the_poll_budget_is_bounded() {
-    // The factory polls forever; ours does not (file 0x1A44F8). The budget
-    // is the schedule's own last moment — the schedule Board42 proved sees
-    // the ready bit (E-402), after Board43 proved a tight read loop does not
-    // (E-403). A bound the panel thread can afford, and not a stride.
+    // The factory polls forever; ours does not (file 0x1A44F8). The budget is
+    // the schedule's own last moment — a bound the panel thread can afford,
+    // and not a stride (E-404).
     let budget = VCOM_WAIT_BUDGET_MS;
     assert_eq!(budget, 5_000);
     assert!(
         budget < 10_000,
         "and still a bound the panel thread can afford"
     );
+    assert_eq!(budget, VCOM_READY_POLL_MS[VCOM_READY_POLL_MS.len() - 1]);
+}
+
+#[test]
+fn the_wait_reads_the_whole_window_on_the_factory_s_rhythm() {
+    // The factory paces its own loop with msleep(50) (file 0x1A44E0), and the
+    // window is the one the ready bit has been seen in (E-404). So every gap
+    // is 50 ms up to 1200 ms, then the two late moments.
+    assert_eq!(VCOM_READY_POLL_MS[0], 0);
+    assert_eq!(VCOM_READY_POLL_MS[24], 1_200);
+    let gaps: Vec<u32> = VCOM_READY_POLL_MS.windows(2).map(|w| w[1] - w[0]).collect();
+    assert!(
+        gaps[..24].iter().all(|gap| *gap == 50),
+        "the factory's own rhythm, up to the last dense moment"
+    );
+    assert_eq!(&gaps[24..], &[800, 3_000], "then 2 s and 5 s");
+}
+
+#[test]
+fn the_wait_records_every_moment_it_read_and_both_registers() {
+    let mut f = Fixture::new();
+    let logs = f.logs();
+    // The fourth status read answers, which is the fourth moment: 150 ms.
+    f.i2c.ready_after = 4;
+    let (watch, reads) = {
+        let mut r = rail(&mut f);
+        r.init().expect("the probe works");
+        logs.clear();
+        r.program_vcom(-4700).expect("the VCOM is programmed");
+        (r.ready_watch().taken().to_vec(), logs.read_regs())
+    };
+
+    assert_eq!(
+        watch,
+        vec![
+            (0, 0x00, 0x00),
+            (50, 0x00, 0x00),
+            (100, 0x00, 0x00),
+            (150, INT_STATUS1_VCOM_READY, 0x00),
+        ],
+        "every moment up to the flag is kept, with both registers"
+    );
+    // The two reads the one run that saw the bit made, at every moment — not
+    // `INT_STATUS1` alone, which is what Board41, Board43 and Board44 did and
+    // saw nothing (E-404).
+    assert_eq!(
+        reads,
+        vec![
+            REG_INT_STATUS1,
+            REG_POWER_GOOD,
+            REG_INT_STATUS1,
+            REG_POWER_GOOD,
+            REG_INT_STATUS1,
+            REG_POWER_GOOD,
+            REG_INT_STATUS1,
+            REG_POWER_GOOD,
+            REG_VCOM1,
+            REG_VCOM2,
+        ],
+        "status and power-good at every moment, then the read-back"
+    );
+}
+
+#[test]
+fn a_failed_wait_keeps_every_moment_it_read() {
+    let mut f = Fixture::new();
+    let logs = f.logs();
+    f.i2c.ready_after = u32::MAX;
+    let (error, taken) = {
+        let mut r = rail(&mut f);
+        r.init().expect("the probe works");
+        logs.clear();
+        let error = r.program_vcom(-4700).expect_err("the rail never answers");
+        (error, r.ready_watch().taken().to_vec())
+    };
+
+    assert_eq!(error, VcomError::Timeout);
+    assert_eq!(
+        taken.len(),
+        VCOM_READY_POLL_MS.len(),
+        "a timeout is a table, not a silence"
+    );
+    assert_eq!(taken[0].0, 0);
+    assert_eq!(taken[taken.len() - 1].0, VCOM_WAIT_BUDGET_MS);
+    assert!(
+        taken
+            .iter()
+            .all(|(_, status, _)| status & INT_STATUS1_VCOM_READY == 0),
+        "nothing was ready, and the record says so at every moment"
+    );
+
+    // The waits are the schedule's own gaps: the factory's 50 ms, then 2 s and
+    // 5 s. A failed wait does not call the closing moves, so no settle is in
+    // the list after them.
+    let sleeps = logs.sleeps();
+    assert_eq!(sleeps[0], 10, "the VCOM settle before the writes");
+    assert!(sleeps[1..25].iter().all(|ms| *ms == 50));
+    assert_eq!(&sleeps[25..], &[800, 3_000]);
 }

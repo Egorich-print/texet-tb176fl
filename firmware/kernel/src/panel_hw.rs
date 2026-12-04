@@ -167,11 +167,36 @@ pub fn drive(
             .probe
             .take()
             .unwrap_or_else(|| failed("the frame was never driven", waveform.is_some())),
-        Err(DriveError::Rail(error)) => failed(
-            &format!("the VCOM rail failed: {error:?}"),
-            waveform.is_some(),
-        ),
+        Err(DriveError::Rail(error)) => {
+            // A `VcomTimeout` on its own is a word, and Board44's word cost a
+            // whole visit: it printed no sample at all (`E-404`). The wait
+            // keeps them now, and they reach the console here.
+            report_ready_watch(&rail);
+            failed(
+                &format!("the VCOM rail failed: {error:?}"),
+                waveform.is_some(),
+            )
+        }
         Err(DriveError::Panel(message)) => failed(message, waveform.is_some()),
+    }
+}
+
+/// Prints what the readiness wait saw, moment by moment.
+///
+/// One line per moment, with the two registers that would say **why** the bit
+/// did not come: `INT_STATUS1` and the power-good register. The panel path is
+/// where a failed wait becomes a measurement instead of a silence (`E-404`).
+fn report_ready_watch(rail: &VcomHw) {
+    use texet_platform_rk29::vcom::{INT_STATUS1_VCOM_READY, VcomRail};
+
+    let Some(watch) = VcomRail::last_ready_watch(rail) else {
+        return;
+    };
+    for &(at, status, power) in watch.taken() {
+        mark(&format!(
+            "panel: vcom wait +{at}ms int=0x{status:02X} pg=0x{power:02X} ready={}",
+            u8::from(status & INT_STATUS1_VCOM_READY != 0)
+        ));
     }
 }
 

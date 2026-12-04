@@ -2187,6 +2187,17 @@ impl VcomRail for VcomHw {
     fn program_vcom(&mut self, level: i32) -> Result<(), Self::Error> {
         self.rail.program_vcom(level).map_err(flatten)
     }
+
+    /// The factory's gap between its power edge and its first transaction
+    /// (`E-394`, `E-404`).
+    fn edge_settle_ms(&mut self, ms: u32) -> Result<(), Self::Error> {
+        self.rail.edge_settle_ms(ms).map_err(flatten)
+    }
+
+    /// What the strict wait saw on its last run (`E-404`).
+    fn last_ready_watch(&self) -> Option<&texet_platform_rk29::vcom::ReadyWatch> {
+        Some(self.rail.ready_watch())
+    }
 }
 
 /// One word for **why** the chip did not answer at a rate — the distinction
@@ -2309,6 +2320,14 @@ where
     // I²C interface stays dead and its first transaction comes back `NACK`
     // (`E-291`) — which is exactly what Board40's console printed.
     rail.power_edge().map_err(DriveError::Rail)?;
+
+    // The factory's own gap between the edge and the chip's first
+    // transaction — its panel power line comes up at 0.563 s and it reads the
+    // chip at 1.105 s (`E-394`). The probe has always held it; the drive path
+    // did not, and Board44 is the run that showed the difference matters
+    // (`E-404`).
+    rail.edge_settle_ms(EDGE_SETTLE_MS)
+        .map_err(DriveError::Rail)?;
 
     rail.power_on().map_err(DriveError::Rail)?;
     rail.program_vcom(vcom_level(vcom_mv))
