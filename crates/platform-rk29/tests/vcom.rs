@@ -23,8 +23,9 @@ use std::rc::Rc;
 use texet_platform_rk29::touch::I2cHal;
 use texet_platform_rk29::vcom::{
     Delay, Gpio, I2C1_PHYS_BASE, INT_STATUS1_VCOM_READY, MAX_VCOM_POLL_TRIES, PAPYRUS_PWR_GPIO,
-    PAPYRUS_VCOM_CTL_GPIO, REG_ENABLE, REG_INT_STATUS1, REG_REVID, REG_VCOM1, REG_VCOM2,
-    TPS65185_I2C_ADDR, Tps65185, VcomError, VcomRail, vcom_code, vcom_code_from_mv,
+    PAPYRUS_VCOM_CTL_GPIO, REG_ENABLE, REG_INT_STATUS1, REG_POWER_GOOD, REG_REVID, REG_VCOM1,
+    REG_VCOM2, TPS65185_I2C_ADDR, Tps65185, VCOM_WATCH_MS, VcomError, VcomRail, vcom_code,
+    vcom_code_from_mv,
 };
 
 /// One recorded I²C transaction.
@@ -346,6 +347,38 @@ impl Fixture {
 fn rail(f: &mut Fixture) -> Tps65185<&mut FakeI2c, &mut FakeGpio, &mut FakeDelay> {
     let (i2c, gpio, delay) = f.parts();
     Tps65185::new(i2c, gpio, delay, 0)
+}
+
+#[test]
+fn the_watched_program_reports_what_the_chip_said_instead_of_refusing() {
+    let mut f = Fixture::new();
+    let logs = f.logs();
+    let watch = {
+        let mut r = rail(&mut f);
+        r.init().expect("the probe works");
+        logs.clear();
+        // The factory's signed millivolts: −1500 mV is code 150.
+        r.program_vcom_watched(-1500)
+            .expect("the write sequence goes out and the samples come back")
+    };
+
+    // One sample per named moment, at the moments themselves: the point of
+    // the watched program is that the board can say *when* the chip moved
+    // instead of only that its flag never came (E-401).
+    assert_eq!(watch.count, VCOM_WATCH_MS.len());
+    let times: Vec<u32> = watch.taken().iter().map(|(at, _, _)| *at).collect();
+    assert_eq!(times, VCOM_WATCH_MS.to_vec());
+
+    // Every sample is two reads — INT_STATUS1 and the power-good register —
+    // and the closing read-back adds two more.
+    assert!(logs.read_regs().len() >= VCOM_WATCH_MS.len() * 2);
+    assert!(logs.read_regs().contains(&REG_POWER_GOOD));
+
+    // The three writes are the factory's, and they went out before the wait.
+    assert_eq!(
+        logs.writes(),
+        vec![(REG_VCOM1, 150), (REG_VCOM2, 0x00), (REG_VCOM2, 0x40)]
+    );
 }
 
 #[test]

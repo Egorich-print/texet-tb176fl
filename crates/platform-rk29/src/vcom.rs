@@ -211,6 +211,10 @@ pub const REG_TMST1: u8 = 0x0D;
 /// reads.
 ///
 /// `VERIFIED` (factory read, file `0x1A42BC`).
+///
+/// The readiness poll watches `0x07`; this is the second opinion it has never
+/// had, and `E-401` is the reason to ask for it: the two may disagree, and
+/// then the question is which one says the rail is up.
 pub const REG_POWER_GOOD: u8 = 0x0F;
 
 /// Register `0x10` — **REVID**, the chip id.
@@ -303,6 +307,33 @@ pub const PROBE_SETTLE2_MS: u32 = 50;
 /// Not a factory value: the factory polls forever (file `0x1A44F8`). At
 /// [`VCOM_POLL_INTERVAL_MS`] a read, this is a little over a second.
 pub const MAX_VCOM_POLL_TRIES: u32 = 32;
+
+/// When the **watched** program samples the chip, in milliseconds after the
+/// update bit was written.
+///
+/// The first five are inside the first quarter-second, where a conversion
+/// that works would finish; the last three say whether the flag simply comes
+/// late. Five seconds is past the factory's whole rail sequence, so a flag
+/// that has not moved by then is not late — it is not that bit (`E-401`).
+pub const VCOM_WATCH_MS: [u32; 8] = [0, 50, 100, 150, 200, 1000, 2000, 5000];
+
+/// What the chip said while the VCOM settled — the measurement `E-401` asks
+/// for, instead of a bounded wait that can only say "timeout".
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct VcomWatch {
+    /// One sample per entry of [`VCOM_WATCH_MS`]: when it was taken, and the
+    /// bytes of `INT_STATUS1` and the power-good register at that moment.
+    pub samples: [(u32, u8, u8); VCOM_WATCH_MS.len()],
+    /// How many samples were taken before an error stopped the wait.
+    pub count: usize,
+}
+
+impl VcomWatch {
+    /// The samples that were actually taken.
+    pub fn taken(&self) -> &[(u32, u8, u8)] {
+        &self.samples[..self.count]
+    }
+}
 
 /// The GPIO seam the rail needs.
 ///
@@ -632,6 +663,21 @@ where
     /// then INT_STATUS1 is polled until bit 0 is set, then GPIO 217 goes
     /// low / 10 ms / high / 10 ms, and both registers are read back.
     fn program_vcom(&mut self, level: i32) -> Result<(), Self::Error> {
+        self.write_vcom_sequence(level)?;
+        self.wait_for_vcom_ready()?;
+        self.finish_vcom_program()
+    }
+}
+
+impl<H, G, D> Tps65185<H, G, D>
+where
+    H: I2cHal,
+    G: Gpio<Error = H::Error>,
+    D: Delay<Error = H::Error>,
+{
+    /// The factory's three writes and the opening GPIO move — everything
+    /// [`VcomRail::program_vcom`] does **before** it waits.
+    fn write_vcom_sequence(&mut self, level: i32) -> Result<(), VcomError<H::Error>> {
         if !self.ready {
             return Err(VcomError::NotReady);
         }
@@ -649,9 +695,12 @@ where
         self.write_reg(REG_VCOM2, self.vcom2)?;
         self.vcom2 |= VCOM2_UPDATE_BIT;
         self.write_reg(REG_VCOM2, self.vcom2)?;
+        Ok(())
+    }
 
-        self.wait_for_vcom_ready()?;
-
+    /// The factory's closing moves: GPIO low / wait / high / wait, then both
+    /// VCOM registers read back.
+    fn finish_vcom_program(&mut self) -> Result<(), VcomError<H::Error>> {
         self.gpio
             .set_output(PAPYRUS_PWR_GPIO, false)
             .map_err(VcomError::Bus)?;
@@ -669,14 +718,41 @@ where
         self.read_reg(REG_VCOM2)?;
         Ok(())
     }
-}
 
-impl<H, G, D> Tps65185<H, G, D>
-where
-    H: I2cHal,
-    G: Gpio<Error = H::Error>,
-    D: Delay<Error = H::Error>,
-{
+    /// Programs the VCOM **the same way**, but *samples* the wait instead of
+    /// bounding it.
+    ///
+    /// This exists for exactly one question (`E-401`): [`VcomRail::program_vcom`]
+    /// waits for `INT_STATUS1` bit 0 and, when it never comes, can only say
+    /// "timeout". That word hides three different facts — the flag is late,
+    /// the flag is a different bit, or the chip's own power-good register
+    /// disagrees. So the write is identical and the wait is **watched**: one
+    /// sample of `0x07` and `0x0F` per moment in [`VCOM_WATCH_MS`], returned
+    /// to the caller to print.
+    ///
+    /// It does **not** fail when the flag is missing: the caller is measuring,
+    /// and a measurement that refuses to report is not one.
+    pub fn program_vcom_watched(&mut self, level: i32) -> Result<VcomWatch, VcomError<H::Error>> {
+        self.write_vcom_sequence(level)?;
+        let mut watch = VcomWatch {
+            samples: [(0, 0, 0); VCOM_WATCH_MS.len()],
+            count: 0,
+        };
+        let mut elapsed = 0;
+        for &at in VCOM_WATCH_MS.iter() {
+            if at > elapsed {
+                self.delay.sleep_ms(at - elapsed).map_err(VcomError::Bus)?;
+                elapsed = at;
+            }
+            let status = self.read_reg(REG_INT_STATUS1)?;
+            let power = self.read_reg(REG_POWER_GOOD)?;
+            watch.samples[watch.count] = (at, status, power);
+            watch.count += 1;
+        }
+        self.finish_vcom_program()?;
+        Ok(watch)
+    }
+
     /// Polls INT_STATUS1 until bit 0 is **set**.
     ///
     /// The factory's loop is unbounded (file `0x1A44F8`); this one stops

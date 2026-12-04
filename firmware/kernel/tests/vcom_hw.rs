@@ -36,7 +36,9 @@ use crate::vcom_hw::{
 use texet_platform_rk29::bringup::{self, Block};
 use texet_platform_rk29::i2c::{I2cSnapshot, clock_divider, scl_hz};
 use texet_platform_rk29::iomux;
-use texet_platform_rk29::vcom::{Delay, VcomRail, vcom_code as factory_vcom_code};
+use texet_platform_rk29::vcom::{
+    Delay, VCOM_WATCH_MS, VcomRail, VcomWatch, vcom_code as factory_vcom_code,
+};
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -182,6 +184,25 @@ impl VcomRail for RecordingRail {
 
 /// The rail, as the **probe** sees it: the chip's id and its VCOM registers.
 impl ProbeRail for RecordingRail {
+    /// The watched program — see [`ProbeRail::watch_vcom_program`].
+    ///
+    /// It records the write the way the strict path does and answers with a
+    /// sample set whose ready bit **never** sets, which is what the board did
+    /// (`E-401`).
+    fn watch_vcom_program(&mut self, level: i32) -> Option<Result<VcomWatch, Self::Error>> {
+        self.log.borrow_mut().push(Step::VcomProgrammed(level));
+        self.programmed = true;
+        let mut watch = VcomWatch {
+            samples: [(0, 0, 0); VCOM_WATCH_MS.len()],
+            count: 0,
+        };
+        for &at in VCOM_WATCH_MS.iter() {
+            watch.samples[watch.count] = (at, 0x00, 0x00);
+            watch.count += 1;
+        }
+        Some(Ok(watch))
+    }
+
     fn chip_id(&self) -> Option<u8> {
         self.chip_id
     }
@@ -371,6 +392,36 @@ fn the_rail_comes_up_before_the_panel_and_goes_down_before_it() {
 ///
 /// The state is a **step of the sequence**, so the order is a fact the host
 /// checks — and not a fact the next visit to the book finds out.
+/// The probe **watches** the chip while the code settles instead of only
+/// timing out: the status and the power-good register, at the moments the
+/// driver names (`E-401`).
+#[test]
+fn the_probe_prints_what_the_chip_said_while_the_code_settled() {
+    let log: Log = Rc::new(RefCell::new(Vec::new()));
+    let mut rail = RecordingRail::new(Rc::clone(&log));
+    let mut state = RecordingState {
+        log: Rc::clone(&log),
+    };
+    let mut delay = FakeDelay::default();
+    let mut out = String::new();
+
+    vcom_probe(&mut rail, &mut state, &mut delay, &mut out, VCOM_MV_DEFAULT)
+        .expect("the probe runs");
+
+    assert!(
+        out.contains("vcom-probe: watched: INT_STATUS1 and power-good"),
+        "the probe says it is watching: {out}"
+    );
+    assert!(
+        out.contains("watch +0ms int=0x00 pg=0x00 ready=0"),
+        "the first sample is taken at once: {out}"
+    );
+    assert!(
+        out.contains("watch +5000ms int=0x00 pg=0x00 ready=0"),
+        "and the last says whether the flag was merely late: {out}"
+    );
+}
+
 #[test]
 fn the_board_state_comes_before_the_chip_is_asked() {
     let log: Log = Rc::new(RefCell::new(Vec::new()));
@@ -586,6 +637,15 @@ vcom-probe: chip id=0x1A\n\
 vcom: i2c1 scl=360000 Hz div=0x21\n\
 vcom: i2c1 src=36000000 Hz nominal\n\
 vcom-probe: chip held code=0 (0 mV) before this kernel wrote anything\n\
+vcom-probe: watched: INT_STATUS1 and power-good while the code settled\n\
+vcom-probe: watch +0ms int=0x00 pg=0x00 ready=0\n\
+vcom-probe: watch +50ms int=0x00 pg=0x00 ready=0\n\
+vcom-probe: watch +100ms int=0x00 pg=0x00 ready=0\n\
+vcom-probe: watch +150ms int=0x00 pg=0x00 ready=0\n\
+vcom-probe: watch +200ms int=0x00 pg=0x00 ready=0\n\
+vcom-probe: watch +1000ms int=0x00 pg=0x00 ready=0\n\
+vcom-probe: watch +2000ms int=0x00 pg=0x00 ready=0\n\
+vcom-probe: watch +5000ms int=0x00 pg=0x00 ready=0\n\
 vcom-probe: chip echoed vcom1=0x96 vcom2=0x40 → code=150\n\
 {voltage_line}\
 vcom-probe: holding the rail up ~30 s (a calibrated spin: the window is approximate — INFERRED)\n\

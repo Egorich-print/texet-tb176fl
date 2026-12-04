@@ -133,7 +133,9 @@ use texet_platform_rk29::i2c::{self, I2cController, I2cError, I2cSnapshot};
 use texet_platform_rk29::iomux;
 use texet_platform_rk29::mmio::MmioWindow;
 use texet_platform_rk29::touch::I2cHal;
-use texet_platform_rk29::vcom::{self, BusGpioError, Delay, Gpio, Tps65185, VcomError, VcomRail};
+use texet_platform_rk29::vcom::{
+    self, BusGpioError, Delay, Gpio, Tps65185, VcomError, VcomRail, VcomWatch,
+};
 
 use crate::loader_reboot::{TriggerMatcher, UART_POLL_LIMIT};
 use crate::uart::{Uart, UartWriter};
@@ -933,6 +935,18 @@ pub trait ProbeRail: VcomRail {
     /// pause (the host, the QEMU model) does not need one.
     fn pace(&mut self) {}
 
+    /// Programs the VCOM and returns **what the chip said while it waited** —
+    /// the measurement `E-401` asks for.
+    ///
+    /// `None` when the rail cannot watch (the host, the QEMU model): the
+    /// caller then uses [`VcomRail::program_vcom`], the strict form. The
+    /// distinction matters because the strict form can only say "timeout"
+    /// when the readiness bit never comes, and the watched one prints the
+    /// registers that would tell us why.
+    fn watch_vcom_program(&mut self, _level: i32) -> Option<Result<VcomWatch, Self::Error>> {
+        None
+    }
+
     /// The bus's **speed ladder**: the rates the chip may be asked at, in
     /// order.
     ///
@@ -1423,13 +1437,46 @@ where
         }
         _ => vcom_mv,
     };
-    if let Err(error) = rail.program_vcom(vcom_level(effective_mv)) {
-        let _ = writeln!(
-            out,
-            "{prefix}FAILED: the VCOM was not programmed: {error:?}"
-        );
-        bring_rail_down(rail, out);
-        return Err(error);
+    // 4b. **What the chip says while it waits** (`E-401`).
+    //
+    //     The strict program waits for `INT_STATUS1` bit 0 and can only say
+    //     "timeout" when it never comes. So the probe programs the same code
+    //     the same way and prints the two registers that would say **why**:
+    //     the status, and the chip's own power-good. A rail that cannot watch
+    //     (the host) falls back to the strict program.
+    match rail.watch_vcom_program(vcom_level(effective_mv)) {
+        Some(Ok(watch)) => {
+            let _ = writeln!(
+                out,
+                "{prefix}watched: INT_STATUS1 and power-good while the code settled"
+            );
+            for &(at, status, power) in watch.taken() {
+                let _ = writeln!(
+                    out,
+                    "{prefix}watch +{at}ms int=0x{status:02X} pg=0x{power:02X} ready={}",
+                    u8::from(status & vcom::INT_STATUS1_VCOM_READY != 0)
+                );
+                rail.pace();
+            }
+        }
+        Some(Err(error)) => {
+            let _ = writeln!(
+                out,
+                "{prefix}FAILED: the VCOM was not programmed: {error:?}"
+            );
+            bring_rail_down(rail, out);
+            return Err(error);
+        }
+        None => {
+            if let Err(error) = rail.program_vcom(vcom_level(effective_mv)) {
+                let _ = writeln!(
+                    out,
+                    "{prefix}FAILED: the VCOM was not programmed: {error:?}"
+                );
+                bring_rail_down(rail, out);
+                return Err(error);
+            }
+        }
     }
 
     // 5. The read-back — what the chip really holds. The code is VCOM1 plus
@@ -2010,6 +2057,11 @@ impl ProbeRail for VcomHw {
         let vcom1 = self.rail.read_reg(vcom::REG_VCOM1).map_err(flatten)?;
         let vcom2 = self.rail.read_reg(vcom::REG_VCOM2).map_err(flatten)?;
         Ok((vcom1, vcom2))
+    }
+
+    /// The watched VCOM program — see [`ProbeRail::watch_vcom_program`].
+    fn watch_vcom_program(&mut self, level: i32) -> Option<Result<VcomWatch, Self::Error>> {
+        Some(self.rail.program_vcom_watched(level).map_err(flatten))
     }
 
     /// Waits between two steps of the rail's sequence — see
