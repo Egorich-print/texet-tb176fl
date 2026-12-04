@@ -746,8 +746,7 @@ pub fn clear_stuck_bus(
     //    controller is stopped — so the remux has to meet a running
     //    controller, not a reset one (`E-390`).
     let divider = clock_divider(rate.source_hz, rate.target_hz).unwrap_or(0x3F);
-    let enable =
-        controller.read32(REG_ENABLE) & !ENABLE_RESET & !ENABLE_DIVIDER_MASK;
+    let enable = controller.read32(REG_ENABLE) & !ENABLE_RESET & !ENABLE_DIVIDER_MASK;
     controller.write32(REG_ENABLE, enable | u32::from(divider));
     controller.write32(REG_INT_EN, 0);
     controller.write32(REG_CMD, 0);
@@ -1538,10 +1537,22 @@ mod tests {
         );
 
         let log = controller.events.borrow().clone();
-        let reset = log.iter().position(|e| *e == "reset").expect("the reset is asserted");
-        let last_mux = log.iter().rposition(|e| *e == "mux").expect("the mux is restored");
-        let release = log.iter().position(|e| *e == "release").expect("the reset is released");
-        let ext = log.iter().position(|e| *e == "ext").expect("the levels are read");
+        let reset = log
+            .iter()
+            .position(|e| *e == "reset")
+            .expect("the reset is asserted");
+        let last_mux = log
+            .iter()
+            .rposition(|e| *e == "mux")
+            .expect("the mux is restored");
+        let release = log
+            .iter()
+            .position(|e| *e == "release")
+            .expect("the reset is released");
+        let ext = log
+            .iter()
+            .position(|e| *e == "ext")
+            .expect("the levels are read");
 
         // The order Board30's own evidence demands (E-390): the controller is
         // put into reset, brought fully up **while the pads are still off it**,

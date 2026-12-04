@@ -1259,7 +1259,7 @@ impl ScanTarget for BoardTarget {
     }
 
     fn clear_bus(&mut self, delay: &mut dyn ScanDelay) -> Option<(bool, bool)> {
-        use texet_platform_rk29::i2c::{clear_stuck_bus, BusPads, BusRate};
+        use texet_platform_rk29::i2c::{BusPads, BusRate, clear_stuck_bus};
 
         let pads = self.spec.pads?;
         let function = pads.function?;
