@@ -9,7 +9,7 @@
 > `research/device/TEARDOWN-EVIDENCE.md`; index rows `E-002b`, `E-008b`, `E-029b`,
 > `E-090`–`E-095`.
 
-_Last updated: 2026-12-04 — a Phase 0 documentation pass; the current hardware state is §117 (board33, 2026-12-04). The wave notes below keep their own dates._
+_Last updated: 2026-12-04 — a Phase 0 documentation pass; the current hardware state is §118 (board34, 2026-12-04). The wave notes below keep their own dates._
 
 _2026-11-08 (later) — the **energy wave**: the owner's GPU question is answered with the board's own numbers — the CPU is busy **0.28 %** of wall time while the book is awake, there is **no `/dev/mali`** at all, and the factory reader renders with MuPDF and the *software* compositor (`E-196`…`E-198`, `research/device/POWER-EXPERIMENT.md`). Earlier the same day: the **live device** wave: the console turned out to be a **root shell**; the peripheral map, the I²C bus map, the touch geometry, the MTD layout and the **waveform source** are now measured facts (`E-180`…`E-193`, `research/device/LIVE-CONSOLE-FACTS.md`)._
 
@@ -8149,6 +8149,37 @@ The `power_edge`/`identify` split (`96a8574`) now lets an image sample in the
 gap between the edge and the first transaction, which Board33 as built cannot.
 **Evidence:** `E-393`; files under
 `research/device/uart/board33-pad-timing-20261204*`.
+
+## 118. Board34: the edge does not take the line down either — only the address phases do (2026-12-04)
+
+The board34 image applies the rail power edge **once**, before the speed
+ladder, samples the pads straight after it, and then asks the chip at each rate
+without re-edging it — which is also the factory's order. Container 2 637 824 B,
+SHA-256 `37b6a522…fc89`, tree `b80822d`; backup `34e326b7…3f28` (the state
+Board33 left), read-back `51f290a1…3f28`, loader digest `298d9964…8791`, all
+eight rules accept.
+
+```
+[ 88.7s] pads after state sda=1 scl=1   <- board power state: HIGH
+[ 88.9s] pads after edge  sda=1 scl=1   <- power edge: HIGH
+[114.5s] pads after tries sda=1 scl=0   <- address phases: LOW
+```
+
+So neither the board's power state nor the rail's own power edge takes SCL
+down. The fall happens **inside** the address phases, and the chip answers at
+none of the four rates (`93506`, `374025`, `187012`, `46753` Hz): `st=0x01`
+(busy), no event, the clock never rises. No frame is sent.
+
+**Next hypothesis, from the factory timeline rather than from a guess:** the
+factory brings its panel power line up at **0.563 s** and reads the chip only at
+**1.105 s** — about 540 ms later — while this probe waits 50 ms after the edge.
+The next image should hold that gap open before the first transaction; if the
+chip then answers, the edge was simply too fresh and the fix is a settle, not a
+driver change.
+
+**Evidence:** `E-394`; files under
+`research/device/uart/board34-edge-gap-20261204*`.
+
 
 
 

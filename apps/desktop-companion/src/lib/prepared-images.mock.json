@@ -1693,11 +1693,11 @@
     "title": "Board34: the power edge applied once, and the pads sampled in the gap",
     "why": "Board33 showed the line is high after the board power state and low after the speed ladder, so the fall happens at or around the first transaction (E-393). This image applies the rail power edge ONCE, before the ladder, samples the pads straight after it - the interval nobody has measured - and then asks the chip at each rate without re-edging it, which is also the factory order: power set once, then the i2c reads. The early probe stays off, so the panel path meets a clean bus",
     "variant": "scan",
-    "status": "approved",
-    "status_note": "Approved by the agent under the standing authorisation; write pending a live backup and preflight.",
-    "written": null,
+    "status": "written",
+    "status_note": "Written 2026-12-04 after a live backup, preflight and read-back verification. Three named samples settle it: pads after state sda=1 scl=1, pads after edge sda=1 scl=1, pads after tries sda=1 scl=0 - neither the board power state nor the rail power edge takes SCL down; the fall happens inside the address phases, and the chip answers at none of the four rates (E-394).",
+    "written": "2026-12-04",
     "archive": "/Users/egorich/backups/2026-12-04-board34-edge-gap/image",
-    "record": "docs/MISSION-STATE.md §117",
+    "record": "/Users/egorich/backups/2026-12-04-board34-edge-gap/WRITE-RECORD.txt",
     "stamp_kind": "build",
     "container": "our-boot.bin",
     "features": "rk2918,ebc-window,atag-block,panel-hw,vcom-probe,i2c-scan",
@@ -1728,6 +1728,33 @@
       }
     ],
     "archive_present": true,
+    "write": {
+      "archive": "/Users/egorich/backups/2026-12-04-board34-edge-gap",
+      "backup": {
+        "bytes": 16777216,
+        "file": "backup/boot-part.bin",
+        "note": "byte for byte the state Board33 left",
+        "sha256": "34e326b78df0f9d99cb0fc1c0125d9b1be157b4e510d6860ce020d5747c79b0d"
+      },
+      "date": "2026-12-04",
+      "readback": {
+        "image_range": {
+          "bytes": 2637824,
+          "file": "session/boot-readback.bin (the image range of it)",
+          "sha256": "134f22d43991abd453f580dfe4c33395219976393be559c29a36663edfbeee22"
+        },
+        "loader_digest": "298d9964d66015aa65940320fc3f399787838791",
+        "loader_rules": "all 8 accept the container as the board holds it",
+        "pages": "644 checked: 586 with content, 3 erased, 55 zero, 0 partial",
+        "partition": {
+          "bytes": 16777216,
+          "file": "session/boot-readback.bin",
+          "sha256": "51f290a1f4591384ed96b01c45b35d36b3a765b1caae9e10eed38ae618b33f28"
+        },
+        "verified": true
+      },
+      "uart": "research/device/uart/board34-edge-gap-20261204-lines.txt"
+    },
     "approval": {
       "date": "2026-12-04",
       "by": "the agent",

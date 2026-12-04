@@ -143,3 +143,4 @@ are listed here so the rule can tell the difference.
 | `df1f525656891e7895b8d5f8ae155251488b4c40` | the header id of the **thirty-first image** (`board31-clear-run`) as read back from the board on 2026-12-04 |
 | `c9f7c3da8a1a34b2c0191b9ccdf72aefc4c8c100` | the header id of the **thirty-second image** (`board32-clean-bus`) as read back from the board on 2026-12-04 |
 | `892521c93d4fc5bebf236f03ade7a99c6d5e9113` | the header id of the **thirty-third image** (`board33-pad-timing`) as read back from the board on 2026-12-04 |
+| `298d9964d66015aa65940320fc3f399787838791` | the header id of the **thirty-fourth image** (`board34-edge-gap`) as read back from the board on 2026-12-04 |
