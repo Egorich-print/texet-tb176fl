@@ -2200,6 +2200,58 @@
         },
         "uart": "research/device/uart/board36-ask-why-20261204-lines.txt"
       }
+    },
+    {
+      "id": "board37-status",
+      "title": "Board37: the controller status the reset leaves behind",
+      "why": "Board36 showed every rate failing at the idle wait, so no phase is ever started - while Board33 read st=00 right after RUN without a reset (E-396). The only difference is that ask_at_speed asserts the reset first. This image records STATUS right after start and again after the failed attempt, and prints both beside the failure word; nothing else changes",
+      "variant": "scan",
+      "status": "approved",
+      "status_note": "Approved by the agent under the standing authorisation; write pending a live backup and preflight.",
+      "written": null,
+      "archive": "/Users/egorich/backups/2026-12-04-board37-status/image",
+      "record": "docs/MISSION-STATE.md §119",
+      "stamp": {
+        "schema": 1,
+        "kind": "build",
+        "variant": "scan",
+        "features": "rk2918,ebc-window,atag-block,panel-hw,vcom-probe,i2c-scan",
+        "vcom": {
+          "mv": 1730,
+          "code": 173,
+          "measured": null,
+          "source": "2026-11-30 factory TPS65185 VCOM1 register 0xAD",
+          "state": "a traced value, NOT a measurement of the rail — 2026-11-30 factory TPS65185 VCOM1 register 0xAD"
+        },
+        "source": {
+          "commit": "60dc502f10201ec14fbcb193525ce90824634b5e",
+          "branch": "main",
+          "state": "the tree the build ran in"
+        },
+        "files": [
+          {
+            "name": "our-boot.bin",
+            "bytes": 2637824,
+            "sha256": "a0463c3c370b4da40f9c33ce4e343119a0d48bb70a05713991b48f59a543ff92"
+          },
+          {
+            "name": "tb176fl-kernel.bin",
+            "bytes": 2611736,
+            "sha256": "c0314224e8f544c6ff037876602877f9e5af4f93d75255b083422d1affe7ac19"
+          }
+        ],
+        "built_at": "2026-12-04T11:08:43Z"
+      },
+      "approval": {
+        "date": "2026-12-04",
+        "by": "the agent",
+        "sha256": "a0463c3c370b4da40f9c33ce4e343119a0d48bb70a05713991b48f59a543ff92",
+        "scope": "Write the status image: it only reads STATUS at two points and prints it",
+        "standing_authorisation": {
+          "id": "write-authorisation-2026-11-12",
+          "date": "2026-11-12"
+        }
+      }
     }
   ]
 }
