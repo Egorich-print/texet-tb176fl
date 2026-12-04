@@ -2048,11 +2048,11 @@
       "title": "Board35: the factory gap held open before the first transaction",
       "why": "Board34 showed the line is high after the edge and low after the first phases, and the chip answers at no rate (E-394). The factory power line comes up at 0.563 s and its first read is at 1.105 s - about 540 ms - while this probe waited 50 ms. This image holds the gap open (EDGE_SETTLE_MS) between the edge and the first transaction; if the chip then answers, the edge was simply too fresh",
       "variant": "scan",
-      "status": "approved",
-      "status_note": "Approved by the agent under the standing authorisation; write pending a live backup and preflight.",
-      "written": null,
+      "status": "written",
+      "status_note": "Written 2026-12-04 after a live backup, preflight and read-back verification. The 540 ms factory gap does not help: with the edge settled that long the chip still answers at none of four rates, and the line still falls at the first address phase (E-395). The remaining question is whether the controller ever started the phase - which the driver now names apart (BusBusy vs Timeout).",
+      "written": "2026-12-04",
       "archive": "/Users/egorich/backups/2026-12-04-board35-factory-gap/image",
-      "record": "docs/MISSION-STATE.md §118",
+      "record": "/Users/egorich/backups/2026-12-04-board35-factory-gap/WRITE-RECORD.txt",
       "stamp": {
         "schema": 1,
         "kind": "build",
@@ -2093,6 +2093,33 @@
           "id": "write-authorisation-2026-11-12",
           "date": "2026-11-12"
         }
+      },
+      "write": {
+        "date": "2026-12-04",
+        "archive": "/Users/egorich/backups/2026-12-04-board35-factory-gap",
+        "backup": {
+          "file": "backup/boot-part.bin",
+          "bytes": 16777216,
+          "sha256": "51f290a1f4591384ed96b01c45b35d36b3a765b1caae9e10eed38ae618b33f28",
+          "note": "byte for byte the state Board34 left"
+        },
+        "readback": {
+          "image_range": {
+            "file": "session/boot-readback.bin (the image range of it)",
+            "bytes": 2637824,
+            "sha256": "6b430f0c6bb6ce84f1b8c988de7adc4c4f5b562ee9ae6e1d1978da9b47ef0553"
+          },
+          "partition": {
+            "file": "session/boot-readback.bin",
+            "bytes": 16777216,
+            "sha256": "32d708ce8b5e649a2d185a89ce81bf4370a55c2f2a6c92c89033ee0864844ee3"
+          },
+          "pages": "644 checked: 587 with content, 3 erased, 54 zero, 0 partial",
+          "loader_digest": "942510b313c6b15b62192f953967d97ee247e5c9",
+          "loader_rules": "all 8 accept the container as the board holds it",
+          "verified": true
+        },
+        "uart": "research/device/uart/board35-factory-gap-20261204-lines.txt"
       }
     }
   ]

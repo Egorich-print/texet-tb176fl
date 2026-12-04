@@ -9,7 +9,7 @@
 > `research/device/TEARDOWN-EVIDENCE.md`; index rows `E-002b`, `E-008b`, `E-029b`,
 > `E-090`–`E-095`.
 
-_Last updated: 2026-12-04 — a Phase 0 documentation pass; the current hardware state is §118 (board34, 2026-12-04). The wave notes below keep their own dates._
+_Last updated: 2026-12-04 — a Phase 0 documentation pass; the current hardware state is §118 (board34/35, 2026-12-04). The wave notes below keep their own dates._
 
 _2026-11-08 (later) — the **energy wave**: the owner's GPU question is answered with the board's own numbers — the CPU is busy **0.28 %** of wall time while the book is awake, there is **no `/dev/mali`** at all, and the factory reader renders with MuPDF and the *software* compositor (`E-196`…`E-198`, `research/device/POWER-EXPERIMENT.md`). Earlier the same day: the **live device** wave: the console turned out to be a **root shell**; the peripheral map, the I²C bus map, the touch geometry, the MTD layout and the **waveform source** are now measured facts (`E-180`…`E-193`, `research/device/LIVE-CONSOLE-FACTS.md`)._
 
@@ -8177,10 +8177,23 @@ The next image should hold that gap open before the first transaction; if the
 chip then answers, the edge was simply too fresh and the fix is a settle, not a
 driver change.
 
-**Built as Board35 (`fe8abd93…174c`, approved, not written yet):** `rail_up`
+**Built, run and falsified as Board35 (`fe8abd93…174c`, `E-395`):** `rail_up`
 applies the edge, waits `EDGE_SETTLE_MS = 540` — the factory's own gap, 0.563 s
 to 1.105 s — and only then asks the chip; the wait is a `ProbeRail::settle_ms`
 step, so the host and the QEMU model keep their no-op and their speed.
+
+**The result, 2026-12-04:** the gap changes nothing. With 540 ms of settle the
+chip still answers at none of four rates (`93545`, `374180`, `187090`,
+`46772` Hz), `st=0x01` (busy), no event, and the line still falls at the first
+address phase (`pads after edge` high, `pads after tries` low). So the edge
+being too fresh is falsified.
+
+What is left is now a **named** question, not a hunch: the driver tells
+`BusBusy` (the idle wait failed — no phase was ever started) from `Timeout`
+(a phase ran and never ended) since `6a846c3`, and the next image prints which
+one the ladder hits. That separates the controller never starting from the
+controller starting and the clock never rising — a distinction the `busy` line
+alone could not make.
 
 **Evidence:** `E-394`; files under
 `research/device/uart/board34-edge-gap-20261204*`.
