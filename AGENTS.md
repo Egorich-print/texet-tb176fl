@@ -86,6 +86,19 @@ MIT` (see `docs/LICENSE-DECISION.md`).
 Before declaring a change complete, run:
 - `scripts/check-mission-rules.sh`
 - `cargo test` (host crates) and `cargo check` for touched crates.
+- `cargo test --manifest-path firmware/kernel/Cargo.toml` — the kernel's own
+  164 host tests. They run only with the **host** feature set: the board
+  features (`rk2918`, `panel-hw`, `vcom-probe`, `i2c-scan`, …) are refused on
+  the host by `compile_error!` in `firmware/kernel/src/lib.rs`.
+
+Run the full gate (`bash scripts/gate.sh`) **into a log file**, never through
+`| tail`: the script prints each step's verdict as it goes, so a pipe that
+keeps only the last lines hides the very step that failed — on 2026-12-04
+four failures were invisible that way and the run had to be repeated.
+`scripts/git-hooks/pre-commit` already refuses a commit that leaves the
+derived documents stale (`docs/INDEX.md`, `docs/PROJECT-INVENTORY.md`, the
+browser's mock of the prepared images, the manifest); the fix is the command
+the refusal prints.
 
 When a test is added beside an existing one, anchor the insertion **above the
 existing test's `#[test]`**, not between the attribute and its function: an
