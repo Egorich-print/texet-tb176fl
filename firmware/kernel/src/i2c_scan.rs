@@ -535,6 +535,9 @@ fn outcome_text(outcome: &Result<(), I2cError>) -> &'static str {
         Err(I2cError::Timeout) => "timeout",
         Err(I2cError::BusError) => "buserr",
         Err(I2cError::NoDivider) => "nodiv",
+        // The bus never went idle — **no phase was started**, which is a
+        // different fact from a phase that never ended (`E-394`).
+        Err(I2cError::BusBusy) => "bus-busy",
     }
 }
 

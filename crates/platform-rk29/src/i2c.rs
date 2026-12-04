@@ -806,6 +806,15 @@ pub enum I2cError {
     /// The factory waits for the interrupt and never gives up; this
     /// driver's polls are bounded.
     Timeout,
+    /// The bus never **went idle**, so no phase was ever started.
+    ///
+    /// A different fact from [`Timeout`], and it was reported as `Timeout`
+    /// until 2026-12-04: the idle wait and the phase wait are the same loop
+    /// shape but they answer different questions — *did the controller
+    /// start anything* — and the board's own reports kept conflating them
+    /// (`E-394`: "busy, no event" reads the same whether the controller
+    /// waited for the bus or ran the phase and the clock never rose).
+    BusBusy,
     /// No divider reaches the wanted SCL rate.
     ///
     /// The factory clamps to the largest divider instead (file
@@ -1106,7 +1115,9 @@ impl<B: RegisterBus> I2cController<B> {
                 return Ok(());
             }
         }
-        Err(I2cError::Timeout)
+        // Not a phase timeout: no phase was ever started. The two are told
+        // apart by name so that a report can say which one it was.
+        Err(I2cError::BusBusy)
     }
 
     /// Waits until the event register says the phase has ended, and clears

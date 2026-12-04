@@ -406,7 +406,10 @@ fn a_bus_that_never_goes_idle_times_out_instead_of_waiting_forever() {
     f.fake.busy_reads = u32::MAX;
     let mut ctl = f.controller().with_poll_budget(8);
     let err = ctl.write(0x68, &[0x07]).expect_err("the bus never frees");
-    assert_eq!(err, I2cError::Timeout);
+    // **BusBusy, not Timeout**: no phase was started, so nothing timed out —
+    // the controller never found the bus idle. The two are different facts
+    // about the board, and the reports were reading them as one.
+    assert_eq!(err, I2cError::BusBusy);
 }
 
 #[test]
