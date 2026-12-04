@@ -7925,11 +7925,18 @@ GPIO, i.e. an I2C bus clear. The panel path was not driven.
 pads, then the mux back, with the levels read **after** both lines are
 released), wired into `scan_bus` and into the boot path immediately after
 the Board28 observation, so the VCOM probe below it meets a free bus
-(`3e1e06b`; three host tests, one of which caught the first version
-reading the level while it was still driving it). The image
-`board29-clear` is built (`69ab7c31…5a07`), registered and approved under
-the standing authorisation; it prints `o1 clear sda=… scl=…` and
-`o2 clear …` after the observation. **The write has not happened:** the
+(`e0157f1`; four host tests). Three of them caught defects of the first
+version, and the third is the reason the release is now two-part: clocks on
+the pads alone leave the controller latched, so a remux puts the line
+straight back down, and a bare reset write (which is what Board28 tried,
+inside one millisecond) does not release it either. So the controller goes
+into reset **before** the pads come off it, is held for the factory's
+17 ms across the remux, and the level is read **after** the mux is back —
+a reading taken while the pads were still GPIO would have reported a free
+bus that was latched again a microsecond later. The image `board29-clear`
+is built (`59f65a0b…841e`), registered and approved under the standing
+authorisation; it prints `o1 clear sda=… scl=…` and `o2 clear …` after the
+observation. **The write has not happened:** the
 board boots Board28 and the loader is not visible until the book is
 powered into it. **Evidence:** `E-388`, `E-387`; files under
 `research/device/uart/board28-hold-20261204*`;

@@ -1572,7 +1572,7 @@
     {
       "id": "board29-clear",
       "title": "Board29: clear the latched bus on the pads, then let the panel path run",
-      "why": "Board28 showed the release is the pad mux, not the controller (E-388): this image keeps the same observation, then clears I2C1 and I2C2 with nine clocks and a STOP through the GPIO pads and prints the levels, so the VCOM probe below meets a free bus instead of the state the observation just made; the scan clears each bus before it probes it. No chip register is written by the clear, no data byte is sent",
+      "why": "Board28 showed the release is the pad mux, not the controller (E-388): this image keeps the same observation, then clears I2C1 and I2C2 with nine clocks and a STOP through the GPIO pads, with the controller put into reset before the pads come off it and held there for the factory 17 ms across the remux, and the levels read with the mux restored, so the VCOM probe below meets a free bus instead of the state the observation just made; the scan clears each bus before it probes it. No chip register is written by the clear, no data byte is sent",
       "variant": "scan",
       "status": "approved",
       "status_note": "Approved by the agent under the standing authorisation; write pending a live backup and preflight.",
@@ -1592,7 +1592,7 @@
           "state": "a traced value, NOT a measurement of the rail — 2026-11-30 factory TPS65185 VCOM1 register 0xAD"
         },
         "source": {
-          "commit": "29bb1be84af2f46486dab73105faf1ccf6461575",
+          "commit": "e0157f18941aacec7e68550121616f119636aa13",
           "branch": "main",
           "state": "the tree the build ran in"
         },
@@ -1600,20 +1600,20 @@
           {
             "name": "our-boot.bin",
             "bytes": 2637824,
-            "sha256": "69ab7c31ca52fb1eb951acdbc9780ce0cb584a4d75c93b7920ec735d2c8f5a07"
+            "sha256": "59f65a0b5d7aee817bfd3b3af40e58a8f394fa68c5ea0c9537ecc997f09e841e"
           },
           {
             "name": "tb176fl-kernel.bin",
-            "bytes": 2611864,
-            "sha256": "39446ea96f2fbd7692ec278cc39a1d212bd1b31236d690efe43ec7fc9d462f80"
+            "bytes": 2613400,
+            "sha256": "70fac4af01538d6057f65c73750222bc8c981ce9216fbbd699c35965b041e9fc"
           }
         ],
-        "built_at": "2026-12-04T01:17:18Z"
+        "built_at": "2026-12-04T01:20:18Z"
       },
       "approval": {
         "date": "2026-12-04",
         "by": "the agent",
-        "sha256": "69ab7c31ca52fb1eb951acdbc9780ce0cb584a4d75c93b7920ec735d2c8f5a07",
+        "sha256": "59f65a0b5d7aee817bfd3b3af40e58a8f394fa68c5ea0c9537ecc997f09e841e",
         "scope": "Write the I2C1 bus-clear image; the clear drives only SCL and the STOP on the pads, and no chip register through it",
         "standing_authorisation": {
           "id": "write-authorisation-2026-11-12",
