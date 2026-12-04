@@ -8224,6 +8224,15 @@ Board33 is the contrast that makes this useful: it read `st=00` right after
 So the reset itself is the difference, and the question is what `STATUS` it
 leaves behind — which the next image records, at both ends of every attempt.
 
+**Two candidate mechanisms were checked against the code and one is ruled out.**
+The driver's `start()` writes `REG_CMD = 0` twice, and that looked like the
+suspect — but the observation probe's own `run` step writes the same two words
+and still reads `STATUS = 00`. What actually differs is the **reset pulse** and
+the order of the enable write: the probe sets the divider **and** `RUN` in one
+write, while `start()` asserts the reset, releases it, writes the divider,
+masks the interrupts and only then sets `RUN`. So the reset (or that order) is
+what leaves `BUSY` behind, and Board37 measures exactly that.
+
 **Built as Board37 (`a0463c3c…ff92`, approved, not written):** `ask_trace` keeps
 `STATUS` right after `start()` and again after the failed attempt, and the ladder
 prints both beside the failure word.
