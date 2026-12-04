@@ -1653,11 +1653,11 @@
       "title": "Board30: what holds SCL low, asked with no reset in the loop",
       "why": "Board29 showed the clear does not free the line and that a properly held controller reset changes nothing (E-389): while the line is low and the pads are muxed, this image sweeps the pads pull bits (all four combinations), zeroes CTRL, zeroes the whole ENABLE register, closes and reopens the clock gate, and sweeps the SCL pad function 0..3, reading every register back after the write, then restores everything. No address, no chip register, no line driven by this probe",
       "variant": "scan",
-      "status": "approved",
-      "status_note": "Approved by the agent under the standing authorisation; write pending a live backup and preflight.",
-      "written": null,
+      "status": "written",
+      "status_note": "Written 2026-12-04 after a live backup, preflight and read-back verification. The matrix answers the question: with the line low, no pull bit, no CTRL=0, no ENABLE=0 and no clock gate changes it (every write read back), while the pad function alone decides - function 0 and 2 read high, function 1 and 3 read low. The pad therefore holds SCL down while the controller is stopped, which is the state Board29 left it in; and Board28 shows the same pad reads HIGH in function 1 when RUN is set. The clear must return the mux with the controller running (E-390).",
+      "written": "2026-12-04",
       "archive": "/Users/egorich/backups/2026-12-04-board30-matrix/image",
-      "record": "",
+      "record": "/Users/egorich/backups/2026-12-04-board30-matrix/WRITE-RECORD.txt",
       "stamp": {
         "schema": 1,
         "kind": "build",
@@ -1698,6 +1698,33 @@
           "id": "write-authorisation-2026-11-12",
           "date": "2026-11-12"
         }
+      },
+      "write": {
+        "date": "2026-12-04",
+        "archive": "/Users/egorich/backups/2026-12-04-board30-matrix",
+        "backup": {
+          "file": "backup/boot-part.bin",
+          "bytes": 16777216,
+          "sha256": "f3f8c374721796e708d736de070d578d3a6ee4a2b21c650371de0508d399f882",
+          "note": "byte for byte the state Board29 left"
+        },
+        "readback": {
+          "image_range": {
+            "file": "session/boot-readback.bin (the image range of it)",
+            "bytes": 2637824,
+            "sha256": "657629296a319fb68dc8cc2d2c8609a0434f7b8c9401706c6cd6c2ace4d44af4"
+          },
+          "partition": {
+            "file": "session/boot-readback.bin",
+            "bytes": 16777216,
+            "sha256": "2f10a964a430363b249d834a1a01fc485cb24beb34dedbd5bf6d98a408832cf7"
+          },
+          "pages": "644 checked: 588 with content, 3 erased, 53 zero, 0 partial",
+          "loader_digest": "1eef739d17d8cd3a2bd2ed1877e3914e79e4878d",
+          "loader_rules": "all 8 accept the container as the board holds it",
+          "verified": true
+        },
+        "uart": "research/device/uart/board30-matrix-20261204-lines.txt"
       }
     }
   ]

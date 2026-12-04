@@ -7985,4 +7985,54 @@ again. That separates the two explanations with no reset in the loop.
 **Evidence:** `E-389`; files under
 `research/device/uart/board29-clear-20261204*`.
 
+## 114. Board30: the pad holds SCL low when the controller is stopped, and nothing else does (2026-12-04)
+
+The board30 image keeps the Board28 observation and adds a hold matrix on I2C1,
+asked while the line is low: the two pads pull bits in all four combinations,
+`CTRL = 0`, the whole `ENABLE` zeroed, the clock gate closed and reopened, and
+the SCL pad function swept 0…3 — with **every write read back**, and the pads
+returned to their original pull, function and mux at the end. Container
+2 637 824 B, SHA-256
+`348f600cd4771e85fa41a4a30dab9821a3bc42c1eb2703aa5a39de9c1242beca`, tree
+`dec7214`; backup `f3f8c374…f882` (the state Board29 left), read-back
+`2f10a964…2cf7`, loader digest `1eef739d…878d`, all eight rules accept.
+
+**What the matrix said:**
+
+```
+m1 pre    scl_lvl=0            en=00000024 ctrl=00000000
+m1 pull   all four combinations  scl_lvl=0   (each read back as written)
+m1 ctrl0  rb=00000000            scl_lvl=0
+m1 en0    rb=00000000            scl_lvl=0
+m1 gate0 / gate1                 scl_lvl=0
+m1 fn=0   rb=0                   scl_lvl=1   <- GPIO input: HIGH
+m1 fn=1   rb=1                   scl_lvl=0   <- the controller: LOW
+m1 fn=2   rb=2                   scl_lvl=1
+m1 fn=3   rb=3                   scl_lvl=0
+```
+
+Three things follow, and the third is the answer. The pull is not it: all four
+combinations leave the line low, and the read-backs show the bits took. The
+controller registers are not it either: with `CTRL` and the whole `ENABLE`
+zeroed and read back zero, the line stays low, and the clock gate changes
+nothing. **The function alone decides** — 0 and 2 high, 1 and 3 low — so the
+pad, in the controller function, holds SCL down **while the controller is
+stopped**.
+
+That is exactly the state Board29's clear left it in: it remuxed with `RUN`
+off. And Board28 supplies the other half of the same fact — with `RUN` set and
+no phase issued, function 1 reads **high** (`o1 run scl=1`). ⇒ the pad follows
+`RUN`; a clear that remuxes with the controller stopped undoes itself, which is
+why nine clocks on the pads, a held reset and a remux all failed together.
+
+Nothing downstream improved: the VCOM probe still fails, no frame is sent.
+
+**Next probe (Board31):** un-mux → nine clocks → STOP → a full controller init
+(reset, the factory 16 781 µs, release, divider, `RUN`) **while un-muxed** →
+then remux → read the level, and probe only if it is high. That is the one
+combination Board29 and Board30 both missed.
+**Evidence:** `E-390`; files under
+`research/device/uart/board30-matrix-20261204*`.
+
+
 

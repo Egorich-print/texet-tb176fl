@@ -139,3 +139,4 @@ are listed here so the rule can tell the difference.
 | `50b2af88d97ff7c43946f27d2bf440570abe567c` | the header id of the **twenty-seventh image** (`board27-observe`) as read back from the board on 2026-12-03 |
 | `fb2c13f6311153cad50997c82bfed77d93fd11c0` | the header id of the **twenty-eighth image** (`board28-hold`) as read back from the board on 2026-12-04 |
 | `33ae5ce94d85dd7f1c983c96b17d1849ef76d401` | the header id of the **twenty-ninth image** (`board29-clear`) as read back from the board on 2026-12-04 |
+| `1eef739d17d8cd3a2bd2ed1877e3914e79e4878d` | the header id of the **thirtieth image** (`board30-hold-matrix`) as read back from the board on 2026-12-04 |
