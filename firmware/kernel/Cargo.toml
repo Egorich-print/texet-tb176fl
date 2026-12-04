@@ -13,6 +13,12 @@ license = "GPL-3.0-or-later"
 # The firmware is GPLv3 by the owner's decision (2026-11-09): it is built
 # on Vivanta, which is GPLv3 (docs/LICENSE-DECISION.md, ADR-0013).
 description = "Bare-metal ARMv7 kernel for the teXet TB-176FL (Rockchip RK2906)"
+# The files under `tests/` are **not** integration tests: they are part of this
+# crate's own test tree and are pulled in with `#[path = "../tests/x.rs"]` from
+# the module they test, so they can use `crate::…`. Cargo's automatic discovery
+# compiled them a second time as standalone test binaries, where every
+# `crate::` import failed — which is why `cargo test` never ran in this crate.
+autotests = false
 
 # The kernel's code is a **library** so that the host can test it: the gate
 # used to only *build* the kernel, which left the pure logic in it (the
