@@ -8198,6 +8198,40 @@ alone could not make.
 **Evidence:** `E-394`; files under
 `research/device/uart/board34-edge-gap-20261204*`.
 
+## 119. Board36: no phase is ever started — the idle wait never succeeds (2026-12-04)
+
+The board36 image prints **why** a rate failed, using the `BusBusy`/`Timeout`
+distinction the driver gained (`6a846c3`). Container 2 637 824 B, SHA-256
+`663a1937…ce38`, tree `cba1e0a`; backup `32d708ce…4ee3` (the state Board35 left),
+read-back `fee74650…16d4`, loader digest `7aaa692f…9d3f`, all eight rules accept.
+
+```
+[ 97.6s] pads after edge  sda=1 scl=1
+[104.2s] no answer at 93591 Hz (bus-busy)
+[110.2s] no answer at 374364 Hz (bus-busy)
+[116.3s] no answer at 187182 Hz (bus-busy)
+[122.4s] no answer at 46795 Hz (bus-busy)
+[122.5s] pads after tries sda=1 scl=0
+```
+
+The answer is not what the last five images assumed. At **every** rate the
+controller never found the bus idle, so **no address phase was ever started** —
+the report's `busy` was the idle wait, not a phase that hung. And yet the line
+ends low although nothing was transmitted.
+
+Board33 is the contrast that makes this useful: it read `st=00` right after
+`RUN` was set **without** a reset, while `ask_at_speed` asserts the reset first.
+So the reset itself is the difference, and the question is what `STATUS` it
+leaves behind — which the next image records, at both ends of every attempt.
+
+**Built as Board37 (`a0463c3c…ff92`, approved, not written):** `ask_trace` keeps
+`STATUS` right after `start()` and again after the failed attempt, and the ladder
+prints both beside the failure word.
+
+**Evidence:** `E-396`; files under
+`research/device/uart/board36-ask-why-20261204*`.
+
+
 
 
 
