@@ -485,7 +485,13 @@ where
     ///
     /// Returns the REVID byte the factory prints as
     /// `TPS6518%dr%dp%d`.
-    pub fn init(&mut self) -> Result<u8, VcomError<H::Error>> {
+    /// The **power edge alone** — the enable line low, 110 ms, high, the
+    /// control line high, 50 ms — and **no bus traffic**.
+    ///
+    /// Split out of [`init`] so that a probe can look at the I²C pads
+    /// **between** the edge and the first transaction: `E-392` left exactly
+    /// that interval unmeasured, because `init` did both in one call.
+    pub fn power_edge(&mut self) -> Result<(), VcomError<H::Error>> {
         // The enable line goes **low** first — the factory's own order, and
         // the edge the chip needs (file `0x1A4168`).
         self.gpio
@@ -503,7 +509,13 @@ where
         self.delay
             .sleep_ms(PROBE_SETTLE2_MS)
             .map_err(VcomError::Bus)?;
+        Ok(())
+    }
 
+    /// The **first transaction** — the chip id read, `ENABLE = 0` written —
+    /// and the rail marked ready. No GPIO is driven here: the edge belongs to
+    /// [`power_edge`], and a caller that splits them owns the order.
+    pub fn identify(&mut self) -> Result<u8, VcomError<H::Error>> {
         let revid = self.read_reg(REG_REVID)?;
         self.chip_id = Some(revid);
 
@@ -511,6 +523,14 @@ where
         self.write_reg(REG_ENABLE, self.enable)?;
         self.ready = true;
         Ok(revid)
+    }
+
+    /// The factory's probe as one call: the edge, then the chip's own first
+    /// question. Kept whole for every caller that does not need the gap —
+    /// [`power_edge`] and [`identify`] are the two halves.
+    pub fn init(&mut self) -> Result<u8, VcomError<H::Error>> {
+        self.power_edge()?;
+        self.identify()
     }
 }
 
