@@ -2279,6 +2279,58 @@
         },
         "uart": "research/device/uart/board37-status-20261204-lines.txt"
       }
+    },
+    {
+      "id": "board38-two-messages",
+      "title": "Board38: the two messages of a register read, asked separately",
+      "why": "Board37 showed the first attempt starts with a clean controller (status 00) and ends busy (01), so the failure is inside one transfer and not the reset (E-397). A register read is two messages - the pointer write and the read behind a repeated START - so this image sends them separately and prints STATUS after each: that names which message leaves the controller waiting for an idle bus. Nothing else changes",
+      "variant": "scan",
+      "status": "approved",
+      "status_note": "Approved by the agent under the standing authorisation; write pending a live backup and preflight.",
+      "written": null,
+      "archive": "/Users/egorich/backups/2026-12-04-board38-two-messages/image",
+      "record": "docs/MISSION-STATE.md §120",
+      "stamp": {
+        "schema": 1,
+        "kind": "build",
+        "variant": "scan",
+        "features": "rk2918,ebc-window,atag-block,panel-hw,vcom-probe,i2c-scan",
+        "vcom": {
+          "mv": 1730,
+          "code": 173,
+          "measured": null,
+          "source": "2026-11-30 factory TPS65185 VCOM1 register 0xAD",
+          "state": "a traced value, NOT a measurement of the rail — 2026-11-30 factory TPS65185 VCOM1 register 0xAD"
+        },
+        "source": {
+          "commit": "e65949e4ec7f9f366b86a97d121e97505571c523",
+          "branch": "main",
+          "state": "the tree the build ran in"
+        },
+        "files": [
+          {
+            "name": "our-boot.bin",
+            "bytes": 2637824,
+            "sha256": "e34b157eaa4f73646926de1a41a25fb12ce91d593ca74c27afc55fd6e4b9cf54"
+          },
+          {
+            "name": "tb176fl-kernel.bin",
+            "bytes": 2611752,
+            "sha256": "05ac07661c138022c64a938b90a02cd979892d36d702a20a0dfef676ee180141"
+          }
+        ],
+        "built_at": "2026-12-04T11:25:13Z"
+      },
+      "approval": {
+        "date": "2026-12-04",
+        "by": "the agent",
+        "sha256": "e34b157eaa4f73646926de1a41a25fb12ce91d593ca74c27afc55fd6e4b9cf54",
+        "scope": "Write the two-messages image: it splits one register read into its two bus messages and reads STATUS between them",
+        "standing_authorisation": {
+          "id": "write-authorisation-2026-11-12",
+          "date": "2026-11-12"
+        }
+      }
     }
   ]
 }
