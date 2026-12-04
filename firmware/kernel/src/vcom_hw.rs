@@ -887,6 +887,18 @@ pub trait ProbeRail: VcomRail {
         None
     }
 
+    /// The two I²C1 pad levels **as the pads read them right now** —
+    /// `true` is high — or `None` when the rail cannot see them.
+    ///
+    /// The failure report only brackets the whole probe, so it cannot say
+    /// *when* a line fell. This is asked at named moments instead, which is
+    /// what Board32 showed is needed: the bus read high at 18 s and the
+    /// first transaction failed at 87 s, and nothing in between touched I²C1
+    /// (`E-392`).
+    fn pad_levels(&mut self) -> Option<(bool, bool)> {
+        None
+    }
+
     /// Waits a little, between two lines of the failure report.
     ///
     /// The console's adapter **drops the tail of a long burst**: the sixth
@@ -1224,6 +1236,21 @@ where
     // the host and cannot drift from the code that runs on the board.
     state.establish();
 
+    // **When does a line fall?** Board32 read the bus high at 18 s and the
+    // first transaction failed at 87 s, so the fall happened somewhere the
+    // failure report (which brackets the whole probe) cannot show. The pads
+    // are therefore read at two named moments: after the board state is
+    // established, and after the ladder has tried its rates.
+    if let Some((sda, scl)) = rail.pad_levels() {
+        let _ = writeln!(
+            out,
+            "{prefix}pads after state sda={} scl={}",
+            u8::from(sda),
+            u8::from(scl)
+        );
+        rail.pace();
+    }
+
     // 1. The chip's **first question** — at the board's target speed, and, if
     //    the chip does not answer there, at the other rates of the ladder.
     //
@@ -1247,6 +1274,19 @@ where
         rail.pace();
     } else if !rail.speed_ladder().is_empty() {
         let _ = writeln!(out, "{prefix}no answer at any speed");
+        rail.pace();
+    }
+
+    // The second named moment: after every rate has been tried, and
+    // **before** the rail is powered — the interval the failure report
+    // brackets away.
+    if let Some((sda, scl)) = rail.pad_levels() {
+        let _ = writeln!(
+            out,
+            "{prefix}pads after tries sda={} scl={}",
+            u8::from(sda),
+            u8::from(scl)
+        );
         rail.pace();
     }
 
@@ -1919,6 +1959,23 @@ impl ProbeRail for VcomHw {
         let vcom1 = self.rail.read_reg(vcom::REG_VCOM1).map_err(flatten)?;
         let vcom2 = self.rail.read_reg(vcom::REG_VCOM2).map_err(flatten)?;
         Ok((vcom1, vcom2))
+    }
+
+    /// The pads, read at the moment the caller asks — see
+    /// [`ProbeRail::pad_levels`].
+    fn pad_levels(&mut self) -> Option<(bool, bool)> {
+        use texet_platform_rk29::bringup::{Block, GPIO_EXT_PORT_OFFSET};
+        use texet_platform_rk29::mmio::MmioWindow;
+
+        let block = Block::Gpio1;
+        // SAFETY: the board build — GPIO1 is mapped in this firmware's
+        // address space (the kernel runs without an MMU).
+        let port = unsafe { MmioWindow::with_size(block.base(), block.size()) };
+        let ext = port.read32(GPIO_EXT_PORT_OFFSET);
+        Some((
+            ext & (1 << I2C1_SDA_PIN) != 0,
+            ext & (1 << I2C1_SCL_PIN) != 0,
+        ))
     }
 
     fn bus_report(&mut self) -> Option<BusReport> {
