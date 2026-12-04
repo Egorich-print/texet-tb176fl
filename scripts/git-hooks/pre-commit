@@ -23,6 +23,22 @@ set -uo pipefail
 ROOT="$(git rev-parse --show-toplevel)"
 cd "$ROOT" || exit 1
 
+# The **derived** documents are the second thing that goes stale silently:
+# `docs/INDEX.md`, `docs/PROJECT-INVENTORY.md`, the browser's mock of the
+# prepared images, and the manifest itself. On 2026-12-04 four of them were
+# out of date at once and only the full gate noticed, twice. They are
+# checks, not generators — a commit that leaves them stale is refused, and
+# the message says which command to run.
+stale() {
+    echo "pre-commit: refused — $1 ($2)." >&2
+    echo "pre-commit: run: $2" >&2
+    exit 1
+}
+python3 scripts/check-prepared-images.py > /dev/null 2>&1 || stale "the prepared-image manifest disagrees with the tree" "python3 scripts/check-prepared-images.py"
+python3 scripts/index-docs.py --check > /dev/null 2>&1 || stale "docs/INDEX.md is out of date" "python3 scripts/index-docs.py"
+python3 scripts/project-inventory.py --check > /dev/null 2>&1 || stale "docs/PROJECT-INVENTORY.md is out of date" "python3 scripts/project-inventory.py"
+python3 scripts/check-companion-mocks.py --images > /dev/null 2>&1 || stale "the browser's mock of the prepared images is out of date" "cd apps/desktop-companion/src-tauri && cargo run -q --bin dump-prepared-images > ../../src/lib/prepared-images.mock.json"
+
 if ! bash scripts/check-mission-rules.sh; then
     echo >&2
     echo "pre-commit: refused — the mission rules do not hold (see above)." >&2
