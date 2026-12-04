@@ -9,7 +9,7 @@
 > `research/device/TEARDOWN-EVIDENCE.md`; index rows `E-002b`, `E-008b`, `E-029b`,
 > `E-090`–`E-095`.
 
-_Last updated: 2026-12-04 — a Phase 0 documentation pass; the current hardware state is §114 (board30, 2026-12-04). The wave notes below keep their own dates._
+_Last updated: 2026-12-04 — a Phase 0 documentation pass; the current hardware state is §115 (board31, 2026-12-04). The wave notes below keep their own dates._
 
 _2026-11-08 (later) — the **energy wave**: the owner's GPU question is answered with the board's own numbers — the CPU is busy **0.28 %** of wall time while the book is awake, there is **no `/dev/mali`** at all, and the factory reader renders with MuPDF and the *software* compositor (`E-196`…`E-198`, `research/device/POWER-EXPERIMENT.md`). Earlier the same day: the **live device** wave: the console turned out to be a **root shell**; the peripheral map, the I²C bus map, the touch geometry, the MTD layout and the **waveform source** are now measured facts (`E-180`…`E-193`, `research/device/LIVE-CONSOLE-FACTS.md`)._
 
@@ -8033,6 +8033,39 @@ then remux → read the level, and probe only if it is high. That is the one
 combination Board29 and Board30 both missed.
 **Evidence:** `E-390`; files under
 `research/device/uart/board30-matrix-20261204*`.
+
+## 115. Board31: a running controller does not release the line — so the diagnostics are what break it (2026-12-04)
+
+The board31 image rebuilds the clear on Board30's own evidence: un-mux, nine
+clocks, STOP, then a **full controller bring-up while the pads are still off
+it** (reset asserted, held the factory 16 781 µs, released, divider, `RUN`), and
+only then the mux back and the level read. Container 2 637 824 B, SHA-256
+`09e919b5…b152`, tree `dcd7f1a`; backup `2f10a964…2cf7` (the state Board30
+left), read-back `0e1b770d…1af0`, loader digest `df1f5256…4c40`, all eight
+rules accept.
+
+**The result: `o1 clear sda=1 scl=0`.** The line is still low with the
+controller fully running before the remux. So Board28's `o1 run scl=1` does
+not mean "the pad follows `RUN`" — it means "the pad follows whether a phase
+has been sent". After a phase, the low survives every state the driver can
+reach: the reset held and released, the whole `ENABLE` zeroed, `CTRL` zeroed,
+either pull bit, the clock gate cycled, and the pin function itself (Board30).
+Only un-muxing releases it; the remux re-asserts it.
+
+That closes the line of enquiry the last four images were on, and it points
+somewhere much simpler: **the probe that sends `0x7F` is what puts the bus in
+that state**, and that probe runs before the panel path on every image since
+Board22. The VCOM driver has therefore never been given a bus this firmware
+has not abused.
+
+Next (Board32): move the observation, the matrix and the clear to **after**
+the panel path, so the VCOM probe meets an untouched bus. If it answers, the
+stuck bus is self-inflicted by the diagnostics and the panel work can
+continue; if it does not, the driver's own sequence has the same effect and
+the question moves from the probe to the driver.
+**Evidence:** `E-391`; files under
+`research/device/uart/board31-clear-run-20261204*`.
+
 
 
 

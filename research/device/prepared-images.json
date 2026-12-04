@@ -1732,11 +1732,11 @@
       "title": "Board31: the clear returns the mux with the controller running",
       "why": "Board30 showed the pad holds SCL low in the controller function while the controller is stopped, and Board28 showed it reads high with RUN set and no phase (E-390). So this image clears the bus as before - un-mux, nine clocks, STOP - but then brings the controller fully up while the pads are still off it (reset held 17 ms, released, divider programmed, RUN set) and only then restores the mux, reading the levels afterwards. No chip register is written by the clear and no data byte is sent; the panel path below still runs its own probe",
       "variant": "scan",
-      "status": "approved",
-      "status_note": "Approved by the agent under the standing authorisation; write pending a live backup and preflight.",
-      "written": null,
+      "status": "written",
+      "status_note": "Written 2026-12-04 after a live backup, preflight and read-back verification. The corrected clear still leaves SCL low (o1 clear sda=1 scl=0): a full controller bring-up - reset held, the factory 17 ms, released, divider, RUN - before the mux returns does not release the line, so the hypothesis that the pad follows RUN is falsified. After a phase the low survives every controller state and every pad setting we can write; only un-muxing releases it and remuxing re-asserts it (E-391).",
+      "written": "2026-12-04",
       "archive": "/Users/egorich/backups/2026-12-04-board31-clear-run/image",
-      "record": "",
+      "record": "/Users/egorich/backups/2026-12-04-board31-clear-run/WRITE-RECORD.txt",
       "stamp": {
         "schema": 1,
         "kind": "build",
@@ -1777,6 +1777,33 @@
           "id": "write-authorisation-2026-11-12",
           "date": "2026-11-12"
         }
+      },
+      "write": {
+        "date": "2026-12-04",
+        "archive": "/Users/egorich/backups/2026-12-04-board31-clear-run",
+        "backup": {
+          "file": "backup/boot-part.bin",
+          "bytes": 16777216,
+          "sha256": "2f10a964a430363b249d834a1a01fc485cb24beb34dedbd5bf6d98a408832cf7",
+          "note": "byte for byte the state Board30 left"
+        },
+        "readback": {
+          "image_range": {
+            "file": "session/boot-readback.bin (the image range of it)",
+            "bytes": 2637824,
+            "sha256": "11788517b45d4fde44e47d7e86cfa2bcdfdec35282f1119e30815312870c3067"
+          },
+          "partition": {
+            "file": "session/boot-readback.bin",
+            "bytes": 16777216,
+            "sha256": "0e1b770d1f763975ec9e4c005829149d663c27a450f9b0c8a6c0c21e2e011af0"
+          },
+          "pages": "644 checked: 588 with content, 3 erased, 53 zero, 0 partial",
+          "loader_digest": "df1f525656891e7895b8d5f8ae155251488b4c40",
+          "loader_rules": "all 8 accept the container as the board holds it",
+          "verified": true
+        },
+        "uart": "research/device/uart/board31-clear-run-20261204-lines.txt"
       }
     }
   ]
