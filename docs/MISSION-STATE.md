@@ -8102,11 +8102,14 @@ transaction** — that is the one interval nobody has looked at.
 moments — right after `state.establish()`, and after the speed ladder has tried
 every rate but *before* the rail is powered (`ProbeRail::pad_levels`, tree
 `650c277`). It cannot, as built, split the edge from the address phase: the
-platform's `init()` applies the edge **and** reads the chip in one call, so a
-sample between them needs that call split in two — deferred, and recorded here
-so the gap is not mistaken for a measurement. The two samples still separate
-the hypotheses: a line already low after `state.establish()` is not the address
-phase's doing, and a line that is high there but low after the ladder is.
+platform's `init()` applied the edge **and** read the chip in one call, so a
+sample between them needed that call split in two. **The split now exists** —
+`Tps65185::power_edge` and `Tps65185::identify`, with `init()` as the two in
+order, so no existing caller changed behaviour (`96a8574`; 155 platform tests
+and 164 kernel tests still pass) — and the next image can take the sample in
+the gap. The two samples Board33 does take still separate the hypotheses: a
+line already low after `state.establish()` is not the address phase's doing,
+and a line that is high there but low after the ladder is.
 
 **Evidence:** `E-392`; files under
 `research/device/uart/board32-clean-bus-20261204*`.
