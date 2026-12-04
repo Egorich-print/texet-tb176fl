@@ -1085,6 +1085,10 @@ impl ScanTarget for BoardTarget {
         let levels = clear_stuck_bus(
             &mut self.grf,
             port,
+            // The controller's own window: the clear owns its RUN and
+            // RESET bits, and leaves RUN off — the next probe's `bring_up`
+            // is what brings it back.
+            &mut self.raw,
             BusPads {
                 port: pads.port,
                 sda: pads.sda,

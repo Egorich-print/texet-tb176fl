@@ -613,45 +613,66 @@ impl BusLevels {
 /// the byte it believes it is in the middle of.
 pub const BUS_CLEAR_CLOCKS: u32 = 9;
 
-/// Clears a bus that an aborted phase left latched low — **on the pads**,
-/// not through the controller.
+/// How many ticks of the caller's delay the controller is held in reset for
+/// while the pads are off it.
+///
+/// The factory waits **16 781 µs** after asserting the reset before it
+/// releases it (the `__const_udelay(0x10624C)` at file `0x2873C8`), and the
+/// kernel's own delay tick is one millisecond — so seventeen. This is not a
+/// convention: Board28 wrote the reset and released it **inside the same
+/// millisecond** (`o1 reset` and `o1 rel` carry the same timestamp), which is
+/// why its reset did not release the line (`E-388(c)`), and a reset that is
+/// not held long enough is not the factory's reset.
+pub const BUS_CLEAR_RESET_TICKS: u32 = 17;
+
+/// Clears a bus an aborted phase left latched low — on the **pads**, with the
+/// controller's own state cleared while its output is disconnected.
 ///
 /// # Why this exists (E-388)
 ///
 /// Board28 asked the question while the line was low, and the answer was not
 /// a device: with both pads returned to GPIO inputs the board's own pull-ups
-/// raised SCL, and re-muxing them with **no new phase** took it low again —
-/// the controller's output stage was still asserting. Writing the
-/// controller's reset and closing its clock gate did not release the line,
-/// and the same signature appeared on I²C2, a bus whose driver answers: the
-/// latch is the raw phase plus the pad mux, not one bus.
+/// raised SCL — and re-muxing them with **no new phase** took it low again,
+/// because the controller's output stage was still asserting. The same
+/// signature appeared on I²C2, a bus whose driver answers: the latch is the
+/// raw phase plus the pad mux, not one bus.
 ///
-/// ⇒ the only release that was **shown** to work is the one the pads can do:
-/// take them off the controller, clock SCL nine times with SDA released, send
-/// a STOP, and put them back the way the bus expects them. That is the
-/// standard I²C bus clear, and it is what this function does.
+/// ⇒ **one release is not enough.** Clocks on the pads alone leave the
+/// controller latched, and a re-mux puts the line straight back down. And the
+/// converse alone is not enough either: Board28 wrote the controller's reset
+/// and released it without the factory's 16.8 ms hold, and the line stayed
+/// low. So this function does both, in an order that keeps them from undoing
+/// each other:
 ///
-/// # What it does, in order
-///
-/// 1. both pads to **function 0** (GPIO) — the step that released the line;
-/// 2. both as **inputs** and the latch set **high**, so that making SCL an
-///    output cannot drive a low edge into the slave before the clocks begin;
-/// 3. SCL as an output, then [`BUS_CLEAR_CLOCKS`] low/high pairs, with a
-///    `delay()` between each edge — the caller owns the rate;
+/// 1. the controller's `RUN` off and its `RESET` **on** — before anything
+///    else, so its output stage can no longer fight the pads;
+/// 2. both pads to **function 0** (GPIO) — the step Board28 showed releases
+///    the line;
+/// 3. both as **inputs** with the latch **high**, then SCL as an output and
+///    [`BUS_CLEAR_CLOCKS`] low/high pairs, with a `delay()` between edges —
+///    the caller owns the rate;
 /// 4. the STOP: SDA low, SCL high, SDA high;
-/// 5. the pads read back (`EXT_PORT`) — this is the answer, not a hope;
-/// 6. both as inputs again, and the mux back on `function`.
+/// 5. the reset **held** for [`BUS_CLEAR_RESET_TICKS`] ticks while the pads
+///    are still off the controller;
+/// 6. the mux **back on `function` while the reset is still held**, so the
+///    state that meets the wire is the controller's reset state;
+/// 7. the reset released, and then the pads read (`EXT_PORT`) — **with the
+///    mux restored**, because a level read while the pads are still GPIO
+///    says nothing about what the driver will meet a microsecond later.
 ///
 /// # What it does **not** do
 ///
-/// It does not touch the controller's registers, does not write a device and
-/// sends no address: the only thing on the wires is SCL's clock and the STOP.
-/// It also does not decide whether the bus came free — [`BusLevels::free`]
-/// is the caller's question, because "a line stayed low" is a finding about
-/// the board, not an error of this code.
+/// It does not program the divider or set `RUN` again: the caller owns that
+/// ([`I2cController::start`]), and a caller that forgets it gets a silent
+/// bus, not a wrong answer. It writes no device and sends no address — the
+/// only things on the wires are SCL's clock and the STOP. And it does not
+/// decide whether the bus came free: [`BusLevels::free`] is the caller's
+/// question, because "a line stayed low" is a finding about the board, not an
+/// error of this code.
 pub fn clear_stuck_bus(
     grf: &mut impl crate::iomux::GrfBus,
     gpio: &mut impl RegisterBus,
+    controller: &mut impl RegisterBus,
     pads: BusPads,
     function: u32,
     delay: &mut impl FnMut(),
@@ -662,12 +683,17 @@ pub fn clear_stuck_bus(
     let sda = 1u32 << pads.sda;
     let scl = 1u32 << pads.scl;
 
-    // 1. The pads off the controller. This is the step Board28 showed
-    //    releases the line, so it comes first, not last.
+    // 1. The controller out of the way: its run off, its reset on. A reset
+    //    that is merely *written* is what Board28 tried.
+    let enable = controller.read32(REG_ENABLE);
+    controller.write32(REG_ENABLE, (enable & !ENABLE_RUN) | ENABLE_RESET);
+
+    // 2. The pads off the controller. This is the step Board28 showed
+    //    releases the line, so it comes before any edge.
     iomux::set_function(grf, pads.port, pads.sda, iomux::FUNCTION_GPIO);
     iomux::set_function(grf, pads.port, pads.scl, iomux::FUNCTION_GPIO);
 
-    // 2. Both released, the latch high, then SCL driven. The latch is set
+    // 3. Both released, the latch high, then SCL driven. The latch is set
     //    while the pin is still an input, so the edge into the slave is a
     //    rising one.
     set_direction(gpio, sda, false);
@@ -677,7 +703,6 @@ pub fn clear_stuck_bus(
     delay();
     set_direction(gpio, scl, true);
 
-    // 3. The clocks.
     for _ in 0..BUS_CLEAR_CLOCKS {
         set_level(gpio, scl, false);
         delay();
@@ -695,22 +720,30 @@ pub fn clear_stuck_bus(
     delay();
     set_direction(gpio, sda, false);
 
-    // 5. Both pads **released** first: a line this code is still driving
-    //    reads its own latch, and a latch is not an answer. Only a released
-    //    pad says what the board is doing to the line.
-    set_direction(gpio, scl, false);
-    delay();
-    let ext = gpio.read32(GPIO_EXT_PORT_OFFSET);
-    let levels = BusLevels {
-        sda_high: ext & sda != 0,
-        scl_high: ext & scl != 0,
-    };
+    // 5. The reset held, for as long as the factory holds it.
+    for _ in 0..BUS_CLEAR_RESET_TICKS {
+        delay();
+    }
 
-    // 6. Back to the shape the rest of the boot expects.
+    // 6. The mux back while the reset is still held.
     iomux::set_function(grf, pads.port, pads.sda, function);
     iomux::set_function(grf, pads.port, pads.scl, function);
 
-    levels
+    // 7. The reset released, the pads returned to inputs (harmless with the
+    //    mux on the controller — the peripheral owns them — and it is what
+    //    makes the reading a reading of the **line**), and then the levels,
+    //    **with the mux restored**.
+    let enable = controller.read32(REG_ENABLE);
+    controller.write32(REG_ENABLE, enable & !ENABLE_RESET);
+    set_direction(gpio, sda, false);
+    set_direction(gpio, scl, false);
+    delay();
+    let ext = gpio.read32(GPIO_EXT_PORT_OFFSET);
+
+    BusLevels {
+        sda_high: ext & sda != 0,
+        scl_high: ext & scl != 0,
+    }
 }
 
 /// Sets `mask`'s pins to `high` in the port's data register.
@@ -1194,14 +1227,43 @@ mod tests {
 
     // --- the bus clear (E-388) -------------------------------------------
 
-    /// A register file as a host test sees it: last write wins, and every
-    /// write is kept so the **order** can be read back.
-    #[derive(Default)]
-    struct MockWords {
-        writes: std::vec::Vec<(u16, u32)>,
+    /// The order the clear touched each block, shared by the mocks so that
+    /// "before" and "after" mean something across two register windows.
+    type Events = std::rc::Rc<std::cell::RefCell<std::vec::Vec<&'static str>>>;
+
+    fn events() -> Events {
+        std::rc::Rc::new(std::cell::RefCell::new(std::vec::Vec::new()))
     }
 
-    impl MockWords {
+    /// A register window as a host test sees it: last write wins, every write
+    /// is kept so the order can be read back, and a GPIO window answers
+    /// EXT_PORT from the board's external pull-ups as the real pads do.
+    struct MockWindow {
+        writes: std::vec::Vec<(u16, u32)>,
+        pulled_high: u32,
+        gpio: bool,
+        events: Events,
+    }
+
+    impl MockWindow {
+        fn grf(events: Events) -> Self {
+            MockWindow {
+                writes: std::vec::Vec::new(),
+                pulled_high: 0,
+                gpio: false,
+                events,
+            }
+        }
+
+        fn gpio(pulled_high: u32, events: Events) -> Self {
+            MockWindow {
+                writes: std::vec::Vec::new(),
+                pulled_high,
+                gpio: true,
+                events,
+            }
+        }
+
         fn word(&self, offset: u16) -> u32 {
             self.writes
                 .iter()
@@ -1227,8 +1289,7 @@ mod tests {
             rises
         }
 
-
-        /// The value a register's field took at each write, in order.
+        /// The value a register field took at each write, in order.
         fn fields(&self, offset: u16, shift: u32, mask: u32) -> std::vec::Vec<u32> {
             self.writes
                 .iter()
@@ -1238,55 +1299,80 @@ mod tests {
         }
     }
 
-    impl RegisterBus for MockWords {
+    impl RegisterBus for MockWindow {
         fn read32(&mut self, offset: u16) -> u32 {
-            self.word(offset)
-        }
-
-        fn write32(&mut self, offset: u16, value: u32) {
-            self.writes.push((offset, value));
-        }
-    }
-
-    impl crate::iomux::GrfBus for MockWords {
-        fn read32(&mut self, offset: u16) -> u32 {
-            self.word(offset)
-        }
-
-        fn write32(&mut self, offset: u16, value: u32) {
-            self.writes.push((offset, value));
-        }
-    }
-
-    /// A GPIO port with the board's **external pull-ups**: a released pin
-    /// reads whatever the board pulls it to, a driven pin reads its latch.
-    struct MockPort {
-        words: MockWords,
-        pulled_high: u32,
-    }
-
-    impl MockPort {
-        fn new(pulled_high: u32) -> Self {
-            MockPort {
-                words: MockWords::default(),
-                pulled_high,
-            }
-        }
-    }
-
-    impl RegisterBus for MockPort {
-        fn read32(&mut self, offset: u16) -> u32 {
-            use crate::bringup::{GPIO_DDR_OFFSET, GPIO_DR_OFFSET, GPIO_EXT_PORT_OFFSET};
-            if offset == GPIO_EXT_PORT_OFFSET {
-                let dr = self.words.word(GPIO_DR_OFFSET);
-                let ddr = self.words.word(GPIO_DDR_OFFSET);
+            if self.gpio && offset == crate::bringup::GPIO_EXT_PORT_OFFSET {
+                self.events.borrow_mut().push("ext");
+                let dr = self.word(crate::bringup::GPIO_DR_OFFSET);
+                let ddr = self.word(crate::bringup::GPIO_DDR_OFFSET);
                 return (dr & ddr) | (self.pulled_high & !ddr);
             }
-            self.words.read32(offset)
+            self.word(offset)
         }
 
         fn write32(&mut self, offset: u16, value: u32) {
-            self.words.write32(offset, value)
+            self.writes.push((offset, value));
+        }
+    }
+
+    impl crate::iomux::GrfBus for MockWindow {
+        fn read32(&mut self, offset: u16) -> u32 {
+            self.word(offset)
+        }
+
+        fn write32(&mut self, offset: u16, value: u32) {
+            self.writes.push((offset, value));
+            let mux_sda = crate::iomux::mux_offset(1, 6);
+            let mux_scl = crate::iomux::mux_offset(1, 7);
+            if Some(offset) == mux_sda || Some(offset) == mux_scl {
+                self.events.borrow_mut().push("mux");
+            }
+        }
+    }
+
+    /// The controller window: the clear owns its RUN and RESET bits and
+    /// nothing else, so the mock logs those two transitions by name.
+    struct MockController {
+        writes: std::vec::Vec<(u16, u32)>,
+        events: Events,
+        reset: bool,
+    }
+
+    impl MockController {
+        fn new(events: Events) -> Self {
+            MockController {
+                writes: std::vec::Vec::new(),
+                events,
+                reset: false,
+            }
+        }
+
+        fn word(&self, offset: u16) -> u32 {
+            self.writes
+                .iter()
+                .rev()
+                .find(|(o, _)| *o == offset)
+                .map(|(_, v)| *v)
+                .unwrap_or(0)
+        }
+    }
+
+    impl RegisterBus for MockController {
+        fn read32(&mut self, offset: u16) -> u32 {
+            self.word(offset)
+        }
+
+        fn write32(&mut self, offset: u16, value: u32) {
+            if offset == REG_ENABLE {
+                let set = value & ENABLE_RESET != 0;
+                if set && !self.reset {
+                    self.events.borrow_mut().push("reset");
+                } else if !set && self.reset {
+                    self.events.borrow_mut().push("release");
+                }
+                self.reset = set;
+            }
+            self.writes.push((offset, value));
         }
     }
 
@@ -1299,38 +1385,55 @@ mod tests {
 
     #[test]
     fn the_bus_clear_clocks_the_line_nine_times_and_leaves_it_muxed() {
-        let mut grf = MockWords::default();
-        let mut port = MockPort::new(0xC0);
+        let events = events();
+        let mut grf = MockWindow::grf(events.clone());
+        let mut port = MockWindow::gpio(0xC0, events.clone());
+        let mut controller = MockController::new(events);
         let mut edges = 0usize;
 
-        let levels = clear_stuck_bus(&mut grf, &mut port, PADS, 1, &mut || edges += 1);
+        let levels = clear_stuck_bus(
+            &mut grf,
+            &mut port,
+            &mut controller,
+            PADS,
+            1,
+            &mut || edges += 1,
+        );
 
         assert!(levels.free(), "both lines must read high: {levels:?}");
         // A delay after the settle, one per clock edge, three for the STOP,
-        // and one before the levels are read.
-        assert_eq!(edges, BUS_CLEAR_CLOCKS as usize * 2 + 5);
-        // The clock's own edges: the latch is set high once before the
-        // clocks, so the ninth rise leaves it high and the STOP does not add
-        // another one.
+        // the factory's reset hold, and one before the levels are read.
         assert_eq!(
-            port.words.rises(crate::bringup::GPIO_DR_OFFSET, 1 << PADS.scl),
+            edges,
+            BUS_CLEAR_CLOCKS as usize * 2 + 1 + 3 + BUS_CLEAR_RESET_TICKS as usize + 1
+        );
+        assert_eq!(
+            port.rises(crate::bringup::GPIO_DR_OFFSET, 1 << PADS.scl),
             BUS_CLEAR_CLOCKS as usize + 1,
             "nine clocks, plus the latch the clocks start from"
         );
         // Both pads are inputs when it is done, and the controller has them.
-        assert_eq!(port.words.word(crate::bringup::GPIO_DDR_OFFSET) & 0xC0, 0);
-        assert_eq!(crate::iomux::read_function(&mut grf, PADS.port, PADS.sda), Some(1));
-        assert_eq!(crate::iomux::read_function(&mut grf, PADS.port, PADS.scl), Some(1));
+        assert_eq!(port.word(crate::bringup::GPIO_DDR_OFFSET) & 0xC0, 0);
+        assert_eq!(
+            crate::iomux::read_function(&mut grf, PADS.port, PADS.sda),
+            Some(1)
+        );
+        assert_eq!(
+            crate::iomux::read_function(&mut grf, PADS.port, PADS.scl),
+            Some(1)
+        );
     }
 
     #[test]
     fn the_bus_clear_says_so_when_a_line_stays_low() {
         // Only SDA has a pull-up: SCL is held low by something else, which is
         // exactly the case the clear must report rather than hide.
-        let mut grf = MockWords::default();
-        let mut port = MockPort::new(1 << PADS.sda);
+        let events = events();
+        let mut grf = MockWindow::grf(events.clone());
+        let mut port = MockWindow::gpio(1 << PADS.sda, events.clone());
+        let mut controller = MockController::new(events);
 
-        let levels = clear_stuck_bus(&mut grf, &mut port, PADS, 1, &mut || {});
+        let levels = clear_stuck_bus(&mut grf, &mut port, &mut controller, PADS, 1, &mut || {});
 
         assert!(levels.sda_high);
         assert!(!levels.scl_high);
@@ -1339,13 +1442,15 @@ mod tests {
 
     #[test]
     fn the_bus_clear_un_muxes_the_pads_and_puts_the_mux_back() {
-        let mut grf = MockWords::default();
-        let mut port = MockPort::new(0xC0);
+        let events = events();
+        let mut grf = MockWindow::grf(events.clone());
+        let mut port = MockWindow::gpio(0xC0, events.clone());
+        let mut controller = MockController::new(events);
 
-        let _ = clear_stuck_bus(&mut grf, &mut port, PADS, 2, &mut || {});
+        let _ = clear_stuck_bus(&mut grf, &mut port, &mut controller, PADS, 2, &mut || {});
 
-        // Function 0 first — Board28 showed that this, and not a controller
-        // reset, is what releases a latched line (E-388) — and the caller's
+        // Function 0 first - Board28 showed that this, and not a controller
+        // reset, is what releases a latched line (E-388) - and the caller's
         // function last.
         for pin in [PADS.sda, PADS.scl] {
             let offset = crate::iomux::mux_offset(PADS.port, pin).expect("a mux field");
@@ -1358,6 +1463,35 @@ mod tests {
             assert_eq!(values.last().copied(), Some(2));
         }
     }
+
+    #[test]
+    fn the_bus_clear_holds_the_reset_across_the_remux_and_reads_after_it() {
+        let events = events();
+        let mut grf = MockWindow::grf(events.clone());
+        let mut port = MockWindow::gpio(0xC0, events.clone());
+        let mut controller = MockController::new(events);
+
+        let _ = clear_stuck_bus(&mut grf, &mut port, &mut controller, PADS, 1, &mut || {});
+
+        let log = controller.events.borrow().clone();
+        let reset = log.iter().position(|e| *e == "reset").expect("the reset is asserted");
+        let last_mux = log.iter().rposition(|e| *e == "mux").expect("the mux is restored");
+        let release = log.iter().position(|e| *e == "release").expect("the reset is released");
+        let ext = log.iter().position(|e| *e == "ext").expect("the levels are read");
+
+        // The controller is put into reset before its pads come back, the mux
+        // is restored while the reset is still held, and the level is read
+        // only after the release - a reading taken while the pads were still
+        // GPIO would say nothing about what the driver meets (Board28's own
+        // mistake).
+        assert!(reset < last_mux, "the reset is asserted before the remux");
+        assert!(last_mux < release, "the mux is back before the release");
+        assert!(release < ext, "the level is read after the release");
+        // And the run bit is off when the clear is done: the caller's start is
+        // what brings the controller back.
+        assert_eq!(controller.word(REG_ENABLE) & ENABLE_RUN, 0);
+    }
+
     #[test]
     fn the_bases_are_the_ones_the_running_kernel_reports() {
         assert_eq!(I2C0_PHYS_BASE, 0x2002_C000);
