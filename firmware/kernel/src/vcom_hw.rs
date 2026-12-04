@@ -910,7 +910,7 @@ pub trait ProbeRail: VcomRail {
 
     /// The controller's `STATUS` right after its start, and after the
     /// `None` when the rail does not record it.
-    fn ask_trace(&mut self) -> Option<(u32, u32)> {
+    fn ask_trace(&mut self) -> Option<(u32, u32, u32)> {
         None
     }
 
@@ -1335,10 +1335,10 @@ where
             outcome.err().unwrap_or("unknown")
         );
         rail.pace();
-        if let Some((after_start, after_stop)) = rail.ask_trace() {
+        if let Some((after_start, after_write, after_read)) = rail.ask_trace() {
             let _ = writeln!(
                 out,
-                "{prefix}status after start={after_start:02x} after stop={after_stop:02x}"
+                "{prefix}status start={after_start:02x} write={after_write:02x} read={after_read:02x}"
             );
             rail.pace();
         }
@@ -1799,7 +1799,7 @@ pub struct VcomHw {
     /// failed attempt — the evidence Board36 showed is needed (`E-396`): the
     /// idle wait failed at every rate, so the question is whether `BUSY` was
     /// already latched by the reset, before any phase could start.
-    ask_trace: Option<(u32, u32)>,
+    ask_trace: Option<(u32, u32, u32)>,
 
     /// What the I²C1 pads were, and what this kernel made them.
     pads: PadState,
@@ -2107,7 +2107,7 @@ impl ProbeRail for VcomHw {
     /// first time.
     /// The controller's `STATUS` around the ladder attempt —
     /// see [`ProbeRail::ask_trace`].
-    fn ask_trace(&mut self) -> Option<(u32, u32)> {
+    fn ask_trace(&mut self) -> Option<(u32, u32, u32)> {
         self.ask_trace
     }
 
@@ -2130,24 +2130,25 @@ impl ProbeRail for VcomHw {
         // `BUSY` is latched by the reset itself and whether a STOP clears it
         // (`E-396`).
         let status_after_start = self.rail.hal_mut().snapshot().status;
-        self.ask_trace = Some((status_after_start, status_after_start));
-        // The chip's own first question, at this speed. The **edge** was
-        // applied once, before the ladder, so a sample could be taken in the
-        // gap (`E-393`); this asks the chip, it does not power it again.
-        self.probed = false;
-        match self.rail.identify() {
-            Ok(_) => {
+
+        // A register read is **two messages** — the pointer write, then the
+        // read behind a repeated START. Board37 put the failure inside one
+        // transfer, so the two are asked separately here with `STATUS` after
+        // each: that names the message which leaves the controller waiting
+        // for an idle bus (`E-397`).
+        use texet_platform_rk29::vcom::{REG_REVID, TPS65185_I2C_ADDR};
+        let mut byte = [0u8; 1];
+        let wrote = self.rail.hal_mut().write(TPS65185_I2C_ADDR, &[REG_REVID]);
+        let status_after_write = self.rail.hal_mut().snapshot().status;
+        let read = self.rail.hal_mut().read(TPS65185_I2C_ADDR, &mut byte);
+        let status_after_read = self.rail.hal_mut().snapshot().status;
+        self.ask_trace = Some((status_after_start, status_after_write, status_after_read));
+        match (wrote, read) {
+            (Err(error), _) => Err(hw_word(&error)),
+            (Ok(()), Err(error)) => Err(hw_word(&error)),
+            (Ok(()), Ok(())) => {
                 self.probed = true;
                 Ok(())
-            }
-            Err(error) => {
-                // The second half of the trace: what the controller says
-                // **after** the failed attempt.
-                let after = self.rail.hal_mut().snapshot().status;
-                if let Some((first, _)) = self.ask_trace {
-                    self.ask_trace = Some((first, after));
-                }
-                Err(ask_word(&error))
             }
         }
     }
@@ -2183,18 +2184,21 @@ impl VcomRail for VcomHw {
 
 /// One word for **why** the chip did not answer at a rate — the distinction
 /// `E-395` showed the reports were missing.
-fn ask_word(error: &VcomError<VcomHwError>) -> &'static str {
+/// One word for a hardware error, without the rail wrapper — used where the
+/// call returns the controller's error directly.
+fn hw_word(error: &VcomHwError) -> &'static str {
     match error {
-        VcomError::Bus(VcomHwError::Bus(I2cError::BusBusy)) => "bus-busy",
-        VcomError::Bus(VcomHwError::Bus(I2cError::Timeout)) => "timeout",
-        VcomError::Bus(VcomHwError::Bus(I2cError::Nack)) => "nack",
-        VcomError::Bus(VcomHwError::Bus(_)) => "bus",
-        VcomError::Bus(VcomHwError::Gpio(_)) => "gpio",
-        VcomError::Bus(_) => "rail",
-        VcomError::NotReady => "not-ready",
-        VcomError::Timeout => "vcom-timeout",
+        VcomHwError::Bus(I2cError::BusBusy) => "bus-busy",
+        VcomHwError::Bus(I2cError::Timeout) => "timeout",
+        VcomHwError::Bus(I2cError::Nack) => "nack",
+        VcomHwError::Bus(_) => "bus",
+        VcomHwError::Gpio(_) => "gpio",
+        VcomHwError::NotReady => "not-ready",
+        VcomHwError::VcomTimeout => "vcom-timeout",
+        _ => "rail",
     }
 }
+
 
 /// Flattens the platform crate's error into this module's own.
 fn flatten(error: VcomError<VcomHwError>) -> VcomHwError {
