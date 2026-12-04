@@ -7920,8 +7920,18 @@ answers `0x5B`. The latch is therefore a property of the raw phase plus the
 pad mux, not of I2C1 — and the release that worked is returning the pads to
 GPIO, i.e. an I2C bus clear. The panel path was not driven.
 
-Next: implement the GPIO bus clear in the I2C driver, after any aborted
-phase, and re-run the scan on the same image before touching the VCOM
-sequence again. **Evidence:** `E-388`, `E-387`; files under
-`research/device/uart/board28-hold-20261204*`.
+**Done since (2026-12-04):** the bus clear is in the tree —
+`texet_platform_rk29::i2c::clear_stuck_bus` (nine clocks and a STOP on the
+pads, then the mux back, with the levels read **after** both lines are
+released), wired into `scan_bus` and into the boot path immediately after
+the Board28 observation, so the VCOM probe below it meets a free bus
+(`3e1e06b`; three host tests, one of which caught the first version
+reading the level while it was still driving it). The image
+`board29-clear` is built (`69ab7c31…5a07`), registered and approved under
+the standing authorisation; it prints `o1 clear sda=… scl=…` and
+`o2 clear …` after the observation. **The write has not happened:** the
+board boots Board28 and the loader is not visible until the book is
+powered into it. **Evidence:** `E-388`, `E-387`; files under
+`research/device/uart/board28-hold-20261204*`;
+`research/device/prepared-images.json` (`board29-clear`).
 
