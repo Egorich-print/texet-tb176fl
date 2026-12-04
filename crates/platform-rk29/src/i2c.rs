@@ -654,18 +654,23 @@ pub const BUS_CLEAR_RESET_TICKS: u32 = 17;
 /// 4. the STOP: SDA low, SCL high, SDA high;
 /// 5. the reset **held** for [`BUS_CLEAR_RESET_TICKS`] ticks while the pads
 ///    are still off the controller;
-/// 6. the mux **back on `function` while the reset is still held**, so the
-///    state that meets the wire is the controller's reset state;
-/// 7. the reset released, and then the pads read (`EXT_PORT`) — **with the
-///    mux restored**, because a level read while the pads are still GPIO
-///    says nothing about what the driver will meet a microsecond later.
+/// 6. the controller brought **fully up while the pads are still off it**:
+///    the reset released, the divider programmed, the interrupts masked and
+///    `RUN` set (`E-390` — the pad drives SCL low in the controller
+///    function **while the controller is stopped**, so remuxing with `RUN`
+///    off is what undid the clocks on Board29);
+/// 7. the mux back on `function`, with the controller **running**;
+/// 8. the pads released and the levels read (`EXT_PORT`) — **with the mux
+///    restored**, because a level read while the pads are still GPIO says
+///    nothing about what the driver will meet a microsecond later.
 ///
 /// # What it does **not** do
 ///
-/// It does not program the divider or set `RUN` again: the caller owns that
-/// ([`I2cController::start`]), and a caller that forgets it gets a silent
-/// bus, not a wrong answer. It writes no device and sends no address — the
-/// only things on the wires are SCL's clock and the STOP. And it does not
+/// It does not decide the rate: the divider is programmed from the rates the
+/// caller passes, and a rate the clock cannot reach clamps to the largest
+/// divider the way the factory clamps. It writes no device and sends no
+/// address — the only things on the wires are SCL's clock and the STOP. It
+/// does not
 /// decide whether the bus came free: [`BusLevels::free`] is the caller's
 /// question, because "a line stayed low" is a finding about the board, not an
 /// error of this code.
@@ -675,6 +680,8 @@ pub fn clear_stuck_bus(
     controller: &mut impl RegisterBus,
     pads: BusPads,
     function: u32,
+    source_hz: u32,
+    target_hz: u32,
     delay: &mut impl FnMut(),
 ) -> BusLevels {
     use crate::bringup::GPIO_EXT_PORT_OFFSET;
@@ -725,16 +732,27 @@ pub fn clear_stuck_bus(
         delay();
     }
 
-    // 6. The mux back while the reset is still held.
+    // 6. The controller fully up **while the pads are still off it**. Board30
+    //    showed the pad drives SCL low in the controller function while the
+    //    controller is stopped — so the remux has to meet a running
+    //    controller, not a reset one (`E-390`).
+    let divider = clock_divider(source_hz, target_hz).unwrap_or(0x3F);
+    let enable =
+        controller.read32(REG_ENABLE) & !ENABLE_RESET & !ENABLE_DIVIDER_MASK;
+    controller.write32(REG_ENABLE, enable | u32::from(divider));
+    controller.write32(REG_INT_EN, 0);
+    controller.write32(REG_CMD, 0);
+    controller.write32(REG_CMD, 0);
+    let enable = controller.read32(REG_ENABLE);
+    controller.write32(REG_ENABLE, enable | ENABLE_RUN);
+
+    // 7. The mux back, with the controller **running**.
     iomux::set_function(grf, pads.port, pads.sda, function);
     iomux::set_function(grf, pads.port, pads.scl, function);
 
-    // 7. The reset released, the pads returned to inputs (harmless with the
-    //    mux on the controller — the peripheral owns them — and it is what
-    //    makes the reading a reading of the **line**), and then the levels,
-    //    **with the mux restored**.
-    let enable = controller.read32(REG_ENABLE);
-    controller.write32(REG_ENABLE, enable & !ENABLE_RESET);
+    // 8. The pads released (harmless with the mux on the controller — the
+    //    peripheral owns them — and it is what makes the reading a reading
+    //    of the line), and then the levels, with the mux restored.
     set_direction(gpio, sda, false);
     set_direction(gpio, scl, false);
     delay();
@@ -1397,6 +1415,8 @@ mod tests {
             &mut controller,
             PADS,
             1,
+            36_000_000,
+            100_000,
             &mut || edges += 1,
         );
 
@@ -1433,7 +1453,16 @@ mod tests {
         let mut port = MockWindow::gpio(1 << PADS.sda, events.clone());
         let mut controller = MockController::new(events);
 
-        let levels = clear_stuck_bus(&mut grf, &mut port, &mut controller, PADS, 1, &mut || {});
+        let levels = clear_stuck_bus(
+            &mut grf,
+            &mut port,
+            &mut controller,
+            PADS,
+            1,
+            36_000_000,
+            100_000,
+            &mut || {},
+        );
 
         assert!(levels.sda_high);
         assert!(!levels.scl_high);
@@ -1447,7 +1476,16 @@ mod tests {
         let mut port = MockWindow::gpio(0xC0, events.clone());
         let mut controller = MockController::new(events);
 
-        let _ = clear_stuck_bus(&mut grf, &mut port, &mut controller, PADS, 2, &mut || {});
+        let _ = clear_stuck_bus(
+            &mut grf,
+            &mut port,
+            &mut controller,
+            PADS,
+            2,
+            36_000_000,
+            100_000,
+            &mut || {},
+        );
 
         // Function 0 first - Board28 showed that this, and not a controller
         // reset, is what releases a latched line (E-388) - and the caller's
@@ -1471,7 +1509,16 @@ mod tests {
         let mut port = MockWindow::gpio(0xC0, events.clone());
         let mut controller = MockController::new(events);
 
-        let _ = clear_stuck_bus(&mut grf, &mut port, &mut controller, PADS, 1, &mut || {});
+        let _ = clear_stuck_bus(
+            &mut grf,
+            &mut port,
+            &mut controller,
+            PADS,
+            1,
+            36_000_000,
+            100_000,
+            &mut || {},
+        );
 
         let log = controller.events.borrow().clone();
         let reset = log.iter().position(|e| *e == "reset").expect("the reset is asserted");
@@ -1479,17 +1526,16 @@ mod tests {
         let release = log.iter().position(|e| *e == "release").expect("the reset is released");
         let ext = log.iter().position(|e| *e == "ext").expect("the levels are read");
 
-        // The controller is put into reset before its pads come back, the mux
-        // is restored while the reset is still held, and the level is read
-        // only after the release - a reading taken while the pads were still
-        // GPIO would say nothing about what the driver meets (Board28's own
-        // mistake).
-        assert!(reset < last_mux, "the reset is asserted before the remux");
-        assert!(last_mux < release, "the mux is back before the release");
-        assert!(release < ext, "the level is read after the release");
-        // And the run bit is off when the clear is done: the caller's start is
-        // what brings the controller back.
-        assert_eq!(controller.word(REG_ENABLE) & ENABLE_RUN, 0);
+        // The order Board30's own evidence demands (E-390): the controller is
+        // put into reset, brought fully up **while the pads are still off it**,
+        // and only then are the pads muxed back — because the pad holds SCL
+        // low in the controller function while the controller is stopped.
+        assert!(reset < release, "the reset is released before the remux");
+        assert!(release < last_mux, "the mux comes back after the bring-up");
+        assert!(last_mux < ext, "the level is read with the mux restored");
+        // And the controller is running when the clear returns: a caller that
+        // finds RUN off would be meeting a pad that drives the line low.
+        assert_ne!(controller.word(REG_ENABLE) & ENABLE_RUN, 0);
     }
 
     #[test]

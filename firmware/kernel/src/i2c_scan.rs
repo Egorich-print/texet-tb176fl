@@ -1270,9 +1270,10 @@ impl ScanTarget for BoardTarget {
         let levels = clear_stuck_bus(
             &mut self.grf,
             port,
-            // The controller's own window: the clear owns its RUN and
-            // RESET bits, and leaves RUN off — the next probe's `bring_up`
-            // is what brings it back.
+            // The controller's own window: the clear brings it fully up
+            // (reset released, divider, RUN) **before** the pads go back,
+            // because Board30 showed the pad holds SCL low while the
+            // controller is stopped (E-390).
             &mut self.raw,
             BusPads {
                 port: pads.port,
@@ -1280,6 +1281,8 @@ impl ScanTarget for BoardTarget {
                 scl: pads.scl,
             },
             function,
+            crate::vcom_hw::i2c_source_hz(),
+            crate::vcom_hw::I2C_TARGET_HZ,
             &mut || delay.wait_ms(1),
         );
         Some((levels.sda_high, levels.scl_high))
