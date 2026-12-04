@@ -1884,6 +1884,58 @@
         },
         "uart": "research/device/uart/board32-clean-bus-20261204-lines.txt"
       }
+    },
+    {
+      "id": "board33-pad-timing",
+      "title": "Board33: when does the I2C1 line fall, and where",
+      "why": "Board32 read the bus high at 18 s and its first transaction failed at 87 s, and the failure report brackets the whole probe (E-392). This image keeps the panel path first (the early probe stays off) and reads the two pads at two named moments: right after the board power state is established, and after the speed ladder has tried every rate - before the rail is powered. The numbers say which step takes the line down. No chip register is written by the samples",
+      "variant": "scan",
+      "status": "approved",
+      "status_note": "Approved by the agent under the standing authorisation; write pending a live backup and preflight.",
+      "written": null,
+      "archive": "/Users/egorich/backups/2026-12-04-board33-pad-timing/image",
+      "record": "",
+      "stamp": {
+        "schema": 1,
+        "kind": "build",
+        "variant": "scan",
+        "features": "rk2918,ebc-window,atag-block,panel-hw,vcom-probe,i2c-scan",
+        "vcom": {
+          "mv": 1730,
+          "code": 173,
+          "measured": null,
+          "source": "2026-11-30 factory TPS65185 VCOM1 register 0xAD",
+          "state": "a traced value, NOT a measurement of the rail — 2026-11-30 factory TPS65185 VCOM1 register 0xAD"
+        },
+        "source": {
+          "commit": "650c277994e104629446e56741f4fa831daf1e88",
+          "branch": "main",
+          "state": "the tree the build ran in"
+        },
+        "files": [
+          {
+            "name": "our-boot.bin",
+            "bytes": 2637824,
+            "sha256": "bf5217a3e6c609e22ad8136a69cff83a439a20a6452229e0bd0489c899c49182"
+          },
+          {
+            "name": "tb176fl-kernel.bin",
+            "bytes": 2607752,
+            "sha256": "598fc218d530c9f208deb01bd102a5c84042e8d6feae8f2db7611efd5de367ca"
+          }
+        ],
+        "built_at": "2026-12-04T10:01:29Z"
+      },
+      "approval": {
+        "date": "2026-12-04",
+        "by": "the agent",
+        "sha256": "bf5217a3e6c609e22ad8136a69cff83a439a20a6452229e0bd0489c899c49182",
+        "scope": "Write the pad-timing image: it only reads the two pads at two moments, and its transactions are the driver own",
+        "standing_authorisation": {
+          "id": "write-authorisation-2026-11-12",
+          "date": "2026-11-12"
+        }
+      }
     }
   ]
 }
