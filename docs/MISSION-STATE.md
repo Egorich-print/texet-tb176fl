@@ -9,7 +9,7 @@
 > `research/device/TEARDOWN-EVIDENCE.md`; index rows `E-002b`, `E-008b`, `E-029b`,
 > `E-090`–`E-095`.
 
-_Last updated: 2026-12-04 — a Phase 0 documentation pass; the current hardware state is §115 (board31, 2026-12-04). The wave notes below keep their own dates._
+_Last updated: 2026-12-04 — a Phase 0 documentation pass; the current hardware state is §116 (board32, 2026-12-04). The wave notes below keep their own dates._
 
 _2026-11-08 (later) — the **energy wave**: the owner's GPU question is answered with the board's own numbers — the CPU is busy **0.28 %** of wall time while the book is awake, there is **no `/dev/mali`** at all, and the factory reader renders with MuPDF and the *software* compositor (`E-196`…`E-198`, `research/device/POWER-EXPERIMENT.md`). Earlier the same day: the **live device** wave: the console turned out to be a **root shell**; the peripheral map, the I²C bus map, the touch geometry, the MTD layout and the **waveform source** are now measured facts (`E-180`…`E-193`, `research/device/LIVE-CONSOLE-FACTS.md`)._
 
@@ -8065,6 +8065,42 @@ continue; if it does not, the driver's own sequence has the same effect and
 the question moves from the probe to the driver.
 **Evidence:** `E-391`; files under
 `research/device/uart/board31-clear-run-20261204*`.
+
+## 116. Board32: the driver latches I²C1 itself — and the clear does work, on a virgin bus (2026-12-04)
+
+The board32 image is the scan variant **without** the early observation probe: the
+probe and the hold matrix now sit behind the `bus-observe-early` feature, off by
+default, so the panel path is the first thing to touch I²C1 and the scan runs
+only afterwards. Container 2 637 824 B, SHA-256 `9c31e192…6948`, tree `ed1c794`;
+backup `0e1b770d…1af0` (the state Board31 left), read-back `7cda9907…85f5`,
+loader digest `c9f7c3da…c100`, all eight rules accept. The gating was checked
+in the artefact and not only in the source: the Board32 kernel carries none of
+the probe strings (`scl_lvl=`, `unmux`, `gate0`, `dn_scl=` all absent; Board31
+has them).
+
+**Two facts, and they change the picture:**
+
+1. **The bus is high at boot** — the read-only snapshot says `scan: b1 lvl high
+   sda=1 scl=1` — and the panel path, running at 87.4 s on that virgin bus,
+   still ends with SCL low: `vcom: ext g1=0xfe7f205f (was 0xfe7f20df)`,
+   `st=0x01` (busy, no NACK), `ctrl=0x0c`. So the `0x7F` probe was **not** the
+   culprit: our own `0x68` transaction latches the line the same way. `E-391`
+   is therefore read better as "the first phase on I²C1 breaks the bus" than
+   as "the probe breaks the bus".
+2. **The clear works where no phase has been sent.** I²C2 was never probed on
+   this boot; the scan clear on it reported `scan: b2 clear sda=1 scl=1` and
+   the touch then answered — `scan: b2 probe 71 touch -> ok`. The stuck-low b2
+   of Board29–31 was the early probe doing it.
+
+⇒ what is left is narrow: either the chip on the rail holds SCL after its
+power edge (an unpowered or unready part clamping the line), or the address
+phase on that bus latches it. The failure report brackets the whole probe, so
+the next probe must sample the pads **between the power edge and the first
+transaction** — that is the one interval nobody has looked at.
+
+**Evidence:** `E-392`; files under
+`research/device/uart/board32-clean-bus-20261204*`.
+
 
 
 

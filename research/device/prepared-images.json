@@ -1811,11 +1811,11 @@
       "title": "Board32: the panel path meets a bus this firmware has never touched",
       "why": "The early observation probe sends the reserved 0x7F phase and leaves SCL latched low on both buses, and no register the driver can write releases it (E-391). On every image from Board22 to Board31 that probe ran before the panel path, so the VCOM driver never met a clean bus. This image is the scan variant without the bus-observe-early feature: the VCOM probe runs first, on the bus the loader left, and the scan asks its own questions afterwards",
       "variant": "scan",
-      "status": "approved",
-      "status_note": "Approved by the agent under the standing authorisation; write pending a live backup and preflight.",
-      "written": null,
+      "status": "written",
+      "status_note": "Written 2026-12-04 after a live backup, preflight and read-back verification. Two facts: the bus is high at boot (scan b1 lvl high sda=1 scl=1) and the panel path, running first, latches SCL low with its own 0x68 transaction (vcom: ext g1=0xfe7f205f was 0xfe7f20df, st=0x01 busy) - so the 0x7F probe was not the culprit; and I2C2, never probed this boot, is cleared successfully (scan b2 clear sda=1 scl=1) and the touch answers (71 -> ok), so the clear and the driver both work on a bus no phase has touched (E-392).",
+      "written": "2026-12-04",
       "archive": "/Users/egorich/backups/2026-12-04-board32-clean-bus/image",
-      "record": "",
+      "record": "/Users/egorich/backups/2026-12-04-board32-clean-bus/WRITE-RECORD.txt",
       "stamp": {
         "schema": 1,
         "kind": "build",
@@ -1856,6 +1856,33 @@
           "id": "write-authorisation-2026-11-12",
           "date": "2026-11-12"
         }
+      },
+      "write": {
+        "date": "2026-12-04",
+        "archive": "/Users/egorich/backups/2026-12-04-board32-clean-bus",
+        "backup": {
+          "file": "backup/boot-part.bin",
+          "bytes": 16777216,
+          "sha256": "0e1b770d1f763975ec9e4c005829149d663c27a450f9b0c8a6c0c21e2e011af0",
+          "note": "byte for byte the state Board31 left"
+        },
+        "readback": {
+          "image_range": {
+            "file": "session/boot-readback.bin (the image range of it)",
+            "bytes": 2637824,
+            "sha256": "3a9ba2456b2b8ff5e45bfd4688a75a2fe824037e660ee257e4f969f2ae7f5614"
+          },
+          "partition": {
+            "file": "session/boot-readback.bin",
+            "bytes": 16777216,
+            "sha256": "7cda9907f3bf914e77902d1e65a9c41d5c803c8793d5c141e8e24542450985f5"
+          },
+          "pages": "644 checked: 586 with content, 3 erased, 55 zero, 0 partial",
+          "loader_digest": "c9f7c3da8a1a34b2c0191b9ccdf72aefc4c8c100",
+          "loader_rules": "all 8 accept the container as the board holds it",
+          "verified": true
+        },
+        "uart": "research/device/uart/board32-clean-bus-20261204-lines.txt"
       }
     }
   ]
