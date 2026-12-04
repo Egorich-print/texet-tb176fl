@@ -12,21 +12,32 @@ bare-metal kernel has executed on the physical board and reaches its ordered
 boot milestones; host tests and the QEMU model exercise the document, UI,
 compositor, scheduler and panel-driver paths.
 
-The current release blocker is the panel power/control path. The bus is
-**high** at boot and before the first TPS65185 transaction (`E-392`), and it
-is our own first address phase that leaves SCL low: the controller reports
-*busy* with **no** NACK, i.e. the clock never rose (the driver now names the two
-cases apart — `bus-busy` when no phase was ever started, `timeout` when a phase
-never ended), and once that has
-happened nothing the driver can write releases the line — not the reset, not
-the clock gate, not `CTRL`/`ENABLE`, not either pull, and not a full
-controller bring-up before the mux returns (`E-388`…`E-391`). The same clear
-*does* work on a bus no phase has touched (`E-392`, I²C2: cleared, then the
-touch answered), so the remaining question is what the first phase on I²C1
-meets — the rail's own power state, since the speed ladder runs **before**
-the rail is powered. Host and QEMU checks therefore cannot establish panel
-release readiness. Do not force SCL high, change pulls experimentally or use
-a synthetic waveform on the real panel.
+The current release blocker is the **frame**: the panel has not driven one yet.
+The bus is no longer the question. It is **high** at boot and before the first
+TPS65185 transaction (`E-392`), and what used to take SCL down was our own
+**combined** register read — one address phase, the write phase, then a
+repeated START and the read phase. That leaves the controller driving SCL low,
+and nothing the driver can write releases it afterwards — not the reset, not
+the clock gate, not `CTRL`/`ENABLE`, not either pull, and not a full controller
+bring-up before the mux returns (`E-388`…`E-391`). The same clear *does* work
+on a bus no phase has touched (`E-392`, I²C2: cleared, then the touch
+answered).
+
+The pointer write and the read, sent as **two** transactions, both complete at
+the first ladder rate and the line stays high (`E-398`), so the driver reads
+registers that way now: `Tps65185::read_reg` sends the pointer, then the read,
+and `identify()` keeps its `ENABLE = 0` and its ready flag. On Board39 that
+carried the whole rail — `chip id=0x65`, `ENABLE 0x20 → 0xAF`, the VCOM
+read-back echoing `0xAD`, and the part holding code 173 (1730 mV) **before**
+the kernel wrote anything (`E-399`). The factory's combined transfer is kept
+whole as `read_reg_factory` for the day this controller's repeated START is
+fixed, and a host test still pins it as one transaction.
+
+What is left is the panel's own path: with the rail up, a frame has to reach
+the glass. The `scan` variant stages none (`frame=NO-DONE`, `img=BAD`), so the
+next image is `BOARD_VARIANT=panel`. Host and QEMU checks cannot establish
+panel release readiness. Do not force SCL high, change pulls experimentally or
+use a synthetic waveform on the real panel.
 
 ## Port layers
 

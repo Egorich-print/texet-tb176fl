@@ -493,20 +493,42 @@ def check_backup(backup: pathlib.Path, sectors: int) -> pathlib.Path:
     return max(covering, key=lambda c: c.stat().st_size)
 
 
+def usb_tree_says_loader(tree: str) -> str:
+    """What a USB tree listing says about the loader — without a device.
+
+    Split out of :func:`loader_enumerated` so that the answer can be asked of
+    a **synthetic** tree. The check said "no loader" while the loader was
+    answering `rkflashtool n` with a flash id, because the tool it read
+    prints nothing at all on this macOS (`E-399`); a detector that has never
+    been seen to fire is not a detector.
+    """
+    if not tree.strip():
+        return "unknown (the USB tree came back empty)"
+    for needle in ('"idVendor" = 8711', "0x2207", "Rockchip"):
+        if needle in tree:
+            return f"yes (found {needle!r} in the USB tree)"
+    return "no (no 8711/0x2207/Rockchip in the USB tree)"
+
+
 def loader_enumerated() -> str:
-    """Is the board in loader mode right now? (reported, not fatal)"""
+    """Is the board in loader mode right now? (reported, not fatal)
+
+    Read through `ioreg`, **not** `system_profiler`: on macOS 27 the latter
+    printed nothing at all for this machine, so this line said "no loader"
+    while the loader was answering `rkflashtool n` with a flash id — a check
+    that cannot see must not sound sure (`E-399`). `ioreg -p IOUSB` lists
+    the device, and the Rockchip vendor id is `0x2207` — the decimal
+    `8711` that ioreg prints.
+    """
     try:
         import subprocess
 
         out = subprocess.run(
-            ["system_profiler", "SPUSBDataType"], capture_output=True, text=True, timeout=20
+            ["ioreg", "-p", "IOUSB", "-l", "-w", "0"], capture_output=True, text=True, timeout=20
         ).stdout
     except Exception:  # noqa: BLE001 - the report is best effort
         return "unknown (could not query the USB tree)"
-    for needle in ("2207", "290a", "Rockchip"):
-        if needle in out:
-            return f"yes (found {needle!r} in the USB tree)"
-    return "no (no 2207/290a/Rockchip in the USB tree)"
+    return usb_tree_says_loader(out)
 
 
 def check_stamp(image: pathlib.Path) -> tuple[list[str], list[str]]:
@@ -862,6 +884,17 @@ def self_test() -> int:
             "read-back",
             lambda: check_record(good, path, authorisation),
         )
+
+    # The loader check reads the USB tree, and it must be able to say
+    # **yes**: it said "no" for a whole visit because the tool it read prints
+    # nothing here (`E-399`). Both directions are asked of a synthetic tree.
+    loader_yes = usb_tree_says_loader('    "idVendor" = 8711\n')
+    loader_no = usb_tree_says_loader('    "idVendor" = 6790\n')
+    loader_blank = usb_tree_says_loader("  \n")
+    check("the loader check accepts a Rockchip vendor id", loader_yes.startswith("yes"), loader_yes)
+    check("the loader check refuses a tree without one", loader_no.startswith("no"), loader_no)
+    check("the loader check says unknown for an empty tree",
+          loader_blank.startswith("unknown"), loader_blank)
 
     print()
     if failures:

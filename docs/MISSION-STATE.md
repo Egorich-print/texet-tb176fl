@@ -8319,6 +8319,77 @@ that do support it.
 **Evidence:** `E-398`; files under
 `research/device/uart/board38-two-messages-20261204*`.
 
+## 122. The rail comes up — and the part itself says 1730 mV (2026-12-04)
+
+**Board39 makes the driver read a register in two messages, and keeps the
+bookkeeping that Board38 lost.** `Tps65185::read_reg` sends the pointer write,
+then the read (`9a4d647`); `identify()` therefore still writes `ENABLE = 0` and
+marks the rail ready, and the rail probe's ladder asks `identify()` instead of
+its own hand-written pair. The factory's combined transfer is not deleted: it
+stays as `read_reg_factory`, with a host test that pins it as **one**
+transaction, so the day this controller's repeated START is fixed the factory
+path is still there. The ladder's `status start=… write=… read=…` line is
+gone with the defect it was written to name.
+
+**The image** (`d3c437e9…85f1`) was backed up live (`6852299a…df3d`, the state
+Board38 left), preflighted, written, and read back (`2f286bd9…f5f9` over the
+image range; 644 pages: 586 with content, 3 erased, 55 zero, 0 partial); the
+loader digest is `a43a9097…e7755` and all eight rules accept. The board booted
+it: `TB176FL_BOOT_OK`, handover `r1=0x00000b71`.
+
+**What the board said** — the rail, end to end:
+
+```
+[ 97.296s] vcom-probe: pads after state sda=1 scl=1
+[ 97.498s] vcom-probe: pads after edge  sda=1 scl=1
+[ 98.096s] vcom-probe: the chip answered        <- first rate, 93 549 Hz
+[ 98.136s] vcom-probe: pads after tries sda=1 scl=1
+[ 98.188s] vcom-probe: rail up (ENABLE 0x20 → 0xAF)
+[ 98.188s] vcom-probe: chip id=0x65
+[ 98.275s] vcom-probe: chip held code=173 (1730 mV) before this kernel wrote anything
+[ 98.680s] vcom-probe: chip echoed vcom1=0xAD vcom2=0x00 → code=173
+[128.762s] vcom-probe: rail down
+```
+
+So the bus barrier that stood in the way since Board27 is gone: identify, the
+`ENABLE` writes, the VCOM read-back and `power_on()` all crossed I²C1 at the
+**first** ladder rate, and both lines stayed high (`pads after tries sda=1
+scl=1`). Board38's `NotReady` was our bookkeeping, as recorded there.
+
+**The visit paid for a second fact.** The 1730 mV had been *traced* from the
+factory binary on 2026-11-30, and every report since says so in the same words:
+"a traced value, NOT a measurement of the rail". Now the **part on this board**
+says the same number — it held `VCOM1 = 0xAD` (code 173) before this kernel
+wrote anything, and echoed `0xAD` back after the write. That does not make it a
+measurement of the rail either (the meter still decides, `E-252`), but the
+factory's last programmed voltage and our traced value now agree on this unit.
+
+**The scan image's own probe agrees with the driver:** later in the same
+capture, `probe 68 tps65185 -> ok`, then `probe 3d encrypt -> nack`, then
+`probe 7f control -> bus-busy` — the single-message probe answers at `0x68` as
+well, and the `bus-busy` after the NACK is that probe's own residue, not the
+rail's.
+
+**Not done, and why it is not a failure:** the panel still reports
+`frame=NO-DONE chunks=0 bytes=0 nz=0 img=BAD`. The rail is up but no frame was
+staged — the `scan` variant never stages one. Driving a frame is
+`BOARD_VARIANT=panel`.
+
+**An instrument defect, found on the way and fixed (`E-399`):** this run's
+preflight printed `loader mode no (no 2207/290a/Rockchip in the USB tree)`
+while `rkflashtool n` was answering with the flash id. The check read
+`system_profiler SPUSBDataType`, which prints **nothing** on this macOS — so a
+tool that could not see was sounding sure. It now reads `ioreg -p IOUSB`, and
+the self-test asks it of three synthetic trees (accept, refuse, unknown), so the
+"yes" branch has been seen to fire.
+
+**Next (Board40):** `BOARD_VARIANT=panel` with VCOM 1730 mV — the voltage whose
+provenance is now the chip's own register read-back on this unit — and the
+question becomes the panel's: does the frame reach the glass.
+
+**Evidence:** `E-399`; files under
+`research/device/uart/board39-split-read-20261204*`.
+
 
 
 

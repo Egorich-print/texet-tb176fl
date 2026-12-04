@@ -2057,5 +2057,52 @@
       "sha256": "e34b157eaa4f73646926de1a41a25fb12ce91d593ca74c27afc55fd6e4b9cf54",
       "scope": "Write the two-messages image: it splits one register read into its two bus messages and reads STATUS between them"
     }
+  },
+  {
+    "id": "board39-split-read",
+    "title": "Board39: the driver reads a register in two messages and keeps the rail ready",
+    "why": "Board38 proved the chip answers when the pointer write and the read are separate transactions, and that its own combined transfer is what leaves I2C1's SCL low (E-398); its failure was bookkeeping - the hand-written pair replaced identify(), so the rail was never marked ready and power_on() refused with NotReady. This image moves the two-message read into the driver, where identify()'s ENABLE = 0 and ready flag live, and the ladder now asks identify() at each rate. The question: with the driver reading as two messages, does the rail come up and the VCOM program answer? Nothing else changes",
+    "variant": "scan",
+    "status": "written",
+    "status_note": "Written 2026-12-04 after a live backup, preflight and read-back verification. The rail CAME UP: the chip answered at the first rate (93 549 Hz), identify() wrote ENABLE = 0 and marked the rail ready, power_on() ran (ENABLE 0x20 -> 0xAF), and chip id=0x65 came back over the bus; the VCOM read-back echoed 0xAD, and the chip had already held code 173 (1730 mV) before this kernel wrote anything - the factory's own voltage, now read from the part on this unit rather than traced from its binary (E-399). The scan variant stages no frame, so the panel still reports frame=NO-DONE with img=BAD: driving one is BOARD_VARIANT=panel.",
+    "written": "2026-12-04",
+    "archive": "/Users/egorich/backups/2026-12-04-board39-split-read/image",
+    "record": "/Users/egorich/backups/2026-12-04-board39-split-read/WRITE-RECORD.txt",
+    "stamp_kind": "build",
+    "container": "our-boot.bin",
+    "features": "rk2918,ebc-window,atag-block,panel-hw,vcom-probe,i2c-scan",
+    "vcom": {
+      "mv": 1730,
+      "code": 173,
+      "measured": null,
+      "source": "2026-11-30 factory TPS65185 VCOM1 register 0xAD",
+      "state": "a traced value, NOT a measurement of the rail — 2026-11-30 factory TPS65185 VCOM1 register 0xAD"
+    },
+    "source": {
+      "commit": "9a4d647dc4cb480a254331a227de80ffb1a9a7f0",
+      "branch": "main",
+      "state": "the tree the build ran in"
+    },
+    "files": [
+      {
+        "name": "our-boot.bin",
+        "bytes": 2637824,
+        "sha256": "d3c437e9ba0cfb899b677fb024942b9353397bf360f79076b4e18a68f9bb85f1",
+        "present": true
+      },
+      {
+        "name": "tb176fl-kernel.bin",
+        "bytes": 2611208,
+        "sha256": "7308ba54f51de5dc4c9a2c9ce093ac662ae98a462f402ecee1e4a2b9407b3a57",
+        "present": true
+      }
+    ],
+    "archive_present": true,
+    "approval": {
+      "date": "2026-12-04",
+      "by": "the agent",
+      "sha256": "d3c437e9ba0cfb899b677fb024942b9353397bf360f79076b4e18a68f9bb85f1",
+      "scope": "Write the split-read image: the driver reads a register as two messages and identify() keeps the rail ready, so the ladder can carry the probe past identification"
+    }
   }
 ]
