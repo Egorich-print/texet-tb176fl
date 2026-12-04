@@ -1048,7 +1048,7 @@ pub fn hold_matrix<W: Write>(target: &mut BoardTarget, out: &mut W, label: &str)
                 let ext = observed_levels(target);
                 let _ = writeln!(
                     out,
-                    "{label} pull sda={sda_set} scl={scl_set} rb={read_back:08x} scl_lvl={} sda_lvl={}",
+                    "{label} pull dn_sda={sda_set} dn_scl={scl_set} rb={read_back:08x} scl_lvl={} sda_lvl={}",
                     u8::from(ext & scl_bit != 0),
                     u8::from(ext & sda_bit != 0)
                 );
