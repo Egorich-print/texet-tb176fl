@@ -284,11 +284,6 @@ pub const POWER_ON_SETTLE_MS: u32 = 10;
 /// `VERIFIED` (`msleep(10)`, file `0x1A4474`).
 pub const VCOM_SETTLE_MS: u32 = 10;
 
-/// The gap between two INT_STATUS1 reads.
-///
-/// `VERIFIED` (`msleep(50)`, file `0x1A44E0`).
-pub const VCOM_POLL_INTERVAL_MS: u32 = 50;
-
 /// The gap between GPIO 217 going **low** and going **high** at probe time.
 ///
 /// `VERIFIED` (`msleep(0x6E)` = 110 ms, file `0x1A4170`). This is the
@@ -304,9 +299,14 @@ pub const PROBE_SETTLE2_MS: u32 = 50;
 /// How many INT_STATUS1 reads the VCOM program may spend before it gives
 /// up.
 ///
-/// Not a factory value: the factory polls forever (file `0x1A44F8`). At
-/// [`VCOM_POLL_INTERVAL_MS`] a read, this is a little over a second.
-pub const MAX_VCOM_POLL_TRIES: u32 = 32;
+/// Not a factory value: the factory polls forever (file `0x1A44F8`). The
+/// budget used to be 32 reads with a 50 ms sleep between them, which is a
+/// little over a second of a clock that **does not keep the time it is
+/// asked for** — a requested 3000 ms wait ended in about 42 ms on the board
+/// (`E-402`). So the budget is now counted in **reads**, not in slept gaps:
+/// a read is two short transactions on a 93 kHz bus, so this covers roughly
+/// a second of real bus time, whatever the clock is doing.
+pub const MAX_VCOM_POLL_TRIES: u32 = 4096;
 
 /// When the **watched** program samples the chip, in milliseconds after the
 /// update bit was written.
@@ -758,12 +758,16 @@ where
     /// The factory's loop is unbounded (file `0x1A44F8`); this one stops
     /// after [`MAX_VCOM_POLL_TRIES`] reads and reports
     /// [`VcomError::Timeout`].
+    /// Asks again **immediately** between reads.
     fn wait_for_vcom_ready(&mut self) -> Result<(), VcomError<H::Error>> {
+        // The flag is a **pulse**: Board42's watched samples saw `0x01` once
+        // and zero at every later sample (`E-402`). The old loop slept 50 ms
+        // between reads — a stride a one-shot pulse can slip through — and
+        // the board's own `sleep_ms` collapses in the long range anyway, so
+        // that stride was never the 50 ms it asked for. This loop asks again
+        // at once, so neither the pulse nor the clock can hide the flag.
         for _ in 0..MAX_VCOM_POLL_TRIES {
             let status = self.read_reg(REG_INT_STATUS1)?;
-            self.delay
-                .sleep_ms(VCOM_POLL_INTERVAL_MS)
-                .map_err(VcomError::Bus)?;
             if status & INT_STATUS1_VCOM_READY != 0 {
                 return Ok(());
             }

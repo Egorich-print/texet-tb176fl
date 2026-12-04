@@ -8478,6 +8478,54 @@ lines, so the glass was never driven.
 **Evidence:** `E-401`; files under
 `research/device/uart/board41-panel-edge-20261204*`.
 
+## 125. The ready bit does set — and the long waits lie (2026-12-04)
+
+**Board42 is the probe that measures instead of bounding**, and it answers the
+question `E-401` left open in one run:
+
+```
++0ms     int=0x00 pg=0xFA   ready=0
++50ms    int=0x00 pg=0xA8   ready=0
++100ms   int=0x00 pg=0x20   ready=0
++150ms   int=0x00 pg=0x20   ready=0
++200ms   int=0x00 pg=0x00   ready=0
++1000ms  int=0x01 pg=0x00   ready=1     <- the flag IS set
++2000ms  int=0x00 pg=0x00   ready=0
++5000ms  int=0x00 pg=0x00   ready=0
+```
+
+**So bit 0 of `0x07` is the ready bit, and it does set.** It reads `0x01` once
+and zero at every later sample: a pulse, or a latch the read clears. And the
+power-good register is **not** the latch one might hope for — `0xFA → 0xA8 →
+`0x20 → 0x20 → 0x00` is a decaying value. Neither fact was knowable from the
+driver's `UNKNOWN` notes; both are measured now.
+
+**The larger fact is in the timestamps.** Between those samples the console
+arrived 47, 42, 41, 41, **213**, **41** and **42** ms apart — for requested gaps
+of 50, 50, 50, 50, **800**, **1000** and **3000** ms. A requested **three-second**
+wait ended after about **42 ms**.
+
+So `crate::clock::sleep_ms` — and with it every delay in this kernel, the probe's
+~30 s hold and the strict poll's "1.6 s" budget included — is **wrong in the long
+range**, while the short range (50 ms asked, 41–47 seen) is roughly honest. That
+is why Board41's poll never saw a flag this image proves is there: its budget was
+never the intended real time, and a 50 ms stride can slip through a one-shot
+pulse anyway.
+
+**What the three probes establish together:** the part, the rail and the bus are
+sound (`E-399`), the edge is applied (`E-401`), the VCOM code holds and echoes
+`0xAD` (code 173) — and what stands between us and the glass is a **waiting**
+defect in our own clock plus the poll's shape, not the hardware.
+
+**The clock defect is not patched here on purpose.** It is its own question, with
+its own probe to come; one question per image is what keeps these records
+readable. Board43 takes the one change the rail needs now: the readiness wait as
+a **tight read loop**, with no sleep between reads, so neither the pulse nor the
+broken long sleep can hide the flag.
+
+**Evidence:** `E-402`; files under
+`research/device/uart/board42-watch-poll-20261204*`.
+
 
 
 

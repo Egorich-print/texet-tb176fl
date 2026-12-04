@@ -2518,11 +2518,11 @@
     {
       "id": "board42-watch-poll",
       "title": "Board42: the readiness wait sampled, not bounded",
-      "why": "Board41's panel drive stops in program_vcom's readiness poll: INT_STATUS1 (0x07) bit 0 never read as set in 32 tries, and the driver can only report VcomTimeout (E-401). Three explanations hide behind that word - the flag is late, bit 0 is not the ready bit (its meaning is recorded as UNKNOWN), or the chip's own power-good register 0x0F disagrees - and none of them can be chosen from an armchair. This probe image programs the same code with the same three writes and takes one sample of 0x07 and 0x0F per named moment: 0, 50, 100, 150, 200 ms, then 1, 2 and 5 s. It does not drive the glass",
+      "why": "Board41's panel drive stops in program_vcom's readiness poll: INT_STATUS1 (0x07) bit 0 never read as set in 32 tries, and the driver can only report VcomTimeout (E-401). Three explanations hide behind that word - the flag is late, bit 0 is not the ready bit, or the chip's power-good register 0x0F disagrees. This probe image programs the same code with the same three writes and takes one sample of 0x07 and 0x0F per named moment: 0, 50, 100, 150, 200 ms, then 1, 2 and 5 s. It does not drive the glass",
       "variant": "probe",
-      "status": "approved",
-      "status_note": "Built on dce6534, not written yet. The probe variant prints eight watched samples of INT_STATUS1 and the power-good register while the VCOM code settles, so the next step is a measurement rather than a guess about which bit means ready. The glass is not touched.",
-      "written": null,
+      "status": "written",
+      "status_note": "Written 2026-12-04 after a live backup, preflight and read-back verification. The samples settle it: the ready bit IS bit 0 of 0x07 and it does set (int=0x01 ready=1 at the +1000 ms sample), then reads zero at every later sample, and the power-good register is a decaying value (0xFA -> 0xA8 -> 0x20 -> 0x00), not a latch. The console also shows the larger defect: arrivals 47, 42, 41, 41, 213, 41, 42 ms for requested gaps of 50, 50, 50, 50, 800, 1000 and 3000 ms - a three-second wait that ended in 42 ms - so crate::clock::sleep_ms is wrong in the long range, and Board41's strict poll never had its intended budget. The glass was not driven.",
+      "written": "2026-12-04",
       "archive": "/Users/egorich/backups/2026-12-04-board42-watch-poll/image",
       "record": "/Users/egorich/backups/2026-12-04-board42-watch-poll/WRITE-RECORD.txt",
       "stamp": {

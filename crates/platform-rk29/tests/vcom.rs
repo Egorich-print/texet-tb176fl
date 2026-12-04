@@ -558,8 +558,9 @@ fn the_vcom_program_waits_for_the_ready_bit() {
         r.program_vcom(-4700).expect("the VCOM is programmed");
     }
 
-    // The factory reads the status, waits 50 ms and tests it again — three
-    // reads for the third one to answer (file 0x1A44D4).
+    // The factory reads the status, waits and tests it again — three reads
+    // for the third one to answer (file 0x1A44D4). Ours asks again at once
+    // (E-402), so the only sleeps left are the factory's settles.
     let status_reads = logs
         .transfers()
         .iter()
@@ -568,8 +569,8 @@ fn the_vcom_program_waits_for_the_ready_bit() {
     assert_eq!(status_reads, 3);
     assert_eq!(
         logs.sleeps(),
-        vec![10, 50, 50, 50, 10, 10],
-        "the status is polled every 50 ms, the rest are the factory's settles"
+        vec![10, 10, 10],
+        "the writes' settle and the two closing settles — no sleep in the wait"
     );
 }
 
@@ -614,8 +615,18 @@ fn the_vcom_code_is_the_factory_s_arithmetic() {
 
 #[test]
 fn the_poll_budget_is_bounded() {
-    // The factory polls forever; ours does not (file 0x1A44F8).
+    // The factory polls forever; ours does not (file 0x1A44F8). The budget
+    // is counted in **reads** now, not in slept gaps: a read is two short
+    // bus transactions, and the board's long sleeps are not the time they
+    // claim (E-402). Enough reads to cover the pulse the watched samples
+    // saw, and still a bound.
     let budget = MAX_VCOM_POLL_TRIES;
-    assert!(budget > 0);
-    assert!(budget <= 64);
+    assert!(
+        budget >= 1024,
+        "enough reads to cover a pulse about a second in"
+    );
+    assert!(
+        budget <= 8192,
+        "and still a bound the panel thread can afford"
+    );
 }
