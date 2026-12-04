@@ -1761,5 +1761,52 @@
       "sha256": "37b6a52219145a97699babba61d354e9fb4bca44ef2728b7039f248d1881fc89",
       "scope": "Write the edge-gap image: it applies the rail power edge once and reads the pads before any transaction"
     }
+  },
+  {
+    "id": "board35-factory-gap",
+    "title": "Board35: the factory gap held open before the first transaction",
+    "why": "Board34 showed the line is high after the edge and low after the first phases, and the chip answers at no rate (E-394). The factory power line comes up at 0.563 s and its first read is at 1.105 s - about 540 ms - while this probe waited 50 ms. This image holds the gap open (EDGE_SETTLE_MS) between the edge and the first transaction; if the chip then answers, the edge was simply too fresh",
+    "variant": "scan",
+    "status": "approved",
+    "status_note": "Approved by the agent under the standing authorisation; write pending a live backup and preflight.",
+    "written": null,
+    "archive": "/Users/egorich/backups/2026-12-04-board35-factory-gap/image",
+    "record": "docs/MISSION-STATE.md §118",
+    "stamp_kind": "build",
+    "container": "our-boot.bin",
+    "features": "rk2918,ebc-window,atag-block,panel-hw,vcom-probe,i2c-scan",
+    "vcom": {
+      "mv": 1730,
+      "code": 173,
+      "measured": null,
+      "source": "2026-11-30 factory TPS65185 VCOM1 register 0xAD",
+      "state": "a traced value, NOT a measurement of the rail — 2026-11-30 factory TPS65185 VCOM1 register 0xAD"
+    },
+    "source": {
+      "commit": "1a4607f9f9819d97a4fd2e423b723d3c73201cb3",
+      "branch": "main",
+      "state": "the tree the build ran in"
+    },
+    "files": [
+      {
+        "name": "our-boot.bin",
+        "bytes": 2637824,
+        "sha256": "fe8abd93e8ed252a438da7e58419d5c0e21f83e7620029a14b8c814787d3174c",
+        "present": true
+      },
+      {
+        "name": "tb176fl-kernel.bin",
+        "bytes": 2612216,
+        "sha256": "adb4ad17e563b3387bec6c838cbc274c0c55802ad364d6a26b58382e63eb6934",
+        "present": true
+      }
+    ],
+    "archive_present": true,
+    "approval": {
+      "date": "2026-12-04",
+      "by": "the agent",
+      "sha256": "fe8abd93e8ed252a438da7e58419d5c0e21f83e7620029a14b8c814787d3174c",
+      "scope": "Write the factory-gap image: it waits 540 ms after the rail edge and before the first transaction"
+    }
   }
 ]
