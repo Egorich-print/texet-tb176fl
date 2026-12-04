@@ -9,7 +9,7 @@
 > `research/device/TEARDOWN-EVIDENCE.md`; index rows `E-002b`, `E-008b`, `E-029b`,
 > `E-090`–`E-095`.
 
-_Last updated: 2026-12-04 — a Phase 0 documentation pass; the current hardware state is §119 (board36, 2026-12-04). The wave notes below keep their own dates._
+_Last updated: 2026-12-04 — a Phase 0 documentation pass; the current hardware state is §120 (board37, 2026-12-04). The wave notes below keep their own dates._
 
 _2026-11-08 (later) — the **energy wave**: the owner's GPU question is answered with the board's own numbers — the CPU is busy **0.28 %** of wall time while the book is awake, there is **no `/dev/mali`** at all, and the factory reader renders with MuPDF and the *software* compositor (`E-196`…`E-198`, `research/device/POWER-EXPERIMENT.md`). Earlier the same day: the **live device** wave: the console turned out to be a **root shell**; the peripheral map, the I²C bus map, the touch geometry, the MTD layout and the **waveform source** are now measured facts (`E-180`…`E-193`, `research/device/LIVE-CONSOLE-FACTS.md`)._
 
@@ -8250,6 +8250,39 @@ prints both beside the failure word.
 
 **Evidence:** `E-396`; files under
 `research/device/uart/board36-ask-why-20261204*`.
+
+## 120. Board37: the reset does not latch BUSY — the first attempt starts clean (2026-12-04)
+
+The board37 image prints the controller `STATUS` right after `start()` and again
+after each failed attempt. Container 2 637 824 B, SHA-256 `a0463c3c…ff92`, tree
+`60dc502`; backup `fee74650…16d4` (the state Board36 left), read-back
+`82002e78…7544`, loader digest `d457991a…d43b`, all eight rules accept.
+
+```
+[102.8s] no answer at 93598 Hz (bus-busy)
+[102.9s] status after start=00 after stop=01   <- first attempt: CLEAN
+[109.2s] no answer at 374392 Hz (bus-busy)
+[109.2s] status after start=01 after stop=01   <- and busy from here on
+```
+
+**The reset hypothesis is falsified.** The first attempt starts with a clean
+controller and ends busy; every later attempt simply inherits that. So `BUSY` is
+a **consequence** of the first attempt, not something the reset leaves behind —
+and §119's reasoning about the reset (and about the order of the enable write)
+is withdrawn by this measurement.
+
+What that leaves is narrower and different: on a controller that *was* idle the
+ladder still reported `bus-busy`, so the failing wait is **not** the one before
+the first address phase of a transfer. It must be a later wait inside the same
+transfer — the read message that follows the write message of a register read —
+i.e. the write message left the controller waiting for an idle bus that never
+came back. That is a different failure from every earlier reading of this
+report, and the next image records `STATUS` at each sub-step of one transfer:
+before the write message wait, after it, and before the read message wait.
+
+**Evidence:** `E-397`; files under
+`research/device/uart/board37-status-20261204*`.
+
 
 
 

@@ -2206,11 +2206,11 @@
       "title": "Board37: the controller status the reset leaves behind",
       "why": "Board36 showed every rate failing at the idle wait, so no phase is ever started - while Board33 read st=00 right after RUN without a reset (E-396). The only difference is that ask_at_speed asserts the reset first. This image records STATUS right after start and again after the failed attempt, and prints both beside the failure word; nothing else changes",
       "variant": "scan",
-      "status": "approved",
-      "status_note": "Approved by the agent under the standing authorisation; write pending a live backup and preflight.",
-      "written": null,
+      "status": "written",
+      "status_note": "Written 2026-12-04 after a live backup, preflight and read-back verification. The STATUS trace falsifies the reset hypothesis: the first attempt starts clean (status after start=00) and ends busy (01), and every later attempt starts already busy because the first left it so. On a controller that was idle the ladder still reported bus-busy, so the failed wait is not the one before the first address phase but a later one inside the same transfer (E-397).",
+      "written": "2026-12-04",
       "archive": "/Users/egorich/backups/2026-12-04-board37-status/image",
-      "record": "docs/MISSION-STATE.md §119",
+      "record": "/Users/egorich/backups/2026-12-04-board37-status/WRITE-RECORD.txt",
       "stamp": {
         "schema": 1,
         "kind": "build",
@@ -2251,6 +2251,33 @@
           "id": "write-authorisation-2026-11-12",
           "date": "2026-11-12"
         }
+      },
+      "write": {
+        "date": "2026-12-04",
+        "archive": "/Users/egorich/backups/2026-12-04-board37-status",
+        "backup": {
+          "file": "backup/boot-part.bin",
+          "bytes": 16777216,
+          "sha256": "fee74650815f213f3182922f9081fe16da9f79a0339299066067380d2abd16d4",
+          "note": "byte for byte the state Board36 left"
+        },
+        "readback": {
+          "image_range": {
+            "file": "session/boot-readback.bin (the image range of it)",
+            "bytes": 2637824,
+            "sha256": "573b717a270ce018a5ab8e99f48ca0d71e2d1208224ca59f072239f283b898af"
+          },
+          "partition": {
+            "file": "session/boot-readback.bin",
+            "bytes": 16777216,
+            "sha256": "82002e78e8b61534f01f7c93eb3183d4b8fe4bbba3dbe869d4ecdcd32d147544"
+          },
+          "pages": "644 checked: 586 with content, 3 erased, 55 zero, 0 partial",
+          "loader_digest": "d457991a9fa0d949a2f38fe0f27e286754cdd43b",
+          "loader_rules": "all 8 accept the container as the board holds it",
+          "verified": true
+        },
+        "uart": "research/device/uart/board37-status-20261204-lines.txt"
       }
     }
   ]

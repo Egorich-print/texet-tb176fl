@@ -146,3 +146,4 @@ are listed here so the rule can tell the difference.
 | `298d9964d66015aa65940320fc3f399787838791` | the header id of the **thirty-fourth image** (`board34-edge-gap`) as read back from the board on 2026-12-04 |
 | `942510b313c6b15b62192f953967d97ee247e5c9` | the header id of the **thirty-fifth image** (`board35-factory-gap`) as read back from the board on 2026-12-04 |
 | `7aaa692f5f79cc48581158fc5f6b3feb8aef9d3f` | the header id of the **thirty-sixth image** (`board36-ask-why`) as read back from the board on 2026-12-04 |
+| `d457991a9fa0d949a2f38fe0f27e286754cdd43b` | the header id of the **thirty-seventh image** (`board37-status`) as read back from the board on 2026-12-04 |
