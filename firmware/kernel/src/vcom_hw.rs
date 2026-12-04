@@ -1776,6 +1776,18 @@ fn report_bus_clock<R: ProbeRail, W: core::fmt::Write>(rail: &mut R, out: &mut W
     rail.pace();
 }
 
+/// The **panel** path's bus clock, in one line.
+///
+/// The probe prints two lines from [`report_bus_clock`]; the drive path had
+/// none, so a failed wait could not say which rate its writes went out at
+/// (`E-405`). This returns the same two numbers without the probe's prose.
+#[cfg(feature = "panel-hw")]
+pub(crate) fn bus_clock(rail: &mut VcomHw) -> Option<(u32, u8)> {
+    let report = ProbeRail::bus_report(rail)?;
+    let divider = (report.registers.enable & 0x3F) as u8;
+    Some((i2c::scl_hz(report.source_hz, divider), divider))
+}
+
 /// Brings the rail down after a failure, and says so.
 fn bring_rail_down<R, W>(rail: &mut R, out: &mut W)
 where

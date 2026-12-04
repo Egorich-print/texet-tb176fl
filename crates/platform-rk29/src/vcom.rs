@@ -210,11 +210,18 @@ pub const REG_TMST1: u8 = 0x0D;
 /// Register `0x0F` — the **power-good** status the factory's `power_ack`
 /// reads.
 ///
-/// `VERIFIED` (factory read, file `0x1A42BC`).
+/// `VERIFIED` (factory read, file `0x1A42BC`; the rule, file `0x1A42AC`–
+/// `0x1A4354`).
 ///
-/// The readiness poll watches `0x07`; this is the second opinion it has never
-/// had, and `E-401` is the reason to ask for it: the two may disagree, and
-/// then the question is which one says the rail is up.
+/// **The polarity is the factory's own:** `power_ack` masks the byte with
+/// `0xFA` and returns success only when `(value & 0xFA) == 0xFA` — so `0xFA`
+/// is the rails good and `0x00` is the rails down (`E-405`). It is not a
+/// latch: a probe run saw it decay from `0xFA` to `0x00` as the rails came
+/// down (`E-402`).
+///
+/// The readiness poll watches `0x07`; this is the second opinion, and the two
+/// do disagree — Board42 set bit 0 of `0x07` while this register read `0x00`
+/// (`E-405`).
 pub const REG_POWER_GOOD: u8 = 0x0F;
 
 /// Register `0x10` — **REVID**, the chip id.
@@ -337,6 +344,11 @@ pub const VCOM_READY_POLL_MS: [u32; 27] = [
 /// every moment it read — `INT_STATUS1` **and** the power-good register, the
 /// two reads the one run that saw the bit made (`E-404`) — so a failed wait is
 /// a table, not a silence.
+///
+/// It also keeps the chip's **own registers** before the program and after the
+/// wait gave up (`E-405`): the table says what the two status bytes did, and
+/// the registers say whether the write that should have moved them ever
+/// landed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ReadyWatch {
     /// One sample per entry of [`VCOM_READY_POLL_MS`]: when it was taken, and
@@ -345,6 +357,49 @@ pub struct ReadyWatch {
     /// How many samples were taken before the flag or an error stopped the
     /// wait.
     pub count: usize,
+    /// The **second** table, taken after the program was run once more when
+    /// the first wait found nothing. Empty unless the retrigger happened.
+    pub retry: [(u32, u8, u8); VCOM_READY_POLL_MS.len()],
+    /// How many retry samples were taken.
+    pub retry_count: usize,
+    /// The chip's registers **before** the program, if they could be read.
+    pub before: Option<VcomRegisters>,
+    /// The chip's registers **after** the wait gave up, if they could be read.
+    pub after: Option<VcomRegisters>,
+}
+
+/// The chip's own registers at one moment.
+///
+/// Every address here is one the factory's own code reads or writes
+/// (`REG_REVID` `0x10`, `REG_ENABLE` `0x01`, `REG_VCOM1` `0x03`,
+/// `REG_VCOM2` `0x04`, `REG_POWER_GOOD` `0x0F`), so a dump cannot invent a
+/// register the part may not have.
+///
+/// `INT_STATUS1` (`0x07`) is deliberately **not** in it: the table already
+/// carries it at every moment, and on this part a read of a status register is
+/// the kind of thing that can clear what it reports.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct VcomRegisters {
+    /// `0x10` — the chip id.
+    pub revid: u8,
+    /// `0x01` — the rail enable mask. The factory's "on" is `0xAF`.
+    pub enable: u8,
+    /// `0x03` — the low eight bits of the VCOM code.
+    pub vcom1: u8,
+    /// `0x04` — bit 8 of the code, and bit 6 the factory's update bit.
+    pub vcom2: u8,
+    /// `0x0F` — the power-good status. The factory's own `power_ack` reads it
+    /// and calls `(value & 0xFA) == 0xFA` **success** (file `0x1A42BC`), so
+    /// `0xFA` is the good state and `0x00` is the rails down (`E-405`).
+    pub power_good: u8,
+}
+
+impl VcomRegisters {
+    /// Whether the factory's own `power_ack` rule would call this power good:
+    /// `(value & 0xFA) == 0xFA` (file `0x1A42BC`).
+    pub fn power_is_good(&self) -> bool {
+        self.power_good & 0xFA == 0xFA
+    }
 }
 
 impl ReadyWatch {
@@ -353,11 +408,20 @@ impl ReadyWatch {
         &self.samples[..self.count]
     }
 
+    /// The samples of the **second** table, if the program was run again.
+    pub fn retried(&self) -> &[(u32, u8, u8)] {
+        &self.retry[..self.retry_count]
+    }
+
     /// An empty record.
     pub const fn empty() -> Self {
         ReadyWatch {
             samples: [(0, 0, 0); VCOM_READY_POLL_MS.len()],
             count: 0,
+            retry: [(0, 0, 0); VCOM_READY_POLL_MS.len()],
+            retry_count: 0,
+            before: None,
+            after: None,
         }
     }
 }
@@ -742,8 +806,16 @@ where
     /// then INT_STATUS1 is polled until bit 0 is set, then GPIO 217 goes
     /// low / 10 ms / high / 10 ms, and both registers are read back.
     fn program_vcom(&mut self, level: i32) -> Result<(), Self::Error> {
+        if !self.ready {
+            return Err(VcomError::NotReady);
+        }
+        self.ready_watch = ReadyWatch::empty();
+        // What the program is about to change, recorded before it changes it.
+        // Best effort: a bus that cannot answer here will fail the writes
+        // anyway, and the error belongs to the write, not to the dump.
+        self.ready_watch.before = self.read_registers().ok();
         self.write_vcom_sequence(level)?;
-        self.wait_for_vcom_ready()?;
+        self.wait_for_vcom_ready(level)?;
         self.finish_vcom_program()
     }
 
@@ -855,8 +927,15 @@ where
     /// Board41, Board43, Board44 — saw nothing (`E-404`). Whether the second
     /// read is the mechanism or a coincidence is not established, so the wait
     /// does what the run that worked did and keeps the evidence either way.
-    fn wait_for_vcom_ready(&mut self) -> Result<(), VcomError<H::Error>> {
-        self.ready_watch = ReadyWatch::empty();
+    ///
+    /// **When the first pass finds nothing, the program runs once more.** The
+    /// second pass is the factory's own sequence again — GPIO high, the two
+    /// writes, the update bit — which puts a fresh `0 → 1` edge on the update
+    /// bit even if the first one is still set, and it is watched by the same
+    /// table. If the bit comes only on the second pass, the first trigger was
+    /// lost while the rails were still ramping; if it never comes, the dump
+    /// says whether the write landed at all (`E-405`).
+    fn wait_for_vcom_ready(&mut self, level: i32) -> Result<(), VcomError<H::Error>> {
         let mut elapsed = 0;
         for &at in VCOM_READY_POLL_MS.iter() {
             if at > elapsed {
@@ -871,7 +950,42 @@ where
                 return Ok(());
             }
         }
+
+        // The first program did not become ready. Run it once more — the same
+        // sequence the factory uses, so the update bit gets a real edge — and
+        // watch that attempt the same way.
+        self.write_vcom_sequence(level)?;
+        let mut elapsed = 0;
+        for &at in VCOM_READY_POLL_MS.iter() {
+            if at > elapsed {
+                self.delay.sleep_ms(at - elapsed).map_err(VcomError::Bus)?;
+                elapsed = at;
+            }
+            let status = self.read_reg(REG_INT_STATUS1)?;
+            let power = self.read_reg(REG_POWER_GOOD)?;
+            self.ready_watch.retry[self.ready_watch.retry_count] = (at, status, power);
+            self.ready_watch.retry_count += 1;
+            if status & INT_STATUS1_VCOM_READY != 0 {
+                return Ok(());
+            }
+        }
+
+        // What the chip holds after two programs and two waits.
+        self.ready_watch.after = self.read_registers().ok();
         Err(VcomError::Timeout)
+    }
+
+    /// The chip's own registers, read through the driver's own two-message
+    /// read. Every address is one the factory uses, so this cannot ask the
+    /// part for a register it may not have.
+    fn read_registers(&mut self) -> Result<VcomRegisters, VcomError<H::Error>> {
+        Ok(VcomRegisters {
+            revid: self.read_reg(REG_REVID)?,
+            enable: self.read_reg(REG_ENABLE)?,
+            vcom1: self.read_reg(REG_VCOM1)?,
+            vcom2: self.read_reg(REG_VCOM2)?,
+            power_good: self.read_reg(REG_POWER_GOOD)?,
+        })
     }
 }
 

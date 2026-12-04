@@ -155,6 +155,12 @@ pub fn drive(
     // so the whole hardware cycle — the rail, the bring-up, the frame and the
     // teardown — is measured rather than guessed.
     mark("panel: drive start");
+    // The rate the panel path's writes go out at. The probe has always said
+    // it; the drive path did not, so a failed wait could not rule the bus out
+    // (`E-405`).
+    if let Some((hz, divider)) = vcom_hw::bus_clock(&mut rail) {
+        mark(&format!("panel: i2c scl={hz} Hz div=0x{divider:02X}"));
+    }
     // The board's power state is a **step** of the drive: it comes before the
     // rail, and so before the chip — the factory's chip was in that state
     // when it answered (`E-309`).
@@ -186,6 +192,10 @@ pub fn drive(
 /// One line per moment, with the two registers that would say **why** the bit
 /// did not come: `INT_STATUS1` and the power-good register. The panel path is
 /// where a failed wait becomes a measurement instead of a silence (`E-404`).
+///
+/// Then the chip's own registers, before the program and after the wait — the
+/// dump that says whether the writes that should have moved the bit ever
+/// landed (`E-405`).
 fn report_ready_watch(rail: &VcomHw) {
     use texet_platform_rk29::vcom::{INT_STATUS1_VCOM_READY, VcomRail};
 
@@ -198,6 +208,32 @@ fn report_ready_watch(rail: &VcomHw) {
             u8::from(status & INT_STATUS1_VCOM_READY != 0)
         ));
     }
+    if let Some(registers) = watch.before {
+        report_registers("before", &registers);
+    }
+    for &(at, status, power) in watch.retried() {
+        mark(&format!(
+            "panel: vcom retry +{at}ms int=0x{status:02X} pg=0x{power:02X} ready={}",
+            u8::from(status & INT_STATUS1_VCOM_READY != 0)
+        ));
+    }
+    if let Some(registers) = watch.after {
+        report_registers("after", &registers);
+    }
+}
+
+/// One line: the chip's own registers, and what the factory's `power_ack`
+/// rule would say about them (`(value & 0xFA) == 0xFA`, file `0x1A42BC`).
+fn report_registers(when: &str, registers: &texet_platform_rk29::vcom::VcomRegisters) {
+    mark(&format!(
+        "panel: vcom regs {when} revid=0x{:02X} enable=0x{:02X} vcom1=0x{:02X} vcom2=0x{:02X} pg=0x{:02X} pg_ok={}",
+        registers.revid,
+        registers.enable,
+        registers.vcom1,
+        registers.vcom2,
+        registers.power_good,
+        u8::from(registers.power_is_good())
+    ));
 }
 
 /// The board's preparation: the panel's power-up and its phase table.

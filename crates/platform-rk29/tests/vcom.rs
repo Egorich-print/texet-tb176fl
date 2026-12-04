@@ -25,7 +25,7 @@ use texet_platform_rk29::vcom::{
     Delay, Gpio, I2C1_PHYS_BASE, INT_STATUS1_VCOM_READY, PAPYRUS_PWR_GPIO, PAPYRUS_VCOM_CTL_GPIO,
     REG_ENABLE, REG_INT_STATUS1, REG_POWER_GOOD, REG_REVID, REG_VCOM1, REG_VCOM2,
     TPS65185_I2C_ADDR, Tps65185, VCOM_READY_POLL_MS, VCOM_WAIT_BUDGET_MS, VCOM_WATCH_MS, VcomError,
-    VcomRail, vcom_code, vcom_code_from_mv,
+    VcomRail, VcomRegisters, vcom_code, vcom_code_from_mv,
 };
 
 /// One recorded I²C transaction.
@@ -538,13 +538,25 @@ fn the_vcom_program_writes_both_registers_and_the_update_bit() {
         ]
     );
 
-    // The status is polled, then both registers are read back (files
-    // 0x1A4530 and 0x1A4544). The poll reads the power-good register beside
-    // the status at every moment — the second read the one run that saw the
-    // bit made (E-404).
+    // The chip's own registers are read before the program (E-405), the status
+    // is polled, then both registers are read back (files 0x1A4530 and
+    // 0x1A4544). The poll reads the power-good register beside the status at
+    // every moment — the second read the one run that saw the bit made
+    // (E-404).
     assert_eq!(
         logs.read_regs(),
-        vec![REG_INT_STATUS1, REG_POWER_GOOD, REG_VCOM1, REG_VCOM2]
+        vec![
+            REG_REVID,
+            REG_ENABLE,
+            REG_VCOM1,
+            REG_VCOM2,
+            REG_POWER_GOOD,
+            REG_INT_STATUS1,
+            REG_POWER_GOOD,
+            REG_VCOM1,
+            REG_VCOM2,
+        ],
+        "the dump before the program, the poll, then the read-back"
     );
 }
 
@@ -646,6 +658,46 @@ fn the_wait_reads_the_whole_window_on_the_factory_s_rhythm() {
 }
 
 #[test]
+fn the_power_good_rule_is_the_factory_s_own() {
+    // The factory's `power_ack` (file 0x1A42AC - 0x1A4354) reads `0x0F`,
+    // masks it with `0xFA` and returns 1 only when every masked bit is set:
+    // `0xFA` is the good state, `0x00` is the rails down (E-405). Bits 0 and 2
+    // are outside the mask and cannot change the verdict.
+    let good = VcomRegisters {
+        revid: 0x65,
+        enable: 0xAF,
+        vcom1: 0xAD,
+        vcom2: 0x00,
+        power_good: 0xFA,
+    };
+    assert!(good.power_is_good(), "0xFA is what the factory calls good");
+    assert!(
+        VcomRegisters {
+            power_good: 0xFB,
+            ..good
+        }
+        .power_is_good(),
+        "bit 0 is outside the factory's mask"
+    );
+    assert!(
+        !VcomRegisters {
+            power_good: 0x00,
+            ..good
+        }
+        .power_is_good(),
+        "0x00 is the rails down, not the good state"
+    );
+    assert!(
+        !VcomRegisters {
+            power_good: 0xA8,
+            ..good
+        }
+        .power_is_good(),
+        "a decaying value is not good either"
+    );
+}
+
+#[test]
 fn the_wait_records_every_moment_it_read_and_both_registers() {
     let mut f = Fixture::new();
     let logs = f.logs();
@@ -675,6 +727,13 @@ fn the_wait_records_every_moment_it_read_and_both_registers() {
     assert_eq!(
         reads,
         vec![
+            // The dump before the program (E-405).
+            REG_REVID,
+            REG_ENABLE,
+            REG_VCOM1,
+            REG_VCOM2,
+            REG_POWER_GOOD,
+            // Then status and power-good at every moment.
             REG_INT_STATUS1,
             REG_POWER_GOOD,
             REG_INT_STATUS1,
@@ -683,10 +742,11 @@ fn the_wait_records_every_moment_it_read_and_both_registers() {
             REG_POWER_GOOD,
             REG_INT_STATUS1,
             REG_POWER_GOOD,
+            // Then the read-back.
             REG_VCOM1,
             REG_VCOM2,
         ],
-        "status and power-good at every moment, then the read-back"
+        "the dump, status and power-good at every moment, then the read-back"
     );
 }
 
@@ -695,15 +755,29 @@ fn a_failed_wait_keeps_every_moment_it_read() {
     let mut f = Fixture::new();
     let logs = f.logs();
     f.i2c.ready_after = u32::MAX;
-    let (error, taken) = {
+    let (error, taken, retried, before, after) = {
         let mut r = rail(&mut f);
         r.init().expect("the probe works");
         logs.clear();
         let error = r.program_vcom(-4700).expect_err("the rail never answers");
-        (error, r.ready_watch().taken().to_vec())
+        (
+            error,
+            r.ready_watch().taken().to_vec(),
+            r.ready_watch().retried().to_vec(),
+            r.ready_watch().before,
+            r.ready_watch().after,
+        )
     };
 
     assert_eq!(error, VcomError::Timeout);
+    assert!(
+        before.is_some(),
+        "the chip's registers are read before the program"
+    );
+    assert!(
+        after.is_some(),
+        "and again after the wait gave up, so the dump can say what the write did"
+    );
     assert_eq!(
         taken.len(),
         VCOM_READY_POLL_MS.len(),
@@ -718,11 +792,35 @@ fn a_failed_wait_keeps_every_moment_it_read() {
         "nothing was ready, and the record says so at every moment"
     );
 
+    // The program runs a second time when the first wait finds nothing, and
+    // that attempt is watched by the same table (E-405): if the bit comes only
+    // on the retrigger, the first one was lost while the rails ramped.
+    assert_eq!(
+        retried.len(),
+        VCOM_READY_POLL_MS.len(),
+        "the retrigger is watched the same way"
+    );
+    assert_eq!(retried[0].0, 0);
+    assert_eq!(retried[retried.len() - 1].0, VCOM_WAIT_BUDGET_MS);
+    assert!(
+        retried
+            .iter()
+            .all(|(_, status, _)| status & INT_STATUS1_VCOM_READY == 0),
+        "the retrigger saw nothing either"
+    );
+
     // The waits are the schedule's own gaps: the factory's 50 ms, then 2 s and
-    // 5 s. A failed wait does not call the closing moves, so no settle is in
-    // the list after them.
-    let sleeps = logs.sleeps();
-    assert_eq!(sleeps[0], 10, "the VCOM settle before the writes");
-    assert!(sleeps[1..25].iter().all(|ms| *ms == 50));
-    assert_eq!(&sleeps[25..], &[800, 3_000]);
+    // 5 s — and then the whole schedule again, because the failed wait runs
+    // the program once more. A failed wait does not call the closing moves, so
+    // no settle is in the list after them.
+    let mut one_pass = vec![10u32];
+    one_pass.extend(std::iter::repeat_n(50u32, VCOM_READY_POLL_MS.len() - 3));
+    one_pass.extend([800, 3_000]);
+    let mut expected = one_pass.clone();
+    expected.extend(one_pass);
+    assert_eq!(
+        logs.sleeps(),
+        expected,
+        "the schedule, then the same schedule once more for the retrigger"
+    );
 }
