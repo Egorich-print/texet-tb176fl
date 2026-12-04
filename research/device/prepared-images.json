@@ -1671,7 +1671,7 @@
           "state": "a traced value, NOT a measurement of the rail — 2026-11-30 factory TPS65185 VCOM1 register 0xAD"
         },
         "source": {
-          "commit": "ea79124eb132ffe4f71a9d560b264f849a6b40cf",
+          "commit": "dec72140412733904782be48a414a27fadefa972",
           "branch": "main",
           "state": "the tree the build ran in"
         },
@@ -1679,20 +1679,20 @@
           {
             "name": "our-boot.bin",
             "bytes": 2637824,
-            "sha256": "fa546db8fd78d0398f736d71cc3f680c88537b31c6604117a936d9f6d7f97d27"
+            "sha256": "348f600cd4771e85fa41a4a30dab9821a3bc42c1eb2703aa5a39de9c1242beca"
           },
           {
             "name": "tb176fl-kernel.bin",
-            "bytes": 2619304,
-            "sha256": "9b47d55d0de6eecdf47a8d3731f926411b17c566a2e8e872204ba556263b766f"
+            "bytes": 2619320,
+            "sha256": "91e274e2dde92ac2d36988db45b109a7d09ae41346caa0b2c60dcc6c103ff16e"
           }
         ],
-        "built_at": "2026-12-04T01:28:57Z"
+        "built_at": "2026-12-04T01:32:49Z"
       },
       "approval": {
         "date": "2026-12-04",
         "by": "the agent",
-        "sha256": "fa546db8fd78d0398f736d71cc3f680c88537b31c6604117a936d9f6d7f97d27",
+        "sha256": "348f600cd4771e85fa41a4a30dab9821a3bc42c1eb2703aa5a39de9c1242beca",
         "scope": "Write the hold-matrix image; it changes only the SoC own pad pull, controller registers and clock gate, and restores them",
         "standing_authorisation": {
           "id": "write-authorisation-2026-11-12",
