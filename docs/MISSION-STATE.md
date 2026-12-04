@@ -8233,6 +8233,17 @@ write, while `start()` asserts the reset, releases it, writes the divider,
 masks the interrupts and only then sets `RUN`. So the reset (or that order) is
 what leaves `BUSY` behind, and Board37 measures exactly that.
 
+**And the factory's own order is not the suspect either.** `start()` sets `RUN`
+last because the factory's `rk29_i2c_init_hw` does — reset, release, divider,
+mask, state, run — so "the probe's order" is the deviation, not the driver. The
+one thing the probe does **not** do before its first transaction is **reset the
+controller**, and its phase ran (`E-387`: `ev=01`, four level changes). So the
+likely fix is already visible: the **first** attempt should not reset a
+controller the loader left clean (`E-387` shows it is clean), and the reset
+belongs between retries, where it was introduced to clear a hung one. Board37
+decides it: `status after start` non-zero would confirm the reset, zero would
+move the suspicion to the reset release timing.
+
 **Built as Board37 (`a0463c3c…ff92`, approved, not written):** `ask_trace` keeps
 `STATUS` right after `start()` and again after the failed attempt, and the ladder
 prints both beside the failure word.
