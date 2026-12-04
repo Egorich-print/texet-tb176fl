@@ -29,11 +29,11 @@ Markdown document under `docs/`, with its first heading and its size.
 | `KNOWN-LIMITATIONS.md` | Known Limitations | 59.1 KB |
 | `LICENSE-DECISION.md` | Licence Decision | 6.2 KB |
 | `MISSION-002-BRIEF.md` | MISSION-002 — RK2918 Hardware Reconstruction & EPD Driver Foundation | 17.1 KB |
-| `MISSION-STATE.md` | Mission State — teXet TB-176FL | 429.1 KB |
+| `MISSION-STATE.md` | Mission State — teXet TB-176FL | 441.4 KB |
 | `PERFORMANCE.md` | Performance — budgets and measurements | 4.5 KB |
 | `PRODUCT-ROADMAP.md` | Product roadmap — from a proven slice to a daily reader (2026–2030) | 7.6 KB |
 | `PROJECT-GRAPH.md` | Project graph — what connects to what | 6.5 KB |
-| `PROJECT-INVENTORY.md` | Complete project inventory | 96.8 KB |
+| `PROJECT-INVENTORY.md` | Complete project inventory | 98.6 KB |
 | `ROADMAP.md` | Roadmap | 34.9 KB |
 | `THIRD-PARTY-LICENSES.md` | Third-Party Licenses | 19.1 KB |
 | `UI-GUIDE.md` | UI guide — the screens, the touch zones and the keys | 9.6 KB |
@@ -128,8 +128,8 @@ Markdown document under `docs/`, with its first heading and its size.
 | Document | Title | Size |
 |---|---|---|
 | `ports/PORT-TEMPLATE.md` | <Vendor> <model> port | 3.7 KB |
-| `ports/README.md` | Hardware ports | 884 B |
-| `ports/texet-tb176fl.md` | teXet TB-176FL reference port | 2.1 KB |
+| `ports/README.md` | Hardware ports | 958 B |
+| `ports/texet-tb176fl.md` | teXet TB-176FL reference port | 2.6 KB |
 
 ## reports/
 

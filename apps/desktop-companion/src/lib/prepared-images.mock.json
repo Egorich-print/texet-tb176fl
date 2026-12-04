@@ -898,16 +898,16 @@
         "name": "our-boot.bin",
         "bytes": 2621440,
         "sha256": "f30caf7078d6eac132c700ff602273bee68a38d3c3506c37c8d5d510eac156e0",
-        "present": true
+        "present": false
       },
       {
         "name": "tb176fl-kernel.bin",
         "bytes": 2603336,
         "sha256": "7356472c14da3a30c08c2c2061943ad27b21ef3cc3ab955072bae487c6f27a87",
-        "present": true
+        "present": false
       }
     ],
-    "archive_present": true,
+    "archive_present": false,
     "approval": {
       "date": "2026-12-02",
       "by": "the agent",
@@ -945,16 +945,16 @@
         "name": "our-boot.bin",
         "bytes": 2621440,
         "sha256": "dc676edb4a08519f189255b1184e8bbb2648a5635e55dd36ed29bbf3661a9ed5",
-        "present": true
+        "present": false
       },
       {
         "name": "tb176fl-kernel.bin",
         "bytes": 2599864,
         "sha256": "27340483056a49ef6d50facd64b121e414b05ad26f3c7c464f6069a63705bede",
-        "present": true
+        "present": false
       }
     ],
-    "archive_present": true,
+    "archive_present": false,
     "approval": {
       "date": "2026-12-02",
       "by": "the agent",
@@ -1007,6 +1007,658 @@
       "by": "the agent",
       "sha256": "d8e3dea6f275a29740944a9c5290c9204ea3ff817633c43387fbac80c2a0a297",
       "scope": "Write the I2C and GPIO diagnostic image to boot under the standing authorisation; the scan does not drive the panel"
+    }
+  },
+  {
+    "id": "board23-i2c-matrix",
+    "title": "Board23 I2C1 configuration matrix",
+    "why": "Sweep known-safe I2C1 mux/reset/clock/rate combinations using only reserved address 0x7f; panel untouched",
+    "variant": "scan",
+    "status": "written",
+    "status_note": "Written 2026-12-03 after full boot-partition backup and passing live preflight; all image pages, loader digest and all 8 loader rules passed read-back verification. UART matrix pending.",
+    "written": "2026-12-03",
+    "archive": "/Users/egorich/backups/2026-12-03-board23-i2c-matrix/image",
+    "record": "/Users/egorich/backups/2026-12-03-board23-i2c-matrix/WRITE-RECORD.txt",
+    "stamp_kind": "build",
+    "container": "our-boot.bin",
+    "features": "rk2918,ebc-window,atag-block,panel-hw,vcom-probe,i2c-scan",
+    "vcom": {
+      "mv": 1500,
+      "code": 150,
+      "measured": null,
+      "source": null,
+      "state": "UNCONFIRMED — the project's own default, not a measured voltage"
+    },
+    "source": {
+      "commit": "c0b3f53b85c6d1a9d4ff9e7fc0ba552af8b72fc4",
+      "branch": "main",
+      "state": "the tree the build ran in"
+    },
+    "files": [
+      {
+        "name": "our-boot.bin",
+        "bytes": 2637824,
+        "sha256": "461efac4d60b8b532a09af7e937d3e008a52eff138a76990781a664fe1f028ba",
+        "present": true
+      },
+      {
+        "name": "tb176fl-kernel.bin",
+        "bytes": 2609560,
+        "sha256": "5ddcc161bd398f433def7f34d84132ef3841f987ab153d46c161d85f325b7b23",
+        "present": true
+      }
+    ],
+    "archive_present": true,
+    "approval": {
+      "date": "2026-12-03",
+      "by": "the agent",
+      "sha256": "461efac4d60b8b532a09af7e937d3e008a52eff138a76990781a664fe1f028ba",
+      "scope": "Write the I2C1-only diagnostic matrix; address-only probes, no panel frame"
+    }
+  },
+  {
+    "id": "board24-i2c-prestate",
+    "title": "Board24 I2C1 pre-transaction state",
+    "why": "Test explicit controller disable/reset ordering and capture status/ext before first address phase; reserved address only, no panel frame",
+    "variant": "scan",
+    "status": "written",
+    "status_note": "Written 2026-12-03 after full backup/preflight/readback verification; full UART matrix confirms I2C1 busy and SCL low before address phase.",
+    "written": "2026-12-03",
+    "archive": "/Users/egorich/backups/2026-12-03-board24-i2c-prestate/image",
+    "record": "/Users/egorich/backups/2026-12-03-board24-i2c-prestate/WRITE-RECORD.txt",
+    "stamp_kind": "build",
+    "container": "our-boot.bin",
+    "features": "rk2918,ebc-window,atag-block,panel-hw,vcom-probe,i2c-scan",
+    "vcom": {
+      "mv": 1730,
+      "code": 173,
+      "measured": null,
+      "source": "2026-11-30 factory TPS65185 VCOM1 register 0xAD",
+      "state": "a traced value, NOT a measurement of the rail — 2026-11-30 factory TPS65185 VCOM1 register 0xAD"
+    },
+    "source": {
+      "commit": "d88ff208c0ad91c384d448aa0b8bf782366b94ca",
+      "branch": "main",
+      "state": "the tree the build ran in"
+    },
+    "files": [
+      {
+        "name": "our-boot.bin",
+        "bytes": 2637824,
+        "sha256": "fbe5104c2c23c6eefee968afc3c330eb612307e4611f1772b29eac12c72071bb",
+        "present": true
+      },
+      {
+        "name": "tb176fl-kernel.bin",
+        "bytes": 2611736,
+        "sha256": "23ae22aeb30742a4676f89a32f3edef7084d55b131cd3ed51aadc8d35bd7f117",
+        "present": true
+      }
+    ],
+    "archive_present": true,
+    "approval": {
+      "date": "2026-12-03",
+      "by": "the agent",
+      "sha256": "fbe5104c2c23c6eefee968afc3c330eb612307e4611f1772b29eac12c72071bb",
+      "scope": "Write the I2C1-only diagnostic matrix with controller pre-state snapshots; reserved-address probes, panel untouched"
+    }
+  },
+  {
+    "id": "board25-i2c-phase",
+    "title": "Board25 I2C1 startup pin transitions",
+    "why": "Record SDA/SCL and controller status after mux, reset release and RUN; reserved-address probes only, no panel frame",
+    "variant": "scan",
+    "status": "written",
+    "status_note": "Written 2026-12-03 after full backup/preflight/readback verification; full UART phase matrix captured.",
+    "written": "2026-12-03",
+    "archive": "/Users/egorich/backups/2026-12-03-board25-i2c-phase/image",
+    "record": "/Users/egorich/backups/2026-12-03-board25-i2c-phase/WRITE-RECORD.txt",
+    "stamp_kind": "build",
+    "container": "our-boot.bin",
+    "features": "rk2918,ebc-window,atag-block,panel-hw,vcom-probe,i2c-scan",
+    "vcom": {
+      "mv": 1730,
+      "code": 173,
+      "measured": null,
+      "source": "2026-11-30 factory TPS65185 VCOM1 register 0xAD",
+      "state": "a traced value, NOT a measurement of the rail — 2026-11-30 factory TPS65185 VCOM1 register 0xAD"
+    },
+    "source": {
+      "commit": "1581fdd76f5f4796e0118a163b866dc3c94da3e8",
+      "branch": "main",
+      "state": "the tree the build ran in"
+    },
+    "files": [
+      {
+        "name": "our-boot.bin",
+        "bytes": 2637824,
+        "sha256": "8e79cad71ff6e775334f09c3334afd1659557f608fd68734a249a464a2e258c1",
+        "present": true
+      },
+      {
+        "name": "tb176fl-kernel.bin",
+        "bytes": 2612184,
+        "sha256": "d77eb076fd5764896addc4c0e5113130e25294c68f3b476d40fcb6d4235ff04c",
+        "present": true
+      }
+    ],
+    "archive_present": true,
+    "approval": {
+      "date": "2026-12-03",
+      "by": "the agent",
+      "sha256": "8e79cad71ff6e775334f09c3334afd1659557f608fd68734a249a464a2e258c1",
+      "scope": "Write the I2C1 startup pin-transition diagnostic image; no panel frame"
+    }
+  },
+  {
+    "id": "board26-i2c-isolated",
+    "title": "Board26 isolated I2C1 startup matrix",
+    "why": "Clear RUN and reset the controller while pins are isolated as GPIO inputs, then record line levels after mux/release/RUN; reserved-address probes only",
+    "variant": "scan",
+    "status": "written",
+    "status_note": "Written 2026-12-03 after full backup/preflight/readback verification; the full matrix confirms st=01 before any transaction and SCL low from the I2C mux onward.",
+    "written": "2026-12-03",
+    "archive": "/Users/egorich/backups/2026-12-03-board26-i2c-isolated/image",
+    "record": "/Users/egorich/backups/2026-12-03-board26-i2c-isolated/WRITE-RECORD.txt",
+    "stamp_kind": "build",
+    "container": "our-boot.bin",
+    "features": "rk2918,ebc-window,atag-block,panel-hw,vcom-probe,i2c-scan",
+    "vcom": {
+      "mv": 1730,
+      "code": 173,
+      "measured": null,
+      "source": "2026-11-30 factory TPS65185 VCOM1 register 0xAD",
+      "state": "a traced value, NOT a measurement of the rail — 2026-11-30 factory TPS65185 VCOM1 register 0xAD"
+    },
+    "source": {
+      "commit": "3d4912dbde07429417eee894d84c92234a2eae44",
+      "branch": "main",
+      "state": "the tree the build ran in"
+    },
+    "files": [
+      {
+        "name": "our-boot.bin",
+        "bytes": 2637824,
+        "sha256": "0a4b6da9b6190dddd8ace7f53edd3ed3589fbc2988f635547b21df045c4854f0",
+        "present": true
+      },
+      {
+        "name": "tb176fl-kernel.bin",
+        "bytes": 2612664,
+        "sha256": "7bf26b62403f4a751a9715a41bc8741773564345807ea50936a8304db421bf93",
+        "present": true
+      }
+    ],
+    "archive_present": true,
+    "approval": {
+      "date": "2026-12-03",
+      "by": "the agent",
+      "sha256": "0a4b6da9b6190dddd8ace7f53edd3ed3589fbc2988f635547b21df045c4854f0",
+      "scope": "Write the I2C1 isolated-startup diagnostic image; no panel frame"
+    }
+  },
+  {
+    "id": "board27-observe",
+    "title": "Board27 I2C1 observation probe",
+    "why": "Read the loader's I2C1 state, each pad alone and every pad function, whether closing the clock gate releases SCL, whether the controller registers hold writes, and one factory-sequence address phase to the reserved 0x7F - no chip register, no data byte",
+    "variant": "scan",
+    "status": "written",
+    "status_note": "Written 2026-12-03 after live backup, preflight and read-back verification. The probe shows the loader leaves I2C1 clean and idle and that the mux alone does not take SCL low; the first address phase ends with the transmit event, NACK and SCL held low, and the same raw sequence reproduces that signature on I2C2, so the decisive controller-or-device question is still open (E-387).",
+    "written": "2026-12-03",
+    "archive": "/Users/egorich/backups/2026-12-03-board27-observe/image",
+    "record": "/Users/egorich/backups/2026-12-03-board27-observe/WRITE-RECORD.txt",
+    "stamp_kind": "build",
+    "container": "our-boot.bin",
+    "features": "rk2918,ebc-window,atag-block,panel-hw,vcom-probe,i2c-scan",
+    "vcom": {
+      "mv": 1730,
+      "code": 173,
+      "measured": null,
+      "source": "2026-11-30 factory TPS65185 VCOM1 register 0xAD",
+      "state": "a traced value, NOT a measurement of the rail — 2026-11-30 factory TPS65185 VCOM1 register 0xAD"
+    },
+    "source": {
+      "commit": "08855b5607986c89367fa28b7d246728bce71726",
+      "branch": "main",
+      "state": "the tree the build ran in"
+    },
+    "files": [
+      {
+        "name": "our-boot.bin",
+        "bytes": 2637824,
+        "sha256": "1f9815f58f24913410c89a360a5b68b22ceac807a3c0f594c8271961b718565d",
+        "present": true
+      },
+      {
+        "name": "tb176fl-kernel.bin",
+        "bytes": 2615720,
+        "sha256": "2f68ce72914bd5b1a390da37d18ad1a63ca20c72fff3cd0f4174b50dd836ba05",
+        "present": true
+      }
+    ],
+    "archive_present": true,
+    "approval": {
+      "date": "2026-12-03",
+      "by": "the agent",
+      "sha256": "1f9815f58f24913410c89a360a5b68b22ceac807a3c0f594c8271961b718565d",
+      "scope": "Write the I2C1 observation image; no panel frame, no chip register"
+    }
+  },
+  {
+    "id": "board28-hold",
+    "title": "Board28: who holds SCL low, asked while it is low",
+    "why": "Mux the pads, run the factory's armed address phase to the reserved 0x7F, then unmux to GPIO inputs, remux with no new phase, assert the controller's reset and close its clock gate - sampling the levels at each step, on I2C1 and on I2C2 as a control; no chip register, no data byte",
+    "variant": "scan",
+    "status": "written",
+    "status_note": "Written 2026-12-04 after a live backup, preflight and read-back verification. The probe asks the question while the line is low: unmuxing the pads releases SCL (the board pull-up wins, so no device holds it), remuxing with no new phase takes it low again, and the sampled level stays low through the controller reset and the clock gate. I2C2 reproduces the same signature, so the stuck-low state belongs to the raw phase plus the pad mux, not to I2C1 (E-388).",
+    "written": "2026-12-04",
+    "archive": "/Users/egorich/backups/2026-12-03-board28-hold/image",
+    "record": "/Users/egorich/backups/2026-12-04-board28-write/WRITE-RECORD.txt",
+    "stamp_kind": "build",
+    "container": "our-boot.bin",
+    "features": "rk2918,ebc-window,atag-block,panel-hw,vcom-probe,i2c-scan",
+    "vcom": {
+      "mv": 1730,
+      "code": 173,
+      "measured": null,
+      "source": "2026-11-30 factory TPS65185 VCOM1 register 0xAD",
+      "state": "a traced value, NOT a measurement of the rail — 2026-11-30 factory TPS65185 VCOM1 register 0xAD"
+    },
+    "source": {
+      "commit": "24f79b4c69cb722797157d765440e1e606560c6b",
+      "branch": "main",
+      "state": "the tree the build ran in"
+    },
+    "files": [
+      {
+        "name": "our-boot.bin",
+        "bytes": 2637824,
+        "sha256": "2c71ea8a617d6d9ffac0eb875186e30c4c2426820fb8a475c4749160afbeaeca",
+        "present": true
+      },
+      {
+        "name": "tb176fl-kernel.bin",
+        "bytes": 2608456,
+        "sha256": "b3ad68942a251c791e39de7f88ea802909baab6a4336d0554e40effbe1639788",
+        "present": true
+      }
+    ],
+    "archive_present": true,
+    "write": {
+      "archive": "/Users/egorich/backups/2026-12-04-board28-write",
+      "backup": {
+        "bytes": 16777216,
+        "file": "backup/boot-part.bin",
+        "note": "identical byte for byte to the state Board27 left (E-387)",
+        "sha256": "c57bec2025bd3f87643c4e0806d3240d3390443032c539a4fabd40ba9a348284"
+      },
+      "date": "2026-12-04",
+      "readback": {
+        "image_range": {
+          "bytes": 2637824,
+          "file": "after/image-range.bin",
+          "sha256": "6d871e2c3a873df015e6e22c39cd157e4bf09186eb40fb7de9ca1b4136dcd573"
+        },
+        "loader_digest": "fb2c13f6311153cad50997c82bfed77d93fd11c0",
+        "loader_rules": "all 8 accept the container as the board holds it",
+        "pages": "644 checked: 587 with content, 3 erased, 54 zero, 0 partial",
+        "partition": {
+          "bytes": 16777216,
+          "file": "session/boot-readback.bin",
+          "sha256": "9a1112f07f965e0456b94dac78654ce0924e815a4a7d302ef338e3df6a06b59a"
+        },
+        "verified": true
+      },
+      "uart": "research/device/uart/board28-hold-20261204-lines.txt"
+    },
+    "approval": {
+      "date": "2026-12-03",
+      "by": "the agent",
+      "sha256": "2c71ea8a617d6d9ffac0eb875186e30c4c2426820fb8a475c4749160afbeaeca",
+      "scope": "Write the I2C1 hold diagnostic image; no panel frame, no chip register"
+    }
+  },
+  {
+    "id": "board29-clear",
+    "title": "Board29: clear the latched bus on the pads, then let the panel path run",
+    "why": "Board28 showed the release is the pad mux, not the controller (E-388): this image keeps the same observation, then clears I2C1 and I2C2 with nine clocks and a STOP through the GPIO pads, with the controller put into reset before the pads come off it and held there for the factory 17 ms across the remux, and the levels read with the mux restored, so the VCOM probe below meets a free bus instead of the state the observation just made; the scan clears each bus before it probes it. No chip register is written by the clear, no data byte is sent",
+    "variant": "scan",
+    "status": "written",
+    "status_note": "Written 2026-12-04 after a live backup, preflight and read-back verification. The clear does NOT free the bus: nine clocks and a STOP on the un-muxed pads, with the controller held in its reset for the factory 17 ms across the remux, still leave SCL low once the mux is restored (o1/o2 clear sda=1 scl=0), while the un-muxed reading is high. The held reset therefore does not change Board28 result, and the low is produced with the pads on function 1 only (E-389).",
+    "written": "2026-12-04",
+    "archive": "/Users/egorich/backups/2026-12-04-board29-clear/image",
+    "record": "/Users/egorich/backups/2026-12-04-board29-clear/WRITE-RECORD.txt",
+    "stamp_kind": "build",
+    "container": "our-boot.bin",
+    "features": "rk2918,ebc-window,atag-block,panel-hw,vcom-probe,i2c-scan",
+    "vcom": {
+      "mv": 1730,
+      "code": 173,
+      "measured": null,
+      "source": "2026-11-30 factory TPS65185 VCOM1 register 0xAD",
+      "state": "a traced value, NOT a measurement of the rail — 2026-11-30 factory TPS65185 VCOM1 register 0xAD"
+    },
+    "source": {
+      "commit": "e0157f18941aacec7e68550121616f119636aa13",
+      "branch": "main",
+      "state": "the tree the build ran in"
+    },
+    "files": [
+      {
+        "name": "our-boot.bin",
+        "bytes": 2637824,
+        "sha256": "59f65a0b5d7aee817bfd3b3af40e58a8f394fa68c5ea0c9537ecc997f09e841e",
+        "present": true
+      },
+      {
+        "name": "tb176fl-kernel.bin",
+        "bytes": 2613400,
+        "sha256": "70fac4af01538d6057f65c73750222bc8c981ce9216fbbd699c35965b041e9fc",
+        "present": true
+      }
+    ],
+    "archive_present": true,
+    "write": {
+      "archive": "/Users/egorich/backups/2026-12-04-board29-clear",
+      "backup": {
+        "bytes": 16777216,
+        "file": "backup/boot-part.bin",
+        "note": "byte for byte the state Board28 left",
+        "sha256": "9a1112f07f965e0456b94dac78654ce0924e815a4a7d302ef338e3df6a06b59a"
+      },
+      "date": "2026-12-04",
+      "readback": {
+        "image_range": {
+          "bytes": 2637824,
+          "file": "session/boot-readback.bin (the image range of it)",
+          "sha256": "2aa0ec97415bdd2896ac3987a6be9a2c008c3789c480246d94af153e06b14709"
+        },
+        "loader_digest": "33ae5ce94d85dd7f1c983c96b17d1849ef76d401",
+        "loader_rules": "all 8 accept the container as the board holds it",
+        "pages": "644 checked: 588 with content, 3 erased, 53 zero, 0 partial",
+        "partition": {
+          "bytes": 16777216,
+          "file": "session/boot-readback.bin",
+          "sha256": "f3f8c374721796e708d736de070d578d3a6ee4a2b21c650371de0508d399f882"
+        },
+        "verified": true
+      },
+      "uart": "research/device/uart/board29-clear-20261204-lines.txt"
+    },
+    "approval": {
+      "date": "2026-12-04",
+      "by": "the agent",
+      "sha256": "59f65a0b5d7aee817bfd3b3af40e58a8f394fa68c5ea0c9537ecc997f09e841e",
+      "scope": "Write the I2C1 bus-clear image; the clear drives only SCL and the STOP on the pads, and no chip register through it"
+    }
+  },
+  {
+    "id": "board30-hold-matrix",
+    "title": "Board30: what holds SCL low, asked with no reset in the loop",
+    "why": "Board29 showed the clear does not free the line and that a properly held controller reset changes nothing (E-389): while the line is low and the pads are muxed, this image sweeps the pads pull bits (all four combinations), zeroes CTRL, zeroes the whole ENABLE register, closes and reopens the clock gate, and sweeps the SCL pad function 0..3, reading every register back after the write, then restores everything. No address, no chip register, no line driven by this probe",
+    "variant": "scan",
+    "status": "written",
+    "status_note": "Written 2026-12-04 after a live backup, preflight and read-back verification. The matrix answers the question: with the line low, no pull bit, no CTRL=0, no ENABLE=0 and no clock gate changes it (every write read back), while the pad function alone decides - function 0 and 2 read high, function 1 and 3 read low. The pad therefore holds SCL down while the controller is stopped, which is the state Board29 left it in; and Board28 shows the same pad reads HIGH in function 1 when RUN is set. The clear must return the mux with the controller running (E-390).",
+    "written": "2026-12-04",
+    "archive": "/Users/egorich/backups/2026-12-04-board30-matrix/image",
+    "record": "/Users/egorich/backups/2026-12-04-board30-matrix/WRITE-RECORD.txt",
+    "stamp_kind": "build",
+    "container": "our-boot.bin",
+    "features": "rk2918,ebc-window,atag-block,panel-hw,vcom-probe,i2c-scan",
+    "vcom": {
+      "mv": 1730,
+      "code": 173,
+      "measured": null,
+      "source": "2026-11-30 factory TPS65185 VCOM1 register 0xAD",
+      "state": "a traced value, NOT a measurement of the rail — 2026-11-30 factory TPS65185 VCOM1 register 0xAD"
+    },
+    "source": {
+      "commit": "dec72140412733904782be48a414a27fadefa972",
+      "branch": "main",
+      "state": "the tree the build ran in"
+    },
+    "files": [
+      {
+        "name": "our-boot.bin",
+        "bytes": 2637824,
+        "sha256": "348f600cd4771e85fa41a4a30dab9821a3bc42c1eb2703aa5a39de9c1242beca",
+        "present": true
+      },
+      {
+        "name": "tb176fl-kernel.bin",
+        "bytes": 2619320,
+        "sha256": "91e274e2dde92ac2d36988db45b109a7d09ae41346caa0b2c60dcc6c103ff16e",
+        "present": true
+      }
+    ],
+    "archive_present": true,
+    "write": {
+      "archive": "/Users/egorich/backups/2026-12-04-board30-matrix",
+      "backup": {
+        "bytes": 16777216,
+        "file": "backup/boot-part.bin",
+        "note": "byte for byte the state Board29 left",
+        "sha256": "f3f8c374721796e708d736de070d578d3a6ee4a2b21c650371de0508d399f882"
+      },
+      "date": "2026-12-04",
+      "readback": {
+        "image_range": {
+          "bytes": 2637824,
+          "file": "session/boot-readback.bin (the image range of it)",
+          "sha256": "657629296a319fb68dc8cc2d2c8609a0434f7b8c9401706c6cd6c2ace4d44af4"
+        },
+        "loader_digest": "1eef739d17d8cd3a2bd2ed1877e3914e79e4878d",
+        "loader_rules": "all 8 accept the container as the board holds it",
+        "pages": "644 checked: 588 with content, 3 erased, 53 zero, 0 partial",
+        "partition": {
+          "bytes": 16777216,
+          "file": "session/boot-readback.bin",
+          "sha256": "2f10a964a430363b249d834a1a01fc485cb24beb34dedbd5bf6d98a408832cf7"
+        },
+        "verified": true
+      },
+      "uart": "research/device/uart/board30-matrix-20261204-lines.txt"
+    },
+    "approval": {
+      "date": "2026-12-04",
+      "by": "the agent",
+      "sha256": "348f600cd4771e85fa41a4a30dab9821a3bc42c1eb2703aa5a39de9c1242beca",
+      "scope": "Write the hold-matrix image; it changes only the SoC own pad pull, controller registers and clock gate, and restores them"
+    }
+  },
+  {
+    "id": "board31-clear-run",
+    "title": "Board31: the clear returns the mux with the controller running",
+    "why": "Board30 showed the pad holds SCL low in the controller function while the controller is stopped, and Board28 showed it reads high with RUN set and no phase (E-390). So this image clears the bus as before - un-mux, nine clocks, STOP - but then brings the controller fully up while the pads are still off it (reset held 17 ms, released, divider programmed, RUN set) and only then restores the mux, reading the levels afterwards. No chip register is written by the clear and no data byte is sent; the panel path below still runs its own probe",
+    "variant": "scan",
+    "status": "written",
+    "status_note": "Written 2026-12-04 after a live backup, preflight and read-back verification. The corrected clear still leaves SCL low (o1 clear sda=1 scl=0): a full controller bring-up - reset held, the factory 17 ms, released, divider, RUN - before the mux returns does not release the line, so the hypothesis that the pad follows RUN is falsified. After a phase the low survives every controller state and every pad setting we can write; only un-muxing releases it and remuxing re-asserts it (E-391).",
+    "written": "2026-12-04",
+    "archive": "/Users/egorich/backups/2026-12-04-board31-clear-run/image",
+    "record": "/Users/egorich/backups/2026-12-04-board31-clear-run/WRITE-RECORD.txt",
+    "stamp_kind": "build",
+    "container": "our-boot.bin",
+    "features": "rk2918,ebc-window,atag-block,panel-hw,vcom-probe,i2c-scan",
+    "vcom": {
+      "mv": 1730,
+      "code": 173,
+      "measured": null,
+      "source": "2026-11-30 factory TPS65185 VCOM1 register 0xAD",
+      "state": "a traced value, NOT a measurement of the rail — 2026-11-30 factory TPS65185 VCOM1 register 0xAD"
+    },
+    "source": {
+      "commit": "dcd7f1a0dccb23fb1bd37945cb3a913972dbe505",
+      "branch": "main",
+      "state": "the tree the build ran in"
+    },
+    "files": [
+      {
+        "name": "our-boot.bin",
+        "bytes": 2637824,
+        "sha256": "09e919b5f3e342add7a3aa5aab5eaa5309be6a3d21809fc5e50fb79fb01ab152",
+        "present": true
+      },
+      {
+        "name": "tb176fl-kernel.bin",
+        "bytes": 2619832,
+        "sha256": "ecb1c04db8561bbeb0c8ba0895a855685ec9b208912579e161d3baacbb81d057",
+        "present": true
+      }
+    ],
+    "archive_present": true,
+    "write": {
+      "archive": "/Users/egorich/backups/2026-12-04-board31-clear-run",
+      "backup": {
+        "bytes": 16777216,
+        "file": "backup/boot-part.bin",
+        "note": "byte for byte the state Board30 left",
+        "sha256": "2f10a964a430363b249d834a1a01fc485cb24beb34dedbd5bf6d98a408832cf7"
+      },
+      "date": "2026-12-04",
+      "readback": {
+        "image_range": {
+          "bytes": 2637824,
+          "file": "session/boot-readback.bin (the image range of it)",
+          "sha256": "11788517b45d4fde44e47d7e86cfa2bcdfdec35282f1119e30815312870c3067"
+        },
+        "loader_digest": "df1f525656891e7895b8d5f8ae155251488b4c40",
+        "loader_rules": "all 8 accept the container as the board holds it",
+        "pages": "644 checked: 588 with content, 3 erased, 53 zero, 0 partial",
+        "partition": {
+          "bytes": 16777216,
+          "file": "session/boot-readback.bin",
+          "sha256": "0e1b770d1f763975ec9e4c005829149d663c27a450f9b0c8a6c0c21e2e011af0"
+        },
+        "verified": true
+      },
+      "uart": "research/device/uart/board31-clear-run-20261204-lines.txt"
+    },
+    "approval": {
+      "date": "2026-12-04",
+      "by": "the agent",
+      "sha256": "09e919b5f3e342add7a3aa5aab5eaa5309be6a3d21809fc5e50fb79fb01ab152",
+      "scope": "Write the bus-clear-with-running-controller image; the clear drives only SCL and the STOP on the pads, and writes no chip register"
+    }
+  },
+  {
+    "id": "board32-clean-bus",
+    "title": "Board32: the panel path meets a bus this firmware has never touched",
+    "why": "The early observation probe sends the reserved 0x7F phase and leaves SCL latched low on both buses, and no register the driver can write releases it (E-391). On every image from Board22 to Board31 that probe ran before the panel path, so the VCOM driver never met a clean bus. This image is the scan variant without the bus-observe-early feature: the VCOM probe runs first, on the bus the loader left, and the scan asks its own questions afterwards",
+    "variant": "scan",
+    "status": "written",
+    "status_note": "Written 2026-12-04 after a live backup, preflight and read-back verification. Two facts: the bus is high at boot (scan b1 lvl high sda=1 scl=1) and the panel path, running first, latches SCL low with its own 0x68 transaction (vcom: ext g1=0xfe7f205f was 0xfe7f20df, st=0x01 busy) - so the 0x7F probe was not the culprit; and I2C2, never probed this boot, is cleared successfully (scan b2 clear sda=1 scl=1) and the touch answers (71 -> ok), so the clear and the driver both work on a bus no phase has touched (E-392).",
+    "written": "2026-12-04",
+    "archive": "/Users/egorich/backups/2026-12-04-board32-clean-bus/image",
+    "record": "/Users/egorich/backups/2026-12-04-board32-clean-bus/WRITE-RECORD.txt",
+    "stamp_kind": "build",
+    "container": "our-boot.bin",
+    "features": "rk2918,ebc-window,atag-block,panel-hw,vcom-probe,i2c-scan",
+    "vcom": {
+      "mv": 1730,
+      "code": 173,
+      "measured": null,
+      "source": "2026-11-30 factory TPS65185 VCOM1 register 0xAD",
+      "state": "a traced value, NOT a measurement of the rail — 2026-11-30 factory TPS65185 VCOM1 register 0xAD"
+    },
+    "source": {
+      "commit": "ed1c794dd07891cfced66e185da15060ae29125d",
+      "branch": "main",
+      "state": "the tree the build ran in"
+    },
+    "files": [
+      {
+        "name": "our-boot.bin",
+        "bytes": 2637824,
+        "sha256": "9c31e1923bcd4439c2b64ccf0500f1692e49fe6e003bb42a56e4fed1df306948",
+        "present": true
+      },
+      {
+        "name": "tb176fl-kernel.bin",
+        "bytes": 2606568,
+        "sha256": "f6e09b1cb2f2247973392809c9dbee5979e214743bdbcb6267e7c313f74f5809",
+        "present": true
+      }
+    ],
+    "archive_present": true,
+    "write": {
+      "archive": "/Users/egorich/backups/2026-12-04-board32-clean-bus",
+      "backup": {
+        "bytes": 16777216,
+        "file": "backup/boot-part.bin",
+        "note": "byte for byte the state Board31 left",
+        "sha256": "0e1b770d1f763975ec9e4c005829149d663c27a450f9b0c8a6c0c21e2e011af0"
+      },
+      "date": "2026-12-04",
+      "readback": {
+        "image_range": {
+          "bytes": 2637824,
+          "file": "session/boot-readback.bin (the image range of it)",
+          "sha256": "3a9ba2456b2b8ff5e45bfd4688a75a2fe824037e660ee257e4f969f2ae7f5614"
+        },
+        "loader_digest": "c9f7c3da8a1a34b2c0191b9ccdf72aefc4c8c100",
+        "loader_rules": "all 8 accept the container as the board holds it",
+        "pages": "644 checked: 586 with content, 3 erased, 55 zero, 0 partial",
+        "partition": {
+          "bytes": 16777216,
+          "file": "session/boot-readback.bin",
+          "sha256": "7cda9907f3bf914e77902d1e65a9c41d5c803c8793d5c141e8e24542450985f5"
+        },
+        "verified": true
+      },
+      "uart": "research/device/uart/board32-clean-bus-20261204-lines.txt"
+    },
+    "approval": {
+      "date": "2026-12-04",
+      "by": "the agent",
+      "sha256": "9c31e1923bcd4439c2b64ccf0500f1692e49fe6e003bb42a56e4fed1df306948",
+      "scope": "Write the clean-bus image: it sends no 0x7F phase before the panel path, and the VCOM driver talks to whatever the loader left"
+    }
+  },
+  {
+    "id": "board33-pad-timing",
+    "title": "Board33: when does the I2C1 line fall, and where",
+    "why": "Board32 read the bus high at 18 s and its first transaction failed at 87 s, and the failure report brackets the whole probe (E-392). This image keeps the panel path first (the early probe stays off) and reads the two pads at two named moments: right after the board power state is established, and after the speed ladder has tried every rate - before the rail is powered. The numbers say which step takes the line down. No chip register is written by the samples",
+    "variant": "scan",
+    "status": "approved",
+    "status_note": "Approved by the agent under the standing authorisation; write pending a live backup and preflight.",
+    "written": null,
+    "archive": "/Users/egorich/backups/2026-12-04-board33-pad-timing/image",
+    "record": "docs/MISSION-STATE.md §116",
+    "stamp_kind": "build",
+    "container": "our-boot.bin",
+    "features": "rk2918,ebc-window,atag-block,panel-hw,vcom-probe,i2c-scan",
+    "vcom": {
+      "mv": 1730,
+      "code": 173,
+      "measured": null,
+      "source": "2026-11-30 factory TPS65185 VCOM1 register 0xAD",
+      "state": "a traced value, NOT a measurement of the rail — 2026-11-30 factory TPS65185 VCOM1 register 0xAD"
+    },
+    "source": {
+      "commit": "650c277994e104629446e56741f4fa831daf1e88",
+      "branch": "main",
+      "state": "the tree the build ran in"
+    },
+    "files": [
+      {
+        "name": "our-boot.bin",
+        "bytes": 2637824,
+        "sha256": "bf5217a3e6c609e22ad8136a69cff83a439a20a6452229e0bd0489c899c49182",
+        "present": true
+      },
+      {
+        "name": "tb176fl-kernel.bin",
+        "bytes": 2607752,
+        "sha256": "598fc218d530c9f208deb01bd102a5c84042e8d6feae8f2db7611efd5de367ca",
+        "present": true
+      }
+    ],
+    "archive_present": true,
+    "approval": {
+      "date": "2026-12-04",
+      "by": "the agent",
+      "sha256": "bf5217a3e6c609e22ad8136a69cff83a439a20a6452229e0bd0489c899c49182",
+      "scope": "Write the pad-timing image: it only reads the two pads at two moments, and its transactions are the driver own"
     }
   }
 ]

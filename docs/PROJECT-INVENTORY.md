@@ -14,7 +14,7 @@ python3 scripts/project-inventory.py
 python3 scripts/project-inventory.py --check
 ```
 
-**Total: 814 tracked files in 82 sorted groups.**
+**Total: 826 tracked files in 82 sorted groups.**
 
 ## Top-level totals
 
@@ -28,8 +28,8 @@ python3 scripts/project-inventory.py --check
 | `docs` | 81 |
 | `firmware` | 34 |
 | `goose` | 6 |
-| `research` | 236 |
-| `scripts` | 100 |
+| `research` | 247 |
+| `scripts` | 101 |
 | `tests` | 84 |
 | `tools` | 41 |
 
@@ -89,7 +89,7 @@ python3 scripts/project-inventory.py --check
 | [`.github/pull_request_template.md`](../.github/pull_request_template.md) | Markdown documentation |
 | [`.github/workflows/ci.yml`](../.github/workflows/ci.yml) | YAML configuration |
 
-## Build, verification and device-session tools (100)
+## Build, verification and device-session tools (101)
 
 | Path | File role |
 |---|---|
@@ -97,6 +97,7 @@ python3 scripts/project-inventory.py --check
 | [`scripts/adb-summarize.py`](../scripts/adb-summarize.py) | Python tool or test |
 | [`scripts/arm-detectors.sh`](../scripts/arm-detectors.sh) | shell automation |
 | [`scripts/board-image-stamp.py`](../scripts/board-image-stamp.py) | Python tool or test |
+| [`scripts/board-pre-write-backup.sh`](../scripts/board-pre-write-backup.sh) | shell automation |
 | [`scripts/board-write-preflight.py`](../scripts/board-write-preflight.py) | Python tool or test |
 | [`scripts/boot-readback-verify.py`](../scripts/boot-readback-verify.py) | Python tool or test |
 | [`scripts/build-board-image.sh`](../scripts/build-board-image.sh) | shell automation |
@@ -986,7 +987,7 @@ python3 scripts/project-inventory.py --check
 | [`research/browser/KOREADER-COMPARISON.md`](../research/browser/KOREADER-COMPARISON.md) | Markdown documentation |
 | [`research/browser/REMOTE-RENDERING-PROTOCOL.md`](../research/browser/REMOTE-RENDERING-PROTOCOL.md) | Markdown documentation |
 
-## research / device (69)
+## research / device (80)
 
 | Path | File role |
 |---|---|
@@ -1058,6 +1059,17 @@ python3 scripts/project-inventory.py --check
 | [`research/device/uart/board21-panel-picture-20261202-lines.txt`](../research/device/uart/board21-panel-picture-20261202-lines.txt) | text evidence, fixture or record |
 | [`research/device/uart/board21-panel-picture-20261202.log`](../research/device/uart/board21-panel-picture-20261202.log) | project configuration or source file |
 | [`research/device/uart/board21-panel-picture-20261202.log.bin`](../research/device/uart/board21-panel-picture-20261202.log.bin) | binary fixture or committed extracted artefact |
+| [`research/device/uart/board22-i2c-scan-20261202-lines.txt`](../research/device/uart/board22-i2c-scan-20261202-lines.txt) | text evidence, fixture or record |
+| [`research/device/uart/board22-i2c-scan-20261202.log`](../research/device/uart/board22-i2c-scan-20261202.log) | project configuration or source file |
+| [`research/device/uart/board22-i2c-scan-20261202.log.bin`](../research/device/uart/board22-i2c-scan-20261202.log.bin) | binary fixture or committed extracted artefact |
+| [`research/device/uart/board24-i2c-prestate-20261203-lines.txt`](../research/device/uart/board24-i2c-prestate-20261203-lines.txt) | text evidence, fixture or record |
+| [`research/device/uart/board25-i2c-phase-20261203-lines.txt`](../research/device/uart/board25-i2c-phase-20261203-lines.txt) | text evidence, fixture or record |
+| [`research/device/uart/board26-i2c-isolated-20261203-lines.txt`](../research/device/uart/board26-i2c-isolated-20261203-lines.txt) | text evidence, fixture or record |
+| [`research/device/uart/board26-i2c-isolated-20261203.log`](../research/device/uart/board26-i2c-isolated-20261203.log) | project configuration or source file |
+| [`research/device/uart/board26-i2c-isolated-20261203.log.bin`](../research/device/uart/board26-i2c-isolated-20261203.log.bin) | binary fixture or committed extracted artefact |
+| [`research/device/uart/board27-observe-20261203-lines.txt`](../research/device/uart/board27-observe-20261203-lines.txt) | text evidence, fixture or record |
+| [`research/device/uart/board27-observe-20261203.log`](../research/device/uart/board27-observe-20261203.log) | project configuration or source file |
+| [`research/device/uart/board27-observe-20261203.log.bin`](../research/device/uart/board27-observe-20261203.log.bin) | binary fixture or committed extracted artefact |
 | [`research/device/write-authorisation.json`](../research/device/write-authorisation.json) | structured data or manifest |
 
 ## research / eink (33)

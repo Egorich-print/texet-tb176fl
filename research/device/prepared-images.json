@@ -1894,7 +1894,7 @@
       "status_note": "Approved by the agent under the standing authorisation; write pending a live backup and preflight.",
       "written": null,
       "archive": "/Users/egorich/backups/2026-12-04-board33-pad-timing/image",
-      "record": "",
+      "record": "docs/MISSION-STATE.md §116",
       "stamp": {
         "schema": 1,
         "kind": "build",
