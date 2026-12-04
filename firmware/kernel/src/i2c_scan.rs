@@ -1072,7 +1072,11 @@ pub fn hold_matrix<W: Write>(target: &mut BoardTarget, out: &mut W, label: &str)
 
     // 4. The clock gate, closed and reopened.
     target.close_gate();
-    matrix_line_reg(target, out, label, "gate0", REG_ENABLE, sda_bit, scl_bit);
+    // **No controller register is read while its clock is gated off**: a bus
+    // access to a gated block can stall the core, and this project has paid
+    // for that class of failure once already (the fourth write, E-266). The
+    // pads are sampled; the register is read only once the gate is open.
+    matrix_levels(target, out, label, "gate0", sda_bit, scl_bit);
     target.open_gate();
     matrix_line_reg(target, out, label, "gate1", REG_ENABLE, sda_bit, scl_bit);
 
@@ -1125,6 +1129,26 @@ fn matrix_line<W: Write>(
         u8::from(ext & sda_bit != 0),
         raw_read(target, texet_platform_rk29::i2c::REG_ENABLE),
         raw_read(target, texet_platform_rk29::i2c::REG_CTRL)
+    );
+}
+
+/// One line of the hold matrix with **only** the pads in it — the form a
+/// gated-off controller needs, because its registers must not be touched.
+#[cfg(feature = "i2c-scan")]
+fn matrix_levels<W: Write>(
+    target: &BoardTarget,
+    out: &mut W,
+    label: &str,
+    tag: &str,
+    sda_bit: u32,
+    scl_bit: u32,
+) {
+    let ext = observed_levels(target);
+    let _ = writeln!(
+        out,
+        "{label} {tag} scl_lvl={} sda_lvl={}",
+        u8::from(ext & scl_bit != 0),
+        u8::from(ext & sda_bit != 0)
     );
 }
 
