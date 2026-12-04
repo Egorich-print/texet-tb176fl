@@ -9,7 +9,7 @@
 > `research/device/TEARDOWN-EVIDENCE.md`; index rows `E-002b`, `E-008b`, `E-029b`,
 > `E-090`–`E-095`.
 
-_Last updated: 2026-12-04 — a Phase 0 documentation pass; the current hardware state is §116 (board32, 2026-12-04). The wave notes below keep their own dates._
+_Last updated: 2026-12-04 — a Phase 0 documentation pass; the current hardware state is §117 (board33, 2026-12-04). The wave notes below keep their own dates._
 
 _2026-11-08 (later) — the **energy wave**: the owner's GPU question is answered with the board's own numbers — the CPU is busy **0.28 %** of wall time while the book is awake, there is **no `/dev/mali`** at all, and the factory reader renders with MuPDF and the *software* compositor (`E-196`…`E-198`, `research/device/POWER-EXPERIMENT.md`). Earlier the same day: the **live device** wave: the console turned out to be a **root shell**; the peripheral map, the I²C bus map, the touch geometry, the MTD layout and the **waveform source** are now measured facts (`E-180`…`E-193`, `research/device/LIVE-CONSOLE-FACTS.md`)._
 
@@ -8113,6 +8113,43 @@ and a line that is high there but low after the ladder is.
 
 **Evidence:** `E-392`; files under
 `research/device/uart/board32-clean-bus-20261204*`.
+
+## 117. Board33: the line is high until the first transaction — the power state is not the culprit (2026-12-04)
+
+The board33 image keeps the early probe off and adds two **named** pad samples
+in the rail probe: right after `state.establish()`, and after the speed ladder
+has tried every rate but before the rail is powered. Container 2 637 824 B,
+SHA-256 `bf5217a3…c982`, tree `650c277`; backup `7cda9907…85f5` (the state
+Board32 left), read-back `34e326b7…9b0d`, loader digest `892521c9…9113`, all
+eight rules accept.
+
+**The answer, in two lines:**
+
+```
+[ 87.1s] vcom-probe: pads after state sda=1 scl=1   <- HIGH
+[112.1s] vcom-probe: pads after tries sda=1 scl=0   <- LOW
+```
+
+So `state.establish()` — the panel power line low, CABC low, the EBC bus mux,
+the whole board power state — does **not** take I²C1 down. The line falls
+during the first transactions, i.e. the speed ladder, and the question `E-392`
+left open is now closed: it is the address phase on that bus, not the panel
+power sequence.
+
+One caveat is recorded rather than hidden: the failure report's own
+`pads`/`pads0` pair reads `1,1` / `0,0` in this capture, which cannot both be
+true at those moments. That pair is captured inside `mux_i2c1_pads`, when the
+pads were first muxed, and is stale by the time it is printed. The two named
+samples are read directly at known calls and are the ones to use.
+
+Next: with the line high right up to the ladder, the question is why the first
+address phase at ~93 kHz never completes — the chip (does it acknowledge `0x68`
+when it has just been powered) or the controller's own sequence at that rate.
+The `power_edge`/`identify` split (`96a8574`) now lets an image sample in the
+gap between the edge and the first transaction, which Board33 as built cannot.
+**Evidence:** `E-393`; files under
+`research/device/uart/board33-pad-timing-20261204*`.
+
 
 
 

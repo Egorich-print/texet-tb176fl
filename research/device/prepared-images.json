@@ -1890,11 +1890,11 @@
       "title": "Board33: when does the I2C1 line fall, and where",
       "why": "Board32 read the bus high at 18 s and its first transaction failed at 87 s, and the failure report brackets the whole probe (E-392). This image keeps the panel path first (the early probe stays off) and reads the two pads at two named moments: right after the board power state is established, and after the speed ladder has tried every rate - before the rail is powered. The numbers say which step takes the line down. No chip register is written by the samples",
       "variant": "scan",
-      "status": "approved",
-      "status_note": "Approved by the agent under the standing authorisation; write pending a live backup and preflight.",
-      "written": null,
+      "status": "written",
+      "status_note": "Written 2026-12-04 after a live backup, preflight and read-back verification. The two named samples answer the question Board32 left: pads after state sda=1 scl=1, pads after tries sda=1 scl=0 - the board power state does not take I2C1 down, the first transactions of the speed ladder do (E-393).",
+      "written": "2026-12-04",
       "archive": "/Users/egorich/backups/2026-12-04-board33-pad-timing/image",
-      "record": "docs/MISSION-STATE.md §116",
+      "record": "/Users/egorich/backups/2026-12-04-board33-pad-timing/WRITE-RECORD.txt",
       "stamp": {
         "schema": 1,
         "kind": "build",
@@ -1935,6 +1935,33 @@
           "id": "write-authorisation-2026-11-12",
           "date": "2026-11-12"
         }
+      },
+      "write": {
+        "date": "2026-12-04",
+        "archive": "/Users/egorich/backups/2026-12-04-board33-pad-timing",
+        "backup": {
+          "file": "backup/boot-part.bin",
+          "bytes": 16777216,
+          "sha256": "7cda9907f3bf914e77902d1e65a9c41d5c803c8793d5c141e8e24542450985f5",
+          "note": "byte for byte the state Board32 left"
+        },
+        "readback": {
+          "image_range": {
+            "file": "session/boot-readback.bin (the image range of it)",
+            "bytes": 2637824,
+            "sha256": "c0fbe7ac2c2a7219d74c4a651b7413182946c4b21543be5e24bae634a683325b"
+          },
+          "partition": {
+            "file": "session/boot-readback.bin",
+            "bytes": 16777216,
+            "sha256": "34e326b78df0f9d99cb0fc1c0125d9b1be157b4e510d6860ce020d5747c79b0d"
+          },
+          "pages": "644 checked: 585 with content, 3 erased, 56 zero, 0 partial",
+          "loader_digest": "892521c93d4fc5bebf236f03ade7a99c6d5e9113",
+          "loader_rules": "all 8 accept the container as the board holds it",
+          "verified": true
+        },
+        "uart": "research/device/uart/board33-pad-timing-20261204-lines.txt"
       }
     }
   ]

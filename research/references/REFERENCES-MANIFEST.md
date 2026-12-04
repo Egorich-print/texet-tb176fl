@@ -142,3 +142,4 @@ are listed here so the rule can tell the difference.
 | `1eef739d17d8cd3a2bd2ed1877e3914e79e4878d` | the header id of the **thirtieth image** (`board30-hold-matrix`) as read back from the board on 2026-12-04 |
 | `df1f525656891e7895b8d5f8ae155251488b4c40` | the header id of the **thirty-first image** (`board31-clear-run`) as read back from the board on 2026-12-04 |
 | `c9f7c3da8a1a34b2c0191b9ccdf72aefc4c8c100` | the header id of the **thirty-second image** (`board32-clean-bus`) as read back from the board on 2026-12-04 |
+| `892521c93d4fc5bebf236f03ade7a99c6d5e9113` | the header id of the **thirty-third image** (`board33-pad-timing`) as read back from the board on 2026-12-04 |
