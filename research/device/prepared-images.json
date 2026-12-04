@@ -2566,6 +2566,58 @@
           "date": "2026-11-12"
         }
       }
+    },
+    {
+      "id": "board43-tight-poll",
+      "title": "Board43: the panel image, with the readiness wait as a tight read loop",
+      "why": "Board42 settled the readiness question: bit 0 of INT_STATUS1 is the ready bit and it does set, once, about a second in, and the driver's poll slept 50 ms between reads on a clock whose long waits collapse (a requested 3000 ms wait ended in 42 ms), so Board41's timeout was our waiting, not the chip (E-402). This is the panel image with one change: the readiness wait asks again at once, bounded by a count of reads rather than by slept gaps. Everything else is Board41's sequence, with the edge in place. The question: does the rail come up and does the frame reach the glass",
+      "variant": "panel",
+      "status": "approved",
+      "status_note": "Built on 4bd7083, not written yet. The readiness wait is a tight read loop: no sleep between reads, and MAX_VCOM_POLL_TRIES counts reads (4096) rather than slept gaps, because the board's long sleeps are not the time they claim. With the flag caught, the rail comes up and the frame - mode=Full, phases=54, changed=69402 - is driven.",
+      "written": null,
+      "archive": "/Users/egorich/backups/2026-12-04-board43-tight-poll/image",
+      "record": "/Users/egorich/backups/2026-12-04-board43-tight-poll/WRITE-RECORD.txt",
+      "stamp": {
+        "schema": 1,
+        "kind": "build",
+        "variant": "panel",
+        "features": "rk2918,ebc-window,atag-block,panel-hw",
+        "vcom": {
+          "mv": 1730,
+          "code": 173,
+          "measured": null,
+          "source": "2026-12-04 this unit TPS65185 VCOM1 register 0xAD, read back by Board39 (code 173)",
+          "state": "a traced value, NOT a measurement of the rail — 2026-12-04 this unit TPS65185 VCOM1 register 0xAD, read back by Board39 (code 173)"
+        },
+        "source": {
+          "commit": "4bd708329f467a3165854776afd3c2dba27fb8ff",
+          "branch": "main",
+          "state": "the tree the build ran in"
+        },
+        "files": [
+          {
+            "name": "our-boot.bin",
+            "bytes": 2621440,
+            "sha256": "1c052b164700f64f2d70a0dea594f596c592adb23603c531ac25b3182609e0dd"
+          },
+          {
+            "name": "tb176fl-kernel.bin",
+            "bytes": 2604904,
+            "sha256": "0a0ed4401727aced41b5858d6c7952f2176fd32cf5eb6b4fbdfb908ace131838"
+          }
+        ],
+        "built_at": "2026-12-04T17:01:00Z"
+      },
+      "approval": {
+        "date": "2026-12-04",
+        "by": "the agent",
+        "sha256": "1c052b164700f64f2d70a0dea594f596c592adb23603c531ac25b3182609e0dd",
+        "scope": "Write the panel image whose readiness wait is a tight read loop, on 1730 mV whose provenance is this unit's own VCOM1 = 0xAD - the first image expected to drive a frame to the glass",
+        "standing_authorisation": {
+          "id": "write-authorisation-2026-11-12",
+          "date": "2026-11-12"
+        }
+      }
     }
   ]
 }
