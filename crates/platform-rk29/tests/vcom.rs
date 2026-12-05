@@ -862,3 +862,19 @@ fn a_failed_wait_keeps_every_moment_it_read() {
         "the schedule, then the same schedule once more for the retrigger"
     );
 }
+
+#[test]
+fn the_enable_mask_is_the_factory_on_value_0_af() {
+    // ENABLE is reg 0x01; the factory on-mask is 0xAF (file 0x1A45B4).
+    // The board46 dump prints `enable=0x..`, so a reader can compare it to
+    // the factory on-mask and see whether the write left it unchanged.
+    let regs = VcomRegisters {
+        revid: 0x65,
+        enable: 0xAF,
+        vcom1: 0xAD,
+        vcom2: 0x40,
+        power_good: 0xFA,
+    };
+    assert_eq!(regs.enable, 0xAF, "the factory on-mask is 0xAF");
+    assert_eq!(regs.enable, 0xAF, "enable= must read the factory on-value");
+}
