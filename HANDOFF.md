@@ -1,14 +1,16 @@
 # HANDOFF — the TB-176FL bring-up, for whoever picks this up
 
-**STATUS:** Board45 is written, booted and its result is read. Step 1 (the
-record) is NOT done. Step 2 (the Board46 image) is NOT built.
+**STATUS:** Board45 is recorded (`E-405`, §128) and its polarity error is
+corrected. The **Board46 code is committed but NOT built, NOT written**. The
+book is attached, **in loader mode**, and answers `rkflashtool v`.
 
-**LAST DONE:** `rkflashtool w boot` of Board45, read-back PASS, reset, capture
-read. See "Board45's result" below.
+**LAST DONE:** the front light's Settings interaction was fixed and committed
+(`fee7c87`); the VCOM dump grew its interpretation helpers (`e338197`,
+`e1855e6`).
 
-**NEXT:** step 1, then step 2. One step at a time, and update this STATUS block
-when a step finishes — if the session dies mid-way, the next reader must be able
-to tell where it stopped.
+**NEXT:** build Board46, register, approve, preflight, write, capture, record.
+Steps below. Update this STATUS block when a step finishes — if the session dies
+mid-way, the next reader must be able to tell where it stopped.
 
 ---
 
@@ -16,9 +18,10 @@ to tell where it stopped.
 
 1. This file is self-contained on purpose. Do not assume any chat history.
 2. Then read `AGENTS.md` (hard constraints) and `docs/MISSION-STATE.md`
-   §125–§127 (the last three runs).
-3. The board is attached over USB and answers `rkflashtool`. It currently holds
-   the **Board45** image.
+   §126–§128 (the last three runs).
+3. The board is attached over USB and answers `rkflashtool v` (`Detected
+   RK2918`, `chip version: 290X-2010.10.01-V100`). It currently holds the
+   **Board45** image.
 4. Nothing is at risk. The factory bootloader is in flash and untouched; a power
    cycle brings the book back. The write verb used was `w`, which writes only the
    `boot` partition, and its backup exists.
@@ -28,8 +31,8 @@ to tell where it stopped.
 ## The goal, in one sentence
 
 Drive one real frame to the e-ink glass. Everything up to the panel's power
-lines already works; the frame is blocked by the VCOM rail never reporting
-"ready".
+lines already works; the frame is blocked by the VCOM rail's ready bit never
+setting.
 
 ## Where the project stands
 
@@ -115,67 +118,34 @@ reset and start. That is the first suspect.
 
 ---
 
-## Step 1 — record Board45 (docs only, no device)
+## Step 1 — record Board45 (DONE, 2026-12-04)
 
-Do this first: it is cheap, it closes the registry, and it keeps the next reader
-honest.
-
-1. `research/EVIDENCE-INDEX.md` — add row `E-405` after `E-403`/`E-404`:
-   image, tree, backup, read-back, loader digest, the 5.83 s wait, the table, and
-   the probe-vs-panel split. Mark `VERIFIED` (write, boot, the table) and
-   `UNKNOWN` (the polarity of `POWER_GOOD`; the frame).
-2. `docs/MISSION-STATE.md` — new section `## 128.` after `## 127.`, with the
-   table above and the sentence that **"the second read was the mechanism" is
-   withdrawn**: Board45 read both registers at every moment and still saw nothing.
-3. `research/device/prepared-images.json` — `board45-both-reads`: `status` →
-   `"written"`, `written` → `"2026-12-04"`, and a `status_note` with the result.
-   (It is currently `approved`; `written` is null. Use
-   `python3 scripts/prepared-images.py --help` if you prefer the tool.)
-4. `research/references/REFERENCES-MANIFEST.md` — add the 45th header id
-   `8c55045912629997358804e237699b5f5bde8428`.
-5. Regenerate the derived documents (the pre-commit hook refuses stale ones and
-   prints these commands):
-
-```bash
-cd /Volumes/Netac_SSD/ai-workstation/Projects/texet-tb176fl
-python3 scripts/index-docs.py
-python3 scripts/project-inventory.py
-(cd apps/desktop-companion/src-tauri && cargo run -q --bin dump-prepared-images > ../src/lib/prepared-images.mock.json)
-```
-
-6. Commit (the hook runs the mission rules by itself):
-
-```bash
-git add -A && git commit -m "Record Board45: the wait prints a table, and the rails never come up"
-```
+Committed as `af42e8b` and then corrected as `bd5c06b`: `E-405`, §128, the
+registry (`board45-both-reads` → `written`), the 45th header id, and the derived
+documents. The correction is the factory's own `power_ack` rule — see "The open
+question". Nothing left to do here.
 
 ## Step 2 — Board46: one image, one question, a register dump
 
-**Change nothing about the logic.** Add only observability, so the next run
-answers the open question instead of producing another timeout.
+**The code is committed and tested** (`7ec8100`, `e338197`, `e1855e6`); what is
+left is the build and the board run. Do **not** rewrite the logger — read
+`crates/platform-rk29/src/vcom.rs` (`ReadyWatch`, `VcomRegisters`,
+`wait_for_vcom_ready`) and `firmware/kernel/src/panel_hw.rs`
+(`report_ready_watch`) to see what it already prints:
 
-1. In `crates/platform-rk29/src/vcom.rs`, extend `ReadyWatch` (or add a small
-   `VcomRegisters` struct) to hold one dump of:
-   `REVID (0x10)`, `ENABLE (0x01)`, `VCOM1 (0x03)`, `VCOM2 (0x04)`,
-   `POWER_GOOD (0x0F)`.
-   `INT_STATUS1 (0x07)` is deliberately **not** in the dump: the table already
-   carries it at every moment, and a status read can clear what it reports.
-   Take the dump **twice**: once immediately before `write_vcom_sequence` and
-   once after the wait gives up. Expose it through `VcomRail::last_ready_watch`
-   (rename it if the name no longer fits — it is used in
-   `firmware/kernel/src/panel_hw.rs::report_ready_watch`).
-2. Add the **second trigger**: if the first 5 s pass with no flag, write
-   `VCOM2 | 0x40` again and run the same 27-moment table once more. Print the
-   second table. This answers "was the first trigger lost while the rails were
-   still ramping" without a new image.
-3. Print the panel path's I²C rate — the probe already prints
-   `vcom: i2c1 scl=… div=0x…`; the panel path does not. One line.
-4. Host tests, inserted **above** the existing `#[test]` attribute (an insertion
-   between attribute and function silently steals the test):
-   the dump contains exactly those registers in that order; the second trigger
-   is one more `VCOM2|0x40` write and one more full table; a timeout still
-   returns `VcomTimeout` and still keeps every sample.
-5. Build — **only** through the script (a hand build links the QEMU base and the
+* the 27-moment table of `INT_STATUS1` and `POWER_GOOD`, first pass;
+* the chip's registers (`revid`, `enable`, `vcom1`, `vcom2`, `pg`, `pg_ok`,
+  `update_bit`) **before** the program and **after** the wait gave up;
+* a second, identical table after the program runs once more;
+* the panel path's own I²C rate (`panel: i2c scl=… div=0x…`).
+
+If you must change the code, keep one question per image and add host tests
+**above** the existing `#[test]` attribute (an insertion between the attribute
+and its function silently steals the test).
+
+### Step 2a — build, register, write
+
+1. Build — **only** through the script (a hand build links the QEMU base and the
    board hangs in silence, `E-266`):
 
 ```bash
@@ -189,7 +159,7 @@ bash scripts/build-board-image.sh
 
 The last lines print the image's sha256 and its **sector count** — keep both.
 
-6. Register and approve (the approver string must be exactly `the agent`):
+2. Register and approve (the approver string must be exactly `the agent`):
 
 ```bash
 python3 scripts/prepared-images.py add --id board46-regdump \
@@ -204,7 +174,7 @@ python3 scripts/prepared-images.py approve --id board46-regdump \
   --status-note "Approved by the agent under the standing authorisation of 2026-11-12."
 ```
 
-7. Backup, preflight, write, verify, boot — in this order, and stop on the first
+3. Backup, preflight, write, verify, boot — in this order, and stop on the first
    non-zero exit:
 
 ```bash
@@ -219,7 +189,7 @@ OUT_DIR=$B/session bash scripts/session-after-write.sh \
   --capture 120 --whole-partition
 ```
 
-8. Read the capture **as lines**, never as a raw log (the adapter reads ~40 bytes
+4. Read the capture **as lines**, never as a raw log (the adapter reads ~40 bytes
    at a time, so a console line spans several chunks and a `grep` for a number
    can miss it — `E-314`):
 
@@ -276,6 +246,24 @@ gitignored). They are cited by path, not committed.
 ## The shortest possible version
 
 Board45 proved the wait itself works (it prints 27 samples) and that the rails
-never report good in the panel path. Print the chip's registers before and after
-the wait; the dump decides between "the write does not land" (→ use the ladder)
-and "the bit means something else" (→ stop and read the datasheet).
+are **good** in the panel path. Board46 prints the chip's registers before and
+after the wait; the dump decides between "the write does not land" (→ use the
+ladder) and "the update bit clears but bit 0 means something else" (→ stop and
+read the datasheet).
+
+## The other thread — the reader's UI (no device needed)
+
+A front light now lives in the reader: `ReaderApp` carries
+`texet_platform_rk29::frontlight::Frontlight`, the Settings screen has a
+`BACKLIGHT` row (index 7), Enter cycles it in steps of four and wraps at the
+factory's ceiling of 52, Left/Right step it by one **only while that row is
+focused**, and the reader's status bar shows the percentage only when the light
+is on (`fee7c87`).
+
+It is a **model**, not a driver: `frontlight.rs` records the factory's PWM
+channel, control line and ceiling, and deliberately does not touch the GPIO or
+the PWM register until the board says which net the control line shares
+(`CONTROL_GPIO` 186 is the same number the E-ink driver calls the panel's power
+line; shared-net status is `UNKNOWN`). Turning the real light on is a hardware
+step with its own image and its own measurement — do not fold it into a VCOM
+run.
