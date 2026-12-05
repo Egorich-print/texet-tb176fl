@@ -57,6 +57,7 @@ use texet_document_formats::{Format, parse_model};
 use texet_eink_core::{Frame, PixelFormat};
 use texet_eink_raster::{draw_page, draw_text_in};
 use texet_fat32::BytesDevice;
+use texet_platform_rk29::frontlight::{BRIGHTNESS_MAX, Frontlight};
 use texet_ram_fs::{FileEntry, FileSystem};
 use texet_reader_state::ReaderState;
 use texet_text_layout::{DocumentRenderer, LayoutConfig};
@@ -185,6 +186,14 @@ const SEARCH_HITS: usize = 200;
 /// The longest query or note the on-screen keyboard will hold.
 const TEXT_MAX_CHARS: usize = 200;
 
+/// The Settings row that carries the front light, counted from zero — the
+/// same index [`ReaderApp::activate_setting`] switches on and the same one the
+/// Left/Right keys check, so the three cannot drift apart.
+const SETTINGS_BACKLIGHT_ROW: usize = 7;
+
+/// One press of the light's own step, in the factory's 0..=52 levels.
+const BRIGHTNESS_STEP: u8 = 4;
+
 /// Which keys the on-screen keyboard is showing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum SearchLayout {
@@ -293,6 +302,8 @@ pub struct ReaderApp {
     card_present: bool,
     /// The card's free space in bytes, when one is mounted.
     card_free: Option<u64>,
+    /// The front light's brightness, from the factory's front-light model.
+    frontlight: Frontlight,
     /// The memory as it was when it was last saved or loaded. Comparing it
     /// with the memory now is what "there is something to save" means — a
     /// flag at every mutation site could be forgotten, a comparison cannot.
@@ -318,6 +329,10 @@ impl ReaderApp {
             meta: Vec::new(),
             card_present: false,
             card_free: None,
+            // Off by default: the reader does not know the user's preference,
+            // so it leaves the light where the factory left it — off — and the
+            // reader turns it up or down from the Settings screen.
+            frontlight: Frontlight::new(0),
             saved_state: ReaderState::new().to_text(),
         }
     }
@@ -391,6 +406,55 @@ impl ReaderApp {
     /// firmware's power and clock services do, and hand the result over.
     pub fn set_device_status(&mut self, status: DeviceStatus) {
         self.status = status;
+    }
+
+    /// The front light's current level, 0..=52.
+    pub fn brightness_level(&self) -> u8 {
+        self.frontlight.level()
+    }
+
+    /// The front light's current brightness, as a percentage, 0..=100.
+    pub fn brightness_percent(&self) -> u8 {
+        self.frontlight.percent()
+    }
+
+    /// Sets the front light, clamped to the factory's ceiling. Reports
+    /// whether anything changed, so a touch that lands on the same level is
+    /// a no-op.
+    pub fn set_brightness(&mut self, level: u8) -> bool {
+        self.frontlight.set_level(level)
+    }
+
+    /// Toggles the front light between off and a comfortable reading level
+    /// (half the factory ceiling). Returns whether it changed.
+    pub fn toggle_light(&mut self) -> bool {
+        let next = if self.frontlight.is_off() {
+            (texet_platform_rk29::frontlight::BRIGHTNESS_MAX / 2).min(52)
+        } else {
+            0
+        };
+        self.frontlight.set_level(next)
+    }
+
+    /// The front light's level for the status bar — `None` when the light is
+    /// off, so an unused light adds nothing to every page.
+    fn brightness_display(&self) -> Option<String> {
+        if self.frontlight.is_off() {
+            None
+        } else {
+            Some(format!("{}%", self.brightness_percent()))
+        }
+    }
+
+    /// Steps the front light by `delta` (±1 of the factory's 52 levels).
+    ///
+    /// A small step so a held key sweeps through the range in a few presses;
+    /// the level wraps within 0..=52. Returns whether anything changed.
+    pub fn adjust_brightness(&mut self, delta: i8) -> bool {
+        let step = i32::from(delta.clamp(-4, 4));
+        let current = i32::from(self.frontlight.level());
+        let next = (current + step).clamp(0, BRIGHTNESS_MAX as i32) as u8;
+        self.frontlight.set_level(next)
     }
 
     /// The reader's typographic settings.
@@ -910,6 +974,18 @@ impl ReaderApp {
         if self.nav.screen() == Screen::Files && input == Input::Key(Key::Back) && self.files_up() {
             return true;
         }
+        // On the Settings screen, Left/Right adjust the focused row when it is
+        // the backlight. Up/Down keep moving the focus: a screen with eight
+        // rows cannot spend its navigation keys on one control, and taking
+        // them made its own card and sort rows unreachable (the three tests
+        // this broke were right).
+        if self.nav.screen() == Screen::Settings && self.nav.focus() == SETTINGS_BACKLIGHT_ROW {
+            match input {
+                Input::Key(Key::Right) => return self.adjust_brightness(1),
+                Input::Key(Key::Left) => return self.adjust_brightness(-1),
+                _ => {}
+            }
+        }
         if let Input::Pointer { x, y } = input
             && let Some(changed) = self.pointer_on_list(x, y)
         {
@@ -1022,6 +1098,18 @@ impl ReaderApp {
                 self.nav.go(Screen::Files);
                 return true;
             }
+            // 7 is the backlight: one factory step up, wrapping at the
+            // ceiling back to off, so Enter alone can reach both ends.
+            SETTINGS_BACKLIGHT_ROW => {
+                let level = self.frontlight.level();
+                let next = if level >= BRIGHTNESS_MAX {
+                    0
+                } else {
+                    (level + BRIGHTNESS_STEP).min(BRIGHTNESS_MAX)
+                };
+                self.frontlight.set_level(next);
+                return true;
+            }
             _ => return false,
         }
         self.set_settings(settings);
@@ -1034,7 +1122,7 @@ impl ReaderApp {
             Screen::Home => self.recent_names().len(),
             Screen::Library => self.fs.len(),
             Screen::Notes => self.notes_entries().len(),
-            Screen::Settings => 7,
+            Screen::Settings => 8,
             Screen::Files => self.files_entries().len(),
             _ => 0,
         }
@@ -1265,6 +1353,7 @@ impl ReaderApp {
                 UiRow::new("LIBRARY SORT")
                     .with_value(self.state.library_sort().title().to_string()),
                 UiRow::new("CARD").with_value(String::from("FILES")),
+                UiRow::new("BACKLIGHT").with_value(format!("{}%", self.brightness_percent())),
             ],
             _ => return None,
         };
@@ -2079,10 +2168,15 @@ impl ReaderApp {
                         )
                     };
                     // The book's own title, not the file's name: the shelf
-                    // calls it by name, the reader should too.
+                    // calls it by name, the reader should too. The light's
+                    // level joins it only when the light is on, so a light
+                    // nobody turned up does not put "0 %" on every page.
                     let label = self.title_of(&book.name);
-                    bar.with_center(center)
-                        .with_right(clip(label, 28).to_string())
+                    let right = match self.brightness_display() {
+                        Some(light) => format!("{} {}", clip(label, 20), light),
+                        None => clip(label, 28).to_string(),
+                    };
+                    bar.with_center(center).with_right(right)
                 }
                 None => bar,
             },
@@ -3569,6 +3663,72 @@ And a body paragraph under it.
         app.close();
         assert!(app.handle(Input::Key(Key::Ok)));
         assert_eq!(app.open_book(), Some("zzz.txt"));
+    }
+
+    #[test]
+    fn the_backlight_row_cycles_with_enter_and_wraps_at_the_ceiling() {
+        let mut app = app_with_books(1);
+        assert!(app.go_to_screen(Screen::Settings));
+        for _ in 0..SETTINGS_BACKLIGHT_ROW {
+            app.handle(Input::Key(Key::Down));
+        }
+        assert_eq!(
+            app.brightness_level(),
+            0,
+            "down moves the focus, it does not turn the light up"
+        );
+        assert!(app.handle(Input::Key(Key::Ok)));
+        assert_eq!(app.brightness_level(), BRIGHTNESS_STEP);
+        for _ in 0..12 {
+            app.handle(Input::Key(Key::Ok));
+        }
+        assert_eq!(
+            app.brightness_level(),
+            BRIGHTNESS_MAX,
+            "the factory's ceiling"
+        );
+        assert!(app.handle(Input::Key(Key::Ok)));
+        assert_eq!(app.brightness_level(), 0, "and it wraps back to off");
+    }
+
+    #[test]
+    fn left_and_right_adjust_the_light_only_on_the_backlight_row() {
+        let mut app = app_with_books(1);
+        assert!(app.go_to_screen(Screen::Settings));
+        // The first row is the text size: left and right must leave the light
+        // alone there.
+        assert!(!app.handle(Input::Key(Key::Right)));
+        assert_eq!(app.brightness_level(), 0);
+        for _ in 0..SETTINGS_BACKLIGHT_ROW {
+            app.handle(Input::Key(Key::Down));
+        }
+        assert!(app.handle(Input::Key(Key::Right)));
+        assert_eq!(app.brightness_level(), 1);
+        assert!(app.handle(Input::Key(Key::Left)));
+        assert_eq!(app.brightness_level(), 0);
+        assert!(
+            !app.handle(Input::Key(Key::Left)),
+            "the light is already off"
+        );
+    }
+
+    #[test]
+    fn the_status_bar_shows_the_light_only_when_it_is_on() {
+        let mut app = app_with_books(1);
+        app.open("book-0.txt").expect("the first book opens");
+        let dark = app.status_bar(Screen::Reader);
+        assert!(
+            !dark.right.contains('%'),
+            "an off light is not clutter: {:?}",
+            dark.right
+        );
+        app.set_brightness(26);
+        let lit = app.status_bar(Screen::Reader);
+        assert!(
+            lit.right.ends_with("50%"),
+            "a light that is on shows its level: {:?}",
+            lit.right
+        );
     }
 
     #[test]

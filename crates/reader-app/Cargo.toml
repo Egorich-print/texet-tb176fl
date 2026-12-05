@@ -24,6 +24,7 @@ texet-text-layout = { workspace = true }
 texet-ui-model = { workspace = true }
 texet-ui-render = { workspace = true }
 texet-ui-kit = { workspace = true }
+texet-platform-rk29 = { workspace = true }
 
 [dev-dependencies]
 # The touch protocol and the reader meet only in a host test: the firmware's

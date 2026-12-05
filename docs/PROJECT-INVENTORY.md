@@ -14,7 +14,7 @@ python3 scripts/project-inventory.py
 python3 scripts/project-inventory.py --check
 ```
 
-**Total: 827 tracked files in 82 sorted groups.**
+**Total: 828 tracked files in 82 sorted groups.**
 
 ## Top-level totals
 
@@ -24,7 +24,7 @@ python3 scripts/project-inventory.py --check
 | `Root and project policy` | 15 |
 | `apps` | 55 |
 | `assets` | 4 |
-| `crates` | 154 |
+| `crates` | 155 |
 | `docs` | 81 |
 | `firmware` | 34 |
 | `goose` | 6 |
@@ -640,7 +640,7 @@ python3 scripts/project-inventory.py --check
 | [`crates/ram-fs/Cargo.toml`](../crates/ram-fs/Cargo.toml) | build or package configuration |
 | [`crates/ram-fs/src/lib.rs`](../crates/ram-fs/src/lib.rs) | Rust source or test |
 
-## crates / reader-app (6)
+## crates / reader-app (7)
 
 | Path | File role |
 |---|---|
@@ -649,6 +649,7 @@ python3 scripts/project-inventory.py --check
 | [`crates/reader-app/src/cover.rs`](../crates/reader-app/src/cover.rs) | Rust source or test |
 | [`crates/reader-app/src/lib.rs`](../crates/reader-app/src/lib.rs) | Rust source or test |
 | [`crates/reader-app/src/persist.rs`](../crates/reader-app/src/persist.rs) | Rust source or test |
+| [`crates/reader-app/tests/frontlight.rs`](../crates/reader-app/tests/frontlight.rs) | Rust source or test |
 | [`crates/reader-app/tests/page_geometry.rs`](../crates/reader-app/tests/page_geometry.rs) | Rust source or test |
 
 ## crates / reader-state (2)
