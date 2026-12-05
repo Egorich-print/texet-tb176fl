@@ -113,6 +113,7 @@ dependencies = [
  "texet-eink-core",
  "texet-eink-raster",
  "texet-fat32",
+ "texet-platform-rk29",
  "texet-ram-fs",
  "texet-reader-state",
  "texet-text-layout",
