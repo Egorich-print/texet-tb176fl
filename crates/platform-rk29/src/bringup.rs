@@ -151,6 +151,25 @@ impl Block {
         }
     }
 
+    /// **Every** block, in the enum's own discriminant order.
+    ///
+    /// [`crate::backend::MmioBus`] lays its windows out in this order and
+    /// indexes them by `block as usize`, so this list must match the
+    /// discriminants exactly. It did not once: `Gpio1` was inserted in the
+    /// middle of the enum, the bus's five-entry array was left as it was, and
+    /// `Gpio6` then indexed past the end — the board panicked on the first
+    /// read of the VCOM control line's port after the VCOM program succeeded
+    /// (`E-406`). The host test `the_block_list_is_the_discriminant_order`
+    /// now pins the order, so the two cannot drift again.
+    pub const ALL: [Block; 6] = [
+        Block::Cru,
+        Block::Grf,
+        Block::Gpio4,
+        Block::Gpio1,
+        Block::Gpio5,
+        Block::Gpio6,
+    ];
+
     /// The block's size in bytes, as its iomap row states it.
     ///
     /// `VERIFIED` — the sizes come from the same rows of the factory
@@ -556,6 +575,26 @@ mod tests {
         assert_eq!(Block::Gpio4.base(), 0x2003_C000);
         assert_eq!(Block::Gpio5.base(), 0x2008_C000);
         assert_eq!(Block::Gpio6.base(), 0x2003_E000);
+        assert_eq!(Block::Gpio1.base(), 0x2008_0000);
+    }
+
+    #[test]
+    fn the_block_list_is_the_discriminant_order() {
+        // `MmioBus` indexes its windows by `block as usize`. A block inserted
+        // in the middle of the enum once left that array one short, and the
+        // board panicked on `Gpio6` (`E-406`). This test is the guard: the
+        // list must be every variant, in the order the casts produce.
+        for (index, block) in Block::ALL.iter().enumerate() {
+            assert_eq!(
+                *block as usize, index,
+                "{block:?} does not sit at its own discriminant"
+            );
+        }
+        assert_eq!(
+            Block::ALL.len(),
+            Block::Gpio6 as usize + 1,
+            "a variant is missing from Block::ALL"
+        );
     }
 
     #[test]

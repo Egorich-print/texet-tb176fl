@@ -169,10 +169,13 @@ pub fn drive(
         vcom_hw::drive_with_rail(&mut rail, &mut state, &mut preparation, vcom_hw::VCOM_MV);
 
     match outcome {
-        Ok(()) => preparation
-            .probe
-            .take()
-            .unwrap_or_else(|| failed("the frame was never driven", waveform.is_some())),
+        Ok(()) => {
+            report_vcom_ready(&rail);
+            preparation
+                .probe
+                .take()
+                .unwrap_or_else(|| failed("the frame was never driven", waveform.is_some()))
+        }
         Err(DriveError::Rail(error)) => {
             // A `VcomTimeout` on its own is a word, and Board44's word cost a
             // whole visit: it printed no sample at all (`E-404`). The wait
@@ -184,6 +187,26 @@ pub fn drive(
             )
         }
         Err(DriveError::Panel(message)) => failed(message, waveform.is_some()),
+    }
+}
+
+/// Prints the moment a **successful** wait found the ready bit.
+///
+/// The wait's table is printed only when it gives up, so a run that worked
+/// used to look like a run that never got there. This line is the success's
+/// own evidence: the moment the bit was read, and which of the two programs
+/// found it (`E-406`).
+fn report_vcom_ready(rail: &VcomHw) {
+    use texet_platform_rk29::vcom::VcomRail;
+
+    let Some(watch) = VcomRail::last_ready_watch(rail) else {
+        return;
+    };
+    if let Some((retried, at)) = watch.ready_moment() {
+        mark(&format!(
+            "panel: vcom ready +{at}ms program={}",
+            if retried { 2 } else { 1 }
+        ));
     }
 }
 

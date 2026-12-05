@@ -23,7 +23,7 @@ use std::rc::Rc;
 use texet_platform_rk29::touch::I2cHal;
 use texet_platform_rk29::vcom::{
     Delay, Gpio, I2C1_PHYS_BASE, INT_STATUS1_VCOM_READY, PAPYRUS_PWR_GPIO, PAPYRUS_VCOM_CTL_GPIO,
-    REG_ENABLE, REG_INT_STATUS1, REG_POWER_GOOD, REG_REVID, REG_VCOM1, REG_VCOM2,
+    REG_ENABLE, REG_INT_STATUS1, REG_POWER_GOOD, REG_REVID, REG_VCOM1, REG_VCOM2, ReadyWatch,
     TPS65185_I2C_ADDR, Tps65185, VCOM_READY_POLL_MS, VCOM_WAIT_BUDGET_MS, VCOM_WATCH_MS, VcomError,
     VcomRail, VcomRegisters, vcom_code, vcom_code_from_mv,
 };
@@ -861,6 +861,47 @@ fn a_failed_wait_keeps_every_moment_it_read() {
         expected,
         "the schedule, then the same schedule once more for the retrigger"
     );
+}
+
+#[test]
+fn a_ready_sample_in_the_first_pass_is_reported_with_its_moment() {
+    // Board46's run reached the panel's power-up, which only happens after
+    // `program_vcom` returned Ok — so the bit was seen, but the console could
+    // not say when (`E-406`). The success line reads this method.
+    let mut watch = ReadyWatch::empty();
+    watch.samples[0] = (0, 0, 0xFA);
+    watch.samples[1] = (50, INT_STATUS1_VCOM_READY, 0xFA);
+    watch.count = 2;
+    assert_eq!(
+        watch.ready_moment(),
+        Some((false, 50)),
+        "the first program found it at +50 ms"
+    );
+}
+
+#[test]
+fn a_ready_sample_in_the_retry_says_the_second_program_found_it() {
+    let mut watch = ReadyWatch::empty();
+    watch.count = VCOM_READY_POLL_MS.len();
+    watch.retry[0] = (0, INT_STATUS1_VCOM_READY, 0xFA);
+    watch.retry_count = 1;
+    assert_eq!(
+        watch.ready_moment(),
+        Some((true, 0)),
+        "the retrigger found it on its first sample"
+    );
+}
+
+#[test]
+fn a_wait_that_never_saw_the_bit_has_no_ready_moment() {
+    let mut watch = ReadyWatch::empty();
+    for (index, at) in VCOM_READY_POLL_MS.iter().enumerate() {
+        watch.samples[index] = (*at, 0, 0xFA);
+        watch.retry[index] = (*at, 0, 0xFA);
+    }
+    watch.count = VCOM_READY_POLL_MS.len();
+    watch.retry_count = VCOM_READY_POLL_MS.len();
+    assert_eq!(watch.ready_moment(), None);
 }
 
 #[test]

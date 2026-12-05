@@ -2386,5 +2386,52 @@
       "sha256": "aee451271320e29ffa140fb2931947735c3b3ccf271bd412a4f4a4c9fb681ea9",
       "scope": "one write of the boot partition, Board45, this image only"
     }
+  },
+  {
+    "id": "board46-regdump",
+    "title": "Board46: the chip's registers before and after the wait",
+    "why": "Board45's table shows the rails are good (POWER_GOOD 0xFA, per the factory's own power_ack rule) while the ready bit never sets in the panel path, and every probe image's wait succeeds. This image prints REVID, ENABLE, VCOM1, VCOM2 and POWER_GOOD before the program and after the failed wait, retriggers the update once, and prints the panel path's I2C rate.",
+    "variant": "panel",
+    "status": "written",
+    "status_note": "Written 2026-12-05 after a live backup, preflight and read-back verification. The VCOM ready bit SET - the run reached the panel's power-up, which drive_with_rail only does after program_vcom returned Ok, and program_vcom answers Ok only when the strict wait saw INT_STATUS1 bit 0. It then panicked at backend.rs:368: MmioBus held a hand-written [MmioWindow; 5] in the enum's old order, Gpio1 had been inserted into the middle of Block, and Gpio6 (discriminant 5) indexed past the end at bring_up_ops()'s VCOM_GPIO. The same misdirection sent the panel's power line (GPIO 186) into port 6's register pin 26 (GPIO 218), so GPIO 186 was never driven. Fixed: Block::ALL is the one ordered list, MmioBus builds from it, a host test pins the order, and the panel path now prints `panel: vcom ready +Xms program=N` on success. Which pass found the bit is not printed in this run; the next image prints it. The panic left the rails up (control line 209 never driven, so no bias on the glass) and the board out of loader mode.",
+    "written": "2026-12-05",
+    "archive": "/Users/egorich/backups/2026-12-05-board46-regdump/image",
+    "record": "/Users/egorich/backups/2026-12-05-board46-regdump/WRITE-RECORD.txt",
+    "stamp_kind": "build",
+    "container": "our-boot.bin",
+    "features": "rk2918,ebc-window,atag-block,panel-hw",
+    "vcom": {
+      "mv": 1730,
+      "code": 173,
+      "measured": null,
+      "source": "2026-12-04 this unit TPS65185 VCOM1 register 0xAD, read back by Board39 (code 173)",
+      "state": "a traced value, NOT a measurement of the rail — 2026-12-04 this unit TPS65185 VCOM1 register 0xAD, read back by Board39 (code 173)"
+    },
+    "source": {
+      "commit": "c6a3ccdebcf692aa4bb46384b4fbce2155ad21e0",
+      "branch": "main",
+      "state": "the tree the build ran in"
+    },
+    "files": [
+      {
+        "name": "our-boot.bin",
+        "bytes": 2637824,
+        "sha256": "3c4c2919459a8b1fc5a1be75469715e331623f606bbaf24c8fc84cd647b43a82",
+        "present": true
+      },
+      {
+        "name": "tb176fl-kernel.bin",
+        "bytes": 2608632,
+        "sha256": "d8b9e604d0578dd31f9588bc31c637aa48efaffd1a0c4cac57a53247732ce7bb",
+        "present": true
+      }
+    ],
+    "archive_present": true,
+    "approval": {
+      "date": "2026-12-05",
+      "by": "the agent",
+      "sha256": "3c4c2919459a8b1fc5a1be75469715e331623f606bbaf24c8fc84cd647b43a82",
+      "scope": "one write of the boot partition, Board46, this image only"
+    }
   }
 ]

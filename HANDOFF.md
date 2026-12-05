@@ -1,16 +1,20 @@
 # HANDOFF — the TB-176FL bring-up, for whoever picks this up
 
-**STATUS:** Board45 is recorded (`E-405`, §128) and its polarity error is
-corrected. The **Board46 code is committed but NOT built, NOT written**. The
-book is attached, **in loader mode**, and answers `rkflashtool v`.
+**STATUS:** Board46 is written, booted and recorded (`E-406`, §129). **Its result:
+the VCOM ready bit SET** — and the board then panicked, not in the rail but in the
+panel's own power-up, because `MmioBus`'s window array had gone stale. That bug is
+**fixed and tested in the tree**, and the panel path now prints the moment a
+successful wait finds the bit. **Board47 is NOT built and NOT written.** The book
+is **not in loader mode**: it halted at the panic and `rkflashtool v` answers
+`cannot open device`, so the next write needs a power cycle into loader mode.
 
-**LAST DONE:** the front light's Settings interaction was fixed and committed
-(`fee7c87`); the VCOM dump grew its interpretation helpers (`e338197`,
-`e1855e6`).
+**LAST DONE:** the `MmioBus` fix, `Block::ALL`, `ReadyWatch::ready_moment()` and
+the `panel: vcom ready +Xms program=N` line; `E-406` and §129 recorded.
 
-**NEXT:** build Board46, register, approve, preflight, write, capture, record.
-Steps below. Update this STATUS block when a step finishes — if the session dies
-mid-way, the next reader must be able to tell where it stopped.
+**NEXT:** a power cycle into loader mode, then build Board47, register, approve,
+preflight, write, capture, record. Steps below. Update this STATUS block when a
+step finishes — if the session dies mid-way, the next reader must be able to tell
+where it stopped.
 
 ---
 
@@ -18,10 +22,10 @@ mid-way, the next reader must be able to tell where it stopped.
 
 1. This file is self-contained on purpose. Do not assume any chat history.
 2. Then read `AGENTS.md` (hard constraints) and `docs/MISSION-STATE.md`
-   §126–§128 (the last three runs).
-3. The board is attached over USB and answers `rkflashtool v` (`Detected
-   RK2918`, `chip version: 290X-2010.10.01-V100`). It currently holds the
-   **Board45** image.
+   §127–§129 (the last three runs).
+3. The board is attached over USB but **not in loader mode**: it is halted in the
+   Board46 kernel's panic and does not answer `rkflashtool v`. It holds the
+   **Board46** image in `boot`.
 4. Nothing is at risk. The factory bootloader is in flash and untouched; a power
    cycle brings the book back. The write verb used was `w`, which writes only the
    `boot` partition, and its backup exists.
@@ -30,13 +34,53 @@ mid-way, the next reader must be able to tell where it stopped.
 
 ## The goal, in one sentence
 
-Drive one real frame to the e-ink glass. Everything up to the panel's power
-lines already works; the frame is blocked by the VCOM rail's ready bit never
-setting.
+Drive one real frame to the e-ink glass. The VCOM rail's ready bit now sets; what
+stands between us and the glass is one stale-array bug (fixed, not yet run) and
+then the frame.
 
 ## Where the project stands
 
-### Board45's result (this is the newest fact)
+### Board46's result (this is the newest fact)
+
+Image `3c4c2919459a8b1fc5a1be75469715e331623f606bbaf24c8fc84cd647b43a82`
+(tree `c6a3ccdebcf692aa4bb46384b4fbce2155ad21e0`, panel variant, VCOM 1730 mV).
+Backup `52bed8e7515aa11a897d32454ba8a0d5e4e831c98ee11ad57179e590b859f468`
+(Board45's bytes), read-back `f455fed48f91cb905d1677f785cef69158d147d7754f8531f4765e397e05ed23`
+over the image range, whole partition
+`4648d3cb6695de9fca9c88f3602507ea821a8b0e4b58dbda076a852264c31326`, loader
+digest `acb81b94a28471eefcbc4895dc99cd7a8aed7335`, all 8 loader rules accept,
+644 pages (586 content / 3 erased / 55 zero / 0 partial).
+
+It booted and printed:
+
+```
+[ 86.672s] panel: drive start
+[ 86.672s] panel: i2c scl=93535 Hz div=0x24
+[ 92.770s] KERNEL PANIC
+[ 92.770s] …/crates/platform-rk29/src/backend.rs
+[ 92.770s] 368
+[ 92.770s] KERNEL_PANIC_HALT
+```
+
+`backend.rs:368` is `MmioBus::read32`'s `self.windows[block as usize]`. `MmioBus`
+still held `[MmioWindow; 5]` written out in the enum's *old* order, and `Gpio1`
+had since been inserted into the middle of `Block`, so `Gpio6` (discriminant 5)
+indexed past the end. The first true `Gpio6` access is `bring_up_ops()`'s
+`VCOM_GPIO` (209, port 6), driven by `PowerPath::power_up`.
+
+**The panic is the answer, not a new question.** `drive_with_rail()` calls
+`panel.power_up()` only after `rail.power_on()` and `rail.program_vcom()` both
+returned `Ok`, and `program_vcom()` answers `Ok` only when the strict wait saw
+`INT_STATUS1` (`0x07`) bit 0 set. So **the ready bit was observed** — the first
+*panel* image ever to get past the wait. Which pass found it is not printed; the
+next image prints it. The same misdirection sent the panel's power line (GPIO
+186, port 5) into port 6's pin 26 (GPIO 218), so GPIO 186 was never driven on
+this run.
+
+The panic left the TPS65185's rails up — the factory's rail-first order — with
+the VCOM control line (209) never driven, so no bias reached the glass.
+
+### Board45's result (the one before it)
 
 Image `aee451271320e29ffa140fb2931947735c3b3ccf271bd412a4f4a4c9fb681ea9`
 (tree `3f9a19273eeb33c6f4b2da49e5200a9b86527eca`, panel variant, VCOM 1730 mV).
@@ -107,14 +151,13 @@ up for the whole five seconds**, and the ready bit still never set. In Board42
 the bit set at `+1000` with `pg=0x00` — so bit 0 of `0x07` is not a rail-good
 flag either.
 
-**⇒ The question is the trigger, not the power:** does `VCOM2` bit 6 (the
-update bit) ever clear, and what does `ENABLE` hold after the write. The Board46
-dump below settles it.
-
-The one code difference between the paths before the program: the probe runs the
-speed **ladder** (`ask_at_speed`: controller reset → 17 ms → release → `start()`
-→ `identify()`), while the panel path calls `identify()` without that extra
-reset and start. That is the first suspect.
+**⇒ The question moved twice, and Board46 moved it again.** The trigger is no
+longer the suspect: Board46 got **past** the wait, so the ready bit set in the
+panel path for the first time (see "Board46's result"). What is left of the
+trigger question is only *which* program found it — the first 5 s pass or the
+retrigger — and the next image prints that. The speed-ladder difference between
+the probe and the panel path is therefore **not** the blocker it was thought to
+be; do not spend an image on it.
 
 ---
 
@@ -125,21 +168,23 @@ registry (`board45-both-reads` → `written`), the 45th header id, and the deriv
 documents. The correction is the factory's own `power_ack` rule — see "The open
 question". Nothing left to do here.
 
-## Step 2 — Board46: one image, one question, a register dump
+## Step 2 — Board47: the fixed bus, and the moment the bit was found
 
-**The code is committed and tested** (`7ec8100`, `e338197`, `e1855e6`); what is
-left is the build and the board run. Do **not** rewrite the logger — read
-`crates/platform-rk29/src/vcom.rs` (`ReadyWatch`, `VcomRegisters`,
-`wait_for_vcom_ready`) and `firmware/kernel/src/panel_hw.rs`
-(`report_ready_watch`) to see what it already prints:
+**The code is committed and tested.** Board46's result is recorded; the fix is
+`Block::ALL` + `MmioBus` built from it + `ReadyWatch::ready_moment()` + the
+`panel: vcom ready +Xms program=N` line. The next image is **this tree, no
+further logic changes**: it asks one question — *does the panel now reach the
+frame, and when did the ready bit set?* — and its console lines are:
 
-* the 27-moment table of `INT_STATUS1` and `POWER_GOOD`, first pass;
-* the chip's registers (`revid`, `enable`, `vcom1`, `vcom2`, `pg`, `pg_ok`,
-  `update_bit`) **before** the program and **after** the wait gave up;
-* a second, identical table after the program runs once more;
-* the panel path's own I²C rate (`panel: i2c scl=… div=0x…`).
+* `panel: vcom ready +Xms program=N` — the success the last run could only infer;
+* the 27-moment table and the register dump, **only if** the wait fails;
+* `panel: frame start` / `panel: frame done` and the frame's own report if the
+  panel powers up;
+* `panel: vcom regs …`, the I²C rate, and the usual clock and boot markers.
 
-If you must change the code, keep one question per image and add host tests
+**A new image is needed for the write, even though only the bus changed:** the
+Board46 image panics at the panel's power-up, and the fixed tree cannot be
+proven on the board without it. Keep one question per image and add host tests
 **above** the existing `#[test]` attribute (an insertion between the attribute
 and its function silently steals the test).
 
@@ -153,7 +198,7 @@ cd /Volumes/Netac_SSD/ai-workstation/Projects/texet-tb176fl
 TEXET_VCOM_MV=1730 \
 TEXET_VCOM_SOURCE="2026-12-04 this unit TPS65185 VCOM1 register 0xAD, read back by Board39 (code 173)" \
 BOARD_VARIANT=panel \
-OUT_DIR=/Users/egorich/backups/2026-12-05-board46-regdump/image \
+OUT_DIR=/Users/egorich/backups/2026-12-05-board47-busfix/image \
 bash scripts/build-board-image.sh
 ```
 
@@ -162,23 +207,26 @@ The last lines print the image's sha256 and its **sector count** — keep both.
 2. Register and approve (the approver string must be exactly `the agent`):
 
 ```bash
-python3 scripts/prepared-images.py add --id board46-regdump \
-  --archive /Users/egorich/backups/2026-12-05-board46-regdump/image \
-  --title "Board46: the chip's registers before and after the wait" \
-  --why "Board45's table shows the rails are good (POWER_GOOD 0xFA, per the factory's own power_ack rule) while the ready bit never sets in the panel path, and every probe image's wait succeeds. This image prints REVID, ENABLE, VCOM1, VCOM2 and POWER_GOOD before the program and after the failed wait, retriggers the update once, and prints the panel path's I2C rate." \
+python3 scripts/prepared-images.py add --id board47-busfix \
+  --archive /Users/egorich/backups/2026-12-05-board47-busfix/image \
+  --title "Board47: the fixed MMIO bus, and the moment the ready bit sets" \
+  --why "Board46 got past the VCOM wait - the ready bit set - and then panicked at backend.rs:368 because MmioBus's window array had gone stale when Gpio1 was inserted into the middle of Block. This image is the same tree with Block::ALL as the one ordered list, the bus built from it, and a success line that prints when and which program found the ready bit. One question: does the panel now reach the frame?" \
   --status prepared --status-note "Built on <commit>, not written yet." --variant panel
 
-python3 scripts/prepared-images.py approve --id board46-regdump \
+python3 scripts/prepared-images.py approve --id board47-busfix \
   --sha256 <the sha the build printed> --by "the agent" --date 2026-12-05 \
-  --standing-authorisation --scope "one write of the boot partition, Board46, this image only" \
+  --standing-authorisation --scope "one write of the boot partition, Board47, this image only" \
   --status-note "Approved by the agent under the standing authorisation of 2026-11-12."
 ```
 
-3. Backup, preflight, write, verify, boot — in this order, and stop on the first
-   non-zero exit:
+3. **Put the book in loader mode first.** It is halted in Board46's panic and
+   does not answer `rkflashtool v`; a power cycle into loader mode is the owner's
+   step, and nothing below runs until `rkflashtool v` prints `Detected RK2918`.
+   Then back up, preflight, write, verify, boot — in this order, and stop on the
+   first non-zero exit:
 
 ```bash
-B=/Users/egorich/backups/2026-12-05-board46-regdump
+B=/Users/egorich/backups/2026-12-05-board47-busfix
 bash scripts/board-pre-write-backup.sh --out $B/backup
 python3 scripts/board-write-preflight.py --image $B/image/our-boot.bin \
   --backup $B/backup --expect-sha256 <sha>          # must end "the write may go ahead"
@@ -198,20 +246,29 @@ python3 - <<'PY'
 import sys; sys.path.insert(0,'scripts')
 from pathlib import Path
 import capture_lines as cl
-for t, s in cl.read_lines(Path('/Users/egorich/backups/2026-12-05-board46-regdump/session/after-write.log')):
+for t, s in cl.read_lines(Path('/Users/egorich/backups/2026-12-05-board47-busfix/session/after-write.log')):
     print(f'[{t:9.3f}s] {s}')
 PY
 ```
 
-## Step 3 — read the dump with this table
+## Step 3 — read the next capture with this table
 
-| What the dump shows | What it means | What to do |
+The first line to look for is `panel: vcom ready +Xms program=N`. **`program=2`
+means the first 5 s pass was not enough and the retrigger found it** — that is
+the settled answer to the trigger question, and it costs nothing to read.
+
+| What the capture shows | What it means | What to do |
 |---|---|---|
-| `VCOM2` bit 6 is **still 1** after 5 s, or `ENABLE != 0xAF` | the write did not land: the trigger (or the rail enable) never reached the chip | run the panel path through the same **ladder** the probe uses (`ask_at_speed`: reset → 17 ms → release → `start()` → `identify()`) before `power_on`. It is already written and proven by Board39/Board42. |
-| `VCOM2` bit 6 is **0** and `INT_STATUS1` bit 0 is 0 | the conversion ran and bit 0 is not the "ready" flag | stop and report. Re-read `research/unknown-aspects-wave2/TPS65185-REGS.md` §2.4 and the datasheet's registers 4/7; do not guess a new bit on the board. |
-| `POWER_GOOD` is **not** `0xFA` after the first moments (it reads `0x00`) | the rails are down: a power problem, not a VCOM one | check the `ENABLE` bits, the 209/217 GPIOs, and the settle after `ENABLE=0xAF`. Report before changing anything. |
-| the bit sets on the **second** trigger only | the first trigger was lost while the rails ramped | lengthen the settle after `ENABLE=0xAF` and drop the retrigger. |
-| the bit sets and `pg` reaches `0xFA` | the rail is up | the next image drives the frame (`mode=Full`, `phases=54`, `changed=69402`). |
+| no `vcom ready`, the 27-moment table, `VcomTimeout` | the bit did not set this time | use the dump's `update_bit` and `enable` rows below; report before changing anything. |
+| `panel: frame start` then `panel: frame done` | the panel powered up and the frame ran | read the frame's own line (`mode=`, `phases=`, `changed=`, `measured=`) and the interval between the two markers — that is the refresh measurement. |
+| `panel: frame start` then a panel error | the EBC's bring-up or the frame failed | quote the error; the panel's power lines are now driven, so this is new ground. |
+| the frame runs and the glass changes | **the milestone** | photograph the panel, record the image and the two markers, then plan the waveform/temperature calibration. |
+
+Board46's dump never printed; the old decision table (kept for the next failed
+wait) was: `VCOM2` bit 6 still set or `ENABLE != 0xAF` → the write did not land;
+bit 6 clear with bit 0 clear → bit 0 is not the ready flag; `POWER_GOOD` not
+`0xFA` → the rails are down. None of these is the current question — the current
+question is the frame.
 
 ## Hard rules (they are checked, not advice)
 
@@ -234,6 +291,9 @@ PY
 Captures and backups are **local and untracked** (`research/device/uart/` is
 gitignored). They are cited by path, not committed.
 
+- Board46: `/Users/egorich/backups/2026-12-05-board46-regdump/` — `image/`,
+  `backup/`, `after/`, `session/after-write.log`, `WRITE-RECORD.txt`; rebuilt
+  lines at `research/device/uart/board46-regdump-20261205-lines.txt`.
 - Board45: `/Users/egorich/backups/2026-12-04-board45-both-reads/` — `image/`,
   `backup/`, `after/`, `session/after-write.log`.
 - Board44: `/Users/egorich/backups/2026-12-04-board44-scheduled-poll/`.
@@ -246,10 +306,11 @@ gitignored). They are cited by path, not committed.
 ## The shortest possible version
 
 Board45 proved the wait itself works (it prints 27 samples) and that the rails
-are **good** in the panel path. Board46 prints the chip's registers before and
-after the wait; the dump decides between "the write does not land" (→ use the
-ladder) and "the update bit clears but bit 0 means something else" (→ stop and
-read the datasheet).
+are **good** in the panel path. Board46 proved the **ready bit sets** in the
+panel path — it got past the wait and panicked in the panel's power-up, on a
+stale MMIO window array that is now fixed. Board47 is that fix and one success
+line: the capture should say `panel: vcom ready +Xms program=N` and then reach
+`panel: frame start`.
 
 ## The other thread — the reader's UI (no device needed)
 

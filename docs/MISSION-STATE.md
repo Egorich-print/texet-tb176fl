@@ -8667,3 +8667,74 @@ but bit 0 means something else" (→ stop and read the datasheet).
 
 
 
+
+## 129. The ready bit sets — and the bus panics on the panel's power-up (2026-12-05)
+
+Board46 is the register-dump image, and it answered its question before it
+failed: **the VCOM ready bit does set in the panel path.** The capture is short
+and every line of it matters:
+
+```
+[ 86.672s] panel: drive start
+[ 86.672s] panel: i2c scl=93535 Hz div=0x24
+[ 92.770s] KERNEL PANIC
+[ 92.770s] …/crates/platform-rk29/src/backend.rs
+[ 92.770s] 368
+[ 92.770s] KERNEL_PANIC_HALT
+```
+
+No register dump and no wait table: the panic comes before the error path that
+would print them. The line the panic names is the MMIO bus's own index,
+`self.windows[block as usize]`.
+
+**Why it panicked: the window array stopped matching the enum.** `MmioBus` held
+a hand-written `[MmioWindow; 5]` in the enum's *old* order. `Gpio1` was then
+inserted into the middle of `Block` (`fb365fb`, `31807ac`), so the casts moved
+under the array: `Gpio1` read GPIO 5's window, `Gpio5` read GPIO 6's, and
+`Gpio6` — discriminant 5 — indexed past the end. The first real `Gpio6` access
+on the panel path is `bring_up_ops()`'s `VCOM_GPIO` (209, port 6), driven from
+`PowerPath::power_up`; the panic is the read of its direction register.
+
+That misdirection also touched the board's power state before the panic:
+`boot_state_ops()` drove the panel's power line (GPIO 186, port 5) into **port
+6's** registers, pin 26 — GPIO 218 — so GPIO 186 itself was never driven on
+this run. The image is evidence about the rail, not about the panel's power
+lines.
+
+**Why the panic proves the bit set.** `drive_with_rail()` calls
+`panel.power_up()` only after `rail.power_on()` and `rail.program_vcom()` have
+both returned `Ok`. `program_vcom()` answers `Ok` only when the strict wait saw
+`INT_STATUS1` (`0x07`) bit 0 set: it refuses when `self.ready` is false, and a
+wait that finds nothing returns `VcomTimeout`. So the bit was seen. This is the
+first **panel** image to get past the wait (Board39's `Ok` was a probe), and the
+first time the panel's power-up has been reached at all.
+
+Which pass found it is not printed, because the success path had no line, and
+the 6.10 s between the drive marker and the panic fits both the first 5 s
+schedule and the retrigger's first samples. Both readings are consistent with
+"the trigger was the defect" — the retrigger exists precisely because the first
+update bit can be written while the rails are still ramping — but the record
+does not yet say which one worked.
+
+**The fix, and the line that ends the silence.**
+
+* `bringup::Block::ALL` is now the one ordered list of blocks, and
+  `MmioBus` builds its windows from it with `core::array::from_fn`, so the
+  array's length and order are the enum's by construction.
+  `the_block_list_is_the_discriminant_order` checks both, and
+  `the_blocks_are_the_factory_iomap_rows` now covers `Gpio1` too.
+* `ReadyWatch::ready_moment()` says at which moment the bit was read and
+  whether the retrigger found it; the panel path prints
+  `panel: vcom ready +Xms program=N` on success, so the next run's evidence is
+  a number instead of an inference.
+
+**What the panic left on, and why it is survivable.** The CPU halted with the
+TPS65185's rails up, in the factory's own rail-first order. The VCOM control
+line (209) was never driven, so the bias was not connected to the glass; the
+panel's power line (186) was never driven either. The board also left loader
+mode — `rkflashtool v` now answers `cannot open device` — so the next write
+needs a power cycle into loader mode. Nothing in flash changed except the
+`boot` partition, whose pre-write bytes are backed up (`52bed8e7…59f468`).
+
+**Evidence:** `E-406`; files under
+`research/device/uart/board46-regdump-20261205*`.

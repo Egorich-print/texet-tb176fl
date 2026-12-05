@@ -314,7 +314,13 @@ impl EbcHal for MmioBackend {
 #[derive(Debug)]
 pub struct MmioBus {
     /// One window per [`bringup::Block`], in the block's discriminant order.
-    windows: [MmioWindow; 5],
+    ///
+    /// The length and the order both come from [`bringup::Block::ALL`]: the
+    /// array used to be written out by hand, and when `Gpio1` was inserted in
+    /// the middle of the enum the hand-written list kept five entries and the
+    /// old order — so `Gpio6`'s index went past the end and the board
+    /// panicked (`E-406`).
+    windows: [MmioWindow; bringup::Block::ALL.len()],
 }
 
 impl MmioBus {
@@ -326,39 +332,18 @@ impl MmioBus {
     ///
     /// Each window is one of the factory's own iomap blocks: the CRU
     /// (file `0x1E9A8`), the GRF (file `0x1E998`) and GPIO ports 4, 5 and 6
-    /// (files `0x1EA08`, `0x1EA18`, `0x1EA28`).
+    /// (files `0x1EA08`, `0x1EA18`, `0x1EA28`) and port 1 (file `0x1E9D8`).
     #[allow(unsafe_code)]
     pub unsafe fn new() -> Self {
         MmioBus {
-            windows: [
-                // SAFETY: the caller upholds the mapping precondition above;
-                // the bases and the sizes are the factory's own physical iomap
-                // entries.
-                unsafe {
-                    MmioWindow::with_size(bringup::Block::Cru.base(), bringup::Block::Cru.size())
-                },
-                unsafe {
-                    MmioWindow::with_size(bringup::Block::Grf.base(), bringup::Block::Grf.size())
-                },
-                unsafe {
-                    MmioWindow::with_size(
-                        bringup::Block::Gpio4.base(),
-                        bringup::Block::Gpio4.size(),
-                    )
-                },
-                unsafe {
-                    MmioWindow::with_size(
-                        bringup::Block::Gpio5.base(),
-                        bringup::Block::Gpio5.size(),
-                    )
-                },
-                unsafe {
-                    MmioWindow::with_size(
-                        bringup::Block::Gpio6.base(),
-                        bringup::Block::Gpio6.size(),
-                    )
-                },
-            ],
+            // SAFETY: the caller upholds the mapping precondition above; the
+            // bases and the sizes are the factory's own physical iomap
+            // entries, and `Block::ALL` is every block in the order the
+            // `block as usize` casts in `read32`/`write32` index.
+            windows: core::array::from_fn(|index| unsafe {
+                let block = bringup::Block::ALL[index];
+                MmioWindow::with_size(block.base(), block.size())
+            }),
         }
     }
 }

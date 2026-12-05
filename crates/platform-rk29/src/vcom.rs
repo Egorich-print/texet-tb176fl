@@ -426,6 +426,30 @@ impl ReadyWatch {
         &self.retry[..self.retry_count]
     }
 
+    /// The moment the ready bit was actually seen, and whether it took the
+    /// second program — `None` when the wait never saw it.
+    ///
+    /// [`VcomRail::program_vcom`] returns `Ok` only when the strict wait saw
+    /// `INT_STATUS1` bit 0 set, but a successful run used to leave the console
+    /// silent: success and failure differed only in what did not print. The
+    /// panel path prints this line on success, so the record carries the
+    /// moment and which program found it (`E-406`).
+    pub fn ready_moment(&self) -> Option<(bool, u32)> {
+        if self.retry_count > 0 {
+            let (at, status, _) = self.retry[self.retry_count - 1];
+            if status & INT_STATUS1_VCOM_READY != 0 {
+                return Some((true, at));
+            }
+        }
+        if self.count > 0 {
+            let (at, status, _) = self.samples[self.count - 1];
+            if status & INT_STATUS1_VCOM_READY != 0 {
+                return Some((false, at));
+            }
+        }
+        None
+    }
+
     /// An empty record.
     pub const fn empty() -> Self {
         ReadyWatch {
