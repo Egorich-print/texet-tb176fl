@@ -698,6 +698,44 @@ fn the_power_good_rule_is_the_factory_s_own() {
 }
 
 #[test]
+fn the_update_bit_is_the_factory_vcom2_bit6() {
+    // The program sets `VCOM2 | 0x40` on every run (file 0x1A4424), so the
+    // update bit is VCOM2 bit 6 (`0x40`), not bit 0 or the code's bit 8.
+    let base = VcomRegisters {
+        revid: 0x65,
+        enable: 0xAF,
+        vcom1: 0xAD,
+        vcom2: 0x00,
+        power_good: 0xFA,
+    };
+    assert!(!base.update_bit_set(), "a clean VCOM2 has the bit clear");
+    assert!(
+        VcomRegisters {
+            vcom2: 0x40,
+            ..base
+        }
+        .update_bit_set(),
+        "0x40 sets bit 6 — the factory's update bit"
+    );
+    assert!(
+        VcomRegisters {
+            vcom2: 0xC0,
+            ..base
+        }
+        .update_bit_set(),
+        "any bit-6 set is an update, whatever else is on"
+    );
+    assert!(
+        !VcomRegisters {
+            vcom2: 0x03,
+            ..base
+        }
+        .update_bit_set(),
+        "bit 6 clear is clear, whatever low bits are set"
+    );
+}
+
+#[test]
 fn the_wait_records_every_moment_it_read_and_both_registers() {
     let mut f = Fixture::new();
     let logs = f.logs();

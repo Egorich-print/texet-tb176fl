@@ -226,13 +226,14 @@ fn report_ready_watch(rail: &VcomHw) {
 /// rule would say about them (`(value & 0xFA) == 0xFA`, file `0x1A42BC`).
 fn report_registers(when: &str, registers: &texet_platform_rk29::vcom::VcomRegisters) {
     mark(&format!(
-        "panel: vcom regs {when} revid=0x{:02X} enable=0x{:02X} vcom1=0x{:02X} vcom2=0x{:02X} pg=0x{:02X} pg_ok={}",
+        "panel: vcom regs {when} revid=0x{:02X} enable=0x{:02X} vcom1=0x{:02X} vcom2=0x{:02X} pg=0x{:02X} pg_ok={} update_bit={}",
         registers.revid,
         registers.enable,
         registers.vcom1,
         registers.vcom2,
         registers.power_good,
-        u8::from(registers.power_is_good())
+        u8::from(registers.power_is_good()),
+        u8::from(registers.update_bit_set())
     ));
 }
 

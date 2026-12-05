@@ -400,6 +400,19 @@ impl VcomRegisters {
     pub fn power_is_good(&self) -> bool {
         self.power_good & 0xFA == 0xFA
     }
+
+    /// Whether the factory's **update bit** (VCOM2, bit 6, `0x40`) is set in
+    /// this snapshot (file `0x1A44A8`).
+    ///
+    /// The program sets `VCOM2 | 0x40` on every run (file `0x1A4424`), so a
+    /// snapshot with the bit **set** in `after` means the write landed but, if
+    /// the ready bit never set, the chip never cleared it — the update did not
+    /// take. A snapshot with it **clear** means the chip processed the update
+    /// and dropped the bit: the trigger worked, so the question moves to what
+    /// `0x07` bit 0 actually means (`E-405`, §128).
+    pub fn update_bit_set(&self) -> bool {
+        (self.vcom2 & 0x40) != 0
+    }
 }
 
 impl ReadyWatch {
