@@ -63,3 +63,31 @@ fn the_blocks_are_this_board_s() {
     assert_eq!(TB176FL.name, "texet-tb176fl");
     assert_eq!(TB176FL.soc, "rk2906");
 }
+
+/// The **Home** screen fits this glass and draws ink on it.
+///
+/// The ui-frame variant now draws Home from the UI model
+/// (display::drive_panel_experiment), and until this test that was an
+/// assumption: the layout's dimensions and the panel's must agree, or the
+/// picture is drawn at the wrong size - or not at all, and the glass stays
+/// blank while every register write reports success.
+#[test]
+fn home_fits_the_panel_and_draws_ink() {
+    use texet_eink_core::{Frame, PixelFormat};
+
+    let layout = texet_ui_model::panel_layout(texet_ui_model::Screen::Home);
+    assert_eq!(
+        (layout.dims.width, layout.dims.height),
+        (TB176FL.panel.width, TB176FL.panel.height),
+        "the Home layout is this panel's own size"
+    );
+
+    let mut frame = Frame::new(layout.dims, PixelFormat::Gray4);
+    texet_ui_render::render(&layout, &mut frame);
+    let ink = frame.data().iter().filter(|byte| **byte != 0).count();
+    assert!(
+        ink > 100,
+        "Home must carry ink on this panel, got {ink} bytes"
+    );
+    assert!(layout.panels.len() > 1, "Home is more than one panel");
+}
