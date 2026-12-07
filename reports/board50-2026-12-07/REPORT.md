@@ -297,7 +297,7 @@ write, reads every value back, and never finishes a frame is exactly what a
 shut pixel-clock gate looks like, and `poll_frame_done` would then wait out
 its whole bound — 155 s, which is the number this run kept producing.
 
-**What is built for the next visit.** `board67-dclk`, approved under the
+**What is built for the next visit.** `board68-gates`, approved under the
 standing authorisation. It clears **the factory's own eight gates** in
 `CLKGATE3_CON` — bits 0, 1, 2, 6, 7, 8, 9, 21 — rather than the EBC's pair
 alone, because a frame that is clocked but cannot reach the display matrix

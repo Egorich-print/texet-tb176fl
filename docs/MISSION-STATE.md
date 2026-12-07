@@ -9020,7 +9020,7 @@ carries the fix the factory's clock list points at.** Reading
 registers answer. `dclk_ebook` is the clock the drive codes leave the
 controller on, and its gate was shut: a controller that accepts every register
 write, reads every value back, and never finishes a frame is exactly what that
-looks like, and `poll_frame_done` then waits out its bound. **So `board67-dclk`**
+looks like, and `poll_frame_done` then waits out its bound. **So `board68-gates`**
 (approved under the standing authorisation) clears **the factory's own eight**
 gates in that register — bits 0, 1, 2 (the LCDC pair and its AXI port), 6, 7,
 8, 9 and 21 (the display matrix and the CPU's display port) — and not just the

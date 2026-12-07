@@ -3767,10 +3767,10 @@
     {
       "id": "board67-dclk",
       "title": "Board67: both EBC clocks open, and the frame wait measured",
-      "why": "Board65's frame took 155 s and drew nothing, and the log could not say whether the EBC finished. Two things follow from the factory's own nine-clock list (research/eink/wave3/EBC-BRINGUP.md section 1): the bring-up opened hclk_ebook (bit 6) and never dclk_ebook (bit 7), so the pixel clock's gate was shut all along - the registers answer and no drive code ever leaves the controller. This image opens both, prints the frame wait's poll count and duration beside the EBC registers, and reads the 18 CRU CLKSEL words back (read-only).",
+      "why": "The pixel clock gate (dclk_ebook, CLKGATE3_CON bit 7) opened beside hclk_ebook, with the wait poll count, the wait duration and the CRU read-back.",
       "variant": "ui",
-      "status": "approved",
-      "status_note": "Approved by the agent under write-authorisation-2026-11-12, bound to this exact sha256 (E-271). The fix under test: dclk_ebook (CLKGATE3_CON bit 7) is opened beside hclk_ebook, plus the poll count and the CRU read-back.",
+      "status": "superseded",
+      "status_note": "Superseded unwritten: board68-gates opens the factory article eight gates in that register, not the EBC pair alone (a frame that cannot reach the display matrix stalls the same way).",
       "written": null,
       "archive": "/Users/egorich/backups/2026-12-07-board67-dclk/image",
       "record": "reports/board50-2026-12-07/REPORT.md",
@@ -3810,6 +3810,58 @@
         "by": "the agent",
         "sha256": "33ee3af5b7ceb9fe16689e083b21be0a43344be77786222301aff5cf81e15bc4",
         "scope": "one write of boot, board67-dclk, this image only",
+        "standing_authorisation": {
+          "id": "write-authorisation-2026-11-12",
+          "date": "2026-11-12"
+        }
+      }
+    },
+    {
+      "id": "board68-gates",
+      "title": "Board68: the factory eight clock gates, and the frame wait measured",
+      "why": "The EBC was clocked by one gate of the factory's eight. ebc_clocks_enable opens nine clocks, eight through CLKGATE3_CON bits 0, 1, 2, 6, 7, 8, 9 and 21; bring_up_ops cleared bit 6 only (hclk_ebook, the bus clock - which is why every register answered). The pixel clock (7) and the display matrix (8, 9, 21) were never opened, and a controller that accepts every write and never finishes a frame is what that looks like. This image opens the factory's eight and prints the frame wait's poll count and duration, plus the 18 CRU CLKSEL words read-only.",
+      "variant": "ui",
+      "status": "approved",
+      "status_note": "Approved by the agent under write-authorisation-2026-11-12, bound to this exact sha256 (E-271). The fix under test: the factory eight clock gates in CLKGATE3_CON, with the wait poll count, the wait duration and the CRU read-back as readings.",
+      "written": null,
+      "archive": "/Users/egorich/backups/2026-12-07-board68-gates/image",
+      "record": "reports/board50-2026-12-07/REPORT.md",
+      "stamp": {
+        "schema": 1,
+        "kind": "build",
+        "variant": "ui",
+        "features": "rk2918,ebc-window,atag-block,panel-hw,ui-frame",
+        "vcom": {
+          "mv": 1730,
+          "code": 173,
+          "measured": null,
+          "source": "2026-12-04 this unit TPS65185 VCOM1 register 0xAD, read back by Board39 (code 173)",
+          "state": "a traced value, NOT a measurement of the rail — 2026-12-04 this unit TPS65185 VCOM1 register 0xAD, read back by Board39 (code 173)"
+        },
+        "source": {
+          "commit": "fd3884f424eeb017eed53df315f5308f50118857",
+          "branch": "main",
+          "state": "the tree the build ran in"
+        },
+        "files": [
+          {
+            "name": "our-boot.bin",
+            "bytes": 2686976,
+            "sha256": "fd7f06c8609f2c1bfbd8d0b6c27a92d5336fa1be54b1d9ffb1748d76ce9ead76"
+          },
+          {
+            "name": "tb176fl-kernel.bin",
+            "bytes": 2667448,
+            "sha256": "f8ee7e0edec29a083ffa1a617a67a22344b4def52ddb5f6fdf1715b4cf8b0b05"
+          }
+        ],
+        "built_at": "2026-12-07T13:59:49Z"
+      },
+      "approval": {
+        "date": "2026-12-07",
+        "by": "the agent",
+        "sha256": "fd7f06c8609f2c1bfbd8d0b6c27a92d5336fa1be54b1d9ffb1748d76ce9ead76",
+        "scope": "one write of boot, board68-gates, this image only",
         "standing_authorisation": {
           "id": "write-authorisation-2026-11-12",
           "date": "2026-11-12"
