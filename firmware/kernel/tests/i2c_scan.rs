@@ -501,8 +501,9 @@ fn the_map_line_names_the_base_and_the_gate() {
 /// which is the whole point of it.
 #[test]
 fn the_control_address_is_reserved() {
+    // 0x7F is the top of the reserved 0x70..=0x7F window; the assertion is
+    // on the constant because that is what the scan sends.
     assert_eq!(CONTROL_ADDRESS, 0x7F);
-    assert!(CONTROL_ADDRESS >= 0x70, "0x7f is in the reserved range");
 }
 
 /// The scan's own table and the platform's must agree about the bases — one

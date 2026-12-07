@@ -576,7 +576,7 @@ fn the_board_path_opens_the_i2c1_clock_gate() {
     // The write is a read-modify-write on the CRU's `CLKGATE2_CON`
     // (offset 0x64) and it touches that bit only.
     assert_eq!(cru.accesses, vec![(Block::Cru, 0x64), (Block::Cru, 0x64)]);
-    assert_eq!(cru.written, Some(0xFFFF_FFFF & !(1 << 12)));
+    assert_eq!(cru.written, Some(!(1u32 << 12)));
 }
 
 #[test]
@@ -1132,8 +1132,10 @@ fn the_voltage_is_the_code_the_factory_computes() {
     // gives the common voltage as −2.5 … −0.3 V, i.e. a magnitude of
     // 300 – 2500 mV. The old candidate (4700 mV) was outside it — the chip
     // could hold it, the glass could not.
-    assert!(PANEL_VCOM_MV_MIN <= VCOM_MV_DEFAULT);
-    assert!(VCOM_MV_DEFAULT <= PANEL_VCOM_MV_MAX);
+    // Compile-time facts, not runtime assertions: the default must sit
+    // inside the panel's own range, and that is a property of the constants.
+    const { assert!(PANEL_VCOM_MV_MIN <= VCOM_MV_DEFAULT) };
+    const { assert!(VCOM_MV_DEFAULT <= PANEL_VCOM_MV_MAX) };
 
     // The factory's arithmetic: the code is the voltage in units of 10 mV,
     // and the factory's own signed argument gives the same code.
@@ -1155,7 +1157,7 @@ fn the_voltage_is_the_code_the_factory_computes() {
     // chip can hold and what the glass can take are two different questions.
     assert_eq!(vcom_code(0), 0);
     assert_eq!(vcom_code(5110), 511);
-    assert!(VCOM_MV_MAX > PANEL_VCOM_MV_MAX);
+    const { assert!(VCOM_MV_MAX > PANEL_VCOM_MV_MAX) };
 }
 
 #[test]
@@ -1384,9 +1386,11 @@ fn the_hold_keeps_the_rail_up_until_the_owner_says_stop() {
     let log: Log = Rc::new(RefCell::new(Vec::new()));
     let mut rail = RecordingRail::new(log.clone());
     let mut delay = FakeDelay::default();
-    let mut console = ScriptedConsole::default();
     // The owner's line, with the newline that confirms the word.
-    console.to_read = b"vcom release\n".to_vec();
+    let mut console = ScriptedConsole {
+        to_read: b"vcom release\n".to_vec(),
+        ..Default::default()
+    };
 
     vcom_hold(
         &mut rail,
@@ -1436,8 +1440,10 @@ fn the_hold_never_drives_the_panel() {
     let log: Log = Rc::new(RefCell::new(Vec::new()));
     let mut rail = RecordingRail::new(log.clone());
     let mut delay = FakeDelay::default();
-    let mut console = ScriptedConsole::default();
-    console.to_read = b"vcom release\n".to_vec();
+    let mut console = ScriptedConsole {
+        to_read: b"vcom release\n".to_vec(),
+        ..Default::default()
+    };
 
     let _ = vcom_hold(
         &mut rail,

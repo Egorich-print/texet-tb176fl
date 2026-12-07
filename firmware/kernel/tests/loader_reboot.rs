@@ -820,14 +820,21 @@ fn the_stub_s_gate_choice_changes_nothing_and_ends_the_poll_at_once() {
     );
 
     // Every bit clear: a clear bit is cleared again — still no change.
-    let (bit, state) = choose_gate_control(0x0000_0000);
+    //
+    // The rule is applied, not spelled out against a literal zero: the
+    // assertion used to read `0 & !(1 << bit) == 0`, which is true whatever
+    // the function returned and made clippy refuse the whole target
+    // (`clippy::erasing_op`) — a test that cannot fail, inside a suite the
+    // gate never compiled.
+    let register: u32 = 0x0000_0000;
+    let (bit, state) = choose_gate_control(register);
     assert_eq!(bit, 0);
     assert_eq!(state, 1);
-    assert_eq!(
-        0x0000_0000 & !(1 << bit),
-        0x0000_0000,
-        "the register is unchanged"
-    );
+    let applied = match state {
+        1 => register & !(1u32 << bit),
+        _ => register | (1u32 << bit),
+    };
+    assert_eq!(applied, register, "the register is unchanged");
 
     // The **lowest** set bit is the one that is chosen: the first gate that
     // is already in the state we want.

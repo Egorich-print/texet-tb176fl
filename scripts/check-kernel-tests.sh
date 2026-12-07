@@ -67,6 +67,14 @@ cargo fmt --all --check
 # both configurations, because the EBC-window feature is a different code path.
 echo "==> kernel clippy (host library + bare-metal binary)"
 cargo clippy --lib --target "$HOST" -- -D warnings
+# …and the library **with its test modules**, which `--lib` alone does not
+# compile. The test files are modules of the library (`#[path = "../tests/…"]`),
+# so every one of them was outside clippy's view: on 2026-12-07 that hid an
+# assertion that could not fail (`0x0000_0000 & !(1 << bit)` —
+# `clippy::erasing_op`, deny by default) and eight more lints in the same
+# suite. The test that cannot fail is worse than a missing test, because the
+# count still looks right.
+cargo clippy --lib --tests --target "$HOST" -- -D warnings
 cargo clippy --bin tb176fl-kernel --target armv7a-none-eabihf -- -D warnings
 cargo clippy --bin tb176fl-kernel --target armv7a-none-eabihf \
     --features ebc-window,qemu -- -D warnings

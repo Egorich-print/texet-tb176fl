@@ -156,10 +156,20 @@ rules.
 3. **Labels that outrun the code.** `ui: frame=home` for a reader page is the
    same class of defect as an unmeasured rate printed as measured: the words
    claim more than the code did.
-4. **A gate hole.** `cargo clippy --manifest-path firmware/kernel/Cargo.toml
-   --all-targets` **fails** on `firmware/kernel/tests/loader_reboot.rs:827`
-   (`clippy::erasing_op`, `0x0000_0000 & !(1 << bit)`). The gate does not run
-   that combination, so the tree carries a clippy error that nobody sees.
+4. **A gate hole — now closed.** The kernel's test files are modules of the
+   library (`#[path = "../tests/…"]`), and the gate ran `cargo clippy --lib`
+   without `--tests`, so **no test module was ever linted**. What that hid:
+   `firmware/kernel/tests/loader_reboot.rs:827` asserted
+   `0x0000_0000 & !(1 << bit) == 0` — true whatever the function returned
+   (`clippy::erasing_op`, deny by default) — plus eight more lints in the same
+   suite (three constant assertions, a no-effect mask, a useless conversion, a
+   manual `is_multiple_of`, two `Default::default()`-then-assign). All nine are
+   fixed, and `scripts/check-kernel-tests.sh` now runs
+   `cargo clippy --lib --tests --target "$HOST" -- -D warnings`. A test that
+   cannot fail is worse than a missing one, because the count still looks
+   right. (`--all-targets` is **not** the fix: it also builds the `no_std`
+   binary's test harness for the host and fails on unwinding, which is a
+   property of the target, not of the code.)
 5. **Modularity is real but uneven.** The seams are good: `PanelBackend`,
    `Counter`/`Uart` traits, `PowerPath`, the `texet-platform-rk29` crate, and
    the variant map in `scripts/build-board-image.sh`. What a porter must still

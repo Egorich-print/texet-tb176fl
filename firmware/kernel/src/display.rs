@@ -1454,7 +1454,7 @@ mod tests {
         // line.
         assert_eq!(probe.window_word, 0x0258_0320);
         // One byte of drive code per source word, per phase.
-        assert_eq!(probe.code_bytes, probe.words * u32::from(probe.phases));
+        assert_eq!(probe.code_bytes, probe.words * probe.phases);
     }
 
     /// The refresh plan is the one the panel's own phase counts produce.

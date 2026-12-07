@@ -512,7 +512,7 @@ mod tests {
         out.extend_from_slice(&(words as u32).to_le_bytes());
         out.extend_from_slice(&tag.to_le_bytes());
         out.extend_from_slice(body);
-        while out.len() % TAG_ALIGNMENT != 0 {
+        while !out.len().is_multiple_of(TAG_ALIGNMENT) {
             out.push(0);
         }
     }
