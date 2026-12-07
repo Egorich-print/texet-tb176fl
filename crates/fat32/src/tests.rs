@@ -88,7 +88,13 @@ fn short_entry(name: &[u8; 11], attributes: u8, cluster: u32, size: u32) -> [u8;
 }
 
 fn image() -> Vec<u8> {
-    let mut image = alloc::vec![0u8; TOTAL * BPS];
+    image_with_total(TOTAL as u32)
+}
+
+/// The synthetic card with a chosen sector total: boot sector, FAT copies
+/// and data area all follow from it.
+fn image_with_total(total: u32) -> Vec<u8> {
+    let mut image = alloc::vec![0u8; total as usize * BPS];
     image[0] = 0xEB;
     image[1] = 0x3C;
     image[2] = 0x90;
@@ -100,7 +106,7 @@ fn image() -> Vec<u8> {
     image[21] = 0xF8;
     image[24..26].copy_from_slice(&32u16.to_le_bytes());
     image[26..28].copy_from_slice(&64u16.to_le_bytes());
-    image[32..36].copy_from_slice(&(TOTAL as u32).to_le_bytes());
+    image[32..36].copy_from_slice(&total.to_le_bytes());
     image[36..40].copy_from_slice(&(FAT_SIZE as u32).to_le_bytes());
     image[44..48].copy_from_slice(&ROOT.to_le_bytes());
     image[48..50].copy_from_slice(&1u16.to_le_bytes());
@@ -606,5 +612,69 @@ fn an_entry_behind_the_terminator_is_neither_found_nor_replaced() {
     assert!(
         matches!(written, Err(Error::NoSpace)),
         "an entry behind the terminator must not be replaceable, got {written:?}"
+    );
+}
+
+/// A boot sector and the FAT area in front of it, with no data area: the
+/// geometry fields alone, for mount's arithmetic.
+fn bpb_only(total: u32) -> Vec<u8> {
+    let mut image = alloc::vec![0u8; 40 * BPS];
+    image[0] = 0xEB;
+    image[1] = 0x3C;
+    image[2] = 0x90;
+    image[3..11].copy_from_slice(b"MSWIN4.1");
+    image[11..13].copy_from_slice(&(BPS as u16).to_le_bytes());
+    image[13] = 1;
+    image[14..16].copy_from_slice(&(RESERVED as u16).to_le_bytes());
+    image[16] = 2;
+    image[21] = 0xF8;
+    image[32..36].copy_from_slice(&total.to_le_bytes());
+    image[36..40].copy_from_slice(&(FAT_SIZE as u32).to_le_bytes());
+    image[44..48].copy_from_slice(&ROOT.to_le_bytes());
+    image[510] = 0x55;
+    image[511] = 0xAA;
+    image
+}
+
+fn patch_root_cluster(image: &mut Vec<u8>, root: u32) {
+    image[44..48].copy_from_slice(&root.to_le_bytes());
+}
+
+#[test]
+fn the_root_cluster_must_be_one_of_the_volumes_own_clusters() {
+    // image() declares 30 clusters, so clusters 2..=31 are the volume's.
+    let mut good = image();
+    patch_root_cluster(&mut good, 31);
+    Fat32::mount(Memory(good)).expect("the last own cluster is a valid root");
+    // The next number is not: it names no cluster of this volume.
+    let mut bad = image();
+    patch_root_cluster(&mut bad, 32);
+    let result = Fat32::mount(Memory(bad));
+    assert!(
+        matches!(result, Err(Error::BadGeometry)),
+        "a root outside the volume must be refused at mount, got {result:?}"
+    );
+}
+
+#[test]
+fn the_fat_must_hold_an_entry_for_every_cluster() {
+    // 126 clusters need 512 bytes of FAT — exactly what one sector holds.
+    Fat32::mount(Memory(image_with_total(160))).expect("a FAT exactly big enough mounts");
+    // 127 clusters need 516 bytes: one entry short.
+    let result = Fat32::mount(Memory(image_with_total(161)));
+    assert!(
+        matches!(result, Err(Error::BadGeometry)),
+        "a FAT one entry short must be refused, got {result:?}"
+    );
+}
+
+#[test]
+fn an_impossible_cluster_count_is_refused_without_overflow() {
+    // A total near u32::MAX would make the coverage arithmetic overflow on
+    // a 32-bit target; the refusal must come out as geometry, not a panic.
+    let result = Fat32::mount(Memory(bpb_only(u32::MAX)));
+    assert!(
+        matches!(result, Err(Error::BadGeometry)),
+        "an unrepresentable geometry must be refused, got {result:?}"
     );
 }

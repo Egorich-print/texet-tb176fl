@@ -247,11 +247,28 @@ impl<D: BlockDevice> Fat32<D> {
         if cluster_count == 0 || root_cluster < 2 {
             return Err(Error::BadGeometry);
         }
+        // The root must be one of the volume's own clusters: clusters
+        // 2..=cluster_count+1 are the ones the volume has. A root beyond
+        // them names nothing the FAT can serve.
+        let last_cluster = cluster_count.checked_add(1).ok_or(Error::BadGeometry)?;
+        if root_cluster > last_cluster {
+            return Err(Error::BadGeometry);
+        }
         let fat_bytes = fat_size
             .checked_mul(bytes_per_sector)
             .ok_or(Error::BadGeometry)?;
         if fat_bytes > MAX_FAT_BYTES {
             return Err(Error::FatTooLarge);
+        }
+        // And every claimed cluster needs its four-byte FAT entry: the
+        // table must reach past the last cluster, or the walks these
+        // fields set would read entries the volume does not have.
+        let fat_entries = cluster_count
+            .checked_add(2)
+            .and_then(|clusters| clusters.checked_mul(4))
+            .ok_or(Error::BadGeometry)?;
+        if fat_bytes < fat_entries {
+            return Err(Error::BadGeometry);
         }
         let mut fat = alloc::vec![0u8; fat_bytes as usize];
         device
