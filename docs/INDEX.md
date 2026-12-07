@@ -33,7 +33,7 @@ Markdown document under `docs/`, with its first heading and its size.
 | `PERFORMANCE.md` | Performance — budgets and measurements | 4.5 KB |
 | `PRODUCT-ROADMAP.md` | Product roadmap — from a proven slice to a daily reader (2026–2030) | 7.6 KB |
 | `PROJECT-GRAPH.md` | Project graph — what connects to what | 6.5 KB |
-| `PROJECT-INVENTORY.md` | Complete project inventory | 98.8 KB |
+| `PROJECT-INVENTORY.md` | Complete project inventory | 98.9 KB |
 | `ROADMAP.md` | Roadmap | 35.4 KB |
 | `THIRD-PARTY-LICENSES.md` | Third-Party Licenses | 19.1 KB |
 | `UI-GUIDE.md` | UI guide — the screens, the touch zones and the keys | 9.6 KB |
