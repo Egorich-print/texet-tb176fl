@@ -611,11 +611,14 @@ pub fn clocks_disable(bus: &mut impl Bus) {
 pub struct EbookClock {
     /// `MODE_CON` as read.
     pub mode: u32,
+    /// `MODE_CON` after the general field was set to `NORMAL`, if it was
+    /// written at all.
+    pub mode_after: u32,
     /// `GPLL_CON` as read.
     pub gpll_con: u32,
     /// `CPLL_CON` as read — the source board68 was actually running from.
     pub cpll_con: u32,
-    /// Whether `MODE_CON` says the general clock runs from the PLL.
+    /// Whether the general clock now runs from the PLL.
     pub general_normal: bool,
     /// The rate the chosen source delivers, in Hz.
     pub parent_hz: u64,
@@ -652,8 +655,26 @@ pub struct EbookClock {
 ///   rule (file `0x34854`).
 ///
 /// The general PLL's rate is **computed from its own word** (`GPLL_CON`),
-/// never assumed; if `MODE_CON` says the general clock runs from the
-/// oscillator instead, the oscillator's 24 MHz is what gets divided.
+/// never assumed. But the board's word alone is not enough: **board69's own
+/// read-back proved the loader leaves the general PLL bypassed** —
+/// `MODE_CON = 0x41`, its general field (bits 3:2) is `0` = SLOW, so the
+/// clock the divider saw was the 24 MHz oscillator, and every waveform phase
+/// ran 3.3× too long (`reports/board50-2026-12-07/REPORT.md` §12). This
+/// function therefore **sets the field to `NORMAL` itself** before it
+/// divides.
+///
+/// # Why switching the field is safe
+///
+/// Nothing the loader left running takes the general PLL's output: the
+/// board's own timer measures **74.856 MHz** on its clocksource, and a
+/// bypassed general clock (the 24 MHz oscillator) cannot produce that
+/// number (`research/boot/CLOCK.md` §3.6). The CPU runs from the CPU PLL
+/// and the DDR from the DDR PLL — the kernel is executing and fetching from
+/// both right now. The PLL's own word (`GPLL_CON`) is **already programmed
+/// by the loader** (board69 read `0x578`), so this writes no new rate — it
+/// only reconnects an output nothing downstream consumes yet. The panel's
+/// frame, the first consumer, runs seconds later: whatever lock time the
+/// PLL needs, it has it.
 ///
 /// # Evidence
 ///
@@ -670,13 +691,31 @@ pub fn program_ebook_clock(bus: &mut impl Bus) -> EbookClock {
         EBOOK_SOURCE_SHIFT, EBOOK_TARGET_HZ, XIN_HZ,
     };
 
+    use crate::clock::{MODE_GENERAL_MASK, MODE_GENERAL_NORMAL, MODE_GENERAL_SHIFT};
+
     let mode = bus.read32(Block::Cru, CRU_MODE_CON_OFFSET);
     let gpll_con = bus.read32(Block::Cru, CRU_GPLL_CON_OFFSET);
     let cpll_con = bus.read32(Block::Cru, CRU_CPLL_CON_OFFSET);
 
-    // What the selected source actually delivers. In bypass the oscillator
-    // *is* the general clock, so that is what the divider sees.
-    let general = clock::general_pll_rate_hz(mode, gpll_con);
+    // The loader leaves the general PLL **bypassed** (board69: `MODE_CON =
+    // 0x41`, general field 0). Set the field to `NORMAL` — the factory's
+    // own value for the same field — and only then divide. The word itself
+    // is the loader's, never ours; if the mode was already `NORMAL` this
+    // writes nothing at all.
+    let mode_after = clock::with_field(
+        mode,
+        MODE_GENERAL_MASK,
+        MODE_GENERAL_SHIFT,
+        MODE_GENERAL_NORMAL,
+    );
+    if mode_after != mode {
+        bus.write32(Block::Cru, CRU_MODE_CON_OFFSET, mode_after);
+    }
+
+    // What the selected source actually delivers. If the field is still not
+    // `NORMAL` after the write, the oscillator *is* the general clock and
+    // that is what the divider sees.
+    let general = clock::general_pll_rate_hz(mode_after, gpll_con);
     let parent_hz = general.unwrap_or(XIN_HZ);
 
     // The factory's rule: the smallest divisor that keeps the result at or
@@ -700,6 +739,7 @@ pub fn program_ebook_clock(bus: &mut impl Bus) -> EbookClock {
 
     EbookClock {
         mode,
+        mode_after,
         gpll_con,
         cpll_con,
         general_normal: general.is_some(),

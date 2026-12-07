@@ -357,9 +357,19 @@ impl PowerPath for BoardPreparation<'_> {
     /// line did not exist yet and the source was the codec PLL.
     fn power_up(&mut self) -> Result<(), Self::Error> {
         let clock = bringup::bring_up(self.bus);
+        // The general PLL just left bypass (`MODE_CON` field 0 → 1). A PLL
+        // needs a settle window after the switch before its output is
+        // trustworthy; the factory's own clock code waits between the mode
+        // field and the first consumer. Two milliseconds is generous for a
+        // PLL whose word was already programmed by the loader, and the wait
+        // is cheap next to the seconds the frame itself takes.
+        if clock.mode != clock.mode_after {
+            crate::clock::sleep_ms(2);
+        }
         mark(&alloc::format!(
-            "panel: ebc clock mode=0x{:08X} gpll=0x{:08X} cpll=0x{:08X} parent={} div={} dclk={} sel=0x{:08X}->0x{:08X}",
+            "panel: ebc clock mode=0x{:08X}->0x{:08X} gpll=0x{:08X} cpll=0x{:08X} parent={} div={} dclk={} sel=0x{:08X}->0x{:08X}",
             clock.mode,
+            clock.mode_after,
             clock.gpll_con,
             clock.cpll_con,
             clock.parent_hz,

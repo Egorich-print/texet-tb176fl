@@ -69,15 +69,16 @@ fn the_bring_up_opens_the_clock_then_the_mux_then_the_power() {
     let mut bus = FakeBus::new();
     bring_up(&mut bus);
 
-    // The blocks, in the order they are touched: CRU (the pixel clock's
-    // selector, then the gates), GRF (mux), then the three GPIO ports of the
-    // power pins.
+    // The blocks, in the order they are touched: CRU (the PLL's mode field,
+    // then the pixel clock's selector, then the gates), GRF (mux), then the
+    // three GPIO ports of the power pins.
     let blocks: Vec<Block> = bus.writes().iter().map(|(b, _, _)| *b).collect();
     assert_eq!(
         blocks,
         vec![
-            Block::Cru,
-            Block::Cru,
+            Block::Cru, // MODE_CON — the general PLL leaves bypass
+            Block::Cru, // CLKSEL16_CON — source and divider
+            Block::Cru, // CLKGATE3_CON — the gates
             Block::Grf,
             Block::Gpio5, // GPIO 186 — the panel's power line
             Block::Gpio5,
@@ -88,13 +89,15 @@ fn the_bring_up_opens_the_clock_then_the_mux_then_the_power() {
         ]
     );
 
-    // The registers themselves: CLKSEL16_CON (the clock's source and
+    // The registers themselves: MODE_CON (the fresh register file is zero, so
+    // the field 0 → NORMAL is a write), CLKSEL16_CON (the clock's source and
     // divider), CLKGATE3_CON, GRF[0xC0], and each pin's direction register
     // followed by its data register.
     let registers: Vec<(Block, u16)> = bus.writes().iter().map(|(b, o, _)| (*b, *o)).collect();
     assert_eq!(
         registers,
         vec![
+            (Block::Cru, clock::CRU_MODE_CON_OFFSET),
             (Block::Cru, clock::EBOOK_CLKSEL_OFFSET),
             (Block::Cru, CRU_CLKGATE3_OFFSET),
             (Block::Grf, GRF_EBC_MUX_OFFSET),
@@ -167,15 +170,43 @@ fn a_slower_general_pll_gets_a_smaller_divider() {
 }
 
 #[test]
-fn a_general_clock_in_bypass_is_divided_from_the_oscillator() {
+fn a_bypassed_general_clock_gets_its_field_set_and_is_divided() {
     let mut bus = FakeBus::new();
-    // MODE_CON = 0 is SLOW: the general clock is the 24 MHz oscillator, and
-    // that is what the divider has to see.
-    bus.seed(Block::Cru, clock::CRU_MODE_CON_OFFSET, 0);
+    // Board69's own read-back: MODE_CON = 0x41 — the loader left the
+    // general PLL **bypassed** (field 0 = SLOW), so the divider saw the
+    // 24 MHz oscillator and every waveform phase ran 3.3× too long.
+    bus.seed(Block::Cru, clock::CRU_MODE_CON_OFFSET, 0x41);
+    // The loader's own GPLL word, as board69 read it: FBDIV 47, POSTDIV 1,
+    // OD 0 -> 24 MHz × 48 / 2 = 576 MHz.
+    let gpll = (47 << clock::PLL_FBDIV_SHIFT) | (1 << clock::PLL_POSTDIV_SHIFT);
+    bus.seed(Block::Cru, clock::CRU_GPLL_CON_OFFSET, gpll);
 
     let report = bring_up(&mut bus);
 
-    assert!(!report.general_normal);
+    // The field was set to NORMAL, the rest of the word untouched: board69
+    // read 0x41 (CPU normal, codec slow), the general field moves to 1.
+    assert_eq!(report.mode, 0x41);
+    assert_eq!(report.mode_after, 0x45);
+    assert_eq!(bus.reg(Block::Cru, clock::CRU_MODE_CON_OFFSET), 0x45);
+    // Now the PLL's word is what the divider sees.
+    assert!(report.general_normal);
+    assert_eq!(report.parent_hz, 576_000_000);
+    // 576 / 8 = 72 MHz is the first divider that fits under 80.
+    assert_eq!(report.div_field, 7);
+    assert_eq!(report.rate_hz, 72_000_000);
+}
+
+#[test]
+fn a_zeroed_pll_word_is_divided_from_the_oscillator() {
+    let mut bus = FakeBus::new();
+    // The degenerate word: FBDIV 0, POSTDIV 0 -> 24 MHz × 1 / 1. The field
+    // is set the same way; the rate is simply the oscillator's.
+    bus.seed(Block::Cru, clock::CRU_MODE_CON_OFFSET, 0x41);
+    bus.seed(Block::Cru, clock::CRU_GPLL_CON_OFFSET, 0);
+
+    let report = bring_up(&mut bus);
+
+    assert!(report.general_normal);
     assert_eq!(report.parent_hz, clock::XIN_HZ);
     assert_eq!(report.div_field, 0);
     assert_eq!(report.rate_hz, 24_000_000);
