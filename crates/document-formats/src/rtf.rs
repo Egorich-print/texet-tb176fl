@@ -53,6 +53,9 @@ use crate::cp1251::cp1251_char;
 const MAX_TABLE_ROWS: usize = 10_000;
 const MAX_TABLE_COLUMNS: usize = 256;
 
+/// The most items one list may carry: the same shape of bound as the table's.
+const MAX_LIST_ITEMS: usize = 10_000;
+
 const MAX_SPANS_PER_PARAGRAPH: usize = 16 * 1024;
 
 /// Parses an RTF document into a Document.
@@ -67,6 +70,9 @@ pub fn parse_rtf(input: &[u8]) -> Result<Document, ParseError> {
     // A table still open has to be closed before anything is taken: the last
     // row's `\row` may be missing, and `\par` inside a row emits nothing.
     reader.flush_table();
+    // ...and a list still open is closed the same way: its last item may end
+    // the file without a `\par`.
+    reader.flush_list();
     let mut doc = Document::new();
     if let Some(title) = reader.title {
         doc.title = title;
@@ -116,6 +122,13 @@ struct RtfReader {
     row_is_header: bool,
     /// Whether the table's first row was a header row.
     table_header: bool,
+    /// The group depth at which a `{\listtext …}` capture is running.
+    marker_capture: Option<usize>,
+    /// The list item's marker as it was read (a bullet, a number, a letter).
+    marker: String,
+    /// The list items collected so far, and whether the list is ordered.
+    pending_items: Vec<Vec<Span>>,
+    pending_ordered: Option<bool>,
 }
 
 impl RtfReader {
@@ -147,6 +160,13 @@ impl RtfReader {
                         && self.depth <= d
                     {
                         self.skip_group = None;
+                    }
+                    // The marker's group closes: the marker is complete and
+                    // the paragraph that follows is the item's text.
+                    if let Some(d) = self.marker_capture
+                        && self.depth <= d
+                    {
+                        self.marker_capture = None;
                     }
                     self.depth = self.depth.saturating_sub(1);
                     i += 1;
@@ -311,6 +331,24 @@ impl RtfReader {
             "trhdr" => self.row_is_header = true,
             "cell" => self.end_cell(),
             "row" => self.end_row(),
+            // --- lists ----------------------------------------------------
+            //
+            // A list item in a real RTF file carries its marker in its own
+            // destination group just before the paragraph:
+            //
+            //     {\listtext\pard\plain  \u-3947\'3f\tab}Item text\par
+            //
+            // The marker is what decides the list's kind, and it is often a
+            // **glyph from a symbol font** rather than a typed bullet - the
+            // LibreOffice fixture writes U+F095 - so the reader captures the
+            // group's text instead of skipping it, and a paragraph that has a
+            // marker becomes a list item.
+            "listtext" => {
+                if self.marker_capture.is_none() {
+                    self.marker_capture = Some(self.depth);
+                    self.marker.clear();
+                }
+            }
             "plain" => self.style = TextStyle::PLAIN,
             // Underline is \\ul; \\u is the unicode escape below.
             "b" | "i" | "ul" => {
@@ -406,6 +444,12 @@ impl RtfReader {
     /// Pushes one decoded character: merged into the last span while
     /// the style agrees, capped past which text joins the last span.
     fn push_char(&mut self, c: char) {
+        // A `{\listtext …}` group's characters are the item's **marker**,
+        // not prose: they decide the list's kind and are dropped from the text.
+        if self.marker_capture.is_some() {
+            self.marker.push(c);
+            return;
+        }
         // Inside a table row the character belongs to the **cell**, not to a
         // paragraph: the cell is what `\cell` closes.
         let spans = if self.in_row {
@@ -443,6 +487,33 @@ impl RtfReader {
         }
         // A table has to reach the blocks before the prose that follows it.
         self.flush_table();
+        // A paragraph with a **marker** in front of it is a list item: the
+        // marker decides the list's kind and is not part of the text.
+        if !self.marker.trim().is_empty() {
+            let marker = core::mem::take(&mut self.marker);
+            // A numbered marker **starts** with the number ("1.", "2)"); a
+            // bullet is a glyph, so its first character is not a digit. Asking
+            // the last character gets "1." wrong - the dot is last.
+            let ordered = marker
+                .trim()
+                .chars()
+                .next()
+                .is_some_and(|c| c.is_ascii_digit());
+            if self.pending_ordered != Some(ordered) {
+                self.flush_list();
+                self.pending_ordered = Some(ordered);
+            }
+            if !self.spans.is_empty() {
+                let spans = core::mem::take(&mut self.spans);
+                self.style = TextStyle::PLAIN;
+                if self.pending_items.len() < MAX_LIST_ITEMS {
+                    self.pending_items.push(spans);
+                }
+            }
+            return;
+        }
+        // A list has to reach the blocks before the prose that follows it.
+        self.flush_list();
         if self.spans.is_empty() {
             return;
         }
@@ -521,6 +592,18 @@ impl RtfReader {
             self.row.clear();
         }
         self.row_columns = 0;
+    }
+
+    /// Emits the list item collected so far, if any.
+    fn flush_list(&mut self) {
+        let Some(ordered) = self.pending_ordered.take() else {
+            return;
+        };
+        if self.pending_items.is_empty() {
+            return;
+        }
+        let items = core::mem::take(&mut self.pending_items);
+        self.blocks.push(Block::List { ordered, items });
     }
 
     /// Emits the table that was read, if any.
@@ -700,6 +783,40 @@ mod tests {
     }
 
     #[test]
+    fn a_list_item_keeps_its_text_and_loses_its_marker() {
+        // The marker lives in its own destination group; the paragraph that
+        // follows it is the item's text. The marker is what decides the kind,
+        // and it is not part of the prose.
+        let doc = parse("{\\rtf1{\\listtext\\pard\\plain \\'b7\\tab}Item one\\par}");
+        let Block::List { ordered, items } = &doc.blocks[0] else {
+            panic!("a list: {:?}", doc.blocks);
+        };
+        assert!(!*ordered, "a bullet is an unordered list");
+        assert_eq!(items.len(), 1);
+        assert_eq!(items[0][0].text, "Item one");
+    }
+
+    /// Consecutive items join one list; a numbered marker makes it ordered and
+    /// a change of kind starts a new list.
+    #[test]
+    fn consecutive_items_join_one_list_and_a_number_orders_it() {
+        let doc = parse(
+            "{\\rtf1{\\listtext \\'b7\\tab}one\\par{\\listtext \\'b7\\tab}two\\par{\\listtext 1.\\tab}first\\par}",
+        );
+        let Block::List { ordered, items } = &doc.blocks[0] else {
+            panic!("a bulleted list");
+        };
+        assert!(!*ordered);
+        assert_eq!(items.len(), 2);
+        let Block::List { ordered, items } = &doc.blocks[1] else {
+            panic!("a numbered list");
+        };
+        assert!(*ordered, "a marker ending in a digit is an ordered item");
+        assert_eq!(items.len(), 1);
+        assert_eq!(items[0][0].text, "first");
+    }
+
+    #[test]
     fn a_table_becomes_a_table_block() {
         // A deliberate change of behaviour: the reader used to let every cell
         // flow into the paragraphs around it, so a table read as one long line
@@ -788,8 +905,8 @@ mod tests {
     /// project's own ODT fixture (`tests/fixtures/sample.odt`) — the
     /// same kind of file a word processor writes, not one the project
     /// invented. LibreOffice encodes the Cyrillic as \\uN escapes with
-    /// a '3f fallback, and writes its tables as \\trowd/\\cell/\\row,
-    /// whose text this reader lets flow into paragraphs.
+    /// a '3f fallback, writes its tables as \\trowd/\\cell/\\row and puts
+    /// each list item's marker in its own {\\listtext ...} group.
     fn fixture() -> Vec<u8> {
         let path = concat!(
             env!("CARGO_MANIFEST_DIR"),
@@ -822,6 +939,12 @@ mod tests {
                     })
                     .collect::<Vec<String>>()
                     .join("\n"),
+                // A list's text lives in its items.
+                Block::List { items, .. } => items
+                    .iter()
+                    .map(|item| item.iter().map(|s| s.text.as_str()).collect::<String>())
+                    .collect::<Vec<String>>()
+                    .join("\n"),
                 _ => String::new(),
             })
             .collect::<Vec<String>>()
@@ -837,6 +960,19 @@ mod tests {
         );
         // The first paragraph is the fixture's first heading.
         assert_eq!(texts(&doc)[0], "Заголовок первого уровня");
+        // ...and the file's own table and bulleted list reach the blocks as
+        // what they are. LibreOffice writes the table as \trowd/\cell/\row and
+        // each marker as a symbol-font glyph inside {\listtext ...}.
+        assert!(
+            doc.blocks.iter().any(|b| matches!(b, Block::Table { .. })),
+            "the fixture carries a table"
+        );
+        assert!(
+            doc.blocks
+                .iter()
+                .any(|b| matches!(b, Block::List { ordered: false, .. })),
+            "the fixture carries a bulleted list"
+        );
         // LibreOffice declares Russian (\lang1049).
         assert_eq!(doc.language.as_deref(), Some("ru"));
     }
