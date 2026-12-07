@@ -24,7 +24,7 @@ Markdown document under `docs/`, with its first heading and its size.
 | `BOOT-ARCHITECTURE-DECISION.md` | Boot architecture — the advice, and the decision | 23.3 KB |
 | `CLAIMS.md` | Claims — what this project asserts, and how it is known | 12.7 KB |
 | `DECISIONS-REQUIRED.md` | Decisions Required from the Owner | 10.7 KB |
-| `FEATURES.md` | Feature matrix — current state | 9.2 KB |
+| `FEATURES.md` | Feature matrix — current state | 9.3 KB |
 | `HANDOFF.md` | Handoff — current project briefing | 10.2 KB |
 | `KNOWN-LIMITATIONS.md` | Known Limitations | 60.5 KB |
 | `LICENSE-DECISION.md` | Licence Decision | 6.2 KB |

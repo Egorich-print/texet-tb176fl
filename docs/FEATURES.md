@@ -42,7 +42,9 @@ occur in it.
 | Documents | FB2 (Windows-1251 aware) | `working` | `crates/document-formats/src/fb2.rs` |
 | Documents | DOCX (zip + XML) | `working` | `crates/document-formats/src/docx.rs` |
 | Documents | PNG and JPEG to 4-bit grey | `working` | `crates/document-formats/src/png.rs` |
-| Documents | PDF, HTML, RTF, ODT | `absent` | `crates/document-formats/src/lib.rs` |
+| Documents | ODT (zip + XML) | `working` | `crates/document-formats/src/odt.rs` |
+| Documents | HTML (tolerant reader, cp1251) | `working` | `crates/document-formats/src/html.rs` |
+| Documents | PDF, RTF | `absent` | `crates/document-formats/src/lib.rs` |
 | Layout | Reflowable pagination and TOC | `working` | `crates/text-layout/src/lib.rs` |
 | Layout | Fixed-layout images fitted to the page | `working` | `crates/text-layout/src/lib.rs` |
 | Layout | Anti-aliased text atlases (every reader scale, 4-bit coverage) | `working` | `crates/eink-raster/src/font.rs` |

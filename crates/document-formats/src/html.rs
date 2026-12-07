@@ -48,6 +48,14 @@ use crate::cp1251::cp1251_char;
 /// dropped: the cap protects the allocation, not the prose.
 const MAX_SPANS_PER_BLOCK: usize = 16 * 1024;
 
+/// The largest number of rows one table may hold.
+///
+/// A page of row tags has no other bound: each row is an
+/// allocation. Past this cap the document is refused, as the CSV
+/// path refuses too many columns - an allocation limit, not a
+/// judgement about the book.
+const MAX_TABLE_ROWS: usize = 100_000;
+
 /// Parses an HTML document into a Document.
 pub fn parse_html(input: &[u8]) -> Result<Document, ParseError> {
     crate::check_input_size(input)?;
@@ -120,6 +128,8 @@ struct TableState {
 #[derive(Debug, Default)]
 struct HtmlReader {
     blocks: Vec<Block>,
+    /// Set when a table passes the row cap; `read` refuses it.
+    table_overflow: bool,
     /// The spans of the paragraph, heading, quote or list item being read.
     spans: Vec<Span>,
     /// Inline styles, innermost last; empty means plain text.
@@ -177,6 +187,12 @@ impl HtmlReader {
                 self.parse_tag(text, &mut i);
             }
             self.check_blocks()?;
+        }
+        if self.table_overflow {
+            return Err(ParseError::LimitExceeded {
+                what: "table rows",
+                limit: MAX_TABLE_ROWS as u64,
+            });
         }
         self.finish();
         Ok(())
@@ -366,7 +382,12 @@ impl HtmlReader {
             }
             "tr" => {
                 if let Some(table) = &mut self.table {
-                    table.rows.push(Vec::new());
+                    if table.rows.len() >= MAX_TABLE_ROWS {
+                        // `start` cannot fail; `read` refuses the flag.
+                        self.table_overflow = true;
+                    } else {
+                        table.rows.push(Vec::new());
+                    }
                 }
             }
             "thead" | "tbody" | "tfoot" => {}
@@ -407,32 +428,56 @@ impl HtmlReader {
             "b" | "strong" => {
                 let mut style = self.current_style();
                 style.bold = true;
-                self.style_stack.push(style);
+                // Inline styling deeper than the crate's nesting cap is
+                // ignored: the stack must not grow with the input.
+                if self.style_stack.len() < crate::MAX_NESTING {
+                    self.style_stack.push(style);
+                }
             }
             "i" | "em" => {
                 let mut style = self.current_style();
                 style.italic = true;
-                self.style_stack.push(style);
+                // Inline styling deeper than the crate's nesting cap is
+                // ignored: the stack must not grow with the input.
+                if self.style_stack.len() < crate::MAX_NESTING {
+                    self.style_stack.push(style);
+                }
             }
             "u" | "ins" => {
                 let mut style = self.current_style();
                 style.underline = true;
-                self.style_stack.push(style);
+                // Inline styling deeper than the crate's nesting cap is
+                // ignored: the stack must not grow with the input.
+                if self.style_stack.len() < crate::MAX_NESTING {
+                    self.style_stack.push(style);
+                }
             }
             "code" | "tt" | "kbd" | "samp" | "var" => {
                 let mut style = self.current_style();
                 style.monospace = true;
-                self.style_stack.push(style);
+                // Inline styling deeper than the crate's nesting cap is
+                // ignored: the stack must not grow with the input.
+                if self.style_stack.len() < crate::MAX_NESTING {
+                    self.style_stack.push(style);
+                }
             }
             "s" | "del" | "strike" => {
                 let mut style = self.current_style();
                 style.underline = true;
-                self.style_stack.push(style);
+                // Inline styling deeper than the crate's nesting cap is
+                // ignored: the stack must not grow with the input.
+                if self.style_stack.len() < crate::MAX_NESTING {
+                    self.style_stack.push(style);
+                }
             }
             "sup" | "sub" => {
                 let mut style = self.current_style();
                 style.emphasis = 1;
-                self.style_stack.push(style);
+                // Inline styling deeper than the crate's nesting cap is
+                // ignored: the stack must not grow with the input.
+                if self.style_stack.len() < crate::MAX_NESTING {
+                    self.style_stack.push(style);
+                }
             }
             _ => {}
         }
@@ -970,6 +1015,35 @@ mod tests {
         };
         let text: String = spans.iter().map(|s| s.text.as_str()).collect();
         assert_eq!(text, "Привет");
+    }
+
+    #[test]
+    fn inline_styling_deeper_than_the_nesting_cap_is_ignored() {
+        let mut page = String::from("<p>");
+        for _ in 0..(crate::MAX_NESTING + 100) {
+            page.push_str("<b>");
+        }
+        page.push('x');
+        for _ in 0..(crate::MAX_NESTING + 100) {
+            page.push_str("</b>");
+        }
+        page.push_str("</p>");
+        let doc = parse_html(page.as_bytes()).expect("the page must parse");
+        assert_eq!(doc.blocks.len(), 1);
+    }
+
+    #[test]
+    fn a_table_past_the_row_cap_is_refused() {
+        let mut page = String::from("<table><tr>");
+        for _ in 0..MAX_TABLE_ROWS {
+            page.push_str("<tr>");
+        }
+        page.push_str("</tr></table>");
+        let err = parse_html(page.as_bytes()).unwrap_err();
+        assert!(
+            matches!(err, ParseError::LimitExceeded { .. }),
+            "got {err:?}"
+        );
     }
 
     #[test]
