@@ -61,7 +61,7 @@ import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 
-from capture_lines import parse_capture, read_capture, read_lines, render_capture
+from capture_lines import parse_capture, read_capture, read_lines, rebuild, render_capture
 from capture_lines import read_start_marker, start_marker
 
 # The board's lines this report reads. Each item is a **search** (which line
@@ -516,6 +516,57 @@ def self_test() -> int:
             "the capture ended before the cue" in whole_text,
             False,
         )
+
+        # **A line's time is the time of its first byte.** The adapter's
+        # reads are ~40 bytes, so a line is spread over several chunks — and
+        # one chunk can carry the *end* of one line and the *beginning* of
+        # the next. A line stamped with the chunk that carried its last byte
+        # (or with the chunk that opened the buffer) shifts every interval
+        # between diagnostic markers. The plan's case: three chunks, the
+        # middle line finished inside the second one.
+        spread = rebuild(
+            [
+                (1.0, b"one"),
+                (2.0, b" done\r\ntwo\npar"),
+                (3.0, b"tial\n"),
+            ]
+        )
+        check(
+            "a line finished mid-chunk carries the time of its first byte",
+            spread[0],
+            [(1.0, "one done"), (2.0, "two"), (2.0, "partial")],
+        )
+        check("the spread capture's last line is complete", spread[1], False)
+
+        # Several lines inside **one** chunk: each carries that chunk's time.
+        one_chunk = rebuild([(5.0, b"a\nb\nc\n")])
+        check(
+            "several lines in one chunk share that chunk's time",
+            one_chunk[0],
+            [(5.0, "a"), (5.0, "b"), (5.0, "c")],
+        )
+        check("a chunk of whole lines cuts nothing", one_chunk[1], False)
+
+        # A CRLF split **across** the chunk boundary: the \r ends up in the
+        # chunk before the \n, and the line still ends at the \n — with the
+        # time of its first byte, not of the chunk that carried the \n.
+        crlf = rebuild([(7.0, b"x\r"), (8.0, b"\ny\n")])
+        check(
+            "a CRLF split across chunks times each line by its first byte",
+            crlf[0],
+            [(7.0, "x"), (8.0, "y")],
+        )
+        check("a CRLF split across chunks cuts nothing", crlf[1], False)
+
+        # The last line has **no** LF: the capture was cut, the flag says so,
+        # and the fragment carries the time of its first byte.
+        cut = rebuild([(9.5, b"tail"), (10.0, b" of the line")])
+        check(
+            "a cut last line carries the time of its first byte",
+            cut[0],
+            [(9.5, "tail of the line")],
+        )
+        check("a cut last line raises the cut flag", cut[1], True)
 
     if failures:
         print("session-report: the self-test FAILED", file=sys.stderr)

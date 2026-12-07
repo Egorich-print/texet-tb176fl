@@ -143,6 +143,11 @@ def rebuild(chunks: list[tuple[float, bytes]]) -> tuple[list[tuple[float, str]],
             raw = bytes(buffer[:index])
             del buffer[: index + 1]
             lines.append((started, raw.decode("utf-8", errors="replace").rstrip("\r")))
+            # The bytes left in the buffer arrived in **this** chunk: a line
+            # that begins among them began now, at this chunk's time — not at
+            # the time of the chunk that carried the line before it.
+            if buffer:
+                started = seconds
     cut = bool(buffer)
     if buffer:
         lines.append((started or 0.0, bytes(buffer).decode("utf-8", errors="replace")))
