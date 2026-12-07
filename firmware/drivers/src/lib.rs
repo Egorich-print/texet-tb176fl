@@ -195,6 +195,15 @@ impl<H, W> Rk29Panel<H, W> {
         &self.hal
     }
 
+    /// The same, mutably — what a caller needs to **read** the hardware
+    /// back. Reading is a `&mut` operation on the HAL (it is the same bus the
+    /// writes go through), and a panel whose writes are all reported green
+    /// still has to be able to say what its registers hold afterwards
+    /// (board53: the frame completes and the glass does not move).
+    pub fn hal_mut(&mut self) -> &mut H {
+        &mut self.hal
+    }
+
     /// The address the EBC reads the frame from.
     pub fn image_address(&self) -> u32 {
         self.image_address

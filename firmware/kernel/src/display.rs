@@ -920,6 +920,24 @@ where
         let writes = self.compositor.backend().hal().trace()[trace_start..].to_vec();
         // The status the driver saw is the frame-done bit the factory's IRQ
         // handler acks; the HAL reports it directly.
+        // **Read the EBC back.** Every write above was reported as taken; that
+        // is a claim about the bus, not about the chip's state after the frame
+        // ran. `TOP_CTRL` says whether the GO bit is still set (a frame that
+        // never started), `SCAN_CTRL`/`DSP_CTRL` whether the scan and the DSP
+        // are enabled at all, and `IRQ_STATUS` what the frame's end left there.
+        let (top, scan, dsp, irq, image) = {
+            let hal = self.compositor.backend_mut().hal_mut();
+            (
+                hal.read_reg(regs::TOP_CTRL).unwrap_or(0),
+                hal.read_reg(regs::SCAN_CTRL).unwrap_or(0),
+                hal.read_reg(regs::DSP_CTRL).unwrap_or(0),
+                hal.read_reg(regs::IRQ_STATUS).unwrap_or(0),
+                hal.read_reg(regs::WIN_DSP).unwrap_or(0),
+            )
+        };
+        say(&format!(
+            "panel: ebc top=0x{top:08X} scan=0x{scan:08X} dsp=0x{dsp:08X} irq=0x{irq:08X} win=0x{image:08X}"
+        ));
         let irq_status = regs::IRQ_FRAME_DONE;
 
         // What the hardware reported — only when the panel was really driven.
