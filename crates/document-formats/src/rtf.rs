@@ -16,12 +16,18 @@
 //!   otherwise), and \'uN unicode escapes with their fallback byte
 //!   skipped;
 //! * document properties: \title, \author, \lang (1049 Russian,
-//!   1033 English; anything else is left unset).
+//!   1033 English; anything else is left unset);
+//! * whitespace the way RTF treats it: a newline-or-tab-only run
+//!   between control words is the file's own formatting and is
+//!   dropped; a spaces-only run is an inter-word space and is kept;
+//!   whitespace inside a run that carries text is significant.
 //!
 //! What is deliberately **not** read, and why:
 //!
 //! * the font, colour, stylesheet, list and info tables are skipped
-//!   wholesale — their contents are not prose;
+//!   wholesale — their contents are not prose; so are the
+//!   \\*-destinations (a generator string, a comment, a user
+//!   property): the word after \\* is a destination like any other;
 //! * headers and footers are skipped — a reflowable book has no
 //!   pages to put them on;
 //! * lists are not read: an RTF list is a numbering definition plus
@@ -138,9 +144,22 @@ impl RtfReader {
                         i += 1;
                     }
                     let run = &input[start..i];
-                    if !run.is_empty() {
-                        self.push_run(run);
+                    if run.iter().all(|b| is_rtf_whitespace(*b)) {
+                        // A whitespace-only run between control words:
+                        // newlines and tabs are the file's own formatting
+                        // and are dropped; a spaces-only run is an
+                        // inter-word space and is kept. Whitespace inside
+                        // a run that carries text is significant and is
+                        // pushed as written.
+                        if !run
+                            .iter()
+                            .any(|b| matches!(b, b'\n' | b'\r' | b'\t' | 0x0C))
+                        {
+                            self.push_run(run);
+                        }
+                        continue;
                     }
+                    self.push_run(run);
                 }
             }
         }
@@ -156,7 +175,29 @@ impl RtfReader {
             return Ok(input.len());
         }
         match input[j] {
-            b'*' => Ok(j + 1), // \* — an ignored destination marker
+            b'*' => {
+                // \* marks an optional destination; the word it
+                // introduces follows as \*\word — a generator string,
+                // a comment, a list table. Its contents are never
+                // prose, so the group it sits in is skipped, exactly
+                // as for a bare destination word.
+                let mut k = j + 1;
+                if k < input.len() && input[k] == b'\\' {
+                    k += 1;
+                }
+                if k < input.len() && input[k].is_ascii_alphabetic() {
+                    while k < input.len() && input[k].is_ascii_alphabetic() {
+                        k += 1;
+                    }
+                    // An active skip governs: a nested \* inside the
+                    // group being skipped must not narrow it.
+                    if self.skip_group.is_none() {
+                        self.skip_group = Some(self.depth);
+                    }
+                    return Ok(k);
+                }
+                Ok(j + 1)
+            }
             b'\\' | b'{' | b'}' => {
                 // A literal character.
                 let c = if input[j] == b'\\' {
@@ -262,7 +303,11 @@ impl RtfReader {
             // (Word writes {\fonttbl{...}}, {\header...}), so the group
             // the word sits in is the one that is skipped.
             "fonttbl" | "colortbl" | "stylesheet" | "listtable" | "listoverridetable" | "info"
-            | "header" | "footer" => self.skip_group = Some(self.depth),
+            | "header" | "footer"
+                if self.skip_group.is_none() =>
+            {
+                self.skip_group = Some(self.depth);
+            }
             _ => {}
         }
     }
@@ -364,6 +409,11 @@ impl RtfReader {
         }
         Ok(())
     }
+}
+
+/// Whether a byte is RTF formatting whitespace.
+fn is_rtf_whitespace(b: u8) -> bool {
+    matches!(b, b' ' | b'\t' | b'\n' | b'\r' | 0x0C)
 }
 
 /// One hex digit's value.
@@ -528,6 +578,62 @@ mod tests {
             matches!(err, ParseError::LimitExceeded { .. }),
             "got {err:?}"
         );
+    }
+
+    /// The fixture: a real RTF, written by LibreOffice from the
+    /// project's own ODT fixture (`tests/fixtures/sample.odt`) — the
+    /// same kind of file a word processor writes, not one the project
+    /// invented. LibreOffice encodes the Cyrillic as \\uN escapes with
+    /// a '3f fallback, and writes its tables as \\trowd/\\cell/\\row,
+    /// whose text this reader lets flow into paragraphs.
+    fn fixture() -> Vec<u8> {
+        let path = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../tests/fixtures/sample.rtf"
+        );
+        std::fs::read(path).expect("the fixture must exist")
+    }
+
+    fn fixture_text(doc: &Document) -> String {
+        doc.blocks
+            .iter()
+            .map(|b| match b {
+                Block::Paragraph { spans } => {
+                    spans.iter().map(|s| s.text.as_str()).collect::<String>()
+                }
+                _ => String::new(),
+            })
+            .collect::<Vec<String>>()
+            .join("\n")
+    }
+
+    #[test]
+    fn the_fixture_reads_as_a_document() {
+        let doc = parse_rtf(&fixture()).expect("the fixture must parse");
+        assert!(
+            doc.blocks.len() > 5,
+            "a fixture document has many paragraphs"
+        );
+        // The first paragraph is the fixture's first heading.
+        assert_eq!(texts(&doc)[0], "Заголовок первого уровня");
+        // LibreOffice declares Russian (\lang1049).
+        assert_eq!(doc.language.as_deref(), Some("ru"));
+    }
+
+    #[test]
+    fn the_fixture_keeps_every_line_of_the_book() {
+        let text = fixture_text(&parse_rtf(&fixture()).expect("the fixture must parse"));
+        for expected in [
+            "Заголовок первого уровня",
+            "Это жирный и курсив в одном абзаце.",
+            "Первый пункт списка",
+            "Второй нумерованный пункт",
+            "Область",
+            "DRAM",
+            "Конец документа.",
+        ] {
+            assert!(text.contains(expected), "the fixture lost {expected:?}");
+        }
     }
 
     #[test]

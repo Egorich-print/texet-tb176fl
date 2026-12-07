@@ -40,6 +40,10 @@
     "format": "odt"
   },
   {
+    "name": "sample.rtf",
+    "format": "rtf"
+  },
+  {
     "name": "sample.txt",
     "format": "txt"
   },
