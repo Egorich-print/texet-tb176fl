@@ -67,14 +67,33 @@ rails being down (`E-405`: `0xFA` is good). Those are bus reads, not the driver'
 cached images. The glass never moved because it was never given a voltage:
 VDDH, VGH, VGL, VPOS and VNEG all hang off that mask.
 
-`program_vcom` never writes `ENABLE`, so the `0xAF` that `power_on` writes is
-lost somewhere between it and the frame — the part clears its own registers on a
-power edge (`E-291`). `board61-rails` reads the chip at **three** moments (after
-`power_on`, after the program, after the panel's power lines) and asserts the
-mask again at the last two, so the next run either paints or names the step.
+**That is fixed, and the glass moves.** `board63-rails` read the part at three
+moments and found the lost mask:
+
+```
+rail before[after power_on] enable=0xA0 power_good=0x20
+rail after [after power_on] enable=0xAF power_good=0xFA
+rail before[after program]  enable=0x00 power_good=0x00   int1=0x00 int2=0x00
+rail after [after program]  enable=0x3F power_good=0xFA
+rail before[before frame]   enable=0x3F power_good=0xFA
+```
+
+`program_vcom` **drops the rails** — its first step drives the enable line, which
+is another power edge, and the part clears its registers (`E-291`, measured on
+this board). No fault bit is set (`int1`/`int2` are both zero), so the part did
+not abort: the mask was simply wiped. Writing `ENABLE = 0xAF` again right before
+the frame puts `power_good` at `0xFA`, and `ACTIVE` reads back clear because it is
+**self-clearing** — `0xAF` is the command, `0x3F` the healthy post-sequence word.
+
+With the rails up the panel answered for the first time: the factory's USB screen
+came out **streaked and half-erased**
+(`research/device/panel/board63-glass-20261207.jpg`). The frame had started 12 ms
+after `power_good` rose, so the drive ran while the bias was still settling —
+`board64-settle` holds the rails for the factory's own gap after they come up and
+prints `power_good` after the hold. A picture of **our page** stays **UNPROVEN**
+until a photograph shows it; the glass moving is no longer in doubt.
 `reports/board50-2026-12-07/REPORT.md` and `MISSION-STATE.md` §131 carry the
-evidence; a picture on the glass stays **UNPROVEN** until a photograph taken with
-light on it shows our page.
+evidence.
 
 The earlier I²C finding is narrower than “I²C does not work”:
 
