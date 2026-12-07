@@ -3094,7 +3094,7 @@
   },
   {
     "id": "board62-status",
-    "title": "Board62: the rails at three moments, and the part's own fault registers",
+    "title": "Board62: the rails at three moments, and the part's own fault registers (superseded by board63-rails, never written)",
     "why": "The rail mask reads 0x00 with the VCOM code intact. Two possibilities remain - the mask never lands, or the part clears it because its power-up sequence aborted - and INT_STATUS1/INT_STATUS2 are the witnesses that tell them apart. This image prints both, at each of the three reading points, and asserts the mask at the last two.",
     "variant": "ui",
     "status": "approved",
@@ -3137,6 +3137,53 @@
       "by": "the agent",
       "sha256": "83e546d81a79015cc457e9fb12a872c91b9b65c041b93bc029be98b1d662f813",
       "scope": "one write of boot, board62-status, this image only"
+    }
+  },
+  {
+    "id": "board63-rails",
+    "title": "Board63: three rail readings, the fault registers, and a second power-up window",
+    "why": "The rail mask reads zero while the VCOM code is intact. This image reads the part at three moments with INT_STATUS1/2 beside each, asserts the mask again at the last two, and - unlike board62 - gives the power-up sequence a second 50 ms window before calling the rails down: a reading taken 10 ms after ACTIVE is a false down, and a false down would waste the visit.",
+    "variant": "ui",
+    "status": "approved",
+    "status_note": "Approved by the agent under write-authorisation-2026-11-12, bound to this exact sha256 (E-271). Three rail readings, fault registers, second power-up window.",
+    "written": null,
+    "archive": "/Users/egorich/backups/2026-12-07-board63-rails/image",
+    "record": "reports/board50-2026-12-07/REPORT.md",
+    "stamp_kind": "build",
+    "container": "our-boot.bin",
+    "features": "rk2918,ebc-window,atag-block,panel-hw,ui-frame",
+    "vcom": {
+      "mv": 1730,
+      "code": 173,
+      "measured": null,
+      "source": "2026-12-04 this unit TPS65185 VCOM1 register 0xAD, read back by Board39 (code 173)",
+      "state": "a traced value, NOT a measurement of the rail — 2026-12-04 this unit TPS65185 VCOM1 register 0xAD, read back by Board39 (code 173)"
+    },
+    "source": {
+      "commit": "ab75063530ee3700b07b4d83e37e6043f55c52c0",
+      "branch": "main",
+      "state": "the tree the build ran in"
+    },
+    "files": [
+      {
+        "name": "our-boot.bin",
+        "bytes": 2686976,
+        "sha256": "1ba55eea25f7485b42582757a1edac75f6e04b45431484cfee945ddab532427d",
+        "present": true
+      },
+      {
+        "name": "tb176fl-kernel.bin",
+        "bytes": 2665944,
+        "sha256": "e91c6919f509aa6e415604164c14a74044374f60d7cca5f58eaec2224fc4fddd",
+        "present": true
+      }
+    ],
+    "archive_present": true,
+    "approval": {
+      "date": "2026-12-07",
+      "by": "the agent",
+      "sha256": "1ba55eea25f7485b42582757a1edac75f6e04b45431484cfee945ddab532427d",
+      "scope": "one write of boot, board63-rails, this image only"
     }
   }
 ]
