@@ -2931,6 +2931,48 @@
           "date": "2026-11-12"
         }
       }
+    },
+    {
+      "id": "board51-waveform",
+      "title": "Board51: the waveform source, printed before the frame",
+      "why": "Board49 reached the glass and the glass did not change. This image is the same tree plus two labels that make the next run answer why: panel: waveform=container|synthetic phases=<n> before the drive, and ui: frame=page instead of ui: frame=home. Built from the committed tree 869b78b.",
+      "variant": "ui",
+      "status": "prepared",
+      "status_note": "Built 2026-12-07 from the committed tree (869b78b), not written. Writing it needs the book in loader mode; a booted board has left it.",
+      "written": null,
+      "archive": "/Users/egorich/backups/2026-12-07-board51-waveform/image",
+      "record": "reports/board50-2026-12-07/REPORT.md",
+      "stamp": {
+        "schema": 1,
+        "kind": "build",
+        "variant": "ui",
+        "features": "rk2918,ebc-window,atag-block,panel-hw,ui-frame",
+        "vcom": {
+          "mv": 1730,
+          "code": 173,
+          "measured": null,
+          "source": "2026-12-04 this unit TPS65185 VCOM1 register 0xAD, read back by Board39 (code 173)",
+          "state": "a traced value, NOT a measurement of the rail — 2026-12-04 this unit TPS65185 VCOM1 register 0xAD, read back by Board39 (code 173)"
+        },
+        "source": {
+          "commit": "869b78b84266d59e05a037ffc5ef49c5814d9345",
+          "branch": "main",
+          "state": "the tree the build ran in"
+        },
+        "files": [
+          {
+            "name": "our-boot.bin",
+            "bytes": 2686976,
+            "sha256": "3afd2d6707fbb4f2f7c468389b0b1b74c2c86d8653f58856f7d850efb6cf588f"
+          },
+          {
+            "name": "tb176fl-kernel.bin",
+            "bytes": 2657896,
+            "sha256": "84a35636a4750127a43e90aacfb9a0efafa11cc65820ab21be0bb6a04fffbcdd"
+          }
+        ],
+        "built_at": "2026-12-07T10:52:53Z"
+      }
     }
   ]
 }
