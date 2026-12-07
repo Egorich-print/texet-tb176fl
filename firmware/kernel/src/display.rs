@@ -910,6 +910,14 @@ where
         // the glass did not move — which is exactly what a frame of **zero**
         // drive codes does, and nothing in the log could have told it apart
         // from a frame of real ones.
+        let driven = self.compositor.refresh(intent);
+        // **What the EBC will read**, measured **after** the driver filled it.
+        //
+        // The order matters and an earlier revision of this line got it wrong:
+        // the buffer is empty until `refresh` fills it, so a reading taken
+        // before the call would always say zero and would "prove" the
+        // empty-buffer hypothesis out of its own timing. Read after the
+        // refresh, the number is a fact about the frame that was just queued.
         let used = (self.words * usize::from(plan.mechanism.phases)).min(self.code_buffer.len());
         let codes = self.code_buffer.codes_slice();
         let nonzero = codes[..used].iter().filter(|byte| **byte != 0).count();
@@ -919,7 +927,6 @@ where
             self.code_buffer.address(),
             fingerprint.crc
         ));
-        let driven = self.compositor.refresh(intent);
         let writes = self.compositor.backend().hal().trace()[trace_start..].to_vec();
         // The status the driver saw is the frame-done bit the factory's IRQ
         // handler acks; the HAL reports it directly.
@@ -928,18 +935,24 @@ where
         // ran. `TOP_CTRL` says whether the GO bit is still set (a frame that
         // never started), `SCAN_CTRL`/`DSP_CTRL` whether the scan and the DSP
         // are enabled at all, and `IRQ_STATUS` what the frame's end left there.
-        let (top, scan, dsp, irq, image) = {
+        let (top, scan, dsp, irq, img_a, img_b) = {
             let hal = self.compositor.backend_mut().hal_mut();
             (
                 hal.read_reg(regs::TOP_CTRL).unwrap_or(0),
                 hal.read_reg(regs::SCAN_CTRL).unwrap_or(0),
                 hal.read_reg(regs::DSP_CTRL).unwrap_or(0),
                 hal.read_reg(regs::IRQ_STATUS).unwrap_or(0),
-                hal.read_reg(regs::WIN_DSP).unwrap_or(0),
+                hal.read_reg(regs::IMAGE_ADDR).unwrap_or(0),
+                hal.read_reg(regs::IMAGE_ADDR_2).unwrap_or(0),
             )
         };
+        // The address the chip was **given** is printed beside the address the
+        // buffer actually has: if the two differ, the frame was read from
+        // somewhere else, which explains `frame=done` and a glass that never
+        // moves without any need for an analogue fault.
         say(&format!(
-            "panel: ebc top=0x{top:08X} scan=0x{scan:08X} dsp=0x{dsp:08X} irq=0x{irq:08X} win=0x{image:08X}"
+            "panel: ebc top=0x{top:08X} scan=0x{scan:08X} dsp=0x{dsp:08X} irq=0x{irq:08X} img=0x{img_a:08X}/0x{img_b:08X} buffer=0x{:08X}",
+            self.code_buffer.address()
         ));
         let irq_status = regs::IRQ_FRAME_DONE;
 

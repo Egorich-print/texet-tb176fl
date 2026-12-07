@@ -2483,12 +2483,12 @@
   },
   {
     "id": "board48",
-    "title": "Board48: the new Home and the panel",
+    "title": "Board48: the new Home and the panel (written 2026-12-06)",
     "why": "The new Home on the model, and the panel driven by the kernel's own code, to be written to the board and proved there.",
     "variant": "panel",
-    "status": "approved",
-    "status_note": "written to boot 2026-12-06; read-back verified PASS (boot-readback-verify.py, 643 pages); the board booted from it (handover captured)",
-    "written": null,
+    "status": "written",
+    "status_note": "Written to boot 2026-12-06; read-back verified PASS (boot-readback-verify.py, 643 pages); the board booted from it (handover captured). The status said 'approved' while this note said written - the drift the advisor caught on 2026-12-07. Its glass result: the Home panels overlapped by 64 px, which is what board49 corrected.",
+    "written": "2026-12-06",
     "archive": "/Users/egorich/backups/2026-12-06-board48/image",
     "record": "/Users/egorich/backups/2026-12-06-board48/session",
     "stamp_kind": "build",
@@ -2718,7 +2718,7 @@
   },
   {
     "id": "board54-codes-ebc",
-    "title": "Board54: the drive codes and the EBC's own registers",
+    "title": "Board54: the drive codes and the EBC's own registers (superseded by board55-frame, never written)",
     "why": "board52 proved the panel's power is on at the pad and the frame still completes without the glass moving. This image answers both remaining questions in one go: the code buffer's address, used bytes, non-zero count and CRC immediately before the frame, and the EBC's TOP_CTRL, SCAN_CTRL, DSP_CTRL, IRQ_STATUS and WIN_DSP read back after it.",
     "variant": "ui",
     "status": "approved",
@@ -2761,6 +2761,53 @@
       "by": "the agent",
       "sha256": "6358da4debf6ea09750917ccae8dece744748545b95dacd7c82f3a72d76dcdb3",
       "scope": "one write of boot, board54-codes-ebc, this image only"
+    }
+  },
+  {
+    "id": "board55-frame",
+    "title": "Board55: the codes after the driver filled them, and the address the EBC was given",
+    "why": "board54 printed the code buffer BEFORE the driver filled it, so it would have reported zero for the wrong reason. This image reads the codes after the refresh and also reads back the image-address registers, printing them beside the buffer's own address: if the chip was given a different address, the frame was read from somewhere else and that explains frame=done with a glass that never moves.",
+    "variant": "ui",
+    "status": "approved",
+    "status_note": "Approved by the agent under write-authorisation-2026-11-12, bound to this exact sha256 (E-271). Reads the codes after the fill and the image-address registers.",
+    "written": null,
+    "archive": "/Users/egorich/backups/2026-12-07-board55-frame/image",
+    "record": "reports/board50-2026-12-07/REPORT.md",
+    "stamp_kind": "build",
+    "container": "our-boot.bin",
+    "features": "rk2918,ebc-window,atag-block,panel-hw,ui-frame",
+    "vcom": {
+      "mv": 1730,
+      "code": 173,
+      "measured": null,
+      "source": "2026-12-04 this unit TPS65185 VCOM1 register 0xAD, read back by Board39 (code 173)",
+      "state": "a traced value, NOT a measurement of the rail — 2026-12-04 this unit TPS65185 VCOM1 register 0xAD, read back by Board39 (code 173)"
+    },
+    "source": {
+      "commit": "f15470b7ccf9a848fc386f5253b8796692919fda",
+      "branch": "main",
+      "state": "the tree the build ran in"
+    },
+    "files": [
+      {
+        "name": "our-boot.bin",
+        "bytes": 2686976,
+        "sha256": "11df0146e53c2622e8b762018e23fd5ac28b6e48599db2960a872ce75f66f468",
+        "present": true
+      },
+      {
+        "name": "tb176fl-kernel.bin",
+        "bytes": 2660136,
+        "sha256": "984eb798bf444ec6479274a1722143fc1f8ab22329fae814751e12ce0c31490a",
+        "present": true
+      }
+    ],
+    "archive_present": true,
+    "approval": {
+      "date": "2026-12-07",
+      "by": "the agent",
+      "sha256": "11df0146e53c2622e8b762018e23fd5ac28b6e48599db2960a872ce75f66f468",
+      "scope": "one write of boot, board55-frame, this image only"
     }
   }
 ]
