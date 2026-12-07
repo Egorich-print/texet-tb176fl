@@ -118,3 +118,30 @@ themselves** when the artefact is absent and run when it is present.
   (`EPD_PART_GLD16`, mode 10) has no waveform here.
 * **The phase counts are now this panel's** — they replaced the OEM packet's
   in `crates/platform-rk29/src/waveform.rs` → `VENDOR_PHASE_COUNTS`.
+
+## Comparing containers: what is in them, mode by mode
+
+A container's tables are what the EBC stamps into its own memory, and the mode
+the driver picks decides **which** table that is. There was no way to look at
+them; there is now:
+
+```text
+cargo run -p texet-platform-rk29 --example waveform-report -- \
+  research/eink/artifacts/waveform-tb176fl-board.rkf [temperature-c]
+```
+
+It prints, for every vendor mode, the phase count, the table's byte count, its
+non-zero count and its CRC — the same fingerprint the kernel prints on the
+console as `nz=... crc=...`, so a board line can be matched to a file here.
+
+**The two files are not the same table, and that is expected.** At 22 °C the
+modes 1/3/4/7/8/9/11 table reads `0x0AAC1D35` (3 361 non-zero bytes) in
+`waveform-tb176fl-board.rkf` — the file **taken off this unit** — and
+`0xBCF24BE8` (3 329) in `waveform-rk2906-oem.rkf`. The OEM file did **not** come
+from this book: it is a public RK2906 tools package (see its section above), so
+the difference says the two files describe different devices, not that the
+factory drives another table than ours.
+
+Board63's console printed `nz=3361 crc=0x0aac1d35` for mode 3, which is the
+**board's own** file: the loader stages it into the EBC window before the
+handover (`E-210`), and that is the table this kernel drives with.

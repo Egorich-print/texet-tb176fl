@@ -14,7 +14,7 @@ python3 scripts/project-inventory.py
 python3 scripts/project-inventory.py --check
 ```
 
-**Total: 848 tracked files in 82 sorted groups.**
+**Total: 849 tracked files in 82 sorted groups.**
 
 ## Top-level totals
 
@@ -24,7 +24,7 @@ python3 scripts/project-inventory.py --check
 | `Root and project policy` | 15 |
 | `apps` | 55 |
 | `assets` | 4 |
-| `crates` | 158 |
+| `crates` | 159 |
 | `docs` | 81 |
 | `firmware` | 36 |
 | `goose` | 6 |
@@ -610,11 +610,12 @@ python3 scripts/project-inventory.py --check
 | [`crates/network-core/Cargo.toml`](../crates/network-core/Cargo.toml) | build or package configuration |
 | [`crates/network-core/src/lib.rs`](../crates/network-core/src/lib.rs) | Rust source or test |
 
-## crates / platform-rk29 (34)
+## crates / platform-rk29 (35)
 
 | Path | File role |
 |---|---|
 | [`crates/platform-rk29/Cargo.toml`](../crates/platform-rk29/Cargo.toml) | build or package configuration |
+| [`crates/platform-rk29/examples/waveform-report.rs`](../crates/platform-rk29/examples/waveform-report.rs) | Rust source or test |
 | [`crates/platform-rk29/src/backend.rs`](../crates/platform-rk29/src/backend.rs) | Rust source or test |
 | [`crates/platform-rk29/src/battery.rs`](../crates/platform-rk29/src/battery.rs) | Rust source or test |
 | [`crates/platform-rk29/src/board.rs`](../crates/platform-rk29/src/board.rs) | Rust source or test |
