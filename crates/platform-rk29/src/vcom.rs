@@ -610,6 +610,19 @@ pub trait VcomRail {
     fn registers(&mut self) -> Option<VcomRegisters> {
         None
     }
+
+    /// Makes sure the part's **rails** are up, and answers what it reads after
+    /// the attempt.
+    ///
+    /// The mask that switches them on is written by `power_on` — but the part
+    /// clears its own registers on a **power edge** (`E-291`), and a mask
+    /// written before such an edge no longer exists. Board57 measured exactly
+    /// that: `enable=0x00`, `power_good=0x00`, with the VCOM code itself intact
+    /// (`vcom1=0xAD`). So the drive asks again, once, and reads the answer: a
+    /// rail that cannot do this answers `None` and the caller prints nothing.
+    fn ensure_rails_up(&mut self) -> Option<VcomRegisters> {
+        None
+    }
 }
 
 /// The TPS65185, driven the way the factory drives it.
@@ -816,6 +829,22 @@ where
     /// A read that fails answers `None`: a rail that cannot say is not a rail
     /// that says zero.
     fn registers(&mut self) -> Option<VcomRegisters> {
+        self.read_registers().ok()
+    }
+
+    /// Writes the factory's rail-on mask again when the chip says the rails are
+    /// down, then answers what it reads.
+    ///
+    /// The read is what makes this honest: the mask is written, the settle is
+    /// waited, and the **chip** says whether `power_good` came up. `0xFA` is the
+    /// factory's own good value (`E-405`).
+    fn ensure_rails_up(&mut self) -> Option<VcomRegisters> {
+        let before = self.read_registers().ok()?;
+        if before.power_good & 0xFA == 0xFA {
+            return Some(before);
+        }
+        self.write_reg(REG_ENABLE, ENABLE_ON).ok()?;
+        self.delay.sleep_ms(POWER_ON_SETTLE_MS).ok()?;
         self.read_registers().ok()
     }
 
