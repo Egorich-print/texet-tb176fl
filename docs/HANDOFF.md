@@ -42,11 +42,23 @@ a firmware dependency or the book's product UI.
 **Maturity: `HARDWARE_BOOT`, not release-ready.**
 
 The custom kernel has booted on the physical reader and reached
-`TB176FL_BOOT_OK`. Board19 is the image currently recorded as written to the
-book's `boot` partition. It completed its scan and entered the power-key watch.
-The current VCOM/panel path is blocked; host and QEMU tests do not change that.
+`TB176FL_BOOT_OK`. **`board49-home` is the image currently on the book's
+`boot` partition** — written 2026-12-07, read-back verified (every byte the
+image carries is on the device, the loader's digest and all eight of its rules
+pass), and booted: `TB176FL-HANDOVER`, `ui: screen=HOME`, the clock measured at
+74 842 560 Hz on timer3, and the panel path reaching its frame.
 
-The latest result is narrower than “I²C does not work”:
+**The glass did not change.** The photograph of 2026-12-07 13:42, taken with
+the room lamp on, shows the factory's USB-connection screen — an image that is
+not ours — while the console reported `panel: reader moved=480000/480000`. The
+frame was *computed*; whether the EBC *finished* it, and with which waveform,
+is not yet known: the summary line that says `frame=done|NO-DONE` and
+`waveform=container|synthetic` is printed after the `ui-frame` photograph wait,
+and the capture ended inside that wait. `reports/board50-2026-12-07/REPORT.md`
+carries the evidence and the next steps; a picture on the glass stays
+**UNPROVEN** until a photograph taken with light on it shows our page.
+
+The earlier I²C finding is narrower than “I²C does not work”:
 
 - I²C2 touch `0x71` and I²C3 ACT8931 `0x5b` answer; their reserved controls NACK.
 - Every scanned I²C1 address times out, including TPS65185 `0x68` and the
@@ -65,7 +77,7 @@ Primary records: `E-357`…`E-361`, `MISSION-STATE.md` §§106–109, and
 must be reconstructed into lines with `scripts/capture_lines.py` before they are
 interpreted; raw adapter chunks are not console lines.
 
-### Board19 identity
+### Board19 identity (superseded — kept as the record of that write)
 
 - `our-boot.bin`: 425 984 bytes / 832 sectors;
 - SHA-256: `80f180a613990b41c736da52de294e3954dae0974e897adcee6ad8a7944a2262`;

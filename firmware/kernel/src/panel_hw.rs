@@ -161,6 +161,21 @@ pub fn drive(
     if let Some((hz, divider)) = vcom_hw::bus_clock(&mut rail) {
         mark(&format!("panel: i2c scl={hz} Hz div=0x{divider:02X}"));
     }
+    // **Which waveform** the frame will be driven with. The board's own
+    // container and the synthetic stand-in are both accepted by the driver,
+    // and only the container carries this panel's phase tables — so a run
+    // whose glass did not move must be able to say which one it used. The
+    // line is printed **before** the drive, because the drive can end in a
+    // wait that never returns (`E-407`).
+    mark(&format!(
+        "panel: waveform={} phases={}",
+        if preparation.blob.is_some() {
+            "container"
+        } else {
+            "synthetic"
+        },
+        preparation.phases
+    ));
     // The board's power state is a **step** of the drive: it comes before the
     // rail, and so before the chip — the factory's chip was in that state
     // when it answered (`E-309`).

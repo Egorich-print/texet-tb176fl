@@ -1070,8 +1070,12 @@ where
 
     #[cfg(feature = "ui-frame")]
     {
-        say("ui: frame=home");
-        photo_pause("home", "home", drive_kind);
+        // The frame on the glass is the **reader's** page — `draw_reader`
+        // above is the one that filled it. The label says so: an earlier
+        // build called it `home` and sent the camera to photograph a page
+        // under the wrong name (`E-407`).
+        say("ui: frame=page");
+        photo_pause("page", "page", drive_kind);
         return ExperimentProbe {
             reader: reader_probe,
             stages: Vec::new(),

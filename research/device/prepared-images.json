@@ -2885,9 +2885,9 @@
       "title": "Board49: Home on the glass",
       "why": "The Home panels overlapped by 64 px on the glass (Board48); the overlap is removed in the model's geometry, and the Home renders straight from the model — the photo on the glass proves it.",
       "variant": "ui",
-      "status": "approved",
-      "status_note": "built from HEAD 832159a + the Board48 tree diff (snapshot sha256 c71147bdce6683f5c2a74dc086961a670a9e7c81dd7dd2bc90d48252f6ec7053); not written yet",
-      "written": null,
+      "status": "written",
+      "status_note": "Written 2026-12-07 (pre-write backup sha256 5c1a7806e592314b1a16bd28ed5b8c62587b7d192bc2493f0f66ae5043cf46bc). Read-back verified PASS: 644 pages, every byte the image carries is on the device, the loader's own digest matches the container, and all 8 of the loader's rules pass. The board booted it: TB176FL-HANDOVER at 19.597 s, ui: screen=HOME at 35.602 s, clock measured 74842560 Hz on timer3, panel: frame start at 87.172 s, moved=480000/480000 at 217.507 s. THE GLASS DID NOT CHANGE: the photograph of 2026-12-07 13:42 (room lamp on) shows the factory's USB-connection screen, so the frame was computed but not painted. Why is not yet known - the summary line that says frame=done|NO-DONE and waveform=container|synthetic is printed after the ui-frame photograph wait, and the capture ended inside that wait. The registry said \"not written yet\" until this correction; see reports/board50-2026-12-07/REPORT.md.",
+      "written": "2026-12-07",
       "archive": "/Users/egorich/backups/2026-12-07-board49-home/image",
       "record": "/Users/egorich/backups/2026-12-07-board49-home/session",
       "stamp": {

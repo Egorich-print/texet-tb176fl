@@ -8738,3 +8738,64 @@ needs a power cycle into loader mode. Nothing in flash changed except the
 
 **Evidence:** `E-406`; files under
 `research/device/uart/board46-regdump-20261205*`.
+
+## 130. The write that landed, and the frame that did not paint (2026-12-07)
+
+`board49-home` is on the board and the board boots it. The record was stale:
+the registry said *"not written yet"* while the archive held the pre-write
+backup (`5c1a7806…`), the post-write read-back and the boot.
+
+**Proven, in order.** The read-back verification passes page-wise — every byte
+the image carries is on the device (644 pages), the loader's own digest
+`6c10f8a4…` matches the container, and all eight of the loader's rules accept
+it. `scripts/loader-reset.sh` (`b`, authorised 2026-11-10, writes no flash)
+brought the board back into the image, and the console said: `TB176FL-HANDOVER`
+at 19.597 s, `ui: screen=HOME` at 35.602 s, `clock: source=timer3
+rate=74842560 Hz` with a self-check error of 3 144 ppm, `panel: drive start` at
+81.074 s, `panel: frame start` at 87.172 s, and `panel: reader moved=480000/480000`
+at 217.507 s.
+
+**Not proven — and the difference matters.** That last number is computed
+**host-side** from the source words and the lane buffer
+(`firmware/kernel/src/display.rs:865`): it says the drive codes cover every
+pixel. It does not say the EBC finished a frame, and it does not say the glass
+moved. The photograph taken in the boot's own photograph window, with the room
+lamp on, shows the **factory's USB-connection screen** — the glass holding an
+image that is not ours. A first photograph taken before the lamp was switched on
+is useless as a measurement: the glass measured 4.7/255 against a bezel at 5.2,
+which is a measurement of the room, not of the panel.
+
+**Why the summary was missed.** The line that distinguishes *"the EBC never
+completed a frame"* from *"the EBC completed a frame of synthetic drive data"*
+is the panel summary — `panel: hw=mmio mode=… chunks=… frame=done|NO-DONE …
+waveform=container|synthetic` (`firmware/kernel/src/main.rs:1301`). It is
+printed **after** the `ui-frame` branch returns, and that branch waits 180 s
+inside the frame function (`display.rs:1071`, `vcom_hw::drive_with_rail` →
+`panel.frame()`), so the capture that ended at 357 s never reached it. The board
+has printed `frame=done … waveform=container` before
+(§20 of this file), so the container path is not broken in principle.
+
+**Two defects the run found in the tree, and both are fixed.**
+
+* The label lied: with `ui-frame` the frame drawn is the **reader's page**
+  (`draw_reader` → `display.rs:1063`) while the console said `ui: frame=home`
+  and the cue said *"the glass shows the home stage"*. It now says
+  `ui: frame=page`, and the cue names the page.
+* The waveform source was silent **before** the frame. The drive accepts the
+  board's container *or* a synthetic stand-in and only the summary said which.
+  `panel: waveform=<source> phases=<n>` is now printed beside
+  `panel: drive start` (`firmware/kernel/src/panel_hw.rs`).
+
+**The instrumented image is built but not written.** `BOARD_VARIANT=ui` from
+this tree; a rebuild after these edits changes the sha256, and an approval is
+bound to the sha256 — so the image that gets written must be the one whose hash
+is registered after the commit. `rkflashtool b` needs the board in loader mode,
+and a booted board has left it: the next write needs the book power-cycled into
+loader mode, which is the owner's gesture.
+
+**Evidence:** `reports/board50-2026-12-07/console-lines.txt` (the console,
+rebuilt into lines; the raw capture lives in the git-ignored
+`research/device/uart/` by the project's own rule),
+`research/device/panel/board50-glass-20261207.jpg` (the photograph with light on
+it), `reports/board50-2026-12-07/REPORT.md`.
+

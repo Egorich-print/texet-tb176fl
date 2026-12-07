@@ -1,0 +1,73 @@
+   0.000 Rc�#A�
+   0.000 Loader DDR Init Version 2.06
+   4.877 size=256MB
+   4.877 OUT
+   5.280 BUILD=====11520627
+   5.293 F:32 1061 2 1 24
+   5.305 GetRemapTbl flag = 0
+   5.361 OK! 11600949
+   5.361 unsigned!
+   5.361 SecureBootEn = 0
+   5.361 Boot ver: 2013-03-08#2.37
+   5.374 wav_addr = 6be00000
+   5.374 OtpBlk 7fe 7ff
+   5.406 OtpBlk 7fe 7ff
+   5.439 wav = 9714
+   5.439 start_linux=====11680295
+   5.729  11969363 Starting kernel...@0x60408000
+   5.729 
+  19.597 TB176FL-HANDOVER r0=0x00000000 r1=0x00000b71 r2=0x60000800
+  19.597 vbar=0x60408000 cpacr=0x00f00000 sctlr=0x00c50078 fpexc=0x40000000
+  19.597                   clock: source=timer3 ref=uart115200 rate=74842560 Hz (+/-34328 ppm spread over 16 bytes) nominal=36000000 Hz dev=1078960 ppm
+  19.718 clock: check sleep(100 ms) elapsed=100.314486 ms error=3144 ppm
+  19.723 bootinfo: ram_base=0x60000000 ram_size=0x0be00000 source=fallback reason=no-mem atag_addr=0x60000800 cmdline=console=ttyS1,115200n8n androidboot.console=ttyS1 init=/init initrd=0x62000000,0x030000 mtdparts=rk29xxnand:0x00002000@0x00002000(misc),0x00004000@0x00004000(kernel),0x00008000@0x00008000(boot),0x00008000@0x00010000(recovery),0x00078000@0x00018000(backup),0x0003a000@0x00090000(cache),0x00100000@0x000ca000(userdata),0x00002000@0x001ca000(kpanic),0x00080000@0x001cc000(system),-@0x0024c000(user) bootver=2013-03-08#2.37 firmware_ver=1.0.1
+  35.602 ui: screen=HOME
+  81.074 panel: drive start
+  81.074 panel: i2c scl=93553 Hz div=0x24
+  87.172 panel: frame start
+ 217.507 panel: reader moved=480000/480000
+ 217.507 ui: frame=home
+ 217.507 panel: residue: PHOTO home — the glass shows the home stage; photograph it now
+ 227.494 panel: residue: waiting 170000 ms for the photograph
+ 237.475 panel: residue: waiting 160000 ms for the photograph
+ 247.456 panel: residue: waiting 150000 ms for the photograph
+ 257.437 panel: residue: waiting 140000 ms for the photograph
+ 267.418 panel: residue: waiting 130000 ms for the photograph
+ 277.399 panel: residue: waiting 120000 ms for the photograph
+ 287.381 panel: residue: waiting 110000 ms for the photograph
+ 297.362 panel: residue: waiting 100000 ms for the photograph
+ 307.343 panel: residue: waiting 90000 ms for the photograph
+ 317.324 panel: residue: waiting 80000 ms for the photograph
+ 327.305 panel: residue: waiting 70000 ms for the photograph
+ 337.286 panel: residue: waiting 60000 ms for the photograph
+ 347.267 panel: residue: waiting 50000 ms for the photograph
+ 357.248 panel: residue: waiting 40000 ms for the photograph
+ 367.229 panel: residue: waiting 30000 ms for the photograph
+ 377.209 panel: residue: waiting 20000 ms for the photograph
+ 387.191 panel: residue: waiting 10000 ms for the photograph
+ 397.170 panel: frame done
+ 397.273 panel: vcom ready +300ms program=2
+ 397.273 panel: hw=mmio mode=3 chunks=54 bytes=3456 nz=3361 crc=0x0aac1d35 frame=done refresh=28676 ms waveform=container per-phase=531 ms over 54 phases
+ 397.273 panel: geometry=600x800 words=120000 irq=0x00000002 img=ok codes=6480000/54ph win=0x02580320
+ 397.273 panel: moved=480000/480000
+ 397.273 panel: residue: the experiment is over — the glass keeps the nothing stage
+ 397.273 panel: residue: patches=32
+ 397.273 --- tb176fl boot trace ---
+ 397.273 heap used: 13515621 bytes
+ 397.273 reader: books=3 card=3 bytes=2894 pages=4 page=0 toc=4 hits=1 ink=78186 state=1/1 marks=1
+ 397.273 display: mode=Full phases=54 region=600x800+0+0 changed=82430 measured=true
+ 397.273 [00] BOOT_ENTER board:tb176fl-rk2906
+ 397.273 [01] STACK_READY sp=__stack_top
+ 397.273 [02] BSS_READY bss+data=ok
+ 397.273 [03] EXCEPTIONS_READY vectors=16,vbar=set
+ 397.273 [04] MMIO_READY uart=ok
+ 397.273 [05] TIMER_READY clock=up
+ 397.273 [06] MEMORY_READY heap=16M,alloc=ok
+ 397.273 [07] STORAGE_PROBE ram-fs=ok,nand=absent
+ 397.273 [08] DISPLAY_PROBE plan=measured
+ 397.273 [09] INPUT_PROBE skipped:no-touch-driver
+ 397.273 [10] NETWORK_PROBE skipped
+ 397.273 [11] UI_READY boot-complete
+ 397.273 TB176FL_BOOT_OK
+ 397.273 clock: source=timer3 ref=uart115200 rate=74842560 Hz (+/-34328 ppm spread over 16 bytes) nominal=36000000 Hz dev=1078960 ppm
+ 397.503 power-key: armed (gpio199=gpio6_a7, level 0x2003e050)

@@ -14,7 +14,7 @@ python3 scripts/project-inventory.py
 python3 scripts/project-inventory.py --check
 ```
 
-**Total: 834 tracked files in 82 sorted groups.**
+**Total: 837 tracked files in 82 sorted groups.**
 
 ## Top-level totals
 
@@ -28,7 +28,8 @@ python3 scripts/project-inventory.py --check
 | `docs` | 81 |
 | `firmware` | 34 |
 | `goose` | 6 |
-| `research` | 247 |
+| `reports` | 2 |
+| `research` | 248 |
 | `scripts` | 101 |
 | `tests` | 86 |
 | `tools` | 42 |
@@ -246,7 +247,7 @@ python3 scripts/project-inventory.py --check
 | [`goose/experiments/runtime.c`](../goose/experiments/runtime.c) | C source |
 | [`goose/ffi/lib.rs`](../goose/ffi/lib.rs) | Rust source or test |
 
-## Root and project policy (19)
+## Root and project policy (21)
 
 | Path | File role |
 |---|---|
@@ -268,6 +269,8 @@ python3 scripts/project-inventory.py --check
 | [`assets/card/Books/Книга с обложкой.epub`](../assets/card/Books/Книга с обложкой.epub) | EPUB fixture |
 | [`assets/card/Books/Повесть с обложкой.fb2`](../assets/card/Books/Повесть с обложкой.fb2) | FB2 fixture |
 | [`assets/card/Books/Что читаем.md`](../assets/card/Books/Что читаем.md) | Markdown documentation |
+| [`reports/board50-2026-12-07/REPORT.md`](../reports/board50-2026-12-07/REPORT.md) | Markdown documentation |
+| [`reports/board50-2026-12-07/console-lines.txt`](../reports/board50-2026-12-07/console-lines.txt) | text evidence, fixture or record |
 | [`rust-toolchain.toml`](../rust-toolchain.toml) | pinned Rust toolchain and ARM targets |
 
 ## Shared fixtures and golden outputs (86)
@@ -995,7 +998,7 @@ python3 scripts/project-inventory.py --check
 | [`research/browser/KOREADER-COMPARISON.md`](../research/browser/KOREADER-COMPARISON.md) | Markdown documentation |
 | [`research/browser/REMOTE-RENDERING-PROTOCOL.md`](../research/browser/REMOTE-RENDERING-PROTOCOL.md) | Markdown documentation |
 
-## research / device (80)
+## research / device (81)
 
 | Path | File role |
 |---|---|
@@ -1018,6 +1021,7 @@ python3 scripts/project-inventory.py --check
 | [`research/device/detectors.log`](../research/device/detectors.log) | project configuration or source file |
 | [`research/device/hardware-tests.json`](../research/device/hardware-tests.json) | structured data or manifest |
 | [`research/device/lan-dhcp.log`](../research/device/lan-dhcp.log) | project configuration or source file |
+| [`research/device/panel/board50-glass-20261207.jpg`](../research/device/panel/board50-glass-20261207.jpg) | photographic evidence or fixture |
 | [`research/device/panel/photo1-library-screen.jpg`](../research/device/panel/photo1-library-screen.jpg) | photographic evidence or fixture |
 | [`research/device/panel/photo2-bare-panel.jpg`](../research/device/panel/photo2-bare-panel.jpg) | photographic evidence or fixture |
 | [`research/device/prepared-images.json`](../research/device/prepared-images.json) | board-image identity, approval and write registry |
