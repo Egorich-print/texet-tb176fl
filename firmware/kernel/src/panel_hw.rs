@@ -364,6 +364,26 @@ impl PowerPath for BoardPreparation<'_> {
         // comes out is a **measurement** of how long the panel actually took
         // — the one number the simulator's timings are still a placeholder
         // for (`docs/KNOWN-LIMITATIONS.md` §4).
+        // The **analogue side**, read back before the frame. `frame=done`
+        // proves the EBC sequenced its writes; it does not prove the panel
+        // was allowed to move. Board51 completed the frame with the board's
+        // own 54-phase table and the glass still did not change, so what is
+        // left to look at is the pins: GPIO 186 is the panel's power line
+        // (port 5, pin 26) and GPIO 209 the VCOM control (port 6, pin 17).
+        // `EXT_PORT` is the pad's **live** level; `DR` is what the block last
+        // wrote and `DDR` says whether the pin is an output at all.
+        use texet_platform_rk29::bringup::Bus as _;
+        for (name, block) in [
+            ("gpio5", bringup::Block::Gpio5),
+            ("gpio6", bringup::Block::Gpio6),
+        ] {
+            let dr = self.bus.read32(block, bringup::GPIO_DR_OFFSET);
+            let ddr = self.bus.read32(block, bringup::GPIO_DDR_OFFSET);
+            let ext = self.bus.read32(block, bringup::GPIO_EXT_PORT_OFFSET);
+            mark(&format!(
+                "panel: {name} dr=0x{dr:08X} ddr=0x{ddr:08X} ext=0x{ext:08X}"
+            ));
+        }
         mark("panel: frame start");
         let hal = self
             .hal

@@ -2621,5 +2621,52 @@
       "sha256": "3afd2d6707fbb4f2f7c468389b0b1b74c2c86d8653f58856f7d850efb6cf588f",
       "scope": "one write of boot, board51-waveform, this image only"
     }
+  },
+  {
+    "id": "board52-pins",
+    "title": "Board52: the panel's power pins, read back before the frame",
+    "why": "Board51 completed the frame with the board's own 54-phase table (frame=done, irq=0x02, img=ok, win=0x02580320, vcom ready program=2) and the glass still did not change. Every digital step is green, so the next thing to read is the analogue side: this image prints the SWPORT_DR, SWPORT_DDR and EXT_PORT of GPIO port 5 (GPIO 186, the panel's power line) and port 6 (GPIO 209, the VCOM control) immediately before the frame.",
+    "variant": "ui",
+    "status": "approved",
+    "status_note": "Approved by the agent under write-authorisation-2026-11-12, bound to this exact sha256 (E-271). Reads the panel power pins back.",
+    "written": null,
+    "archive": "/Users/egorich/backups/2026-12-07-board52-pins/image",
+    "record": "reports/board50-2026-12-07/REPORT.md",
+    "stamp_kind": "build",
+    "container": "our-boot.bin",
+    "features": "rk2918,ebc-window,atag-block,panel-hw,ui-frame",
+    "vcom": {
+      "mv": 1730,
+      "code": 173,
+      "measured": null,
+      "source": "2026-12-04 this unit TPS65185 VCOM1 register 0xAD, read back by Board39 (code 173)",
+      "state": "a traced value, NOT a measurement of the rail — 2026-12-04 this unit TPS65185 VCOM1 register 0xAD, read back by Board39 (code 173)"
+    },
+    "source": {
+      "commit": "3c168df8ac232a02de0865a86365c8f887753b37",
+      "branch": "main",
+      "state": "the tree the build ran in"
+    },
+    "files": [
+      {
+        "name": "our-boot.bin",
+        "bytes": 2686976,
+        "sha256": "09827d94b5d0b7382b38c2c53fda7ad2571fd96adcceea7f5e359bdbb0e7ca96",
+        "present": true
+      },
+      {
+        "name": "tb176fl-kernel.bin",
+        "bytes": 2658904,
+        "sha256": "94f5c42e6362474f85037dea8582d2a12763bbad8d5516fa3db92f8c219d3b3c",
+        "present": true
+      }
+    ],
+    "archive_present": true,
+    "approval": {
+      "date": "2026-12-07",
+      "by": "the agent",
+      "sha256": "09827d94b5d0b7382b38c2c53fda7ad2571fd96adcceea7f5e359bdbb0e7ca96",
+      "scope": "one write of boot, board52-pins, this image only"
+    }
   }
 ]
