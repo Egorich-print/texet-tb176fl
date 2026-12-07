@@ -640,7 +640,7 @@ fn bpb_only(total: u32) -> Vec<u8> {
     image
 }
 
-fn patch_root_cluster(image: &mut Vec<u8>, root: u32) {
+fn patch_root_cluster(image: &mut [u8], root: u32) {
     image[44..48].copy_from_slice(&root.to_le_bytes());
 }
 
