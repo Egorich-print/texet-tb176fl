@@ -185,16 +185,14 @@ impl FileSystem {
             // *zero-length* file in a *full* store is enough to do it.
             Some(index) => {
                 let old_len = self.slots[index].len;
-                (self.arena.len() - old_len + size > self.max_bytes)
-                    .then_some(FsError::NoSpace)
+                (self.arena.len() - old_len + size > self.max_bytes).then_some(FsError::NoSpace)
             }
             // Inserting.
             None => {
                 if self.slots.len() >= self.max_files {
                     return Some(FsError::TooManyFiles);
                 }
-                (self.arena.len() + size > self.max_bytes)
-                    .then_some(FsError::NoSpace)
+                (self.arena.len() + size > self.max_bytes).then_some(FsError::NoSpace)
             }
         }
     }

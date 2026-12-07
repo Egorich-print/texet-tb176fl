@@ -585,7 +585,11 @@ fn image_with_dirty_tail() -> Vec<u8> {
 fn a_write_refuses_rather_than_opening_a_directory_with_a_dirty_tail() {
     let mut fs = Fat32::mount(RamDevice::new(image_with_dirty_tail())).expect("the image mounts");
     let listing = fs.list_root().expect("the card lists");
-    assert_eq!(listing.len(), 2, "HELLO and Long Book are the visible files");
+    assert_eq!(
+        listing.len(),
+        2,
+        "HELLO and Long Book are the visible files"
+    );
     // The terminator sits at slot 4 with a used entry behind it. Claiming
     // the terminator would put the new file in front of entries the
     // directory cannot see; refusing is the only safe answer.
@@ -674,7 +678,8 @@ fn a_file_of_many_clusters_reads_back_with_exactly_its_size() {
     // file's size, and nothing pads the buffer.
     let mut fs = Fat32::mount(RamDevice::new(image())).expect("the image mounts");
     let payload: Vec<u8> = (0..600u32).map(|i| (i % 251) as u8).collect();
-    fs.write_file("LONG.TXT", &payload).expect("the file writes");
+    fs.write_file("LONG.TXT", &payload)
+        .expect("the file writes");
     let back = fs.read_path("LONG.TXT").expect("the file reads");
     assert_eq!(back.len(), 600);
     assert_eq!(back, payload);
