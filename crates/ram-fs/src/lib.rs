@@ -157,18 +157,25 @@ impl FileSystem {
         self.slots.iter().any(|s| s.name == name)
     }
 
-    /// Writes a file, replacing any file with the same name.
+    /// Whether a write of `size` bytes under `name` could succeed.
     ///
-    /// The replacement keeps the file's place in the listing: a bookshelf
-    /// does not reorder itself because a book was updated.
-    pub fn write(&mut self, name: &str, bytes: &[u8]) -> Result<(), FsError> {
+    /// The import asks this **before** it reads: a book the store cannot
+    /// take is refused without spending the card read or the heap on it.
+    /// The rules are the store's own — the same ones [`Self::write`]
+    /// applies, in the same order.
+    pub fn fits(&self, name: &str, size: usize) -> bool {
+        self.fit_error(name, size).is_none()
+    }
+
+    /// Why a write of `size` bytes under `name` could not succeed.
+    fn fit_error(&self, name: &str, size: usize) -> Option<FsError> {
         if name.is_empty() || name.len() > MAX_NAME {
-            return Err(FsError::BadName);
+            return Some(FsError::BadName);
         }
-        if bytes.len() > self.max_file_bytes {
-            return Err(FsError::FileTooLarge);
+        if size > self.max_file_bytes {
+            return Some(FsError::FileTooLarge);
         }
-        if let Some(index) = self.slots.iter().position(|s| s.name == name) {
+        match self.slots.iter().position(|s| s.name == name) {
             // Replacing: the space the old file took is freed first, so the
             // new file is measured against the space it will actually have.
             //
@@ -176,10 +183,32 @@ impl FileSystem {
             // file and then appending the new one would otherwise let a
             // replacement grow the store past `max_bytes` — replacing a
             // *zero-length* file in a *full* store is enough to do it.
-            let old = self.slots[index].clone();
-            if self.arena.len() - old.len + bytes.len() > self.max_bytes {
-                return Err(FsError::NoSpace);
+            Some(index) => {
+                let old_len = self.slots[index].len;
+                (self.arena.len() - old_len + size > self.max_bytes)
+                    .then_some(FsError::NoSpace)
             }
+            // Inserting.
+            None => {
+                if self.slots.len() >= self.max_files {
+                    return Some(FsError::TooManyFiles);
+                }
+                (self.arena.len() + size > self.max_bytes)
+                    .then_some(FsError::NoSpace)
+            }
+        }
+    }
+
+    /// Writes a file, replacing any file with the same name.
+    ///
+    /// The replacement keeps the file's place in the listing: a bookshelf
+    /// does not reorder itself because a book was updated.
+    pub fn write(&mut self, name: &str, bytes: &[u8]) -> Result<(), FsError> {
+        if let Some(error) = self.fit_error(name, bytes.len()) {
+            return Err(error);
+        }
+        if let Some(index) = self.slots.iter().position(|s| s.name == name) {
+            let old = self.slots[index].clone();
             self.arena.drain(old.offset..old.offset + old.len);
             for slot in &mut self.slots {
                 if slot.offset > old.offset {
@@ -194,12 +223,6 @@ impl FileSystem {
                 len: bytes.len(),
             };
             return Ok(());
-        }
-        if self.slots.len() >= self.max_files {
-            return Err(FsError::TooManyFiles);
-        }
-        if self.arena.len() + bytes.len() > self.max_bytes {
-            return Err(FsError::NoSpace);
         }
         let offset = self.arena.len();
         self.arena.extend_from_slice(bytes);
@@ -399,6 +422,33 @@ mod tests {
         assert_eq!(fs.read("Книга.txt").unwrap(), b"upper");
         assert_eq!(fs.read("книга.txt").unwrap(), b"lower");
         assert_eq!(fs.len(), 2);
+    }
+
+    #[test]
+    fn fits_predicts_what_the_store_will_take() {
+        let mut fs = FileSystem::new(1024, 16);
+        let quarter = 1024 / 4;
+        // The per-file limit, exactly and one over.
+        assert!(fs.fits("a.bin", quarter));
+        assert!(!fs.fits("a.bin", quarter + 1));
+        fs.write("a.bin", &vec![0u8; quarter]).unwrap();
+        // The room left, exactly and one over.
+        assert!(fs.fits("b.bin", quarter));
+        assert!(!fs.fits("b.bin", quarter + 1));
+        fs.write("b.bin", &vec![0u8; quarter]).unwrap();
+        // Fill the store to the byte.
+        fs.write("c.bin", &vec![0u8; quarter]).unwrap();
+        fs.write("d.bin", &vec![0u8; quarter]).unwrap();
+        assert_eq!(fs.used(), 1024);
+        // The store is full: nothing new fits...
+        assert!(!fs.fits("e.bin", 1));
+        // ...but a same-size replacement does, because the old file's space
+        // is freed first.
+        assert!(fs.fits("a.bin", quarter));
+        assert!(!fs.fits("a.bin", quarter + 1));
+        // And the write agrees with the prediction.
+        assert_eq!(fs.write("e.bin", b"x"), Err(FsError::NoSpace));
+        assert_eq!(fs.write("a.bin", &vec![0u8; quarter]), Ok(()));
     }
 
     #[test]

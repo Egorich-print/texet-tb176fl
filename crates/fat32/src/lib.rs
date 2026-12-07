@@ -350,11 +350,14 @@ impl<D: BlockDevice> Fat32<D> {
         if entry.size > MAX_FILE_BYTES {
             return Err(Error::TooLarge);
         }
+        // The chain walk is bounded by the file's size, so the buffer it
+        // fills is the file's bytes: no second copy is made, and a chain
+        // that ends early is still refused.
         let data = self.read_chain(entry.cluster, entry.size as usize)?;
-        if data.len() < entry.size as usize {
+        if data.len() != entry.size as usize {
             return Err(Error::ChainLoop);
         }
-        Ok(data[..entry.size as usize].to_vec())
+        Ok(data)
     }
 
     /// Finds a file or directory by path, starting at the volume's root.

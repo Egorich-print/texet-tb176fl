@@ -189,6 +189,13 @@ fn walk<S: CardSource>(
             state.report.skipped += 1;
             continue;
         }
+        // The directory's size is the size the file will be read at: a book
+        // the store cannot take is refused before the card is spent on it,
+        // not after the bytes are in hand.
+        if !store.fits(&entry.name, entry.size as usize) {
+            state.report.refused += 1;
+            continue;
+        }
         let bytes = match source.read(&child) {
             Ok(bytes) => bytes,
             Err(_) => {
@@ -341,6 +348,51 @@ mod tests {
 
     fn reader(store_bytes: usize) -> ReaderApp {
         ReaderApp::new(FileSystem::new(store_bytes, 16), Dimensions::new(600, 800))
+    }
+
+    /// A card source that counts the reads it was asked for: the import must
+    /// not spend a card read on a book the store cannot take anyway.
+    struct Counted<S: CardSource> {
+        inner: S,
+        reads: usize,
+    }
+
+    impl<S: CardSource> CardSource for Counted<S> {
+        fn list(&mut self, path: &str) -> Result<Vec<CardFile>, CardError> {
+            self.inner.list(path)
+        }
+        fn read(&mut self, path: &str) -> Result<Vec<u8>, CardError> {
+            self.reads += 1;
+            self.inner.read(path)
+        }
+    }
+
+    #[test]
+    fn a_book_that_cannot_fit_is_refused_without_reading_the_card() {
+        // reader(1024) allows files of 1024 / 4 = 256 bytes.
+        let mut reader = reader(1024);
+        let huge = vec![b'x'; 512];
+        let mut card = Counted {
+            inner: MapCard::new(&[("huge.txt", &huge)]),
+            reads: 0,
+        };
+        let report = reader.import_books(&mut card);
+        assert_eq!(report.imported, 0);
+        assert_eq!(report.refused, 1);
+        assert_eq!(card.reads, 0, "a book that cannot fit must not be read");
+        assert_eq!(reader.shelf_len(), 0);
+    }
+
+    #[test]
+    fn a_book_that_fits_is_read_exactly_once() {
+        let mut reader = reader(64 * 1024);
+        let mut card = Counted {
+            inner: MapCard::new(&[("small.txt", b"Hello.")]),
+            reads: 0,
+        };
+        let report = reader.import_books(&mut card);
+        assert_eq!(report.imported, 1);
+        assert_eq!(card.reads, 1);
     }
 
     #[test]

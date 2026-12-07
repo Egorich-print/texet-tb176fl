@@ -669,6 +669,18 @@ fn the_fat_must_hold_an_entry_for_every_cluster() {
 }
 
 #[test]
+fn a_file_of_many_clusters_reads_back_with_exactly_its_size() {
+    // 600 bytes span two clusters: the second is read only as far as the
+    // file's size, and nothing pads the buffer.
+    let mut fs = Fat32::mount(RamDevice::new(image())).expect("the image mounts");
+    let payload: Vec<u8> = (0..600u32).map(|i| (i % 251) as u8).collect();
+    fs.write_file("LONG.TXT", &payload).expect("the file writes");
+    let back = fs.read_path("LONG.TXT").expect("the file reads");
+    assert_eq!(back.len(), 600);
+    assert_eq!(back, payload);
+}
+
+#[test]
 fn an_impossible_cluster_count_is_refused_without_overflow() {
     // A total near u32::MAX would make the coverage arithmetic overflow on
     // a 32-bit target; the refusal must come out as geometry, not a panic.
