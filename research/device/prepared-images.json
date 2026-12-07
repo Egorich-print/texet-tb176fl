@@ -3295,6 +3295,58 @@
           "date": "2026-11-12"
         }
       }
+    },
+    {
+      "id": "board58-rails",
+      "title": "Board58: the rail mask written again, and the chip's answer",
+      "why": "board57 measured enable=0x00 and power_good=0x00 with the VCOM code intact: the glass had no voltage. This image prints the chip before and after it writes the factory's rail-on mask a second time, so the run either brings the rails up (power_good 0xFA) and paints, or says that the mask does not survive.",
+      "variant": "ui",
+      "status": "approved",
+      "status_note": "Approved by the agent under write-authorisation-2026-11-12, bound to this exact sha256 (E-271). Writes the rail-on mask again and reads the chip back.",
+      "written": null,
+      "archive": "/Users/egorich/backups/2026-12-07-board58-rails/image",
+      "record": "reports/board50-2026-12-07/REPORT.md",
+      "stamp": {
+        "schema": 1,
+        "kind": "build",
+        "variant": "ui",
+        "features": "rk2918,ebc-window,atag-block,panel-hw,ui-frame",
+        "vcom": {
+          "mv": 1730,
+          "code": 173,
+          "measured": null,
+          "source": "2026-12-04 this unit TPS65185 VCOM1 register 0xAD, read back by Board39 (code 173)",
+          "state": "a traced value, NOT a measurement of the rail — 2026-12-04 this unit TPS65185 VCOM1 register 0xAD, read back by Board39 (code 173)"
+        },
+        "source": {
+          "commit": "a3b196b217d14b5c66448b89bf87ad3813b8e67e",
+          "branch": "main",
+          "state": "the tree the build ran in"
+        },
+        "files": [
+          {
+            "name": "our-boot.bin",
+            "bytes": 2686976,
+            "sha256": "0d956508ce009b93ffcca99575117804cb322c6dbb4ab11eb44d0311da311dee"
+          },
+          {
+            "name": "tb176fl-kernel.bin",
+            "bytes": 2664568,
+            "sha256": "c5ac0e7263206ffabbd5fa8d8bc230fde3c9a99b6a17c8e98b194ee612bb7bf9"
+          }
+        ],
+        "built_at": "2026-12-07T12:29:27Z"
+      },
+      "approval": {
+        "date": "2026-12-07",
+        "by": "the agent",
+        "sha256": "0d956508ce009b93ffcca99575117804cb322c6dbb4ab11eb44d0311da311dee",
+        "scope": "one write of boot, board58-rails, this image only",
+        "standing_authorisation": {
+          "id": "write-authorisation-2026-11-12",
+          "date": "2026-11-12"
+        }
+      }
     }
   ]
 }
