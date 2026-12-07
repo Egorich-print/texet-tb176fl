@@ -257,7 +257,7 @@ structural limits, unexpected EOF and recognised-but-unsupported features
 (`ParseError::Unsupported`); it is not a statement that a whole format is
 unsupported.
 
-Formats supported: TXT, Markdown, EPUB, FB2, DOCX, JSON, CSV, PNG, JPEG. The core supports reflowable text and fixed-layout images. This split is ADR-0003.
+Formats supported: TXT, Markdown, EPUB, FB2, DOCX, ODT, JSON, CSV, PNG, JPEG. The core supports reflowable text and fixed-layout images. This split is ADR-0003.
 
 `text-layout` provides line breaking and pagination; `DocumentIR` width
 constraints feed a simpler `TextMeasurer` interface.

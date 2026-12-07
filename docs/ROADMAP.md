@@ -211,8 +211,15 @@ Legend: **✅** done · **▶** in progress · **○** not started · **🔒** b
   binary `.doc` — a different format, and not a ZIP. The fixture is a real
   OOXML package built by `tools/make-docx-fixture.py`, and the rendering
   is pinned by a golden frame.
-* ○ ODT via the same path; the old binary DOC/XLS formats only if there is
-  a reason.
+* ✅ **ODT** — the same path as DOCX, pointed at `content.xml`
+  (2026-12-07): paragraphs, headings (`text:outline-level`, or the number
+  in a `Heading_N` style name), lists — ordered only when the style name
+  says so, because the real numbering lives in `styles.xml`, which v1 does
+  not read — tables and emphasis; `meta.xml` gives the title, the author
+  and the language. Not supported yet: anything that needs `styles.xml`
+  (images, links, footnotes, custom heading names), and the legacy binary
+  formats, which are a different format entirely.
+* ○ The old binary DOC/XLS formats, only if there is a reason.
 * ○ PDF — a **separate** renderer (ADR 0003), not another parser.
 * ✅ **Property/fuzz tests over untrusted input** — a deterministic xorshift
   generator (no dependency, reproducible seeds) drives every parser that
