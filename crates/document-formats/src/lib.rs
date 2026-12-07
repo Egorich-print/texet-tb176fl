@@ -32,6 +32,7 @@ pub mod html;
 pub mod jpeg;
 pub mod odt;
 pub mod png;
+pub mod rtf;
 
 use alloc::format;
 use alloc::string::{String, ToString};
@@ -94,6 +95,13 @@ pub enum Format {
     /// things real pages carry. The element vocabulary is the EPUB
     /// XHTML subset's; the limits are the other parsers'.
     Html,
+    /// RTF — a control-word language, not a markup tree.
+    ///
+    /// A bounded reader for the subset books actually use: paragraphs,
+    /// inline emphasis, the three text encodings RTF carries, and the
+    /// document properties. Tables, lists and headers are documented as
+    /// not read in the module.
+    Rtf,
     /// A raster image — the only **fixed-layout** format here.
     ///
     /// It is not reflowable: the page *is* the picture's pixels, so it
@@ -111,7 +119,7 @@ pub enum Format {
 
 impl Format {
     /// Every format the project can read.
-    pub const ALL: [Format; 11] = [
+    pub const ALL: [Format; 12] = [
         Format::PlainText,
         Format::Markdown,
         Format::Json,
@@ -121,6 +129,7 @@ impl Format {
         Format::Docx,
         Format::Odt,
         Format::Html,
+        Format::Rtf,
         Format::Png,
         Format::Jpeg,
     ];
@@ -143,6 +152,7 @@ impl Format {
             "docx" => Format::Docx,
             "odt" | "opendocument" => Format::Odt,
             "html" | "htm" | "xhtml" => Format::Html,
+            "rtf" => Format::Rtf,
             "png" => Format::Png,
             "jpg" | "jpeg" => Format::Jpeg,
             _ => Format::Unknown,
@@ -166,6 +176,7 @@ impl Format {
             Format::Docx => "docx",
             Format::Odt => "odt",
             Format::Html => "html",
+            Format::Rtf => "rtf",
             Format::Png => "png",
             Format::Jpeg => "jpg",
             Format::Unknown => "bin",
@@ -196,6 +207,7 @@ pub fn parse(input: &[u8], format: Format) -> Result<Document, ParseError> {
         Format::Docx => docx::parse_docx(input),
         Format::Odt => odt::parse_odt(input),
         Format::Html => html::parse_html(input),
+        Format::Rtf => rtf::parse_rtf(input),
         // A picture has no blocks to reflow into. `parse_model` is the entry
         // point that can take it.
         Format::Png | Format::Jpeg => Err(ParseError::InvalidFormat(
@@ -1202,6 +1214,10 @@ mod tests {
                     // HTML is text: a tiny page is cheap to inline.
                     b"<html><head><title>Page</title></head><body><p>Hello HTML.</p></body></html>"
                         .to_vec()
+                }
+                Format::Rtf => {
+                    // RTF is text too: a tiny document is cheap to inline.
+                    b"{\\rtf1\\par Hello RTF.}".to_vec()
                 }
                 Format::Odt => {
                     // A tiny synthetic ODT, built by the same helper the

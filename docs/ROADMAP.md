@@ -201,7 +201,7 @@ Legend: **✅** done · **▶** in progress · **○** not started · **🔒** b
   instead of aliasing (`E-344`). What it costs is written down in
   `docs/KNOWN-LIMITATIONS.md` §5.
 * ✅ **HTML** — a tolerant reader, not the XML pull-parser (`crates/document-formats/src/html.rs`): real pages carry unclosed tags, boolean attributes and markup inside `script`, so the parser walks the text itself. Headings, paragraphs, lists, quotes, `pre`, rules, images, links, tables, inline emphasis; `windows-1251` sniff with a strict-UTF-8 fallback; named and numeric entities, unknown ones stay literal. CSS, frames and layout are out of scope by design.
-* ○ RTF.
+* ✅ **RTF** — a control-word language, not a markup tree, so it gets its own bounded reader (`crates/document-formats/src/rtf.rs`): paragraphs, inline emphasis, the three encodings RTF carries, document properties; the font/colour/stylesheet tables and headers/footers are skipped, lists and tables are not read. The subset is written down in the module.
 * ✅ **DOCX** — a zip + XML path, exactly as the roadmap said it would be:
   the *same* bounded ZIP reader and XML pull-parser the EPUB path already
   had, pointed at `word/document.xml`. Paragraphs, headings (resolved

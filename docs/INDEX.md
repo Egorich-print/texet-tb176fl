@@ -24,17 +24,17 @@ Markdown document under `docs/`, with its first heading and its size.
 | `BOOT-ARCHITECTURE-DECISION.md` | Boot architecture — the advice, and the decision | 23.3 KB |
 | `CLAIMS.md` | Claims — what this project asserts, and how it is known | 12.7 KB |
 | `DECISIONS-REQUIRED.md` | Decisions Required from the Owner | 10.7 KB |
-| `FEATURES.md` | Feature matrix — current state | 9.3 KB |
+| `FEATURES.md` | Feature matrix — current state | 9.4 KB |
 | `HANDOFF.md` | Handoff — current project briefing | 10.2 KB |
-| `KNOWN-LIMITATIONS.md` | Known Limitations | 60.5 KB |
+| `KNOWN-LIMITATIONS.md` | Known Limitations | 61.1 KB |
 | `LICENSE-DECISION.md` | Licence Decision | 6.2 KB |
 | `MISSION-002-BRIEF.md` | MISSION-002 — RK2918 Hardware Reconstruction & EPD Driver Foundation | 17.1 KB |
 | `MISSION-STATE.md` | Mission State — teXet TB-176FL | 474.2 KB |
 | `PERFORMANCE.md` | Performance — budgets and measurements | 4.5 KB |
 | `PRODUCT-ROADMAP.md` | Product roadmap — from a proven slice to a daily reader (2026–2030) | 7.6 KB |
 | `PROJECT-GRAPH.md` | Project graph — what connects to what | 6.5 KB |
-| `PROJECT-INVENTORY.md` | Complete project inventory | 99.2 KB |
-| `ROADMAP.md` | Roadmap | 36.0 KB |
+| `PROJECT-INVENTORY.md` | Complete project inventory | 99.3 KB |
+| `ROADMAP.md` | Roadmap | 36.3 KB |
 | `THIRD-PARTY-LICENSES.md` | Third-Party Licenses | 19.1 KB |
 | `UI-GUIDE.md` | UI guide — the screens, the touch zones and the keys | 9.6 KB |
 
