@@ -9069,3 +9069,96 @@ approved under the standing authorisation.
 **What is not done.** The write needs the loader and a power cycle, and the
 glass has not shown Home yet. The console's claim stays a label until a
 photograph says otherwise (`E-407`).
+
+
+---
+
+## §134 Board69 and board70: the PLL was in bypass — and now it isn't (2026-12-07)
+
+Board69 wrote and ran. Its own line told the story:
+`mode=0x00000041 … parent=24000000 div=1 dclk=24000000` — the loader left
+the **general PLL bypassed** (`MODE_CON` field 0 = SLOW), so the divider saw
+the 24 MHz oscillator and all 54 phases ran 3.3× too long. The photographs
+showed it: the stock firmware's last frame under a rain of over-driven
+stripes. The owner rejected the completion claim, and he was right — a fast
+frame is not a picture.
+
+Board70 (`e80e8e8`, image sha256 `638448e2…`) sets the field itself before
+it divides, and only when it was bypassed. It wrote and ran the same way:
+`mode=0x00000041->0x00000045 … parent=576000000 div=8 dclk=72000000`, the
+board's read-back of `CLKSEL16 = 0x0230F01C` confirms the word, and the
+frame ran in **0.64 s** — `ui: frame=home`, `reader moved=480000/480000`,
+the rails held (`reports/board50-2026-12-07/REPORT.md` §12).
+
+**A correction to §3.6's reasoning.** The timer measurement (74.856 MHz) put
+the *general clock* at 1.2 GHz ÷ 16 — but the board's own `GPLL_CON` word is
+`0x578`, which is 24 MHz × 48 / 2 = **576 MHz**, and the field was bypassed
+all along. The 74.856 MHz belongs to whatever the loader actually fed the
+timer, not to the general PLL. The lesson is the project's own: a measurement
+narrows a chain, the register word settles it — and **both now agree**: 576 MHz
+÷ 8 = 72 MHz, printed and read back on the board.
+
+**What is still open.** The 18:48 photographs are dark — the room light is
+off and e-paper is a reflector. The data path is proven; the **glass in light
+is not yet photographed**, and until it is, the picture stays a label
+(`E-407`). The panel is on the desk, powered, in its residual window.
+
+## 135. The photograph in light: board70 moved no ink, and three facts settle
+
+**2026-12-07 19:04, room light on.** The glass is readable and is **identical
+to board69's** — the factory's USB-connection screen, mirrored, under the same
+rain of vertical stripes (`research/device/panel/board70-glass-20261207.png`).
+**The board70 frame moved no ink at all.** A re-run of the same image repeats
+it exactly (`research/device/panel/board71-glass-20261207.png`), so it is
+reproducible.
+
+**The summary line, captured for the first time on a recent board.** Every
+earlier capture ended inside the photograph window, and the panel's own
+summary prints **after** it (`firmware/kernel/src/main.rs:1293`) — so the LUT's
+fingerprint had never been read. The 400-second capture reached it
+(`reports/board50-2026-12-07/console-lines-board71.txt`):
+
+```text
+panel: ebc top=0x000000D5 scan=0x00E16403 dsp=0xF0030000 irq=0x00006C28 img=0x60C10CE0/0x00000000 buffer=0x60C10CE0 wait=471540 ns=637506323
+panel: hw=mmio mode=3 chunks=54 bytes=3456 nz=3361 crc=0x0aac1d35 frame=done refresh=637 ms waveform=container per-phase=11 ms over 54 phases
+```
+
+1. The `ebc` line is **intact** here — the same words board56, board63 and
+   board65 measured cleanly. The §12 reconstruction is confirmed (`E-314`).
+2. The staged table is the **factory's own**: `nz=3361 crc=0x0aac1d35` over
+   3456 bytes, identical to board50. The degenerate-table branch (`E-273`) is
+   **closed**.
+3. The timing is the panel's own: `per-phase=11 ms over 54 phases` = 637 ms = the
+   declared 85 Hz of `ED060SCE`. The clock is no longer the fault.
+
+⚠ **`moved=480000/480000` is withdrawn as evidence.** It is a **mask
+prediction** for mode 3 + full refresh (`display.rs:885-887` →
+`waveform.rs:971-990`): the count is the whole picture **whatever the codes
+say**. The byte-level counter that would measure it (`waveform.rs:1004`) is
+never called on the device. `nonzero=2777057` says only that the buffer is not
+empty.
+
+**No address mismatch.** The LUT (54 × 64 B) goes into the EBC's own memory
+through the aperture `0x10115000` (`dspram.rs:121-138`); the pixels stay in
+System RAM at `0x60C10CE0` and are read by DMA — `IMAGE_ADDR` is exactly the
+buffer's address. `top=0xD5` is a **count-word** (54 phases), not an address.
+
+**The fault is in the analogue path, and three candidates are left** (the
+factory's own sequence says):
+
+1. **Register `0x04` (scan timing) written at the wrong moment** — the factory
+   writes it at power-on, before the rail (`ebc_power_set`, file `0x19D240`;
+   `research/eink/wave3/EBC-BRINGUP.md` §3); we rewrite it every frame, after
+   the rail is up (`firmware/drivers/src/lib.rs:322-324`).
+2. **The panel-side output enables are never programmed** — GDOE (gpio0b7),
+   SDOE (gpio0d0), GDCLK/GDSP/GDR1, BORDER0/1, VCOM, SDSHR, SDCE0-5 are named
+   in `crates/platform-rk29/src/board.rs:156-241` and written by nobody.
+   **Contested** (`E-253`): the factory programs none of the 178 pins — this is
+   a **measurement** (`iomux::read_function`), not a blind fix.
+3. **Register `0x28` holds zero** where the factory writes a runtime descriptor
+   pointer (file `0x199E8C`, `research/eink/wave3/EBC-REGISTER-VALUES.md` §1
+   row 16).
+
+**Not the fault: the ENABLE mask.** `enable=0x3F` against the factory's `0xAF`
+looks wrong, but board65's own record says `enable=0x3F` — and **board65 is the
+one board whose ink moved**.

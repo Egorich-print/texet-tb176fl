@@ -14,7 +14,7 @@ python3 scripts/project-inventory.py
 python3 scripts/project-inventory.py --check
 ```
 
-**Total: 855 tracked files in 83 sorted groups.**
+**Total: 858 tracked files in 83 sorted groups.**
 
 ## Top-level totals
 
@@ -28,8 +28,8 @@ python3 scripts/project-inventory.py --check
 | `docs` | 82 |
 | `firmware` | 36 |
 | `goose` | 6 |
-| `reports` | 9 |
-| `research` | 255 |
+| `reports` | 10 |
+| `research` | 257 |
 | `scripts` | 101 |
 | `tests` | 86 |
 | `tools` | 42 |
@@ -249,7 +249,7 @@ python3 scripts/project-inventory.py --check
 | [`goose/experiments/runtime.c`](../goose/experiments/runtime.c) | C source |
 | [`goose/ffi/lib.rs`](../goose/ffi/lib.rs) | Rust source or test |
 
-## Root and project policy (28)
+## Root and project policy (29)
 
 | Path | File role |
 |---|---|
@@ -279,6 +279,7 @@ python3 scripts/project-inventory.py --check
 | [`reports/board50-2026-12-07/console-lines-board63.txt`](../reports/board50-2026-12-07/console-lines-board63.txt) | text evidence, fixture or record |
 | [`reports/board50-2026-12-07/console-lines-board65.txt`](../reports/board50-2026-12-07/console-lines-board65.txt) | text evidence, fixture or record |
 | [`reports/board50-2026-12-07/console-lines-board68.txt`](../reports/board50-2026-12-07/console-lines-board68.txt) | text evidence, fixture or record |
+| [`reports/board50-2026-12-07/console-lines-board71.txt`](../reports/board50-2026-12-07/console-lines-board71.txt) | text evidence, fixture or record |
 | [`reports/board50-2026-12-07/console-lines.txt`](../reports/board50-2026-12-07/console-lines.txt) | text evidence, fixture or record |
 | [`rust-toolchain.toml`](../rust-toolchain.toml) | pinned Rust toolchain and ARM targets |
 
@@ -1014,7 +1015,7 @@ python3 scripts/project-inventory.py --check
 | [`research/browser/KOREADER-COMPARISON.md`](../research/browser/KOREADER-COMPARISON.md) | Markdown documentation |
 | [`research/browser/REMOTE-RENDERING-PROTOCOL.md`](../research/browser/REMOTE-RENDERING-PROTOCOL.md) | Markdown documentation |
 
-## research / device (88)
+## research / device (90)
 
 | Path | File role |
 |---|---|
@@ -1045,6 +1046,8 @@ python3 scripts/project-inventory.py --check
 | [`research/device/panel/board65-home-20261207.png`](../research/device/panel/board65-home-20261207.png) | rendered or documentary image |
 | [`research/device/panel/board65-home-crop-20261207.png`](../research/device/panel/board65-home-crop-20261207.png) | rendered or documentary image |
 | [`research/device/panel/board68-gates-20261207.png`](../research/device/panel/board68-gates-20261207.png) | rendered or documentary image |
+| [`research/device/panel/board70-glass-20261207.png`](../research/device/panel/board70-glass-20261207.png) | rendered or documentary image |
+| [`research/device/panel/board71-glass-20261207.png`](../research/device/panel/board71-glass-20261207.png) | rendered or documentary image |
 | [`research/device/panel/photo1-library-screen.jpg`](../research/device/panel/photo1-library-screen.jpg) | photographic evidence or fixture |
 | [`research/device/panel/photo2-bare-panel.jpg`](../research/device/panel/photo2-bare-panel.jpg) | photographic evidence or fixture |
 | [`research/device/prepared-images.json`](../research/device/prepared-images.json) | board-image identity, approval and write registry |
