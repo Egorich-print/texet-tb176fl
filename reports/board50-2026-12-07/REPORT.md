@@ -212,10 +212,10 @@ board49 and drawn the reader's page instead). The pipeline this report opened
 with — "no picture until a photograph shows it" — is one photograph away.
 
 **The next suspect, if the settle does not fix the streaks.** Our driver never
-programs \`dclk_ebook\`. The factory re-parents it to \`general_pll\` and sets it to
-**80 MHz** (\`clk_set_parent\` 0x19BF08, \`clk_set_rate\` 0x19BF14, the rate constant
-\`0x04C4B400\` = 80 000 000 written by \`set_epd_info\` 0x19D4DC — \`,
-\`research/eink/wave3/EBC-BRINGUP.md\` §1). Our bring-up opens the **gate** and
+programs `dclk_ebook`. The factory re-parents it to `general_pll` and sets it to
+**80 MHz** (`clk_set_parent` 0x19BF08, `clk_set_rate` 0x19BF14; the rate constant
+`0x04C4B400` = 80 000 000 is written by `set_epd_info` 0x19D4DC —
+`research/eink/wave3/EBC-BRINGUP.md` §1). Our bring-up opens the **gate** and
 stops there.
 
 The arithmetic fits: the refresh measured **531 ms per phase** against the
@@ -224,6 +224,12 @@ an effective **~1.8 MHz**, which is what an un-programmed divider looks like. A
 waveform assumes its phases arrive at the panel's own rate, so a 45× slow drive
 is a candidate for the streaks as well as for the 28.7 s refresh.
 
-Evidence to settle it, when the board is next in loader: read the CRU's divider
-for \`dclk_ebook\` and print it beside \`per-phase=\`. If it says a megahertz-ish
-rate, the fix is a CRU write the project has never made.
+**What is already known, so nobody re-derives it.** The CRU block's offsets are
+VERIFIED in this tree: `CLKSEL0..17_CON` at `0x14..0x58` and `CLKGATE0-3_CON` at
+`0x5C..0x68`, relative to `0xFED00000`
+(`research/rk29-reference/RK2918-PERIPHERAL-MAP.md:275`, from `cru.h:269-298`).
+What is **missing** is the field mapping — which `CLKSEL` and which bits select
+`dclk_ebook`'s source, and where its divider lives; `research/boot/CLOCK.md:503`
+records the same gap for `pclk_periph`. So the next step is a small, bounded
+piece of research against the public RK2918 clock table, not a guess at an
+address.
