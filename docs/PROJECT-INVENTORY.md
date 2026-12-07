@@ -14,7 +14,7 @@ python3 scripts/project-inventory.py
 python3 scripts/project-inventory.py --check
 ```
 
-**Total: 849 tracked files in 82 sorted groups.**
+**Total: 850 tracked files in 83 sorted groups.**
 
 ## Top-level totals
 
@@ -25,7 +25,7 @@ python3 scripts/project-inventory.py --check
 | `apps` | 55 |
 | `assets` | 4 |
 | `crates` | 159 |
-| `docs` | 81 |
+| `docs` | 82 |
 | `firmware` | 36 |
 | `goose` | 6 |
 | `reports` | 7 |
@@ -724,6 +724,12 @@ python3 scripts/project-inventory.py --check
 |---|---|
 | [`crates/ui-render/Cargo.toml`](../crates/ui-render/Cargo.toml) | build or package configuration |
 | [`crates/ui-render/src/lib.rs`](../crates/ui-render/src/lib.rs) | Rust source or test |
+
+## docs / BOARD-PORT.md (1)
+
+| Path | File role |
+|---|---|
+| [`docs/BOARD-PORT.md`](../docs/BOARD-PORT.md) | Markdown documentation |
 
 ## docs / BOOT-ARCHITECTURE-DECISION.md (1)
 

@@ -21,6 +21,7 @@ Markdown document under `docs/`, with its first heading and its size.
 
 | Document | Title | Size |
 |---|---|---|
+| `BOARD-PORT.md` | Porting the firmware to another book | 4.4 KB |
 | `BOOT-ARCHITECTURE-DECISION.md` | Boot architecture — the advice, and the decision | 23.3 KB |
 | `CLAIMS.md` | Claims — what this project asserts, and how it is known | 12.7 KB |
 | `DECISIONS-REQUIRED.md` | Decisions Required from the Owner | 10.7 KB |
@@ -33,7 +34,7 @@ Markdown document under `docs/`, with its first heading and its size.
 | `PERFORMANCE.md` | Performance — budgets and measurements | 4.5 KB |
 | `PRODUCT-ROADMAP.md` | Product roadmap — from a proven slice to a daily reader (2026–2030) | 7.6 KB |
 | `PROJECT-GRAPH.md` | Project graph — what connects to what | 6.5 KB |
-| `PROJECT-INVENTORY.md` | Complete project inventory | 101.4 KB |
+| `PROJECT-INVENTORY.md` | Complete project inventory | 101.5 KB |
 | `ROADMAP.md` | Roadmap | 37.1 KB |
 | `THIRD-PARTY-LICENSES.md` | Third-Party Licenses | 19.1 KB |
 | `UI-GUIDE.md` | UI guide — the screens, the touch zones and the keys | 9.6 KB |
