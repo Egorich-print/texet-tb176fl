@@ -8842,6 +8842,40 @@ correction there must use this number, not the declared rate
 **Evidence:** `reports/board50-2026-12-07/console-lines-board51.txt`,
 `research/device/panel/board51-glass-20261207.jpg`, registry entry
 `board51-waveform`.
+### The codes and the address (board56-frame, 2026-12-07)
+
+Written and verified (backup `e6abb0cf…`, read-back PASS over 656 pages, the
+loader's digest and all eight of its rules), then booted. Two lines settle what
+the previous three runs could not:
+
+```
+panel: codes addr=0x60C0F188 bytes=6480000 nonzero=2967754 crc=0x22DD0C83
+panel: ebc top=0x000000D5 scan=0x00E16403 dsp=0xF0030000 irq=0x00006C28 img=0x60C0F188/0x00000000 buffer=0x60C0F188
+```
+
+**The code buffer is not empty.** 2 967 754 of its 6 480 000 bytes are non-zero,
+so the frame the EBC was asked to apply carries real drive codes — the
+empty-buffer hypothesis is dead.
+
+**The chip was given the right address.** `img=0x60C0F188` **is**
+`buffer=0x60C0F188`: the EBC reads the buffer the driver filled, not some other
+place.
+
+And the glass still holds the factory's USB-connection screen
+(`research/device/panel/board56-glass-20261207.jpg`, taken inside the boot's own
+photograph window with the lamp on).
+
+So every digital fact in the path is now measured and green: real 54-phase
+table, non-zero codes, correct image address, `frame=done`, `irq` read back as
+`0x6C28`, the panel's power line low at the pad, the VCOM controller ready. What
+has **not** been read is the TPS65185's own rails — its `ENABLE` mask,
+`PWRUP` and the two status registers — which is the only thing between "the EBC
+completed a frame" and "the glass received a voltage".
+
+**Evidence:** `reports/board50-2026-12-07/console-lines-board56.txt`,
+`research/device/panel/board56-glass-20261207.jpg`, registry entry
+`board56-frame`.
+
 ### The pins, read back (board52-pins, 2026-12-07)
 
 Written and verified the same way (backup `0e630a10…`, read-back PASS over 656
