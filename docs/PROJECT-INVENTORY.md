@@ -14,7 +14,7 @@ python3 scripts/project-inventory.py
 python3 scripts/project-inventory.py --check
 ```
 
-**Total: 831 tracked files in 82 sorted groups.**
+**Total: 832 tracked files in 82 sorted groups.**
 
 ## Top-level totals
 
@@ -24,7 +24,7 @@ python3 scripts/project-inventory.py --check
 | `Root and project policy` | 15 |
 | `apps` | 55 |
 | `assets` | 4 |
-| `crates` | 156 |
+| `crates` | 157 |
 | `docs` | 81 |
 | `firmware` | 34 |
 | `goose` | 6 |
@@ -473,7 +473,7 @@ python3 scripts/project-inventory.py --check
 | [`crates/document-core/src/lib.rs`](../crates/document-core/src/lib.rs) | Rust source or test |
 | [`crates/document-core/src/reader.rs`](../crates/document-core/src/reader.rs) | Rust source or test |
 
-## crates / document-formats (57)
+## crates / document-formats (58)
 
 | Path | File role |
 |---|---|
@@ -489,6 +489,7 @@ python3 scripts/project-inventory.py --check
 | [`crates/document-formats/src/epub/xml.rs`](../crates/document-formats/src/epub/xml.rs) | Rust source or test |
 | [`crates/document-formats/src/epub/zipfile.rs`](../crates/document-formats/src/epub/zipfile.rs) | Rust source or test |
 | [`crates/document-formats/src/fb2.rs`](../crates/document-formats/src/fb2.rs) | Rust source or test |
+| [`crates/document-formats/src/html.rs`](../crates/document-formats/src/html.rs) | Rust source or test |
 | [`crates/document-formats/src/jpeg.rs`](../crates/document-formats/src/jpeg.rs) | Rust source or test |
 | [`crates/document-formats/src/lib.rs`](../crates/document-formats/src/lib.rs) | Rust source or test |
 | [`crates/document-formats/src/odt.rs`](../crates/document-formats/src/odt.rs) | Rust source or test |

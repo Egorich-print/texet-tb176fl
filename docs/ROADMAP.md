@@ -200,7 +200,8 @@ Legend: **✅** done · **▶** in progress · **○** not started · **🔒** b
   enlargement interpolates between the neighbours and a reduction averages
   instead of aliasing (`E-344`). What it costs is written down in
   `docs/KNOWN-LIMITATIONS.md` §5.
-* ○ HTML, RTF.
+* ✅ **HTML** — a tolerant reader, not the XML pull-parser (`crates/document-formats/src/html.rs`): real pages carry unclosed tags, boolean attributes and markup inside `script`, so the parser walks the text itself. Headings, paragraphs, lists, quotes, `pre`, rules, images, links, tables, inline emphasis; `windows-1251` sniff with a strict-UTF-8 fallback; named and numeric entities, unknown ones stay literal. CSS, frames and layout are out of scope by design.
+* ○ RTF.
 * ✅ **DOCX** — a zip + XML path, exactly as the roadmap said it would be:
   the *same* bounded ZIP reader and XML pull-parser the EPUB path already
   had, pointed at `word/document.xml`. Paragraphs, headings (resolved

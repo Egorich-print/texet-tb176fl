@@ -2566,6 +2566,7 @@ fn format_label(name: &str) -> &'static str {
         Format::Fb2 => "FB2",
         Format::Docx => "DOCX",
         Format::Odt => "ODT",
+        Format::Html => "HTML",
         Format::Png => "PNG",
         Format::Jpeg => "JPG",
         Format::Unknown => "?",

@@ -28,6 +28,7 @@ pub mod csv;
 pub mod docx;
 pub mod epub;
 pub mod fb2;
+pub mod html;
 pub mod jpeg;
 pub mod odt;
 pub mod png;
@@ -86,6 +87,13 @@ pub enum Format {
     /// pull-parser. Only content.xml and meta.xml are read; styles.xml is
     /// not, so a style matters only when its name says something.
     Odt,
+    /// HTML — a page, not a package.
+    ///
+    /// HTML is not XML, so this format gets its own tolerant reader:
+    /// unclosed tags, boolean attributes and script contents are all
+    /// things real pages carry. The element vocabulary is the EPUB
+    /// XHTML subset's; the limits are the other parsers'.
+    Html,
     /// A raster image — the only **fixed-layout** format here.
     ///
     /// It is not reflowable: the page *is* the picture's pixels, so it
@@ -103,7 +111,7 @@ pub enum Format {
 
 impl Format {
     /// Every format the project can read.
-    pub const ALL: [Format; 10] = [
+    pub const ALL: [Format; 11] = [
         Format::PlainText,
         Format::Markdown,
         Format::Json,
@@ -112,6 +120,7 @@ impl Format {
         Format::Fb2,
         Format::Docx,
         Format::Odt,
+        Format::Html,
         Format::Png,
         Format::Jpeg,
     ];
@@ -133,6 +142,7 @@ impl Format {
             "fb2" => Format::Fb2,
             "docx" => Format::Docx,
             "odt" | "opendocument" => Format::Odt,
+            "html" | "htm" | "xhtml" => Format::Html,
             "png" => Format::Png,
             "jpg" | "jpeg" => Format::Jpeg,
             _ => Format::Unknown,
@@ -155,6 +165,7 @@ impl Format {
             Format::Fb2 => "fb2",
             Format::Docx => "docx",
             Format::Odt => "odt",
+            Format::Html => "html",
             Format::Png => "png",
             Format::Jpeg => "jpg",
             Format::Unknown => "bin",
@@ -184,6 +195,7 @@ pub fn parse(input: &[u8], format: Format) -> Result<Document, ParseError> {
         Format::Fb2 => fb2::parse_fb2(input),
         Format::Docx => docx::parse_docx(input),
         Format::Odt => odt::parse_odt(input),
+        Format::Html => html::parse_html(input),
         // A picture has no blocks to reflow into. `parse_model` is the entry
         // point that can take it.
         Format::Png | Format::Jpeg => Err(ParseError::InvalidFormat(
@@ -1186,6 +1198,11 @@ mod tests {
                 // these two are covered by their own modules' tests; here
                 // only the *dispatch* is checked.
                 Format::Epub | Format::Fb2 => continue,
+                Format::Html => {
+                    // HTML is text: a tiny page is cheap to inline.
+                    b"<html><head><title>Page</title></head><body><p>Hello HTML.</p></body></html>"
+                        .to_vec()
+                }
                 Format::Odt => {
                     // A tiny synthetic ODT, built by the same helper the
                     // EPUB reader tests use: a stored-only zip with a
