@@ -29,11 +29,11 @@ Markdown document under `docs/`, with its first heading and its size.
 | `KNOWN-LIMITATIONS.md` | Known Limitations | 62.2 KB |
 | `LICENSE-DECISION.md` | Licence Decision | 6.2 KB |
 | `MISSION-002-BRIEF.md` | MISSION-002 — RK2918 Hardware Reconstruction & EPD Driver Foundation | 17.1 KB |
-| `MISSION-STATE.md` | Mission State — teXet TB-176FL | 479.9 KB |
+| `MISSION-STATE.md` | Mission State — teXet TB-176FL | 481.2 KB |
 | `PERFORMANCE.md` | Performance — budgets and measurements | 4.5 KB |
 | `PRODUCT-ROADMAP.md` | Product roadmap — from a proven slice to a daily reader (2026–2030) | 7.6 KB |
 | `PROJECT-GRAPH.md` | Project graph — what connects to what | 6.5 KB |
-| `PROJECT-INVENTORY.md` | Complete project inventory | 100.1 KB |
+| `PROJECT-INVENTORY.md` | Complete project inventory | 100.4 KB |
 | `ROADMAP.md` | Roadmap | 36.3 KB |
 | `THIRD-PARTY-LICENSES.md` | Third-Party Licenses | 19.1 KB |
 | `UI-GUIDE.md` | UI guide — the screens, the touch zones and the keys | 9.6 KB |

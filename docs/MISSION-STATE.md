@@ -8842,5 +8842,32 @@ correction there must use this number, not the declared rate
 **Evidence:** `reports/board50-2026-12-07/console-lines-board51.txt`,
 `research/device/panel/board51-glass-20261207.jpg`, registry entry
 `board51-waveform`.
+### The pins, read back (board52-pins, 2026-12-07)
+
+Written and verified the same way (backup `0e630a10…`, read-back PASS over 656
+pages, digest and eight rules), then booted. The new line, printed immediately
+before the frame:
+
+```
+panel: gpio5 dr=0x00000000 ddr=0x04000000 ext=0x9800000F
+panel: gpio6 dr=0x02020000 ddr=0x02020000 ext=0x220A0080
+```
+
+GPIO 186 is port 5 pin 26: `ddr` bit 26 **set** (an output), `dr` bit 26
+**clear** (driven low) and `ext` bit 26 **clear** — the pad itself is low. The
+panel's power line is *active low*, so **the panel's power is on**, and it is on
+at the pad, not merely in a register. GPIO 209 is port 6 pin 17: an output,
+driven high, pad high.
+
+So the power line is not the fault. With the frame completing and the glass
+still showing the factory's USB-connection screen
+(`research/device/panel/board52-glass-20261207.jpg`), what remains unread is
+(a) the **code buffer the EBC actually reads** — its address, its non-zero
+count and its hash, printed before the frame — and (b) the **EBC's own
+registers** (its power/enable word and `IRQ_STATUS`) read back after the run.
+A code buffer that is zero at that moment would explain everything: the EBC
+would "complete" a frame in which every pixel's drive code is zero, which moves
+no ink and leaves the old image exactly where it was.
+
 
 

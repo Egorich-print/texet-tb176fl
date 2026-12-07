@@ -1,0 +1,38 @@
+   0.000 N�9�o�
+   0.000 Loader DDR Init Version 2.06
+   2.199 size=256MB
+   2.199 OUT
+   2.602 BUILD=====28279611
+   2.616 F:32 1061 2 1 24
+   2.627 GetRemapTbl flag = 0
+   2.683 OK! 28359944
+   2.683 unsigned!
+   2.683 SecureBootEn = 0
+   2.683 Boot ver: 2013-03-08#2.37
+   2.697 wav_addr = 6be00000
+   2.697 OtpBlk 7fe 7ff
+   2.728 OtpBlk 7fe 7ff
+   2.761 wav = 9714
+   2.761 start_linux=====28439289
+   3.057  28733594 Starting kernel...@0x60408000
+   3.057 
+  16.925 TB176FL-HANDOVER r0=0x00000000 r1=0x00000b71 r2=0x60000800
+  16.925 vbar=0x60408000 cpacr=0x00f00000 sctlr=0x00c50078 fpexc=0x40000000
+  16.925                   clock: source=timer3 ref=uart115200 rate=74815920 Hz (+/-20634 ppm spread over 16 bytes) nominal=36000000 Hz dev=1078220 ppm
+  17.046 clock: check sleep(100 ms) elapsed=100.296648 ms error=2966 ppm
+  17.051 bootinfo: ram_base=0x60000000 ram_size=0x0be00000 source=fallback reason=no-mem atag_addr=0x60000800 cmdline=console=ttyS1,115200n8n androidboot.console=ttyS1 init=/init initrd=0x62000000,0x030000 mtdparts=rk29xxnand:0x00002000@0x00002000(misc),0x00004000@0x00004000(kernel),0x00008000@0x00008000(boot),0x00008000@0x00010000(recovery),0x00078000@0x00018000(backup),0x0003a000@0x00090000(cache),0x00100000@0x000ca000(userdata),0x00002000@0x001ca000(kpanic),0x00080000@0x001cc000(system),-@0x0024c000(user) bootver=2013-03-08#2.37 firmware_ver=1.0.1
+  32.595 ui: screen=HOME
+  77.429 panel: drive start
+  77.429 panel: i2c scl=93519 Hz div=0x24
+  77.429 panel: waveform=container phases=54
+  83.528 panel: gpio5 dr=0x00000000 ddr=0x04000000 ext=0x9800000F
+  83.528 panel: gpio6 dr=0x02020000 ddr=0x02020000 ext=0x220A0080
+  83.528 panel: frame start
+ 215.874 panel: reader moved=480000/480000
+ 215.874 ui: frame=page
+ 215.874 panel: residue: PHOTO page — the glass shows the page stage; photograph it now
+ 225.858 panel: residue: waiting 110000 ms for the photograph
+ 235.836 panel: residue: waiting 100000 ms for the photograph
+ 245.813 panel: residue: waiting 90000 ms for the photograph
+ 255.791 panel: residue: waiting 80000 ms for the photograph
+ 265.768 panel: residue: waiting 70000 ms for the photograph
