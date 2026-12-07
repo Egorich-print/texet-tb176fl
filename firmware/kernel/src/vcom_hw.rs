@@ -2171,6 +2171,11 @@ impl ProbeRail for VcomHw {
 impl VcomRail for VcomHw {
     type Error = VcomHwError;
 
+    /// The chip's registers, from the part this wrapper drives.
+    fn registers(&mut self) -> Option<texet_platform_rk29::vcom::VcomRegisters> {
+        self.rail.registers()
+    }
+
     /// The rail's own power edge — see [`VcomRail::power_edge`].
     fn power_edge(&mut self) -> Result<(), Self::Error> {
         self.rail.power_edge().map_err(flatten)
@@ -2278,6 +2283,15 @@ pub trait PowerPath {
     /// The panel's own power lines go down — **after** the rail, which is
     /// the factory's order (see [`drive_with_rail`]).
     fn power_down(&mut self) -> Result<(), Self::Error>;
+
+    /// Called **while the rail is up**, right after the VCOM code is
+    /// programmed: the panel's own moment to read the chip back.
+    ///
+    /// The default does nothing. It exists because a frame can complete while
+    /// the glass stays still, and the only witness to that is the part's own
+    /// registers — so the sequence offers the moment, and a panel with nothing
+    /// to read simply ignores it.
+    fn rail_ready<R: texet_platform_rk29::vcom::VcomRail>(&mut self, _rail: &mut R) {}
 }
 
 /// What can go wrong while the panel is driven with the rail around it.
@@ -2344,6 +2358,13 @@ where
     rail.power_on().map_err(DriveError::Rail)?;
     rail.program_vcom(vcom_level(vcom_mv))
         .map_err(DriveError::Rail)?;
+
+    // **The chip is asked what it is doing, while its rails are up.** Every
+    // step above was reported as taken, but a taken write is a claim about the
+    // bus: an EBC can complete a frame and the glass still not move if the
+    // part's own rails never came up. This is the panel's moment to look
+    // (`E-405`: `power_good` is `0xFA` when they are up, `0x00` when down).
+    panel.rail_ready(rail);
 
     // The panel's power lines come up. If that fails, the rail must still go
     // back down: a failed bring-up must not leave the high voltage on.

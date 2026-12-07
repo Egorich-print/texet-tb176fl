@@ -598,6 +598,18 @@ pub trait VcomRail {
     fn last_ready_watch(&self) -> Option<&ReadyWatch> {
         None
     }
+
+    /// The chip's registers, read **while the rail is up**.
+    ///
+    /// This is the one measurement a frame cannot make for itself: the EBC can
+    /// complete a frame and the glass still not move if the part's own rails
+    /// are down, and the only witness to that is the chip. A rail that cannot
+    /// read answers `None`, and the caller prints nothing rather than a guess —
+    /// `power_good` is `0xFA` when the rails are up and `0x00` when they are
+    /// down (`E-405`).
+    fn registers(&mut self) -> Option<VcomRegisters> {
+        None
+    }
 }
 
 /// The TPS65185, driven the way the factory drives it.
@@ -799,6 +811,13 @@ where
     D: Delay<Error = H::Error>,
 {
     type Error = VcomError<H::Error>;
+
+    /// The chip's registers, read through the same bus the writes went out on.
+    /// A read that fails answers `None`: a rail that cannot say is not a rail
+    /// that says zero.
+    fn registers(&mut self) -> Option<VcomRegisters> {
+        self.read_registers().ok()
+    }
 
     /// The factory's power-on: GPIO 217 high, 10 ms, **ENABLE = mask |
     /// `0x20`**, then **ENABLE = `0xAF`**, then the mask is read back.
