@@ -347,10 +347,27 @@ impl BoardPreparation<'_> {
 impl PowerPath for BoardPreparation<'_> {
     type Error = &'static str;
 
-    /// The factory's order: the bus clock, the bus mux, the panel's power
-    /// lines. Nothing may touch the EBC before this.
+    /// The factory's order: the pixel clock's source and rate, the clock
+    /// gates, the bus mux, the panel's power lines. Nothing may touch the
+    /// EBC before this.
+    ///
+    /// The clock report is printed **before the frame** on purpose: it says
+    /// which PLL `dclk_ebook` came from, what `GPLL_CON` held, and what the
+    /// divider works out to. Board68 ran a 28.7-second frame because that
+    /// line did not exist yet and the source was the codec PLL.
     fn power_up(&mut self) -> Result<(), Self::Error> {
-        bringup::bring_up(self.bus);
+        let clock = bringup::bring_up(self.bus);
+        mark(&alloc::format!(
+            "panel: ebc clock mode=0x{:08X} gpll=0x{:08X} cpll=0x{:08X} parent={} div={} dclk={} sel=0x{:08X}->0x{:08X}",
+            clock.mode,
+            clock.gpll_con,
+            clock.cpll_con,
+            clock.parent_hz,
+            clock.div_field + 1,
+            clock.rate_hz,
+            clock.clksel_before,
+            clock.clksel_after,
+        ));
         Ok(())
     }
 

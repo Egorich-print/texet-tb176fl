@@ -193,6 +193,175 @@ pub const CRU_CLKSEL0_OFFSET: u16 = 0x14;
 /// How many `CLKSEL` registers the block has.
 pub const CRU_CLKSEL_COUNT: u16 = 18;
 
+// ---------------------------------------------------------------------------
+// The PLLs, and `dclk_ebook`
+// ---------------------------------------------------------------------------
+
+/// Offset of `CPLL_CON` inside the CRU — the **codec** PLL.
+///
+/// `VERIFIED` — the factory's `codec_pll` rate function (file `0x351F4`)
+/// reads its word from `CRU + 0x08`; the public RK2918 tree's `cru.h`
+/// names that register `CPLL_CON` (`RK2918-PERIPHERAL-MAP.md:275`).
+pub const CRU_CPLL_CON_OFFSET: u16 = 0x08;
+
+/// Offset of `GPLL_CON` inside the CRU — the **general** PLL.
+///
+/// `VERIFIED` — the factory's `general_pll` rate function (file `0x35198`)
+/// reads its word from `CRU + 0x0C`, and the same function is the one the
+/// factory's `general_pll` clock object carries at `+0x2C` (file
+/// `0x4E089C`). ⚠ The reference map's note calling the codec PLL "general"
+/// is wrong: the binary's own object settles it.
+pub const CRU_GPLL_CON_OFFSET: u16 = 0x0C;
+
+/// Offset of `MODE_CON` inside the CRU — which source each PLL runs from.
+///
+/// `VERIFIED` — `cru.h:227-245`: four 2-bit fields at bits 0/2/4/6 for
+/// CPU/GENERAL/CODEC/DDR, with `SLOW = 0`, `NORMAL = 1`, `SLOW27 = 2`. The
+/// factory's rate functions fall back to the oscillator unless the field is
+/// `NORMAL` — `general_pll` tests `(MODE_CON >> 2) & 3 == 1` (file
+/// `0x351AC`).
+pub const CRU_MODE_CON_OFFSET: u16 = 0x10;
+
+/// The oscillator every PLL is fed from — **24 MHz**.
+///
+/// `VERIFIED` — the factory's `general_pll` object (file `0x4E089C`) names
+/// `xin24m` as its parent at `+0x0C` (the pointer is file `0x4E087FC`).
+pub const XIN_HZ: u64 = 24_000_000;
+
+/// The PLL word's **feedback** divider — bits **9:3**, storing value − 1.
+///
+/// `VERIFIED` — `cru.h:248-266` `PLL_CLKF(i) = (i >> 3) & 0x7F`, and the
+/// factory's rate function adds one (`ubfx r0, r5, #3, #7`; `add r0, r0,
+/// #1`, file `0x351BC`).
+pub const PLL_FBDIV_SHIFT: u32 = 3;
+/// The feedback divider's width — 7 bits.
+pub const PLL_FBDIV_MASK: u32 = 0x7F;
+
+/// The PLL word's **post** divider — bits **14:10**, storing value − 1.
+///
+/// `VERIFIED` — `cru.h`'s `PLL_CLKR(i) = (i >> 10) & 0x1F`; the factory
+/// adds one (`ubfx r4, r5, #0xa, #5`; `add r4, r4, #1`, file `0x351C0`).
+pub const PLL_POSTDIV_SHIFT: u32 = 10;
+/// The post divider's width — 5 bits.
+pub const PLL_POSTDIV_MASK: u32 = 0x1F;
+
+/// The PLL word's **output** divider — bits **2:1**, a power of two.
+///
+/// `VERIFIED` — `cru.h`'s `PLL_CLKOD(i) = (i >> 1) & 3`, with `NO = /1
+/// /2 /4 /8`; the factory reads it with `ubfx r2, r5, #1, #2` (file
+/// `0x351DC`).
+pub const PLL_OD_SHIFT: u32 = 1;
+/// The output divider's width — 2 bits.
+pub const PLL_OD_MASK: u32 = 0x03;
+
+/// The **general** PLL's mode field in `MODE_CON` — bits **3:2**.
+pub const MODE_GENERAL_SHIFT: u32 = 2;
+/// The general mode field's width — 2 bits.
+pub const MODE_GENERAL_MASK: u32 = 0x03;
+/// The field's `NORMAL` value — the PLL itself is the source.
+pub const MODE_GENERAL_NORMAL: u32 = 1;
+
+/// `dclk_ebook`'s selector word — **`CLKSEL16_CON`**.
+///
+/// `VERIFIED` — the factory's `dclk_ebook` clock object (file `0x4E3040`)
+/// carries the offset **0x54** in its `+0x46` byte. Both of its rate
+/// functions turn that byte into `CRU + 0x54` (`sub r1, r1, #0x1300000`
+/// wraps to `0xFED00000 + 0x54`), which is `CLKSEL16_CON`.
+pub const EBOOK_CLKSEL_OFFSET: u16 = 0x54;
+
+/// The **source** field inside `CLKSEL16_CON` — bits **12:11**.
+///
+/// `VERIFIED` — the same object stores mask **3** at `+0x4A` and shift
+/// **11** at `+0x4B`; the factory's `clk_set_parent` body (file
+/// `0x356E4`) writes the index of the chosen parent into that field.
+pub const EBOOK_SOURCE_SHIFT: u32 = 11;
+/// The source field's width — 2 bits, four parents.
+pub const EBOOK_SOURCE_MASK: u32 = 0x03;
+
+/// The source index of **`general_pll`** — **2**.
+///
+/// `VERIFIED` — the parent table the object points at (`+0x4C`, file
+/// `0x4E41B0`) reads `codec_pll, ddr_pll, general_pll, arm_pll`, and the
+/// factory's `ebc_clocks_init` looks up `general_pll` and passes it to
+/// `clk_set_parent` (file `0x19BEAC`…`0x19BF08`).
+pub const EBOOK_SOURCE_GENERAL_PLL: u32 = 2;
+
+/// The **divider** field inside `CLKSEL16_CON` — bits **17:13**, storing
+/// value − 1.
+///
+/// `VERIFIED` — the same object stores mask **0x1F** at `+0x47` and shift
+/// **13** at `+0x48`; its rate function (file `0x347FC`) computes
+/// `parent / (field + 1)`, and its set-rate (file `0x34854`) searches for
+/// the first field whose rate fits under the target.
+pub const EBOOK_DIV_SHIFT: u32 = 13;
+/// The divider field's width — 5 bits, divisors 1…32.
+pub const EBOOK_DIV_MASK: u32 = 0x1F;
+
+/// What the factory asks `dclk_ebook` for — **80 MHz**.
+///
+/// `VERIFIED` — `ebc_clocks_init` loads the rate from the EBC object
+/// (`ldr r1, [r4, #0x90]`, file `0x19BF10`) and calls `clk_set_rate`
+/// (file `0x19BF14`); the value it stores is the same `0x04C4_B400` that
+/// `set_epd_info` writes (`research/eink/wave3/EBC-BRINGUP.md` §1).
+pub const EBOOK_TARGET_HZ: u64 = 80_000_000;
+
+/// Reads one field out of a register word.
+pub const fn field(word: u32, mask: u32, shift: u32) -> u32 {
+    (word >> shift) & mask
+}
+
+/// Replaces one field inside a register word, leaving the rest alone.
+pub const fn with_field(word: u32, mask: u32, shift: u32, value: u32) -> u32 {
+    (word & !(mask << shift)) | ((value & mask) << shift)
+}
+
+/// The rate a PLL word encodes:
+/// `24 MHz × (FBDIV + 1) / (POSTDIV + 1) / 2^OD`.
+///
+/// `VERIFIED` — the factory's own sequence (file `0x35198`): the parent's
+/// rate is multiplied by `FBDIV + 1`, divided by `POSTDIV + 1`, and then
+/// shifted by the output divider. `cru.h`'s macros say the same.
+pub fn pll_rate_hz(con: u32) -> u64 {
+    let fbdiv = field(con, PLL_FBDIV_MASK, PLL_FBDIV_SHIFT) as u64 + 1;
+    let postdiv = field(con, PLL_POSTDIV_MASK, PLL_POSTDIV_SHIFT) as u64 + 1;
+    let od = field(con, PLL_OD_MASK, PLL_OD_SHIFT);
+    (XIN_HZ * fbdiv / postdiv) >> od
+}
+
+/// The general PLL's rate **as the hardware sees it**.
+///
+/// Returns `None` when `MODE_CON` says the general clock runs from the
+/// oscillator rather than the PLL — the factory's rate function does exactly
+/// that and hands back the parent's rate (file `0x351A4`…`0x351EC`).
+pub fn general_pll_rate_hz(mode: u32, con: u32) -> Option<u64> {
+    if field(mode, MODE_GENERAL_MASK, MODE_GENERAL_SHIFT) != MODE_GENERAL_NORMAL {
+        return None;
+    }
+    Some(pll_rate_hz(con))
+}
+
+/// The divider field for a target rate, as the factory's divider set-rate
+/// computes it (file `0x34854`): the smallest `div` with
+/// `parent / div <= target`, written as `div - 1`.
+///
+/// `None` when the target is zero or the parent is more than 32× it — the
+/// field is five bits wide.
+pub fn ebook_divider_field(parent_hz: u64, target_hz: u64) -> Option<u32> {
+    if target_hz == 0 {
+        return None;
+    }
+    let div = parent_hz.div_ceil(target_hz);
+    if div == 0 || div > 32 {
+        return None;
+    }
+    Some(div as u32 - 1)
+}
+
+/// The rate a divider field produces: `parent / (field + 1)`.
+pub fn ebook_rate_hz(parent_hz: u64, div_field: u32) -> u64 {
+    parent_hz / (div_field as u64 + 1)
+}
+
 /// The **timer 3** clock's gate id — **69**.
 ///
 /// `VERIFIED` — the factory's clock object for `timer3` (file `0x4E2870`)
@@ -348,6 +517,90 @@ fn dsb() {}
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_pll_rate_is_the_factory_s_formula() {
+        // FBDIV 99, POSTDIV 1, OD 0: 24 MHz × 100 / 2 = 1.2 GHz — the rate
+        // the tree's own timer measurement implies (74.856 MHz × 16, within
+        // the measurement's 0.3 %).
+        let con = (99 << PLL_FBDIV_SHIFT) | (1 << PLL_POSTDIV_SHIFT);
+        assert_eq!(pll_rate_hz(con), 1_200_000_000);
+        // The output divider is a power of two...
+        assert_eq!(pll_rate_hz(con | (1 << PLL_OD_SHIFT)), 600_000_000);
+        assert_eq!(pll_rate_hz(con | (2 << PLL_OD_SHIFT)), 300_000_000);
+        // ...and the post divider is a plain one: field 2 means ÷3.
+        let post_three = (99 << PLL_FBDIV_SHIFT) | (2 << PLL_POSTDIV_SHIFT);
+        assert_eq!(pll_rate_hz(post_three), 800_000_000);
+    }
+
+    #[test]
+    fn the_general_pll_counts_only_in_normal_mode() {
+        let con = (99 << PLL_FBDIV_SHIFT) | (1 << PLL_POSTDIV_SHIFT);
+        let normal = MODE_GENERAL_NORMAL << MODE_GENERAL_SHIFT;
+        assert_eq!(general_pll_rate_hz(normal, con), Some(1_200_000_000));
+        // SLOW (0) and SLOW27 (2) mean the oscillator is the source.
+        for mode in [0u32, 2 << MODE_GENERAL_SHIFT] {
+            assert_eq!(general_pll_rate_hz(mode, con), None);
+        }
+        // The other PLL fields in MODE_CON do not disturb the general one.
+        assert_eq!(
+            general_pll_rate_hz(normal | 0b11_0000, con),
+            Some(1_200_000_000)
+        );
+    }
+
+    #[test]
+    fn the_ebook_divider_is_the_factory_s_ceiling() {
+        // 1.2 GHz / 15 = 80 MHz exactly.
+        assert_eq!(
+            ebook_divider_field(1_200_000_000, EBOOK_TARGET_HZ),
+            Some(14)
+        );
+        // 1.188 GHz / 15 = 79.2 MHz — still the first divider that fits.
+        assert_eq!(
+            ebook_divider_field(1_188_000_000, EBOOK_TARGET_HZ),
+            Some(14)
+        );
+        // The oscillator needs no division to stay under 80 MHz.
+        assert_eq!(ebook_divider_field(XIN_HZ, EBOOK_TARGET_HZ), Some(0));
+        // The field's own limits: 32× fits, 33× does not.
+        assert_eq!(
+            ebook_divider_field(2_560_000_000, EBOOK_TARGET_HZ),
+            Some(31)
+        );
+        assert_eq!(ebook_divider_field(2_620_000_000, EBOOK_TARGET_HZ), None);
+        assert_eq!(ebook_divider_field(1_200_000_000, 0), None);
+    }
+
+    #[test]
+    fn the_ebook_fields_are_the_board68_read_back_s() {
+        // `panel: cru clksel … 16=0x0231C01C` on board68: source 0
+        // (codec_pll), divider 14 (÷15).
+        let read_back = 0x0231_C01C;
+        assert_eq!(field(read_back, EBOOK_DIV_MASK, EBOOK_DIV_SHIFT), 14);
+        assert_eq!(field(read_back, EBOOK_SOURCE_MASK, EBOOK_SOURCE_SHIFT), 0);
+        // Re-parenting to the general PLL touches bits 12:11 only.
+        let word = with_field(
+            read_back,
+            EBOOK_SOURCE_MASK,
+            EBOOK_SOURCE_SHIFT,
+            EBOOK_SOURCE_GENERAL_PLL,
+        );
+        assert_eq!(word, 0x0231_D01C);
+        assert_eq!(
+            field(word, EBOOK_SOURCE_MASK, EBOOK_SOURCE_SHIFT),
+            EBOOK_SOURCE_GENERAL_PLL
+        );
+        // The divider is rewritten in place, source untouched.
+        let word = with_field(word, EBOOK_DIV_MASK, EBOOK_DIV_SHIFT, 7);
+        assert_eq!(field(word, EBOOK_DIV_MASK, EBOOK_DIV_SHIFT), 7);
+        assert_eq!(
+            field(word, EBOOK_SOURCE_MASK, EBOOK_SOURCE_SHIFT),
+            EBOOK_SOURCE_GENERAL_PLL
+        );
+        assert_eq!(ebook_rate_hz(1_200_000_000, 7), 150_000_000);
+        assert_eq!(ebook_rate_hz(1_200_000_000, 14), 80_000_000);
+    }
 
     #[test]
     fn the_gate_decode_is_the_factory_s_own() {

@@ -1,12 +1,16 @@
 //! The EBC bring-up: clocks, bus mux, panel power.
 //!
 //! Before a single EBC register can be written, the factory kernel
-//! establishes three things, in this order:
+//! establishes four things, in this order:
 //!
-//! 1. **the EBC's clock gate** — `hclk_ebook`, the CRU's `CLKGATE3_CON`
-//!    bit **6**;
-//! 2. **the bus mux** — the GRF register `+0xC0`, bits `0x00C0_0000`;
-//! 3. **the panel's power pins** — GPIO 186 (panel power, active low),
+//! 1. **the pixel clock's source and rate** — `dclk_ebook` re-parented to
+//!    `general_pll` and divided to **80 MHz** (`CLKSEL16_CON`, bits 12:11
+//!    and 17:13) — `program_ebook_clock`, the first step of `bring_up`;
+//! 2. **the EBC's clock gates** — `hclk_ebook` and `dclk_ebook`, the CRU's
+//!    `CLKGATE3_CON` bits **6** and **7** (and the six gates the factory
+//!    opens beside them);
+//! 3. **the bus mux** — the GRF register `+0xC0`, bits `0x00C0_0000`;
+//! 4. **the panel's power pins** — GPIO 186 (panel power, active low),
 //!    GPIO 152 (CABC enable) and GPIO 209 (VCOM control).
 //!
 //! The factory then writes the controller's init registers **once**, at
@@ -598,11 +602,128 @@ pub fn clocks_disable(bus: &mut impl Bus) {
     .apply(bus);
 }
 
-/// Performs the bring-up sequence.
-pub fn bring_up(bus: &mut impl Bus) {
+/// What the EBC clock programming did — the numbers the console prints.
+///
+/// The fields are the *evidence*, not a summary: the two PLL words and the
+/// mode are what the board answered, and `rate_hz` is what those words work
+/// out to after the divider is written.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct EbookClock {
+    /// `MODE_CON` as read.
+    pub mode: u32,
+    /// `GPLL_CON` as read.
+    pub gpll_con: u32,
+    /// `CPLL_CON` as read — the source board68 was actually running from.
+    pub cpll_con: u32,
+    /// Whether `MODE_CON` says the general clock runs from the PLL.
+    pub general_normal: bool,
+    /// The rate the chosen source delivers, in Hz.
+    pub parent_hz: u64,
+    /// The divider field written (value − 1).
+    pub div_field: u32,
+    /// The resulting `dclk_ebook`, in Hz.
+    pub rate_hz: u64,
+    /// `CLKSEL16_CON` before the write.
+    pub clksel_before: u32,
+    /// `CLKSEL16_CON` after it.
+    pub clksel_after: u32,
+}
+
+/// Points `dclk_ebook` at the **general PLL** and divides it to the
+/// factory's 80 MHz.
+///
+/// # Why this is here
+///
+/// The factory's `ebc_clocks_init` re-parents `dclk_ebook` to
+/// `general_pll` and sets 80 MHz (file `0x19BEAC`…`0x19BF14`). This kernel
+/// used to open the clock's **gate** and never touch its **source**: on
+/// board68 the selector read `CLKSEL16 = 0x0231_C01C` — source **0**, which
+/// is `codec_pll` (a ~24 MHz audio PLL), divided by 15. That is the ~1.6 MHz
+/// pixel clock the 28.7-second frame measured, and the reason a whole
+/// waveform's phases over-charged the ink.
+///
+/// # What it writes
+///
+/// Only two fields of `CLKSEL16_CON`, read-modify-write:
+///
+/// * the source, bits 12:11 → **2** (`general_pll`);
+/// * the divider, bits 17:13 → the smallest `div` with
+///   `general_pll / div <= 80 MHz`, stored as `div - 1` — the factory's own
+///   rule (file `0x34854`).
+///
+/// The general PLL's rate is **computed from its own word** (`GPLL_CON`),
+/// never assumed; if `MODE_CON` says the general clock runs from the
+/// oscillator instead, the oscillator's 24 MHz is what gets divided.
+///
+/// # Evidence
+///
+/// The descriptor is the factory's own object for `dclk_ebook` (file
+/// `0x4E3040`): register offset 0x54 at `+0x46`, divider mask and shift at
+/// `+0x47`/`+0x48`, source mask and shift at `+0x4A`/`+0x4B`, parent table
+/// at `+0x4C`. Its rate function (file `0x347FC`) is `parent / (field + 1)`;
+/// the parent table (file `0x4E41B0`) is `codec_pll, ddr_pll, general_pll,
+/// arm_pll`. `VERIFIED` throughout.
+pub fn program_ebook_clock(bus: &mut impl Bus) -> EbookClock {
+    use crate::clock::{
+        self, CRU_CPLL_CON_OFFSET, CRU_GPLL_CON_OFFSET, CRU_MODE_CON_OFFSET, EBOOK_CLKSEL_OFFSET,
+        EBOOK_DIV_MASK, EBOOK_DIV_SHIFT, EBOOK_SOURCE_GENERAL_PLL, EBOOK_SOURCE_MASK,
+        EBOOK_SOURCE_SHIFT, EBOOK_TARGET_HZ, XIN_HZ,
+    };
+
+    let mode = bus.read32(Block::Cru, CRU_MODE_CON_OFFSET);
+    let gpll_con = bus.read32(Block::Cru, CRU_GPLL_CON_OFFSET);
+    let cpll_con = bus.read32(Block::Cru, CRU_CPLL_CON_OFFSET);
+
+    // What the selected source actually delivers. In bypass the oscillator
+    // *is* the general clock, so that is what the divider sees.
+    let general = clock::general_pll_rate_hz(mode, gpll_con);
+    let parent_hz = general.unwrap_or(XIN_HZ);
+
+    // The factory's rule: the smallest divisor that keeps the result at or
+    // under the target. If even ÷32 is too fast, use ÷32 — better a clock
+    // that is still too fast than the codec PLL's 45× slow one.
+    let div_field = clock::ebook_divider_field(parent_hz, EBOOK_TARGET_HZ).unwrap_or(0x1F);
+
+    let clksel_before = bus.read32(Block::Cru, EBOOK_CLKSEL_OFFSET);
+    let clksel_after = clock::with_field(
+        clock::with_field(
+            clksel_before,
+            EBOOK_SOURCE_MASK,
+            EBOOK_SOURCE_SHIFT,
+            EBOOK_SOURCE_GENERAL_PLL,
+        ),
+        EBOOK_DIV_MASK,
+        EBOOK_DIV_SHIFT,
+        div_field,
+    );
+    bus.write32(Block::Cru, EBOOK_CLKSEL_OFFSET, clksel_after);
+
+    EbookClock {
+        mode,
+        gpll_con,
+        cpll_con,
+        general_normal: general.is_some(),
+        parent_hz,
+        div_field,
+        rate_hz: clock::ebook_rate_hz(parent_hz, div_field),
+        clksel_before,
+        clksel_after,
+    }
+}
+
+/// Performs the bring-up sequence: the pixel clock's source and divider
+/// first, then the gates, the bus mux and the panel's power.
+///
+/// The clock comes first for the same reason the factory sets it before it
+/// drives a frame: a pixel clock that is derived from the wrong PLL makes
+/// every frame 45× too slow, and no gate or waveform can fix that
+/// (board68, `reports/board50-2026-12-07/REPORT.md` §10–§11).
+pub fn bring_up(bus: &mut impl Bus) -> EbookClock {
+    let clock = program_ebook_clock(bus);
     for op in bring_up_ops() {
         op.apply(bus);
     }
+    clock
 }
 
 /// Performs the tear-down sequence.

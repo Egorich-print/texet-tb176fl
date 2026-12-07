@@ -58,6 +58,35 @@ the code, INFERRED for the silicon).
 file `0x19BF08`) and set to **80 MHz** (`clk_set_rate`, `0x19BF14`; the rate
 constant `0x04C4B400` is written by `set_epd_info`, `0x19D4DC`).
 
+**Where those two numbers live.** The factory's own `dclk_ebook` object is at
+file `0x4E3040` (`+0x08` name, `+0x44` gate id `0x67`). It carries, as bytes:
+
+| offset | value | meaning |
+|---|---|---|
+| `+0x46` | `0x54` | the CRU register — **`CLKSEL16_CON`** |
+| `+0x47` | `0x1F` | the divider's mask |
+| `+0x48` | `0x0D` | the divider's shift — bits **17:13** |
+| `+0x4A` | `0x03` | the source's mask |
+| `+0x4B` | `0x0B` | the source's shift — bits **12:11** |
+| `+0x4C` | file `0x4E41B0` | the parent table |
+
+The rate function (`0x347FC`) computes `parent / (field + 1)` — a **plain
+divider**, not a shift; the set-rate (`0x34854`) searches for the first field
+whose rate fits under the target. The parent table reads
+`codec_pll, ddr_pll, general_pll, arm_pll`, so the source field is an **index
+into that table**, and the factory's choice — `general_pll` — is **2**. The
+`clk_set_parent` body (`0x356E4`) writes exactly that index, read-modify-write.
+
+⇒ On board68 the selector read `CLKSEL16 = 0x0231_C01C`: source **0**
+(`codec_pll`, an audio PLL in the tens of MHz) and divider **14** (÷15). That
+is the few-MHz pixel clock the 28.7-second frame measured. The general PLL's
+own word (`GPLL_CON`, `CRU + 0x0C`) is
+`24 MHz × (FBDIV+1) / (POSTDIV+1) / 2^OD` (file `0x35198`), and the board's
+own timer measurement — 74.856 MHz, 2.08× the factory's nominal 36 MHz — puts
+it at **1.2 GHz ÷ 16 = 75 MHz**; ÷15 is then **80 MHz**, exactly the factory's
+request. `VERIFIED` (the descriptor and both formulas) / `INFERRED` (the
+1.2 GHz reading of the timer measurement).
+
 **Correction to the project.** `crates/platform-rk29/src/backend.rs:194` says
 the EBC block needs the "`aclk_lcdc`/`hclk_lcdc` domain". Those are the
 **LCDC's** gates (window `0x1010C000`). The EBC's own bus clock is
@@ -128,8 +157,8 @@ The only delay on the power-up path is that 10 ms; the 8 ms/4 ms
 
 | # | step | evidence | project state |
 |---|---|---|---|
-| 1 | Clear `CLKGATE3_CON` bits 6,7 at `0xFED00068` (factory also opens 0,1,2,8,9,21) | `0x34930`, `0x19A53C` | **missing** — no CRU layer |
-| 2 | Set `dclk_ebook` = 80 MHz from `general_pll` | `0x19BF08`, `0x19BF14` | **missing** |
+| 1 | Clear `CLKGATE3_CON` bits 6,7 at `0xFED00068` (factory also opens 0,1,2,8,9,21) | `0x34930`, `0x19A53C` | **done** — `bringup::bring_up_ops` (board68) |
+| 2 | Set `dclk_ebook` = 80 MHz from `general_pll` | `0x19BF08`, `0x19BF14` | **done** — `bringup::program_ebook_clock` (board69) |
 | 3 | `GRF[0xC0] |= 0x00C00000` (`0xFED080C0`) | `0x40078`, `0x400A4` | **missing** — constant only |
 | 4 | GPIO 186 low, GPIO 152 low, GPIO 209 high | `0x404A8`, `0x402D4`, `0x40104` | **missing** — no GPIO layer |
 | 5 | TPS65185 on: GPIO 217 + I²C `0x68` reg `0xAF`, `msleep(10)` | `0x1A4570`…`0x1A4598` | **missing** — no I²C layer |

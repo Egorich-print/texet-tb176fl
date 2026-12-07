@@ -298,6 +298,29 @@ clock: check sleep(100 ms) elapsed=100.276169 ms error=2761 ppm
    spread is ±14 468 ppm (1.4 %) and the sleep self-check is 2761 ppm
    (0.28 %) — so the number is a clock, not a coincidence.
 
+### 3.6 The **general PLL**'s word is readable — and it explains the 2.08× (2026-12-07)
+
+The loader's tree is not a mystery any more. `GPLL_CON` (`CRU + 0x0C`) and
+`MODE_CON` (`CRU + 0x10`) are ordinary registers, and the factory's own rate
+function (`general_pll`, file `0x35198`) is
+`24 MHz × (FBDIV + 1) / (POSTDIV + 1) / 2^OD`, with the fields at bits 9:3,
+14:10 and 2:1. When `MODE_CON`'s general field (bits 3:2) is not `NORMAL`, the
+same function returns the oscillator's rate instead — the PLL is bypassed.
+
+The board's own measurement — **74 856 240 Hz** on timer 3 — is 0.2 % under
+**1.2 GHz ÷ 16 = 75 MHz**, which is exactly what `FBDIV = 99, POSTDIV = 1,
+OD = 0` gives. So the loader runs the general PLL at **1.2 GHz** and the
+peripheral domain at a sixteenth of it. That narrows the `pclk_periph` row in
+§3.5 to **75 MHz**, and it is why the factory's 36 MHz nominal is wrong for
+this tree.
+
+`crates/platform-rk29/src/clock.rs` now carries the formula (`pll_rate_hz`),
+the mode decode (`general_pll_rate_hz`) and the CRU offsets;
+`bringup::program_ebook_clock` reads them at run time, so the rate is computed
+from the board's own word and never assumed. The same word is what
+`dclk_ebook` is divided from (`CLKSEL16_CON`, bits 17:13 —
+`research/eink/wave3/EBC-BRINGUP.md` §1).
+
 ---
 
 ## 4. The CPU's cycle counter
