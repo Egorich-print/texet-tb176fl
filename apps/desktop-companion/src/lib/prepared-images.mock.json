@@ -3188,7 +3188,7 @@
   },
   {
     "id": "board64-settle",
-    "title": "Board64: the rails settle before the frame",
+    "title": "Board64: the rails settle before the frame (superseded by board65-home, never written)",
     "why": "board63 moved the glass for the first time and the picture came out streaked: the frame started 12 ms after power_good came up. This image holds the rails for the factory's own gap after they are up, prints power_good again after the hold, and only then starts the frame.",
     "variant": "ui",
     "status": "approved",
@@ -3231,6 +3231,53 @@
       "by": "the agent",
       "sha256": "1baff74950b163bf0cae9bd828d9749f895bfae41423382cdfa39ff25910b035",
       "scope": "one write of boot, board64-settle, this image only"
+    }
+  },
+  {
+    "id": "board65-home",
+    "title": "Board65: Home on the glass, with the rails settled",
+    "why": "Two things in one image: the rails get the factory's gap after they come up (board63 started the frame 12 ms after power_good and the picture came out streaked), and the ui-frame variant finally draws the HOME screen from the UI model instead of the reader's page - which is what the variant and its registry entries had claimed since board49.",
+    "variant": "ui",
+    "status": "approved",
+    "status_note": "Approved by the agent under write-authorisation-2026-11-12, bound to this exact sha256 (E-271). Settle before the frame plus the Home screen.",
+    "written": null,
+    "archive": "/Users/egorich/backups/2026-12-07-board65-home/image",
+    "record": "reports/board50-2026-12-07/REPORT.md",
+    "stamp_kind": "build",
+    "container": "our-boot.bin",
+    "features": "rk2918,ebc-window,atag-block,panel-hw,ui-frame",
+    "vcom": {
+      "mv": 1730,
+      "code": 173,
+      "measured": null,
+      "source": "2026-12-04 this unit TPS65185 VCOM1 register 0xAD, read back by Board39 (code 173)",
+      "state": "a traced value, NOT a measurement of the rail — 2026-12-04 this unit TPS65185 VCOM1 register 0xAD, read back by Board39 (code 173)"
+    },
+    "source": {
+      "commit": "3a5047cd01a748714975d5e15d558bfc7ac22672",
+      "branch": "main",
+      "state": "the tree the build ran in"
+    },
+    "files": [
+      {
+        "name": "our-boot.bin",
+        "bytes": 2686976,
+        "sha256": "0545f72b6c816d7c2b996a84643fec56bce7c2211440f0f08d3095b4ad873596",
+        "present": true
+      },
+      {
+        "name": "tb176fl-kernel.bin",
+        "bytes": 2666040,
+        "sha256": "8300348a29988f3852ea9fbe9533fe541128f990ba8a7e27725c2fae2a996bbc",
+        "present": true
+      }
+    ],
+    "archive_present": true,
+    "approval": {
+      "date": "2026-12-07",
+      "by": "the agent",
+      "sha256": "0545f72b6c816d7c2b996a84643fec56bce7c2211440f0f08d3095b4ad873596",
+      "scope": "one write of boot, board65-home, this image only"
     }
   }
 ]
