@@ -1111,6 +1111,18 @@ where
     // rasterised, driven through the real registers. It is the proof that the
     // whole chain reaches the panel — and it is a **full** refresh, so the
     // glass is clean when the measurement starts.
+    // The **ui-frame** variant exists to put **Home** on the glass, and until
+    // 2026-12-07 it drew the reader's page instead while the console called it
+    // `frame=home` - a label that claimed more than the code did (`E-407`).
+    // Home is drawn from the same UI model the reader app and the harness use,
+    // so the glass shows the screen the model describes, not a stand-in.
+    #[cfg(feature = "ui-frame")]
+    {
+        let layout = texet_ui_model::panel_layout(texet_ui_model::Screen::Home);
+        texet_ui_render::render(&layout, run.compositor.frame_mut());
+        let _ = reader;
+    }
+    #[cfg(not(feature = "ui-frame"))]
     draw_reader(run.compositor.frame_mut(), reader);
     run.compositor
         .invalidate(Rect::new(0, 0, dims.width, dims.height));
@@ -1127,8 +1139,8 @@ where
         // above is the one that filled it. The label says so: an earlier
         // build called it `home` and sent the camera to photograph a page
         // under the wrong name (`E-407`).
-        say("ui: frame=page");
-        photo_pause("page", "page", drive_kind);
+        say("ui: frame=home");
+        photo_pause("home", "home", drive_kind);
         return ExperimentProbe {
             reader: reader_probe,
             stages: Vec::new(),
