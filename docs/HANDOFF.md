@@ -48,15 +48,33 @@ image carries is on the device, the loader's digest and all eight of its rules
 pass), and booted: `TB176FL-HANDOVER`, `ui: screen=HOME`, the clock measured at
 74 842 560 Hz on timer3, and the panel path reaching its frame.
 
-**The glass did not change.** The photograph of 2026-12-07 13:42, taken with
-the room lamp on, shows the factory's USB-connection screen — an image that is
-not ours — while the console reported `panel: reader moved=480000/480000`. The
-frame was *computed*; whether the EBC *finished* it, and with which waveform,
-is not yet known: the summary line that says `frame=done|NO-DONE` and
-`waveform=container|synthetic` is printed after the `ui-frame` photograph wait,
-and the capture ended inside that wait. `reports/board50-2026-12-07/REPORT.md`
-carries the evidence and the next steps; a picture on the glass stays
-**UNPROVEN** until a photograph taken with light on it shows our page.
+**The glass did not change — and the reason is measured.** Four runs on
+2026-12-07 narrowed it from "unknown" to one number. The frame completes with
+the board's **own** 54-phase table (`waveform=container phases=54`,
+`frame=done`, `irq=0x02`), the drive codes are **not empty**
+(`codes … nonzero=2967754` of 6 480 000), and the EBC was given **exactly** the
+buffer's address (`img=0x60C0F188` = `buffer=0x60C0F188`). The panel's power line
+is low at the pad (`gpio5 ext` bit 26 clear — the line is active low). Then the
+part itself answered:
+
+```
+panel: rail revid=0x65 enable=0x00 vcom1=0xAD vcom2=0x00 power_good=0x00
+```
+
+The TPS65185 is **there** and **holds the VCOM code** (0xAD = 173), but its
+rail-enable mask is **zero** and `power_good` is the chip's own word for the
+rails being down (`E-405`: `0xFA` is good). Those are bus reads, not the driver's
+cached images. The glass never moved because it was never given a voltage:
+VDDH, VGH, VGL, VPOS and VNEG all hang off that mask.
+
+`program_vcom` never writes `ENABLE`, so the `0xAF` that `power_on` writes is
+lost somewhere between it and the frame — the part clears its own registers on a
+power edge (`E-291`). `board61-rails` reads the chip at **three** moments (after
+`power_on`, after the program, after the panel's power lines) and asserts the
+mask again at the last two, so the next run either paints or names the step.
+`reports/board50-2026-12-07/REPORT.md` and `MISSION-STATE.md` §131 carry the
+evidence; a picture on the glass stays **UNPROVEN** until a photograph taken with
+light on it shows our page.
 
 The earlier I²C finding is narrower than “I²C does not work”:
 

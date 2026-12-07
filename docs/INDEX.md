@@ -25,7 +25,7 @@ Markdown document under `docs/`, with its first heading and its size.
 | `CLAIMS.md` | Claims — what this project asserts, and how it is known | 12.7 KB |
 | `DECISIONS-REQUIRED.md` | Decisions Required from the Owner | 10.7 KB |
 | `FEATURES.md` | Feature matrix — current state | 9.4 KB |
-| `HANDOFF.md` | Handoff — current project briefing | 11.1 KB |
+| `HANDOFF.md` | Handoff — current project briefing | 11.9 KB |
 | `KNOWN-LIMITATIONS.md` | Known Limitations | 63.6 KB |
 | `LICENSE-DECISION.md` | Licence Decision | 6.2 KB |
 | `MISSION-002-BRIEF.md` | MISSION-002 — RK2918 Hardware Reconstruction & EPD Driver Foundation | 17.1 KB |
