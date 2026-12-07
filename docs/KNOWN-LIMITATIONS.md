@@ -369,6 +369,22 @@ The measured price lives in one place
 (`texet_platform_rk29::waveform::measured_phase()`) with its provenance
 beside it, and it is `None` until the panel is measured.
 
+*Updated 2026-12-07 (`board51-waveform`):* **the interval is measured now, and
+it does not yet settle the price of a phase.** The board's own console reports
+`refresh=28676 ms` over **54 phases** and prints `per-phase=531 ms`. That is a
+real measurement of the interval between `panel: frame start` and
+`panel: frame done`, and it **contradicts the 635 ms prediction by 45×**.
+
+What it does **not** establish: that a phase costs 531 ms **on the glass**. The
+interval is what *our* driver waited — the EBC's frame-done bit, polled through
+the kernel's own clock — so the 28.7 s could be the panel's cadence, our wait's
+granularity, or a per-phase settle the driver inserts. `measured_phase()`
+therefore stays `None`: printing 531 ms as the panel's price would be exactly
+the mistake this file exists to prevent (a nominal number printed as a measured
+one). The next measurement has to be **inside** the frame — the EBC's own
+phase/done interrupts counted against the clock — before either number is used
+to correct the simulator.
+
 *Updated 2026-11-11 (`E-298`):* the **residue** is in the same state, one
 step further along. The residue model is still a **calibration** — three
 constants with the right *order* and no measurement behind them — but the
