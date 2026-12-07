@@ -322,11 +322,21 @@ impl<'a> BootInfo<'a> {
 ///
 /// * `r2` — the value the loader handed over.
 /// * `ram_base`, `ram_end` — the RAM window the kernel may read in.
+///
+/// The kernel reads the **whole** `ATAG_BLOCK_MAX` window from this address
+/// (`read_atag_block`), so an address is accepted only when every byte of
+/// `[r2, r2 + ATAG_BLOCK_MAX)` lies inside the window: the first address
+/// alone being plausible is not enough, and an address whose window would
+/// wrap `u32` is refused rather than trusted.
 pub fn handover_atag_address(r2: u32, ram_base: u32, ram_end: u32) -> Option<u32> {
     if r2 == 0 || !r2.is_multiple_of(TAG_ALIGNMENT as u32) {
         return None;
     }
-    if r2 < ram_base || r2 >= ram_end {
+    if r2 < ram_base {
+        return None;
+    }
+    let window_end = r2.checked_add(ATAG_BLOCK_MAX as u32)?;
+    if window_end > ram_end {
         return None;
     }
     Some(r2)
@@ -781,5 +791,34 @@ mod tests {
         assert_eq!(handover_atag_address(0x6000_0802, ram_base, ram_end), None);
         assert_eq!(handover_atag_address(0x5FFF_FFFF, ram_base, ram_end), None);
         assert_eq!(handover_atag_address(0x6BE0_0000, ram_base, ram_end), None);
+    }
+
+    /// The read is a whole `ATAG_BLOCK_MAX` window (`read_atag_block`), so
+    /// an address is accepted only when every byte of
+    /// `[r2, r2 + ATAG_BLOCK_MAX)` lies inside the RAM window. The last
+    /// fully-fitting address passes, the next aligned start does not, a
+    /// window that cannot fit anywhere fails, and an address whose window
+    /// would wrap `u32` fails instead of reading past the end.
+    #[test]
+    fn the_whole_read_window_must_fit_inside_ram() {
+        let ram_base = 0x6000_0000u32;
+        let ram_end = 0x6BE0_0000u32;
+        let window = ATAG_BLOCK_MAX as u32;
+
+        // The last address whose whole window still fits: accepted.
+        let last_fit = ram_end - window;
+        assert_eq!(
+            handover_atag_address(last_fit, ram_base, ram_end),
+            Some(last_fit)
+        );
+
+        // The next aligned start: its window runs past ram_end. Refused.
+        assert_eq!(handover_atag_address(last_fit + 4, ram_base, ram_end), None);
+
+        // A RAM window shorter than the block itself: nothing fits.
+        assert_eq!(handover_atag_address(ram_base, ram_base, ram_base + 0x400), None);
+
+        // An address whose window would wrap u32 is refused, not trusted.
+        assert_eq!(handover_atag_address(0xFFFF_F800, 0, u32::MAX), None);
     }
 }
