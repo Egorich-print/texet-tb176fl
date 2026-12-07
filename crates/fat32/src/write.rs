@@ -283,9 +283,16 @@ fn allowed(byte: u8) -> bool {
 /// A caller has to know **what** the entry is before writing over it: a file
 /// and a directory can share a name, and a file must not take a directory's
 /// slot — that would turn the directory's cluster chain loose.
+///
+/// A directory ends at its first `0x00` slot. Nothing behind that slot is
+/// part of the directory: an entry there is invisible to readers, so it
+/// must not be found, replaced or removed either.
 fn find_entry(listing: &[u8], short: &[u8; 11]) -> Option<(usize, u32, u8)> {
     for index in 0..listing.len() / 32 {
         let item = &listing[index * 32..index * 32 + 32];
+        if item[0] == 0x00 {
+            break;
+        }
         let attributes = item[11];
         let is_deleted = item[0] == 0xE5;
         if is_deleted || attributes & 0x0F == 0x0F || attributes & 0x08 != 0 {
@@ -307,12 +314,19 @@ fn existing_file(listing: &[u8], short: &[u8; 11]) -> Option<(usize, u32)> {
     }
 }
 
-/// The first slot that names nothing: a deleted entry or the terminator.
+/// The first slot that can name a new entry: a deleted entry before the
+/// terminator, or the terminator itself — but only while nothing lives
+/// behind it. Taking a slot whose tail still holds entries would put the
+/// new file in front of a directory the readers cannot see it in.
 fn free_slot(listing: &[u8]) -> Option<usize> {
     for index in 0..listing.len() / 32 {
         let first = listing[index * 32];
-        if first == 0x00 || first == 0xE5 {
+        if first == 0xE5 {
             return Some(index);
+        }
+        if first == 0x00 {
+            let tail_is_empty = listing[index * 32 + 32..].iter().all(|byte| *byte == 0);
+            return tail_is_empty.then_some(index);
         }
     }
     None

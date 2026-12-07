@@ -560,3 +560,51 @@ fn a_card_with_noise_in_its_sectors_never_panics() {
         "no directory entry was ever read off a damaged card"
     );
 }
+
+/// The same synthetic card, but with debris behind the directory's
+/// terminator: a used entry at slot 5, right after the `0x00` at slot 4.
+/// A writer that crashed between slots can leave exactly this behind.
+fn image_with_dirty_tail() -> Vec<u8> {
+    let mut image = image();
+    let root = DATA_SECTOR * BPS + (ROOT as usize - 2) * BPS;
+    let ghost = short_entry(b"GHOST   TXT", 0x20, 10, 3);
+    image[root + 5 * 32..root + 5 * 32 + 32].copy_from_slice(&ghost);
+    set_fat(&mut image, 10, 0x0FFF_FFFF);
+    let ghost_data = DATA_SECTOR * BPS + (10usize - 2) * BPS;
+    image[ghost_data..ghost_data + 3].copy_from_slice(b"xyz");
+    image
+}
+
+#[test]
+fn a_write_refuses_rather_than_opening_a_directory_with_a_dirty_tail() {
+    let mut fs = Fat32::mount(RamDevice::new(image_with_dirty_tail())).expect("the image mounts");
+    let listing = fs.list_root().expect("the card lists");
+    assert_eq!(listing.len(), 2, "HELLO and Long Book are the visible files");
+    // The terminator sits at slot 4 with a used entry behind it. Claiming
+    // the terminator would put the new file in front of entries the
+    // directory cannot see; refusing is the only safe answer.
+    let result = fs.write_file("NEWFILE.TXT", b"new");
+    assert!(
+        matches!(result, Err(Error::NoSpace)),
+        "a write into a directory whose tail still lives must refuse, got {result:?}"
+    );
+    let listing = fs.list_root().expect("listing after the refused write");
+    assert_eq!(listing.len(), 2, "the refused write changed the directory");
+}
+
+#[test]
+fn an_entry_behind_the_terminator_is_neither_found_nor_replaced() {
+    let mut fs = Fat32::mount(RamDevice::new(image_with_dirty_tail())).expect("the image mounts");
+    // GHOST lives behind the terminator: the directory cannot see it, so
+    // neither a removal nor a replacement may touch it.
+    let removed = fs.remove_file("GHOST.TXT");
+    assert!(
+        matches!(removed, Err(Error::NotFound)),
+        "an entry behind the terminator must not be removable, got {removed:?}"
+    );
+    let written = fs.write_file("GHOST.TXT", b"xyz");
+    assert!(
+        matches!(written, Err(Error::NoSpace)),
+        "an entry behind the terminator must not be replaceable, got {written:?}"
+    );
+}
