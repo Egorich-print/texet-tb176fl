@@ -2882,7 +2882,7 @@
     },
     {
       "id": "board49-home",
-      "title": "Board49: Home on the glass",
+      "title": "Board49: Home on the glass (the frame actually drawn is the reader's page, not Home - the label lied until 2026-12-07)",
       "why": "The Home panels overlapped by 64 px on the glass (Board48); the overlap is removed in the model's geometry, and the Home renders straight from the model — the photo on the glass proves it.",
       "variant": "ui",
       "status": "written",
