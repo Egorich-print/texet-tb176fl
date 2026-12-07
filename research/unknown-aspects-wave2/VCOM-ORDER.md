@@ -311,3 +311,46 @@ against a recording fake and assert the order and the voltage arithmetic.
 Cross-refs: `E-043b`, `E-112`, `E-169`, `E-171`, `E-184`, `E-239`, `E-240`,
 `E-241`, `E-252`, `E-255`, `E-257`, `E-304`, `Q-003`, `Q-007`, `C-6`, `C-7`,
 `C-21`.
+
+---
+
+## 8. What the part says on this board (2026-12-07)
+
+The factory's order above is what the kernel **sends**. What the part **holds
+afterwards** was measured for the first time on 2026-12-07, by reading the chip
+back through the same two-message read the factory uses
+(`board57-rail`):
+
+```
+panel: rail revid=0x65 enable=0x00 vcom1=0xAD vcom2=0x00 power_good=0x00
+```
+
+* `revid = 0x65` — the part answers; the bus and the address are right.
+* `vcom1 = 0xAD` — the VCOM code **is** in it (0xAD = 173, the traced value).
+* `enable = 0x00` — the rail-enable mask is **zero**.
+* `power_good = 0x00` — the part's own word for "the rails are down" (`E-405`:
+  `0xFA` is good).
+
+These are bus reads, not the driver's cached images: `read_registers` reads every
+field through `read_reg`.
+
+**The datasheet agrees with the factory on what should happen.** `ENABLE` bit 7
+is `ACTIVE`, the bit that *executes* the power-up sequence (`UPSEQ0`/`UPSEQ1`
+order the rails and their delays), and `0xAF` carries it — so the two writes this
+kernel sends are the two the part needs. Pulling `WAKEUP` high with `PWRUP` low
+puts the device in standby with its I²C live; that is what `power_edge` does.
+
+**So the mask is written and then not there, and the two possible reasons are
+distinguishable:**
+
+1. the write never lands (the part refuses `ENABLE` in this state); or
+2. the part **clears** the mask because its own sequence aborted — in which case
+   a rail failed, and `INT_STATUS1`/`INT_STATUS2` say so.
+
+`board63-rails` reads the part at **three** moments (after `power_on`, after the
+VCOM program, after the panel's power lines) with both status registers beside
+each reading, asserts the mask again at the last two, and gives the power-up
+sequence a **second 50 ms window** before calling the rails down — a reading
+taken 10 ms after `ACTIVE` is a false "down". A bulleted list of what that run
+must decide is in `docs/MISSION-STATE.md` §131.
+
