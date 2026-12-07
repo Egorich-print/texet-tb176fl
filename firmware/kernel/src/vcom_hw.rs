@@ -2300,7 +2300,7 @@ pub trait PowerPath {
     /// the glass stays still, and the only witness to that is the part's own
     /// registers — so the sequence offers the moment, and a panel with nothing
     /// to read simply ignores it.
-    fn rail_ready<R: texet_platform_rk29::vcom::VcomRail>(&mut self, _rail: &mut R) {}
+    fn rail_ready<R: texet_platform_rk29::vcom::VcomRail>(&mut self, _rail: &mut R, _stage: &str) {}
 }
 
 /// What can go wrong while the panel is driven with the rail around it.
@@ -2373,7 +2373,7 @@ where
     // bus: an EBC can complete a frame and the glass still not move if the
     // part's own rails never came up. This is the panel's moment to look
     // (`E-405`: `power_good` is `0xFA` when they are up, `0x00` when down).
-    panel.rail_ready(rail);
+    panel.rail_ready(rail, "after program");
 
     // The panel's power lines come up. If that fails, the rail must still go
     // back down: a failed bring-up must not leave the high voltage on.
@@ -2381,6 +2381,13 @@ where
         let _ = rail.power_off();
         return Err(DriveError::Panel(error));
     }
+
+    // **...and once more after the panel's own power lines came up.** Those
+    // pins (the enable line among them) are driven by `power_up`, and a drive
+    // of that line is another power edge — which is what clears the part's
+    // registers (`E-291`). So the mask is asserted again, right before the
+    // frame, and the chip is asked whether the rails are up *now*.
+    panel.rail_ready(rail, "before frame");
 
     let frame = panel.frame();
 

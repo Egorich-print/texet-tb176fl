@@ -412,11 +412,11 @@ impl PowerPath for BoardPreparation<'_> {
     /// rails-on mask land), the two VCOM images and `power_good` (`0xFA` is
     /// the factory's "good", `0x00` the rails down). A rail that cannot read
     /// prints nothing — an absent number is not a zero.
-    fn rail_ready<R: texet_platform_rk29::vcom::VcomRail>(&mut self, rail: &mut R) {
+    fn rail_ready<R: texet_platform_rk29::vcom::VcomRail>(&mut self, rail: &mut R, stage: &str) {
         // What the chip says **before** anything else is done to it.
         if let Some(r) = rail.registers() {
             mark(&format!(
-                "panel: rail before revid=0x{:02X} enable=0x{:02X} vcom1=0x{:02X} vcom2=0x{:02X} power_good=0x{:02X}",
+                "panel: rail before[{stage}] revid=0x{:02X} enable=0x{:02X} vcom1=0x{:02X} vcom2=0x{:02X} power_good=0x{:02X}",
                 r.revid, r.enable, r.vcom1, r.vcom2, r.power_good
             ));
         }
@@ -427,7 +427,7 @@ impl PowerPath for BoardPreparation<'_> {
         // chip once more and prints the answer instead of assuming.
         if let Some(r) = rail.ensure_rails_up() {
             mark(&format!(
-                "panel: rail after  revid=0x{:02X} enable=0x{:02X} vcom1=0x{:02X} vcom2=0x{:02X} power_good=0x{:02X}",
+                "panel: rail after [{stage}] revid=0x{:02X} enable=0x{:02X} vcom1=0x{:02X} vcom2=0x{:02X} power_good=0x{:02X}",
                 r.revid, r.enable, r.vcom1, r.vcom2, r.power_good
             ));
         }
