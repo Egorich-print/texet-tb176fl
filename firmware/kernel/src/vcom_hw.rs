@@ -2365,6 +2365,13 @@ where
         .map_err(DriveError::Rail)?;
 
     rail.power_on().map_err(DriveError::Rail)?;
+
+    // The chip's own word **immediately after power_on**, before anything else
+    // touches it. Three readings in the log are what turn "the mask is gone"
+    // into "the mask is gone after **this** step": board57 could only see the
+    // end of the sequence, where the VCOM code was intact and the mask was not.
+    panel.rail_ready(rail, "after power_on");
+
     rail.program_vcom(vcom_level(vcom_mv))
         .map_err(DriveError::Rail)?;
 
