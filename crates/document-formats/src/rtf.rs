@@ -716,6 +716,21 @@ mod tests {
         assert_eq!(rows[0][1].spans[0].text, "B");
     }
 
+    /// A short row is padded to the definition's column count: the missing
+    /// cell is **empty**, not dropped, or the row would slide left.
+    #[test]
+    fn a_short_row_is_padded_to_the_definition() {
+        let doc = parse("{\\rtf1\\trowd\\cellx2000\\cellx4000 only\\cell\\row}");
+        let Block::Table { rows, .. } = &doc.blocks[0] else {
+            panic!("a table");
+        };
+        assert_eq!(rows[0].len(), 2);
+        assert!(
+            rows[0][1].spans.is_empty(),
+            "the missing cell is empty, not dropped"
+        );
+    }
+
     /// The row whose definition carries `\trhdr` is the header, and it is the
     /// table's **first** row that decides.
     #[test]

@@ -26,7 +26,7 @@ Markdown document under `docs/`, with its first heading and its size.
 | `DECISIONS-REQUIRED.md` | Decisions Required from the Owner | 10.7 KB |
 | `FEATURES.md` | Feature matrix — current state | 9.4 KB |
 | `HANDOFF.md` | Handoff — current project briefing | 11.1 KB |
-| `KNOWN-LIMITATIONS.md` | Known Limitations | 62.6 KB |
+| `KNOWN-LIMITATIONS.md` | Known Limitations | 62.8 KB |
 | `LICENSE-DECISION.md` | Licence Decision | 6.2 KB |
 | `MISSION-002-BRIEF.md` | MISSION-002 — RK2918 Hardware Reconstruction & EPD Driver Foundation | 17.1 KB |
 | `MISSION-STATE.md` | Mission State — teXet TB-176FL | 481.2 KB |
