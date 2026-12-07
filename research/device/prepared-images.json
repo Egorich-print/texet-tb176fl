@@ -3243,6 +3243,58 @@
           "date": "2026-11-12"
         }
       }
+    },
+    {
+      "id": "board57-rail",
+      "title": "Board57: the TPS65185's own registers, read while its rails are up",
+      "why": "Every digital fact in the panel path is now measured green (non-zero codes, the right image address, frame=done, the power pin low at the pad, VCOM ready) and the glass still does not move. The one unread link is the part's own rails: this image prints the TPS65185's revision, ENABLE mask, both VCOM images and power_good at the moment the drive has them up (0xFA is the factory's good, 0x00 the rails down).",
+      "variant": "ui",
+      "status": "approved",
+      "status_note": "Approved by the agent under write-authorisation-2026-11-12, bound to this exact sha256 (E-271). Reads the TPS65185 registers with the rails up.",
+      "written": null,
+      "archive": "/Users/egorich/backups/2026-12-07-board57-rail/image",
+      "record": "reports/board50-2026-12-07/REPORT.md",
+      "stamp": {
+        "schema": 1,
+        "kind": "build",
+        "variant": "ui",
+        "features": "rk2918,ebc-window,atag-block,panel-hw,ui-frame",
+        "vcom": {
+          "mv": 1730,
+          "code": 173,
+          "measured": null,
+          "source": "2026-12-04 this unit TPS65185 VCOM1 register 0xAD, read back by Board39 (code 173)",
+          "state": "a traced value, NOT a measurement of the rail — 2026-12-04 this unit TPS65185 VCOM1 register 0xAD, read back by Board39 (code 173)"
+        },
+        "source": {
+          "commit": "431c64d098a27881c2e25b9a5a54469e57b1fdf1",
+          "branch": "main",
+          "state": "the tree the build ran in"
+        },
+        "files": [
+          {
+            "name": "our-boot.bin",
+            "bytes": 2686976,
+            "sha256": "49a751341cb7d189a853cfa2ea9617fea0222a08786c14ddf3895991d969f859"
+          },
+          {
+            "name": "tb176fl-kernel.bin",
+            "bytes": 2664616,
+            "sha256": "e10adb195d76df38aafb5bea2f0ae59e89580b2d75d0fce1a0191acebff41328"
+          }
+        ],
+        "built_at": "2026-12-07T12:23:12Z"
+      },
+      "approval": {
+        "date": "2026-12-07",
+        "by": "the agent",
+        "sha256": "49a751341cb7d189a853cfa2ea9617fea0222a08786c14ddf3895991d969f859",
+        "scope": "one write of boot, board57-rail, this image only",
+        "standing_authorisation": {
+          "id": "write-authorisation-2026-11-12",
+          "date": "2026-11-12"
+        }
+      }
     }
   ]
 }
