@@ -290,6 +290,14 @@ pub const PAPYRUS_VCOM_CTL_GPIO: u8 = 209;
 /// `VERIFIED` (`msleep(10)`, file `0x1A4598`).
 pub const POWER_ON_SETTLE_MS: u32 = 10;
 
+/// The **second** window a power-up sequence is given before its rails are
+/// called down.
+///
+/// `UPSEQ1` spaces the rails by their own delays and `power_good` follows the
+/// last of them, so 10 ms is enough to see a good part and not enough to call a
+/// slow one dead.
+pub const RAILS_SECOND_WINDOW_MS: u32 = 50;
+
 /// The settle time after GPIO 217 goes high while programming the VCOM.
 ///
 /// `VERIFIED` (`msleep(10)`, file `0x1A4474`).
@@ -858,7 +866,19 @@ where
         // Best effort on both steps: a write that fails must not hide the
         // **read** that follows it, because that read is the measurement.
         let _ = self.write_reg(REG_ENABLE, ENABLE_ON);
+        // The rails come up **in sequence** (`UPSEQ0`/`UPSEQ1` order the rails
+        // and their delays), so `power_good` does not rise in the 10 ms the
+        // factory's own power-on takes: read early, then give the sequence a
+        // second, longer window before saying the rails are down. A reading
+        // taken too soon is a false "down", and a false down is worse than no
+        // reading at all (`E-405` is the value, not the timing).
         let _ = self.delay.sleep_ms(POWER_ON_SETTLE_MS);
+        if let Ok(early) = self.read_registers()
+            && early.power_good & 0xFA == 0xFA
+        {
+            return Some(early);
+        }
+        let _ = self.delay.sleep_ms(RAILS_SECOND_WINDOW_MS);
         self.read_registers().ok()
     }
 
