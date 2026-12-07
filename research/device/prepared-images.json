@@ -3819,11 +3819,11 @@
     {
       "id": "board68-gates",
       "title": "Board68: the factory eight clock gates, and the frame wait measured",
-      "why": "The EBC was clocked by one gate of the factory's eight. ebc_clocks_enable opens nine clocks, eight through CLKGATE3_CON bits 0, 1, 2, 6, 7, 8, 9 and 21; bring_up_ops cleared bit 6 only (hclk_ebook, the bus clock - which is why every register answered). The pixel clock (7) and the display matrix (8, 9, 21) were never opened, and a controller that accepts every write and never finishes a frame is what that looks like. This image opens the factory's eight and prints the frame wait's poll count and duration, plus the 18 CRU CLKSEL words read-only.",
+      "why": "The factory eight clock gates in CLKGATE3_CON, with the frame wait poll count and duration and the 18 CRU CLKSEL words read back.",
       "variant": "ui",
-      "status": "approved",
-      "status_note": "Approved by the agent under write-authorisation-2026-11-12, bound to this exact sha256 (E-271). The fix under test: the factory eight clock gates in CLKGATE3_CON, with the wait poll count, the wait duration and the CRU read-back as readings.",
-      "written": null,
+      "status": "written",
+      "status_note": "Written and verified 2026-12-07 (read-back PASS over 656 pages, digest and all 8 loader rules). The rails held again and the frame ran; the glass came out the same wash (research/device/panel/board68-gates-20261207.png), so the eight clock gates were not the fault. The readings settle the old ambiguity and open a new one: wait=21398554 polls - the EBC's done bit arrived on its own, so frame=done was true - and ns=28664143260, i.e. 28.7 s for 54 phases = 531 ms per phase against the panel's 11.8 ms, the 45x of section 8. Another 131 s passes before the wait: the 6.48 MB code table staged in 64-byte chunks. The wall is the EBC's RATE, not its gates.",
+      "written": "2026-12-07",
       "archive": "/Users/egorich/backups/2026-12-07-board68-gates/image",
       "record": "reports/board50-2026-12-07/REPORT.md",
       "stamp": {

@@ -310,3 +310,52 @@ the frame wait's **poll count and duration** beside the EBC registers
 `dclk_ebook`'s divider is set to, which is the next thing to program.
 `board66-instrument` (the instruments alone) is superseded unwritten.
 
+## 10. Board68 — the frame was never stuck, and it is 45× too slow
+
+**What was written.** `board68-gates` (`fd7f06c8…`), read-back **PASS** over 656
+pages. It opens the factory's own **eight** clock gates in `CLKGATE3_CON` (bits
+0, 1, 2, 6, 7, 8, 9, 21) — board65 had cleared bit 6 alone — and prints the
+frame wait's poll count and duration beside the EBC registers.
+
+**The eight gates changed nothing.** The rails held again
+(`enable=0x3F power_good=0xFA` across the settle), the frame ran, and the glass
+came out **the same wash** (`research/device/panel/board68-gates-20261207.png`).
+So the pixel-clock gate was not the fault, and the CRU read-back says why the
+gates cannot be it: they are *gates*, and a gate that was shut would stop the
+frame, not slow it.
+
+**The two numbers this image was built for.**
+
+```
+ 86.270 panel: frame start
+246.152 panel: ebc … img=0x60C1066C buffer=0x60C1066C wait=21398554 ns=28664143260
+```
+
+`wait=21 398 554` — **not** the 400-million bound: the EBC's frame-done bit
+arrived on its own, so `frame=done` was true all along. `ns=28 664 143 260` is
+**28.7 s** for one frame, and with 54 phases that is **531 ms per phase**
+against the panel's own **11.8 ms** — the **45×** §8 predicted.
+
+**And 131 s before that.** `frame start` is at 86.270 s and the codes line at
+246.152 s: 159.9 s in all, of which the wait is 28.7 s. The other **131 s** is
+the code table being staged into the EBC's own memory — 6.48 MB in 64-byte
+chunks, 101 250 of them at ~1.3 ms each. The same slow clock gates the staging
+and the scan, which is why both are slow by the same order.
+
+**What that means for the picture.** A waveform's phases are defined in time.
+Driven 45× long, every phase over-charges the ink and the panel saturates to the
+polarity of the last one — white — with the old image stuck where the drive was
+weakest. That is exactly what the photograph shows, and it is why `Home` is in
+the codes (`nonzero=2777057`, the same crc as board65) and not on the glass.
+
+**What the next image needs.** Not another gate: the **rate**. The CRU dump is
+now captured (`panel: cru clksel 0…17`), and the factory's own clock decoder is
+in hand — `clksel_recalc_shift` (@`0x3482C`) computes **rate = parent >>
+((reg >> shift) & mask)**, reading the descriptor's bytes at **+0x46** (CRU
+register offset), **+0x47** (mask), **+0x48** (shift) and **+0x49** (step count),
+and `clksel_set_rate_shift` (@`0x348C4`) writes them back with the IRQ masked.
+What is still open is *which* descriptor is `dclk_ebook`'s and which source it
+sits on; the string and gate-id sweeps give candidates but not the struct. That
+is a bounded offline job against `research/device/rkflashtool/kernel-from-device.bin`,
+and it is the last step between this project and a page on the glass.
+
