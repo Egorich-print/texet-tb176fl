@@ -464,8 +464,11 @@ impl PreFrame for HostPreparation {
 
 /// The panel's geometry, as the factory driver has it: **600 wide, 800
 /// tall** — the panel is portrait.
-const PANEL_WIDTH: u32 = 600;
-const PANEL_HEIGHT: u32 = 800;
+/// The glass, from the **board's own description** (`crate::board`) — one
+/// place a port has to change, rather than two constants that could drift
+/// from the window word the driver programs.
+const PANEL_WIDTH: u32 = crate::board::TB176FL.panel.width;
+const PANEL_HEIGHT: u32 = crate::board::TB176FL.panel.height;
 
 /// The panel's geometry, as a [`Dimensions`].
 ///

@@ -14,7 +14,7 @@ python3 scripts/project-inventory.py
 python3 scripts/project-inventory.py --check
 ```
 
-**Total: 841 tracked files in 82 sorted groups.**
+**Total: 843 tracked files in 82 sorted groups.**
 
 ## Top-level totals
 
@@ -26,7 +26,7 @@ python3 scripts/project-inventory.py --check
 | `assets` | 4 |
 | `crates` | 158 |
 | `docs` | 81 |
-| `firmware` | 34 |
+| `firmware` | 36 |
 | `goose` | 6 |
 | `reports` | 4 |
 | `research` | 250 |
@@ -197,7 +197,7 @@ python3 scripts/project-inventory.py --check
 | [`scripts/waveform-balance.py`](../scripts/waveform-balance.py) | Python tool or test |
 | [`scripts/waveform-loader-probe.py`](../scripts/waveform-loader-probe.py) | Python tool or test |
 
-## Firmware (34)
+## Firmware (36)
 
 | Path | File role |
 |---|---|
@@ -216,6 +216,7 @@ python3 scripts/project-inventory.py --check
 | [`firmware/kernel/data/factory_sram_stub.provenance.md`](../firmware/kernel/data/factory_sram_stub.provenance.md) | Markdown documentation |
 | [`firmware/kernel/linker/board.ld`](../firmware/kernel/linker/board.ld) | linker script |
 | [`firmware/kernel/linker/qemu.ld`](../firmware/kernel/linker/qemu.ld) | linker script |
+| [`firmware/kernel/src/board.rs`](../firmware/kernel/src/board.rs) | Rust source or test |
 | [`firmware/kernel/src/bootinfo.rs`](../firmware/kernel/src/bootinfo.rs) | Rust source or test |
 | [`firmware/kernel/src/clock.rs`](../firmware/kernel/src/clock.rs) | Rust source or test |
 | [`firmware/kernel/src/display.rs`](../firmware/kernel/src/display.rs) | Rust source or test |
@@ -231,6 +232,7 @@ python3 scripts/project-inventory.py --check
 | [`firmware/kernel/src/uart.rs`](../firmware/kernel/src/uart.rs) | Rust source or test |
 | [`firmware/kernel/src/vcom_hw.rs`](../firmware/kernel/src/vcom_hw.rs) | Rust source or test |
 | [`firmware/kernel/src/vectors.rs`](../firmware/kernel/src/vectors.rs) | Rust source or test |
+| [`firmware/kernel/tests/board.rs`](../firmware/kernel/tests/board.rs) | Rust source or test |
 | [`firmware/kernel/tests/clock.rs`](../firmware/kernel/tests/clock.rs) | Rust source or test |
 | [`firmware/kernel/tests/i2c_scan.rs`](../firmware/kernel/tests/i2c_scan.rs) | Rust source or test |
 | [`firmware/kernel/tests/loader_reboot.rs`](../firmware/kernel/tests/loader_reboot.rs) | Rust source or test |
