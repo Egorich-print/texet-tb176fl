@@ -919,3 +919,51 @@ fn the_enable_mask_is_the_factory_on_value_0_af() {
     assert_eq!(regs.enable, 0xAF, "the factory on-mask is 0xAF");
     assert_eq!(regs.enable, 0xAF, "enable= must read the factory on-value");
 }
+
+/// The chip's word for "the rails are down" makes the driver write the
+/// factory's rail-on mask **again** - and the answer is what the chip says
+/// after that, not what the driver hoped.
+///
+/// This is board57's measurement turned into a test: the VCOM code was in the
+/// part (vcom1 = 0xAD) while enable and power_good were both 0x00, so the glass
+/// had no voltage. A mask written before the part's own power edge (E-291) no
+/// longer exists.
+#[test]
+fn a_chip_whose_rails_are_down_gets_the_mask_written_again() {
+    use texet_platform_rk29::vcom::{ENABLE_ON, REG_POWER_GOOD, VcomRail};
+
+    let mut f = Fixture::new();
+    // The fake answers 0x00 for power_good unless told otherwise, which is the
+    // factory's word for the rails being down (E-405).
+    f.i2c.regs[REG_POWER_GOOD as usize] = 0x00;
+    let mut r = rail(&mut f);
+    r.init().expect("the probe works");
+    let after = r.ensure_rails_up().expect("the chip answers");
+    assert_eq!(
+        after.enable, ENABLE_ON,
+        "the rail-on mask was written again and read back"
+    );
+}
+
+/// ...and a chip that already says the rails are **up** is not written to at
+/// all: the answer is the reading the driver took, with no bus traffic.
+#[test]
+fn a_chip_whose_rails_are_up_is_left_alone() {
+    use texet_platform_rk29::vcom::{ENABLE_ON, REG_ENABLE, REG_POWER_GOOD, VcomRail};
+
+    let mut f = Fixture::new();
+    f.i2c.regs[REG_POWER_GOOD as usize] = 0xFA;
+    let logs = f.logs();
+    let mut r = rail(&mut f);
+    r.init().expect("the probe works");
+    logs.clear();
+    let after = r.ensure_rails_up().expect("the chip answers");
+    assert_eq!(after.power_good, 0xFA);
+    assert!(
+        !logs
+            .writes()
+            .iter()
+            .any(|(reg, value)| *reg == REG_ENABLE && *value == ENABLE_ON),
+        "nothing was written when the rails were already up"
+    );
+}
