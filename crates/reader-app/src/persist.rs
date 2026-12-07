@@ -28,6 +28,13 @@ const VERSION: &str = "1";
 pub enum PersistError {
     /// The card refused the write: no room, no free slot, or a device error.
     Card,
+    /// A slot could not be read, so the card's answer is not trustworthy:
+    /// writing over a slot that might hold a newer state would lose it.
+    Unreadable,
+    /// The generation the save would write has no number left: the newest
+    /// slot sits at the counter's maximum, and reusing its number would
+    /// hide the save behind what is already there.
+    GenerationExhausted,
 }
 
 /// A slot that verified: the generation it was written at and its state.
@@ -47,17 +54,30 @@ pub fn save<D: WritableBlockDevice>(
     volume: &mut Fat32<D>,
     state: &ReaderState,
 ) -> Result<u32, PersistError> {
-    let first = read_slot(volume, SLOTS[0]).map(|slot| slot.generation);
-    let second = read_slot(volume, SLOTS[1]).map(|slot| slot.generation);
-    let (target, generation) = match (first, second) {
+    // A slot the card did not answer for is not an empty slot: writing over
+    // it could destroy a state newer than anything we can see. The save
+    // stops before the first write.
+    let (first, second) = match (
+        read_slot_outcome(volume, SLOTS[0]),
+        read_slot_outcome(volume, SLOTS[1]),
+    ) {
+        (SlotOutcome::Read(left), SlotOutcome::Read(right)) => (left, right),
+        (SlotOutcome::Indeterminate, _) | (_, SlotOutcome::Indeterminate) => {
+            return Err(PersistError::Unreadable);
+        }
+    };
+    let (target, generation) = match (
+        first.map(|slot| slot.generation),
+        second.map(|slot| slot.generation),
+    ) {
         // Both are good: the older slot is overwritten, and the generation
         // always comes from the **newest** — a number that could be older
         // than what the other slot holds would make the save invisible.
-        (Some(left), Some(right)) if left >= right => (SLOTS[1], left.saturating_add(1)),
-        (Some(_left), Some(right)) => (SLOTS[0], right.saturating_add(1)),
+        (Some(left), Some(right)) if left >= right => (SLOTS[1], next_generation(left)?),
+        (Some(_left), Some(right)) => (SLOTS[0], next_generation(right)?),
         // One is good: the other is the target.
-        (Some(left), None) => (SLOTS[1], left.saturating_add(1)),
-        (None, Some(right)) => (SLOTS[0], right.saturating_add(1)),
+        (Some(left), None) => (SLOTS[1], next_generation(left)?),
+        (None, Some(right)) => (SLOTS[0], next_generation(right)?),
         (None, None) => (SLOTS[1], 1),
     };
     let payload = state.to_text();
@@ -87,8 +107,41 @@ pub fn load<D: BlockDevice>(volume: &mut Fat32<D>) -> Option<SlotState> {
 
 /// Reads one slot, refusing anything that does not verify.
 fn read_slot<D: BlockDevice>(volume: &mut Fat32<D>, name: &str) -> Option<SlotState> {
-    let bytes = volume.read_path(name).ok()?;
-    let text = core::str::from_utf8(&bytes).ok()?;
+    match read_slot_outcome(volume, name) {
+        SlotOutcome::Read(slot) => slot,
+        SlotOutcome::Indeterminate => None,
+    }
+}
+
+/// One slot's read, keeping the card's failure to answer distinct from its
+/// emptiness: a slot the card did not answer for is not a slot that is empty.
+enum SlotOutcome {
+    /// Verified content, or nothing there, or content that does not verify.
+    Read(Option<SlotState>),
+    /// The device did not answer: the slot might hold a state we cannot see.
+    Indeterminate,
+}
+
+fn read_slot_outcome<D: BlockDevice>(volume: &mut Fat32<D>, name: &str) -> SlotOutcome {
+    match volume.read_path(name) {
+        Ok(bytes) => SlotOutcome::Read(verify_slot(&bytes)),
+        Err(texet_fat32::Error::Device) => SlotOutcome::Indeterminate,
+        Err(_) => SlotOutcome::Read(None),
+    }
+}
+
+/// The generation a save writes on top of the newest slot: one more, and
+/// never a number that wraps or repeats — a reused number would let the
+/// save hide behind what is already there.
+fn next_generation(current: u32) -> Result<u32, PersistError> {
+    current
+        .checked_add(1)
+        .ok_or(PersistError::GenerationExhausted)
+}
+
+/// The state a slot's bytes verify to, if they do.
+fn verify_slot(bytes: &[u8]) -> Option<SlotState> {
+    let text = core::str::from_utf8(bytes).ok()?;
     let (header, payload) = text.split_once('\n')?;
     let mut parts = header.split(' ');
     if parts.next()? != MAGIC || parts.next()? != VERSION {
@@ -122,7 +175,7 @@ mod tests {
     use crate::{ReaderApp, Screen};
     use alloc::string::String;
     use texet_common::Dimensions;
-    use texet_fat32::RamDevice;
+    use texet_fat32::{BlockError, RamDevice};
     use texet_ram_fs::FileSystem;
 
     /// The card the kernel reads: a real volume, not a synthetic one.
@@ -290,5 +343,176 @@ mod tests {
         let mut card = Fat32::mount(RamDevice::new(cut)).expect("the image mounts");
         assert!(fresh.load_state(&mut card));
         assert_eq!(fresh.state().position("book.md"), Some(1));
+    }
+
+    /// A card that can be told to stop answering reads for a while — the
+    /// way a failing sector shows up at the volume's boundary — and counts
+    /// what it receives. The control is shared so a test can flip the
+    /// failure after the volume is mounted.
+    #[derive(Default)]
+    struct Control {
+        read_failures: usize,
+        reads: usize,
+        writes: usize,
+    }
+
+    struct Flaky {
+        inner: RamDevice,
+        control: std::rc::Rc<std::cell::RefCell<Control>>,
+    }
+
+    impl BlockDevice for Flaky {
+        fn read(&mut self, offset: u64, buf: &mut [u8]) -> Result<(), BlockError> {
+            let mut control = self.control.borrow_mut();
+            control.reads += 1;
+            if control.read_failures > 0 {
+                control.read_failures -= 1;
+                return Err(BlockError::OutOfRange);
+            }
+            drop(control);
+            self.inner.read(offset, buf)
+        }
+    }
+
+    impl WritableBlockDevice for Flaky {
+        fn write(&mut self, offset: u64, buf: &[u8]) -> Result<(), BlockError> {
+            self.control.borrow_mut().writes += 1;
+            self.inner.write(offset, buf)
+        }
+
+        fn flush(&mut self) -> Result<(), BlockError> {
+            self.inner.flush()
+        }
+    }
+
+    fn flaky_card(bytes: &[u8]) -> (Fat32<Flaky>, std::rc::Rc<std::cell::RefCell<Control>>) {
+        let control = std::rc::Rc::new(std::cell::RefCell::new(Control::default()));
+        let device = Flaky {
+            inner: RamDevice::new(bytes.to_vec()),
+            control: control.clone(),
+        };
+        let card = Fat32::mount(device).expect("the card mounts");
+        (card, control)
+    }
+
+    /// A slot file at a chosen generation, valid in every other respect.
+    fn slot_text(generation: u32, payload: &str) -> String {
+        format!(
+            "{MAGIC} {VERSION} gen={generation} len={} sum={:016x}\n{payload}",
+            payload.len(),
+            fnv1a64(payload.as_bytes())
+        )
+    }
+
+    #[test]
+    fn a_slot_that_cannot_be_read_stops_the_save_before_it_writes() {
+        let (mut card, control) = flaky_card(CARD);
+        // The card stops answering the first read: the save must not treat
+        // that slot as empty and write over it.
+        control.borrow_mut().read_failures = 1;
+        let result = save(&mut card, &state_at(1));
+        assert_eq!(
+            result,
+            Err(PersistError::Unreadable),
+            "a save over a slot the card cannot answer must refuse"
+        );
+        assert_eq!(control.borrow().writes, 0, "nothing was written");
+        // And the same save succeeds once the card answers again.
+        assert_eq!(save(&mut card, &state_at(1)).expect("the retry writes"), 1);
+    }
+
+    #[test]
+    fn the_generation_limit_refuses_without_writing() {
+        let mut card = volume();
+        let payload = state_at(1).to_text();
+        card.write_file(SLOTS[0], slot_text(u32::MAX, &payload).as_bytes())
+            .expect("slot zero writes");
+        card.write_file(SLOTS[1], slot_text(u32::MAX, &payload).as_bytes())
+            .expect("slot one writes");
+        let before = card.device().clone().into_bytes();
+        let result = save(&mut card, &state_at(2));
+        assert_eq!(
+            result,
+            Err(PersistError::GenerationExhausted),
+            "the maximum generation must refuse, not wrap or reuse"
+        );
+        assert_eq!(
+            card.device().clone().into_bytes(),
+            before,
+            "the refusal wrote nothing"
+        );
+    }
+
+    #[test]
+    fn the_older_slot_is_the_one_overwritten_in_either_arrangement() {
+        let payload_a = state_at(1).to_text();
+        let payload_b = state_at(2).to_text();
+        let saved = state_at(3);
+        // STATE.0 older: the save overwrites it and takes 9 from the newer.
+        let mut card = volume();
+        card.write_file(SLOTS[0], slot_text(7, &payload_a).as_bytes())
+            .expect("writes");
+        card.write_file(SLOTS[1], slot_text(8, &payload_b).as_bytes())
+            .expect("writes");
+        assert_eq!(save(&mut card, &saved).expect("saves"), 9);
+        assert_eq!(read_slot(&mut card, SLOTS[0]).expect("reads").generation, 9);
+        // STATE.1 older: the save overwrites that one instead.
+        let mut card = volume();
+        card.write_file(SLOTS[0], slot_text(8, &payload_b).as_bytes())
+            .expect("writes");
+        card.write_file(SLOTS[1], slot_text(7, &payload_a).as_bytes())
+            .expect("writes");
+        assert_eq!(save(&mut card, &saved).expect("saves"), 9);
+        assert_eq!(read_slot(&mut card, SLOTS[1]).expect("reads").generation, 9);
+        // Equal generations: the save still produces a newer one, and the
+        // load returns exactly what was saved.
+        let mut card = volume();
+        card.write_file(SLOTS[0], slot_text(7, &payload_a).as_bytes())
+            .expect("writes");
+        card.write_file(SLOTS[1], slot_text(7, &payload_b).as_bytes())
+            .expect("writes");
+        assert_eq!(save(&mut card, &saved).expect("saves"), 8);
+        let slot = load(&mut card).expect("reads");
+        assert_eq!(slot.generation, 8);
+        assert_eq!(slot.state, saved);
+    }
+
+    #[test]
+    fn a_corrupt_slot_is_not_the_source_of_the_next_generation() {
+        let mut card = volume();
+        let payload = state_at(1).to_text();
+        // STATE.0 holds an old file with a wrong checksum and an enormous
+        // generation; STATE.1 holds a valid one. The save must take its
+        // generation from the valid slot, not from the corrupt one.
+        card.write_file(
+            SLOTS[0],
+            format!(
+                "{MAGIC} {VERSION} gen=999 len={} sum=0000000000000000\n{payload}",
+                payload.len()
+            )
+            .as_bytes(),
+        )
+        .expect("writes");
+        card.write_file(SLOTS[1], slot_text(3, &state_at(2).to_text()).as_bytes())
+            .expect("writes");
+        let saved = state_at(3);
+        assert_eq!(save(&mut card, &saved).expect("saves"), 4);
+        let slot = load(&mut card).expect("reads");
+        assert_eq!(slot.generation, 4);
+        assert_eq!(slot.state, saved);
+    }
+
+    #[test]
+    fn every_successful_save_survives_a_remount() {
+        let mut card = volume();
+        for page in 1..=5u32 {
+            let state = state_at(page);
+            assert_eq!(save(&mut card, &state).expect("saves"), page);
+            let bytes = card.device().clone().into_bytes();
+            let mut after = Fat32::mount(RamDevice::new(bytes)).expect("the image mounts");
+            let slot = load(&mut after).expect("reads back");
+            assert_eq!(slot.generation, page);
+            assert_eq!(slot.state, state);
+        }
     }
 }
