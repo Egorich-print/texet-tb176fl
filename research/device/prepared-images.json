@@ -3142,7 +3142,7 @@
     },
     {
       "id": "board55-frame",
-      "title": "Board55: the codes after the driver filled them, and the address the EBC was given",
+      "title": "Board55: the codes after the driver filled them, and the address the EBC was given (superseded by board56-frame, never written)",
       "why": "board54 printed the code buffer BEFORE the driver filled it, so it would have reported zero for the wrong reason. This image reads the codes after the refresh and also reads back the image-address registers, printing them beside the buffer's own address: if the chip was given a different address, the frame was read from somewhere else and that explains frame=done with a glass that never moves.",
       "variant": "ui",
       "status": "approved",
@@ -3186,6 +3186,58 @@
         "by": "the agent",
         "sha256": "11df0146e53c2622e8b762018e23fd5ac28b6e48599db2960a872ce75f66f468",
         "scope": "one write of boot, board55-frame, this image only",
+        "standing_authorisation": {
+          "id": "write-authorisation-2026-11-12",
+          "date": "2026-11-12"
+        }
+      }
+    },
+    {
+      "id": "board56-frame",
+      "title": "Board56: the codes after the fill, the image address, and the current tree",
+      "why": "The same diagnostics as board55 (code buffer read after the driver filled it, image-address registers read back beside the buffer's address) built from the current tree, which now carries the board port surface and the RTF table and list readers.",
+      "variant": "ui",
+      "status": "approved",
+      "status_note": "Approved by the agent under write-authorisation-2026-11-12, bound to this exact sha256 (E-271). Supersedes board55-frame, which predates the RTF work.",
+      "written": null,
+      "archive": "/Users/egorich/backups/2026-12-07-board56/image",
+      "record": "reports/board50-2026-12-07/REPORT.md",
+      "stamp": {
+        "schema": 1,
+        "kind": "build",
+        "variant": "ui",
+        "features": "rk2918,ebc-window,atag-block,panel-hw,ui-frame",
+        "vcom": {
+          "mv": 1730,
+          "code": 173,
+          "measured": null,
+          "source": "2026-12-04 this unit TPS65185 VCOM1 register 0xAD, read back by Board39 (code 173)",
+          "state": "a traced value, NOT a measurement of the rail — 2026-12-04 this unit TPS65185 VCOM1 register 0xAD, read back by Board39 (code 173)"
+        },
+        "source": {
+          "commit": "ef30cd1e3819cf4bc3b703ffa63425d21c051ca3",
+          "branch": "main",
+          "state": "the tree the build ran in"
+        },
+        "files": [
+          {
+            "name": "our-boot.bin",
+            "bytes": 2686976,
+            "sha256": "7f2c6930c2ccc84e4fa8f9c8e685127854f8acc814188f2ef0853cb432447c6b"
+          },
+          {
+            "name": "tb176fl-kernel.bin",
+            "bytes": 2664680,
+            "sha256": "ca2f9ce997f508da127639acc44b9f2663028c930ad8d587fdce250460962293"
+          }
+        ],
+        "built_at": "2026-12-07T12:05:29Z"
+      },
+      "approval": {
+        "date": "2026-12-07",
+        "by": "the agent",
+        "sha256": "7f2c6930c2ccc84e4fa8f9c8e685127854f8acc814188f2ef0853cb432447c6b",
+        "scope": "one write of boot, board56-frame, this image only",
         "standing_authorisation": {
           "id": "write-authorisation-2026-11-12",
           "date": "2026-11-12"
