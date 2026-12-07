@@ -16,7 +16,8 @@
 //! span); images, footnotes, links, tracked changes and the legacy binary
 //! formats are out. Nested lists are flattened into the outer list. A list
 //! is called ordered only when its style name says so — ODF stores the
-//! real numbering in styles.xml, which is not read.
+//! real numbering in styles.xml, which is not read. A `text:s` element
+//! (a run of spaces) is ignored: the spaces it stands for are lost.
 //!
 //! # The limits
 //!
@@ -219,7 +220,11 @@ impl BodyReader {
             "text:p" => {
                 self.spans = Vec::new();
                 self.style_stack.clear();
-                self.heading = None;
+                // A paragraph whose *style name* says Heading_N is a
+                // heading, exactly as a text:h is: styles.xml is not
+                // read, so the name is the only evidence there is.
+                self.heading =
+                    attr(attrs, "text:style-name").and_then(heading_level_from_style_name);
             }
             "text:h" => {
                 self.spans = Vec::new();
@@ -435,19 +440,24 @@ fn heading_level(attrs: &[(String, String)]) -> u8 {
     {
         return n.clamp(1, 9) as u8;
     }
-    if let Some(s) = attr(attrs, "text:style-name") {
-        let lower = s.to_ascii_lowercase();
-        if lower.starts_with("heading") {
-            if let Some(digit) = lower.chars().rev().find(|c| c.is_ascii_digit()) {
-                let n = digit as u8 - b'0';
-                if (1..=9).contains(&n) {
-                    return n;
-                }
-            }
-            return 1;
+    attr(attrs, "text:style-name")
+        .and_then(heading_level_from_style_name)
+        .unwrap_or(1)
+}
+
+/// The level a `Heading_N` style name carries, if the name is one.
+fn heading_level_from_style_name(name: &str) -> Option<u8> {
+    let lower = name.to_ascii_lowercase();
+    if !lower.starts_with("heading") {
+        return None;
+    }
+    if let Some(digit) = lower.chars().rev().find(|c| c.is_ascii_digit()) {
+        let n = digit as u8 - b'0';
+        if (1..=9).contains(&n) {
+            return Some(n);
         }
     }
-    1
+    Some(1)
 }
 
 /// Applies what a style *name* says about a span. ODF keeps the real
@@ -625,5 +635,104 @@ mod tests {
         };
         assert_eq!(spans.len(), MAX_SPANS_PER_BLOCK);
         assert_eq!(spans.last().unwrap().text.len(), 51);
+    }
+
+    #[test]
+    fn a_paragraph_with_a_heading_style_name_is_a_heading() {
+        let bytes = odt("<text:p text:style-name='Heading_20_2'>Sub</text:p>");
+        let doc = parse_odt(&bytes).expect("an ODT must parse");
+        assert!(matches!(&doc.blocks[0], Block::Heading { level: 2, .. }));
+    }
+
+    /// The fixture: a real ODF package, built by
+    /// `tools/make-odt-fixture.py` and checked against LibreOffice —
+    /// the same kind of archive a word processor writes, not one the
+    /// project invented.
+    fn fixture() -> Vec<u8> {
+        let path = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../tests/fixtures/sample.odt"
+        );
+        std::fs::read(path).expect("the fixture must exist")
+    }
+
+    fn parse_fixture() -> Document {
+        parse_odt(&fixture()).expect("the fixture must parse")
+    }
+
+    #[test]
+    fn the_fixture_reads_as_a_document() {
+        let doc = parse_fixture();
+        assert_eq!(doc.title, "Пример ODT");
+        assert_eq!(doc.author.as_deref(), Some("TeXet TB-176FL fixtures"));
+        assert_eq!(doc.language.as_deref(), Some("ru-RU"));
+        assert!(doc.blocks.len() >= 8, "got {}", doc.blocks.len());
+    }
+
+    #[test]
+    fn the_fixture_headings_are_headings() {
+        let doc = parse_fixture();
+        assert!(
+            matches!(&doc.blocks[0], Block::Heading { level: 1, .. }),
+            "the text:h is a heading"
+        );
+        assert!(
+            doc.blocks
+                .iter()
+                .any(|b| matches!(b, Block::Heading { level: 2, .. })),
+            "a Heading_20_2 style name on a text:p is a heading"
+        );
+    }
+
+    #[test]
+    fn the_fixture_keeps_the_spaces_between_the_runs() {
+        let doc = parse_fixture();
+        let para = doc
+            .blocks
+            .iter()
+            .find_map(|b| match b {
+                Block::Paragraph { spans } => Some(spans),
+                _ => None,
+            })
+            .expect("a paragraph");
+        // "Это " + bold "жирный" + " и " + italic "курсив" + " в одном абзаце."
+        let texts: Vec<&str> = para.iter().map(|s| s.text.as_str()).collect();
+        assert_eq!(texts.len(), 5, "got {texts:?}");
+        assert_eq!(texts[0], "Это ");
+        assert!(para[1].style.bold);
+        assert_eq!(texts[2], " и ");
+        assert!(para[3].style.italic);
+        assert_eq!(texts[4], " в одном абзаце.");
+    }
+
+    #[test]
+    fn the_fixture_lists_and_table() {
+        let doc = parse_fixture();
+        let lists: Vec<&Block> = doc
+            .blocks
+            .iter()
+            .filter(|b| matches!(b, Block::List { .. }))
+            .collect();
+        assert_eq!(lists.len(), 2);
+        assert!(
+            !matches!(lists[0], Block::List { ordered: true, .. }),
+            "the BulletList is not ordered"
+        );
+        assert!(
+            matches!(lists[1], Block::List { ordered: true, .. }),
+            "the NumberedList is ordered"
+        );
+        if let Block::Table { header, rows } = doc
+            .blocks
+            .iter()
+            .find(|b| matches!(b, Block::Table { .. }))
+            .expect("a table")
+        {
+            assert!(!header);
+            assert_eq!(rows.len(), 2);
+            assert_eq!(rows[0].len(), 2);
+        } else {
+            unreachable!("a table");
+        }
     }
 }

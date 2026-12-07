@@ -14,7 +14,7 @@ python3 scripts/project-inventory.py
 python3 scripts/project-inventory.py --check
 ```
 
-**Total: 829 tracked files in 82 sorted groups.**
+**Total: 831 tracked files in 82 sorted groups.**
 
 ## Top-level totals
 
@@ -30,10 +30,10 @@ python3 scripts/project-inventory.py --check
 | `goose` | 6 |
 | `research` | 247 |
 | `scripts` | 101 |
-| `tests` | 84 |
-| `tools` | 41 |
+| `tests` | 85 |
+| `tools` | 42 |
 
-## Analysis and extraction tools (41)
+## Analysis and extraction tools (42)
 
 | Path | File role |
 |---|---|
@@ -68,6 +68,7 @@ python3 scripts/project-inventory.py --check
 | [`tools/macos-tpl-listener/tpl-listener.m`](../tools/macos-tpl-listener/tpl-listener.m) | Objective-C source |
 | [`tools/macos-tpl-listener/tpl-listener.swift`](../tools/macos-tpl-listener/tpl-listener.swift) | Swift source |
 | [`tools/make-docx-fixture.py`](../tools/make-docx-fixture.py) | Python tool or test |
+| [`tools/make-odt-fixture.py`](../tools/make-odt-fixture.py) | Python tool or test |
 | [`tools/make-sdcard-update.sh`](../tools/make-sdcard-update.sh) | shell automation |
 | [`tools/media-bench/Cargo.lock`](../tools/media-bench/Cargo.lock) | locked dependency graph |
 | [`tools/media-bench/Cargo.toml`](../tools/media-bench/Cargo.toml) | build or package configuration |
@@ -269,7 +270,7 @@ python3 scripts/project-inventory.py --check
 | [`assets/card/Books/Что читаем.md`](../assets/card/Books/Что читаем.md) | Markdown documentation |
 | [`rust-toolchain.toml`](../rust-toolchain.toml) | pinned Rust toolchain and ARM targets |
 
-## Shared fixtures and golden outputs (84)
+## Shared fixtures and golden outputs (85)
 
 | Path | File role |
 |---|---|
@@ -282,6 +283,7 @@ python3 scripts/project-inventory.py --check
 | [`tests/fixtures/sample.fb2`](../tests/fixtures/sample.fb2) | FB2 fixture |
 | [`tests/fixtures/sample.json`](../tests/fixtures/sample.json) | structured data or manifest |
 | [`tests/fixtures/sample.md`](../tests/fixtures/sample.md) | Markdown documentation |
+| [`tests/fixtures/sample.odt`](../tests/fixtures/sample.odt) | project configuration or source file |
 | [`tests/fixtures/sample.txt`](../tests/fixtures/sample.txt) | text evidence, fixture or record |
 | [`tests/fixtures/tb176fl.epub`](../tests/fixtures/tb176fl.epub) | EPUB fixture |
 | [`tests/golden/csv-scale1.pgm`](../tests/golden/csv-scale1.pgm) | golden framebuffer image |

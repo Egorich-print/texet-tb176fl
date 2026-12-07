@@ -36,6 +36,10 @@
     "format": "md"
   },
   {
+    "name": "sample.odt",
+    "format": "odt"
+  },
+  {
     "name": "sample.txt",
     "format": "txt"
   },

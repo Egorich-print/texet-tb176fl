@@ -218,7 +218,9 @@ Legend: **✅** done · **▶** in progress · **○** not started · **🔒** b
   not read — tables and emphasis; `meta.xml` gives the title, the author
   and the language. Not supported yet: anything that needs `styles.xml`
   (images, links, footnotes, custom heading names), and the legacy binary
-  formats, which are a different format entirely.
+  formats, which are a different format entirely. The fixture is a
+  real ODF package built by `tools/make-odt-fixture.py`, and a real
+  word processor (LibreOffice) loads it.
 * ○ The old binary DOC/XLS formats, only if there is a reason.
 * ○ PDF — a **separate** renderer (ADR 0003), not another parser.
 * ✅ **Property/fuzz tests over untrusted input** — a deterministic xorshift
