@@ -2580,9 +2580,9 @@
     "title": "Board51: the waveform source, printed before the frame",
     "why": "Board49 reached the glass and the glass did not change. This image is the same tree plus two labels that make the next run answer why: panel: waveform=container|synthetic phases=<n> before the drive, and ui: frame=page instead of ui: frame=home. Built from the committed tree 869b78b.",
     "variant": "ui",
-    "status": "prepared",
-    "status_note": "Built 2026-12-07 from the committed tree (869b78b), not written. Writing it needs the book in loader mode; a booted board has left it.",
-    "written": null,
+    "status": "written",
+    "status_note": "Written and verified 2026-12-07 (pre-write backup sha256 1a029a53c300eada47c8926609f1b77c2998fd67ea3417ca9a78b934778e8439; read-back PASS over 656 pages, the loader's digest matches the container and all 8 of its rules pass). Booted and it answered the question: waveform=container phases=54 (the board's own tables), frame=done, irq=0x02, img=ok, win=0x02580320, codes=6480000/54ph, vcom ready +300ms program=2, and refresh=28676 ms over 54 phases (per-phase=531 ms). The glass DID NOT CHANGE: the photograph taken inside the boot's own photograph window, with the room lamp on, still shows the factory's USB-connection screen. Every digital step is now green, so the fault is on the analogue side - the panel's power line(s), the EBC's output enable, or the VCOM voltage reaching the glass. The next image must read those back. See reports/board50-2026-12-07/REPORT.md section 6.",
+    "written": "2026-12-07",
     "archive": "/Users/egorich/backups/2026-12-07-board51-waveform/image",
     "record": "reports/board50-2026-12-07/REPORT.md",
     "stamp_kind": "build",
@@ -2615,6 +2615,11 @@
       }
     ],
     "archive_present": true,
-    "approval": null
+    "approval": {
+      "date": "2026-12-07",
+      "by": "the agent",
+      "sha256": "3afd2d6707fbb4f2f7c468389b0b1b74c2c86d8653f58856f7d850efb6cf588f",
+      "scope": "one write of boot, board51-waveform, this image only"
+    }
   }
 ]

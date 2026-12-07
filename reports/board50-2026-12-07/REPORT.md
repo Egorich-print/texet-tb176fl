@@ -81,7 +81,57 @@ unlit room (glass indistinguishable from the bezel — a measurement that says
 nothing), and the factory's USB screen (the glass holding an image that is
 **not ours**).
 
-## 6. Assessment of the work that was already in the tree
+## 6. Board51 — the frame completes, and the glass still does not move
+
+The instrumented image was written on 2026-12-07 (backup `1a029a53…`, read-back
+PASS over 656 pages, the loader's digest and all eight of its rules pass) and
+booted. The line the previous run could not reach now says everything:
+
+```
+panel: drive start
+panel: i2c scl=93554 Hz div=0x24
+panel: waveform=container phases=54          <- the board's OWN tables
+panel: frame start
+panel: reader moved=480000/480000
+panel: frame done
+panel: vcom ready +300ms program=2           <- the chip answered READY
+panel: hw=mmio mode=3 chunks=54 bytes=3456 nz=3361 crc=0x0aac1d35
+       frame=done refresh=28676 ms waveform=container per-phase=531 ms over 54 phases
+panel: geometry=600x800 words=120000 irq=0x00000002 img=ok codes=6480000/54ph win=0x02580320
+```
+
+**What is now excluded.** The drive is not synthetic (`waveform=container`,
+54 phases, `nz=3361` non-zero table bytes, a fingerprint CRC). The EBC did
+**finish** the frame (`frame=done`, `irq=0x02`). The window word is the
+factory's (`0x02580320`), the image address satisfies the factory's constraint
+(`img=ok`), and the codes cover every pixel (`codes=6480000/54ph`,
+`moved=480000/480000`). The VCOM controller raised its ready bit on the second
+programming (`vcom ready +300ms program=2`).
+
+**What is therefore left.** The failure is on the **analogue** side: the panel's
+own high-voltage path — its power line(s), the EBC's output enable, or the
+VCOM voltage actually reaching the glass. Our stack reports every digital step
+green and the glass still shows the factory's USB-connection screen
+(`research/device/panel/board51-glass-20261207.jpg`, taken inside the boot's own
+photograph window with the room lamp on).
+
+**A number worth keeping.** The refresh **measured itself** for the first time
+on this board: `refresh=28676 ms` over **54 phases** — `per-phase=531 ms`. The
+datasheet-based prediction was 635 ms for a full refresh (85 Hz, 54 phases,
+driven area). The measured figure is **45× longer**, so the simulator's
+prediction is wrong by more than an order of magnitude, and the reason is now a
+question about the panel's own timing, not about our arithmetic.
+
+**Next, and it is one image:** read back the panel's power pins and the EBC's
+output/power registers **after** `bring_up` and **after** the frame, and print
+them. A pin that is still an input, or an EBC power bit that is clear, is the
+answer; nothing else in the path is unmeasured now.
+
+**Evidence:** `reports/board50-2026-12-07/console-lines-board51.txt`,
+`research/device/panel/board51-glass-20261207.jpg`, registry entry
+`board51-waveform`.
+
+## 7. Assessment of the work that was already in the tree
 
 **Strong.** The parser chain (`crates/document-formats`) is honest and bounded:
 ODT, HTML and RTF each have their own tolerant reader, a documented subset, and

@@ -1,0 +1,68 @@
+   0.000 g�
+   0.000 Loader DDR Init Version 2.06
+   2.199 size=256MB
+   2.199 OUT
+   2.602 BUILD=====1029154
+   2.615 F:32 1061 2 1 24
+   2.627 GetRemapTbl flag = 0
+   2.683 OK! 1109430
+   2.683 unsigned!
+   2.683 SecureBootEn = 0
+   2.683 Boot ver: 2013-03-08#2.37
+   2.696 wav_addr = 6be00000
+   2.696 OtpBlk 7fe 7ff
+   2.728 OtpBlk 7fe 7ff
+   2.761 wav = 9714
+   2.761 start_linux=====1188693
+   3.056  1482928 Starting kernel...@0x60408000
+   3.056 
+  16.924 TB176FL-HANDOVER r0=0x00000000 r1=0x00000b71 r2=0x60000800
+  16.924 vbar=0x60408000 cpacr=0x00f00000 sctlr=0x00c50078 fpexc=0x40000000
+  16.924                   clock: source=timer3 ref=uart115200 rate=74843280 Hz (+/-19704 ppm spread over 16 bytes) nominal=36000000 Hz dev=1078980 ppm
+  17.045 clock: check sleep(100 ms) elapsed=100.312052 ms error=3120 ppm
+  17.051 bootinfo: ram_base=0x60000000 ram_size=0x0be00000 source=fallback reason=no-mem atag_addr=0x60000800 cmdline=console=ttyS1,115200n8n androidboot.console=ttyS1 init=/init initrd=0x62000000,0x030000 mtdparts=rk29xxnand:0x00002000@0x00002000(misc),0x00004000@0x00004000(kernel),0x00008000@0x00008000(boot),0x00008000@0x00010000(recovery),0x00078000@0x00018000(backup),0x0003a000@0x00090000(cache),0x00100000@0x000ca000(userdata),0x00002000@0x001ca000(kpanic),0x00080000@0x001cc000(system),-@0x0024c000(user) bootver=2013-03-08#2.37 firmware_ver=1.0.1
+  33.403 ui: screen=HOME
+  77.897 panel: drive start
+  77.897 panel: i2c scl=93554 Hz div=0x24
+  77.897 panel: waveform=container phases=54
+  84.001 panel: frame start
+ 211.456 panel: reader moved=480000/480000
+ 211.456 ui: frame=page
+ 211.456 panel: residue: PHOTO page — the glass shows the page stage; photograph it now
+ 221.443 panel: residue: waiting 110000 ms for the photograph
+ 231.425 panel: residue: waiting 100000 ms for the photograph
+ 241.406 panel: residue: waiting 90000 ms for the photograph
+ 251.387 panel: residue: waiting 80000 ms for the photograph
+ 261.368 panel: residue: waiting 70000 ms for the photograph
+ 271.349 panel: residue: waiting 60000 ms for the photograph
+ 281.330 panel: residue: waiting 50000 ms for the photograph
+ 291.311 panel: residue: waiting 40000 ms for the photograph
+ 301.292 panel: residue: waiting 30000 ms for the photograph
+ 311.274 panel: residue: waiting 20000 ms for the photograph
+ 321.255 panel: residue: waiting 10000 ms for the photograph
+ 331.234 panel: frame done
+ 331.337 panel: vcom ready +300ms program=2
+ 331.337 panel: hw=mmio mode=3 chunks=54 bytes=3456 nz=3361 crc=0x0aac1d35 frame=done refresh=28676 ms waveform=container per-phase=531 ms over 54 phases
+ 331.337 panel: geometry=600x800 words=120000 irq=0x00000002 img=ok codes=6480000/54ph win=0x02580320
+ 331.337 panel: moved=480000/480000
+ 331.337 panel: residue: the experiment is over — the glass keeps the nothing stage
+ 331.337 panel: residue: patches=32
+ 331.337 --- tb176fl boot trace ---
+ 331.337 heap used: 13515117 bytes
+ 331.337 reader: books=3 card=3 bytes=2894 pages=4 page=0 toc=4 hits=1 ink=78186 state=1/1 marks=1
+ 331.337 display: mode=Full phases=54 region=600x800+0+0 changed=82430 measured=true
+ 331.337 [00] BOOT_ENTER board:tb176fl-rk2906
+ 331.337 [01] STACK_READY sp=__stack_top
+ 331.337 [02] BSS_READY bss+data=ok
+ 331.337 [03] EXCEPTIONS_READY vectors=16,vbar=set
+ 331.337 [04] MMIO_READY uart=ok
+ 331.337 [05] TIMER_READY clock=up
+ 331.337 [06] MEMORY_READY heap=16M,alloc=ok
+ 331.337 [07] STORAGE_PROBE ram-fs=ok,nand=absent
+ 331.337 [08] DISPLAY_PROBE plan=measured
+ 331.337 [09] INPUT_PROBE skipped:no-touch-driver
+ 331.337 [10] NETWORK_PROBE skipped
+ 331.337 [11] UI_READY boot-complete
+ 331.337 TB176FL_BOOT_OK
+ 331.337 clock: source=timer3 ref=uart115200 rate=74843280 Hz (+/-19704 ppm spread over 16 bytes) nominal=36000000 Hz dev=1078980 ppm
+ 331.503 power-key: armed (gpio199=gpio6_a7, level 0x2003e050)

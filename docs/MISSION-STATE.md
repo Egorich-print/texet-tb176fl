@@ -8799,3 +8799,48 @@ rebuilt into lines; the raw capture lives in the git-ignored
 `research/device/panel/board50-glass-20261207.jpg` (the photograph with light on
 it), `reports/board50-2026-12-07/REPORT.md`.
 
+## 131. The frame completes with the board's own tables, and the glass still does not answer (2026-12-07)
+
+`board51-waveform` was written and verified (backup `1a029a53…`; read-back PASS
+over 656 pages, the loader's digest and all eight of its rules). Its whole job
+was to say **which** waveform the drive used, before the frame — and the
+console answered:
+
+`panel: waveform=container phases=54`.
+
+The run then finished the frame and printed its own summary:
+
+```
+panel: vcom ready +300ms program=2
+panel: hw=mmio mode=3 chunks=54 bytes=3456 nz=3361 crc=0x0aac1d35 frame=done refresh=28676 ms waveform=container per-phase=531 ms over 54 phases
+panel: geometry=600x800 words=120000 irq=0x00000002 img=ok codes=6480000/54ph win=0x02580320
+```
+
+**Every digital step is green.** The table is the board's own (54 chunks, 3 361
+non-zero bytes, a fingerprint CRC), the EBC **finished** the frame
+(`frame=done`, `irq=0x02`), the window word is the factory's `0x02580320`, the
+image address satisfies the factory's constraint (`img=ok`), the codes cover
+every pixel, and the VCOM controller raised its ready bit on the second
+programming.
+
+**And the glass did not move.** The photograph taken inside the boot's own
+photograph window, with the room lamp on, still shows the factory's
+USB-connection screen (`research/device/panel/board51-glass-20261207.jpg`). So
+the fault is on the **analogue** side: the panel's power line(s), the EBC's
+output enable, or the VCOM voltage actually reaching the glass. Those are the
+only things in the path that nobody has read back yet, and reading them back is
+the next image's whole job.
+
+**A measurement worth keeping.** The refresh timed itself for the first time on
+this board: `refresh=28676 ms` over **54 phases** = `per-phase=531 ms`. The
+datasheet prediction (the panel's declared 85 Hz, 54 phases, driven area) was
+**635 ms** — the real figure is **45× larger**. The simulator's predicted
+durations are therefore wrong by more than an order of magnitude, and the next
+correction there must use this number, not the declared rate
+(`docs/KNOWN-LIMITATIONS.md` §4).
+
+**Evidence:** `reports/board50-2026-12-07/console-lines-board51.txt`,
+`research/device/panel/board51-glass-20261207.jpg`, registry entry
+`board51-waveform`.
+
+
