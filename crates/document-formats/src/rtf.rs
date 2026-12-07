@@ -344,7 +344,12 @@ impl RtfReader {
             // group's text instead of skipping it, and a paragraph that has a
             // marker becomes a list item.
             "listtext" => {
-                if self.marker_capture.is_none() {
+                // **Not inside a skipped destination.** A `\*`-group is dropped
+                // wholesale, and a `listtext` that happened to sit inside one
+                // would otherwise start a capture, fill the marker with
+                // something nobody meant, and silently turn the next paragraph
+                // into a list item.
+                if self.marker_capture.is_none() && self.skip_group.is_none() {
                     self.marker_capture = Some(self.depth);
                     self.marker.clear();
                 }
@@ -814,6 +819,19 @@ mod tests {
         assert!(*ordered, "a marker ending in a digit is an ordered item");
         assert_eq!(items.len(), 1);
         assert_eq!(items[0][0].text, "first");
+    }
+
+    /// A `listtext` inside a skipped destination must not make the next
+    /// paragraph a list item: the marker belongs to a group nobody asked for.
+    #[test]
+    fn a_listtext_inside_a_skipped_destination_is_ignored() {
+        let doc = parse("{\\rtf1{\\*\\foo{\\listtext \\'b7}}Plain text\\par}");
+        assert_eq!(doc.blocks.len(), 1);
+        assert!(
+            matches!(doc.blocks[0], Block::Paragraph { .. }),
+            "the paragraph is prose, not an item: {:?}",
+            doc.blocks
+        );
     }
 
     #[test]
