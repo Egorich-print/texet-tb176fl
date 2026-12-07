@@ -897,6 +897,25 @@ where
         // mark. Without the mark the second refresh would be checked against
         // the first one's sequence.
         let trace_start = self.compositor.backend().hal().trace().len();
+        // **What the EBC will actually read.**
+        //
+        // `moved_pixels` above is a **prediction** from the waveform: it says
+        // what the codes *should* be. This says what they **are** — the
+        // address the EBC is handed, how many bytes the frame uses, how many of
+        // them are non-zero, and a hash. The distinction is the whole of
+        // board52: the frame completed, the power line was on at the pad, and
+        // the glass did not move — which is exactly what a frame of **zero**
+        // drive codes does, and nothing in the log could have told it apart
+        // from a frame of real ones.
+        let used = (self.words * usize::from(plan.mechanism.phases)).min(self.code_buffer.len());
+        let codes = self.code_buffer.codes_slice();
+        let nonzero = codes[..used].iter().filter(|byte| **byte != 0).count();
+        let fingerprint = texet_platform_rk29::waveform::fingerprint(&codes[..used]);
+        say(&format!(
+            "panel: codes addr=0x{:08X} bytes={used} nonzero={nonzero} crc=0x{:08X}",
+            self.code_buffer.address(),
+            fingerprint.crc
+        ));
         let driven = self.compositor.refresh(intent);
         let writes = self.compositor.backend().hal().trace()[trace_start..].to_vec();
         // The status the driver saw is the frame-done bit the factory's IRQ
