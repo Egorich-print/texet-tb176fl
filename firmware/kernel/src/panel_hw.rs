@@ -373,6 +373,28 @@ impl PowerPath for BoardPreparation<'_> {
         // `EXT_PORT` is the pad's **live** level; `DR` is what the block last
         // wrote and `DDR` says whether the pin is an output at all.
         use texet_platform_rk29::bringup::Bus as _;
+        // **The clock tree, read back.** The CRU's `CLKSEL` registers hold the
+        // source and the divider of every clock the EBC and the panel depend
+        // on, and this kernel has never programmed one of them: it opens gates
+        // and stops there. The factory sets `dclk_ebook` to 80 MHz
+        // (`research/eink/wave3/EBC-BRINGUP.md` §1), and the refresh measures
+        // 45x slower than the panel's declared rate - which is what an
+        // un-programmed divider looks like. Reading them is safe and answers
+        // it: nothing here is written.
+        {
+            use texet_platform_rk29::clock::{CRU_CLKSEL_COUNT, CRU_CLKSEL0_OFFSET};
+            let mut line = alloc::string::String::from("panel: cru clksel");
+            for index in 0..CRU_CLKSEL_COUNT {
+                let value = self
+                    .bus
+                    .read32(bringup::Block::Cru, CRU_CLKSEL0_OFFSET + index * 4);
+                line.push_str(&alloc::format!(" {index}=0x{value:08X}"));
+                if index % 6 == 5 || index + 1 == CRU_CLKSEL_COUNT {
+                    mark(&line);
+                    line = alloc::string::String::from("panel: cru clksel");
+                }
+            }
+        }
         for (name, block) in [
             ("gpio5", bringup::Block::Gpio5),
             ("gpio6", bringup::Block::Gpio6),

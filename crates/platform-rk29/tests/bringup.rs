@@ -14,9 +14,9 @@
 //!   (MMU-less) firmware, not the factory kernel's virtual twins.
 
 use texet_platform_rk29::bringup::{
-    Block, Bus, CABC_ENABLE_GPIO, CRU_CLKGATE3_OFFSET, EBC_MUX_MASK, GPIO_DDR_OFFSET,
-    GPIO_DR_OFFSET, GRF_EBC_MUX_OFFSET, HCLK_EBOOK_GATE_BIT, PANEL_POWER_GPIO, VCOM_GPIO,
-    boot_state_ops, bring_up, tear_down,
+    Block, Bus, CABC_ENABLE_GPIO, CRU_CLKGATE3_OFFSET, DCLK_EBOOK_GATE_BIT, EBC_MUX_MASK,
+    GPIO_DDR_OFFSET, GPIO_DR_OFFSET, GRF_EBC_MUX_OFFSET, HCLK_EBOOK_GATE_BIT, PANEL_POWER_GPIO,
+    VCOM_GPIO, boot_state_ops, bring_up, tear_down,
 };
 
 /// A host-side bus: a register file per block plus a write log.
@@ -110,14 +110,19 @@ fn the_clock_gate_is_cleared_because_the_gate_is_active_low() {
     bus.seed(Block::Cru, CRU_CLKGATE3_OFFSET, 0xFFFF_FFFF);
     bring_up(&mut bus);
 
-    // The factory's `gate_mode` clears the bit to *enable* a clock, so the
-    // gate is active low: 0 = running.
+    // The factory's `gate_mode` clears a bit to *enable* a clock, so the
+    // gates are active low: 0 = running. The bring-up clears **the factory's
+    // own eight**: 0, 1, 2 (the LCDC pair and its AXI port), 6 and 7
+    // (`hclk_ebook`, `dclk_ebook`), 8, 9 and 21 (the display matrix and the
+    // CPU's display port). Board65 cleared bit 6 alone and its frame never
+    // completed.
     assert_eq!(
         bus.reg(Block::Cru, CRU_CLKGATE3_OFFSET),
-        0xFFFF_FFBF,
-        "only bit 6 (hclk_ebook) may be cleared"
+        0xFFDF_FC38,
+        "the factory's eight gates must be cleared, and nothing else may change"
     );
     assert_eq!(HCLK_EBOOK_GATE_BIT, 0x40);
+    assert_eq!(DCLK_EBOOK_GATE_BIT, 0x80);
 }
 
 #[test]

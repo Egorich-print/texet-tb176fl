@@ -200,6 +200,51 @@ pub const CRU_CLKGATE3_OFFSET: u16 = 0x68;
 /// where `gate_mode` reads it from. `VERIFIED`.
 pub const HCLK_EBOOK_GATE_BIT: u32 = 1 << 6;
 
+/// The **pixel** clock's gate in [`CRU_CLKGATE3_OFFSET`] — `dclk_ebook`,
+/// **bit 7**.
+///
+/// The factory's `ebc_clocks_enable` (file `0x19A53C`) opens **nine** clocks,
+/// and this is the one the picture cannot exist without: `hclk_ebook` lets the
+/// registers answer, `dclk_ebook` is what actually clocks the drive codes out
+/// of the controller and into the panel's source drivers. The gate's clock id
+/// is `0x67` (`0x67 & 0x1F = 7`), and the polarity is the same active-low one
+/// as its neighbour (`VERIFIED` for the id and the polarity,
+/// `research/eink/wave3/EBC-BRINGUP.md` §1).
+///
+/// **Why this constant exists.** Board65's frame took 155 s and the glass
+/// never drew — and the bring-up opened bit 6 **only**. A controller whose
+/// bus clock answers but whose pixel clock is gated can be programmed, read
+/// back, and will never finish a frame; `poll_frame_done` then waits out its
+/// bound and the panel sees a static level instead of a drive.
+pub const DCLK_EBOOK_GATE_BIT: u32 = 1 << 7;
+
+/// The EBC's clocks that live in [`CRU_CLKGATE3_OFFSET`] — the **eight** of
+/// the factory's nine that have a gate there.
+///
+/// `ebc_clocks_enable` (file `0x19A53C`) opens nine clocks, and the ninth —
+/// `pd_display` — has a NULL enable callback because the PMU owns its domain
+/// (`research/eink/wave3/EBC-BRINGUP.md` §1). The eight with a gate here are,
+/// by clock id: `aclk_lcdc` `0x60`→**bit 0**, `aclk_ddr_lcdc` `0x61`→**1**,
+/// `hclk_lcdc` `0x62`→**2**, `hclk_ebook` `0x66`→**6**, `dclk_ebook`
+/// `0x67`→**7**, `aclk_disp_matrix` `0x68`→**8**, `hclk_disp_matrix`
+/// `0x69`→**9**, `hclk_cpu_display` `0x75`→**21**.
+///
+/// **Why all eight and not just the EBC's pair.** Board65 opened bit 6 alone
+/// and its frame never completed; the pixel clock (bit 7) is the clock the
+/// drive codes leave on, but the display-matrix gates (8, 9, 21) and the LCDC
+/// pair (0, 1, 2) are the factory's own list for the same block, and a frame
+/// that is clocked but cannot reach the display matrix stalls just the same.
+/// Opening what the factory opens is the honest mirror; guessing which subset
+/// is enough costs a write cycle each time.
+pub const EBOOK_CLOCK_GATE_BITS: u32 = (1 << 0)
+    | (1 << 1)
+    | (1 << 2)
+    | HCLK_EBOOK_GATE_BIT
+    | DCLK_EBOOK_GATE_BIT
+    | (1 << 8)
+    | (1 << 9)
+    | (1 << 21);
+
 /// Offset of the EBC's bus-mux register inside the GRF.
 ///
 /// The factory's `ebc_io_init` (file `0x40064`) reads `GRF + 0xC0` through
@@ -405,12 +450,14 @@ pub trait Bus {
 /// sets the mux before the driver touches the controller).
 pub fn bring_up_ops() -> [Op; 5] {
     [
-        // 1. The EBC's bus clock: the gate is active low, so enabling it
-        //    *clears* bit 6 of CLKGATE3_CON.
+        // 1. The EBC's **two** clocks: the gates are active low, so enabling
+        //    them *clears* bits 6 and 7 of CLKGATE3_CON — `hclk_ebook` makes
+        //    the registers answer, `dclk_ebook` is what clocks the drive codes
+        //    out. Board65 opened bit 6 alone and its frame never completed.
         Op::ClearBits {
             block: Block::Cru,
             offset: CRU_CLKGATE3_OFFSET,
-            bits: HCLK_EBOOK_GATE_BIT,
+            bits: EBOOK_CLOCK_GATE_BITS,
         },
         // 2. The bus mux: GRF[0xC0] |= 0x00C00000.
         Op::SetBits {
@@ -512,11 +559,12 @@ pub fn tear_down_ops() -> [Op; 5] {
             pin: VCOM_GPIO,
             level: !VCOM_POWER_ON_LEVEL,
         },
-        // The clock gate is active low: setting the bit closes the gate.
+        // The clock gates are active low: setting the bits closes them — both
+        // of them, mirroring the bring-up.
         Op::SetBits {
             block: Block::Cru,
             offset: CRU_CLKGATE3_OFFSET,
-            bits: HCLK_EBOOK_GATE_BIT,
+            bits: EBOOK_CLOCK_GATE_BITS,
         },
     ]
 }
@@ -618,6 +666,44 @@ mod tests {
         assert_eq!(PANEL_POWER_GPIO.block.gpio_port(), Some(5));
         assert_eq!(CABC_ENABLE_GPIO.block.gpio_port(), Some(4));
         assert_eq!(VCOM_GPIO.block.gpio_port(), Some(6));
+    }
+
+    /// The bring-up opens **both** of the EBC's clocks, not just the bus one.
+    ///
+    /// Board65's frame never completed with bit 6 alone open: a controller
+    /// whose *bus* clock answers can be programmed and read back while its
+    /// *pixel* clock is gated — and then no drive code ever leaves it.
+    #[test]
+    fn the_bring_up_opens_the_pixel_clock_too() {
+        assert_eq!(DCLK_EBOOK_GATE_BIT, 0x80);
+        // The factory's eight gates in this register: 0, 1, 2, 6, 7, 8, 9, 21.
+        assert_eq!(EBOOK_CLOCK_GATE_BITS, 0x0020_03C7);
+        match bring_up_ops()[0] {
+            Op::ClearBits {
+                block: Block::Cru,
+                offset,
+                bits,
+            } => {
+                assert_eq!(offset, CRU_CLKGATE3_OFFSET);
+                assert_eq!(
+                    bits & HCLK_EBOOK_GATE_BIT,
+                    HCLK_EBOOK_GATE_BIT,
+                    "hclk_ebook's gate must be opened"
+                );
+                assert_eq!(
+                    bits & DCLK_EBOOK_GATE_BIT,
+                    DCLK_EBOOK_GATE_BIT,
+                    "dclk_ebook's gate must be opened: hclk alone leaves the frame unfinished"
+                );
+            }
+            _ => panic!("the first bring-up op must clear the EBC's clock gates"),
+        }
+        // And the tear-down closes the same pair, or the next bring-up meets
+        // a clock that was left running.
+        match tear_down_ops()[4] {
+            Op::SetBits { bits, .. } => assert_eq!(bits, EBOOK_CLOCK_GATE_BITS),
+            _ => panic!("the last tear-down op must close the EBC's clock gates"),
+        }
     }
 
     #[test]

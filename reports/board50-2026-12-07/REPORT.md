@@ -233,3 +233,80 @@ What is **missing** is the field mapping — which `CLKSEL` and which bits selec
 records the same gap for `pclk_periph`. So the next step is a small, bounded
 piece of research against the public RK2918 clock table, not a guess at an
 address.
+## 9. Board65 — the settle held, and the glass washed instead of drawing
+
+**What was written.** `board65-home`, sha256 `0545f72b6c816d7c…` — the image
+§8 built: the rails re-asserted after `program_vcom`, the factory's gap
+(`EDGE_SETTLE_MS`, 540 ms) before the frame, and **Home** drawn from the UI
+model. Preflight passed against a live read-back, the write ran, and the
+read-back is a **PASS over all 656 pages**: every byte the image carries is on
+the device, the loader's own digest matches the container, and all 8 of its
+rules accept it.
+
+**What the rails did — the thing this image was for.** They **held**:
+
+```
+199.315 panel: rail before[before frame] revid=0x65 enable=0x3F vcom1=0xAD power_good=0xFA
+199.327 panel: rail after [before frame] revid=0x65 enable=0x3F vcom1=0xAD power_good=0xFA
+199.876 panel: rail before[after settle] revid=0x65 enable=0x3F vcom1=0xAD power_good=0xFA
+199.888 panel: rail after [after settle] revid=0x65 enable=0x3F vcom1=0xAD power_good=0xFA
+199.888 panel: frame start
+```
+
+Four readings across 573 ms, all `enable=0x3F power_good=0xFA`; board63 had the
+same word but only 12 ms before the frame started. So the rail fix is **done**:
+`program_vcom` drops the mask, the second `ENABLE=0xAF` restores it, and it
+stays restored.
+
+**What the frame did.** It ran with the page in it: `ui: frame=home`,
+`codes … nonzero=2777057 crc=0xE35E862A`, `reader moved=480000/480000`, and the
+EBC's registers are the ones §8 saw — `top=0x000000D5 scan=0x00E16403
+dsp=0xF0030000`.
+
+**What the glass did — no page.** The photograph
+(`research/device/panel/board65-home-20261207.png`, crop beside it) shows a
+**washed light-grey panel with vertical streaks** and a ghost of the factory
+screen at the top and bottom. There is no header, no list, no text. The
+factory image is gone — the panel did move — but what replaced it is not Home.
+The console's own line, `panel: residue: PHOTO home — the glass shows the home
+stage`, is a **label, not a reading**: it claims the glass, and only the
+photograph can say that (`E-407`).
+
+**The one number the log could not give.** `frame start` is at 199.888 s and
+the codes line at 358.440 s: **158.5 s**, and board63's frame was **154.6 s**.
+That is also what `FRAME_DONE_POLL_LIMIT` = 400 000 000 polls costs at ~390 ns
+a poll, so two very different stories fit the same log — an EBC that really
+took 155 s, and a wait that ran out its bound. `frame=done` cannot tell them
+apart, and the 2.5 % spread between the two runs fits either.
+
+**Why the wash is consistent with a slow clock.** Every phase of the waveform
+would last ~240× its designed time, so the ink is driven far past the point
+where the table defines a tone, and the panel saturates to the polarity of the
+last phase — white — with the old image stuck where the drive was weakest. The
+arithmetic for this suspect is in §8: the factory sets `dclk_ebook` to 80 MHz
+and this kernel never programs its source or divider at all.
+
+**What the code itself says — and it is a defect, not a guess.** Reading
+`research/eink/wave3/EBC-BRINGUP.md` §1 against `bringup.rs`: the factory's
+`ebc_clocks_enable` opens **nine** clocks, and the EBC's pair is
+`CLKGATE3_CON` bit **6** (`hclk_ebook`) and bit **7** (`dclk_ebook`). Our
+`bring_up_ops` cleared **bit 6 only**. The bus clock is what makes the
+registers answer — and they do, on every board so far. `dclk_ebook` is the
+clock the drive codes leave the controller on. A controller that accepts every
+write, reads every value back, and never finishes a frame is exactly what a
+shut pixel-clock gate looks like, and `poll_frame_done` would then wait out
+its whole bound — 155 s, which is the number this run kept producing.
+
+**What is built for the next visit.** `board67-dclk`, approved under the
+standing authorisation. It clears **the factory's own eight gates** in
+`CLKGATE3_CON` — bits 0, 1, 2, 6, 7, 8, 9, 21 — rather than the EBC's pair
+alone, because a frame that is clocked but cannot reach the display matrix
+stalls exactly like one whose pixel clock is shut. It adds two **read-only**
+readings to the same image:
+the frame wait's **poll count and duration** beside the EBC registers
+(`wait=`), and all **18 CRU CLKSEL** words before the frame
+(`panel: cru clksel …`). The first says whether the gate was the whole fault
+(a count of its own) or not (the bound again); the second says what
+`dclk_ebook`'s divider is set to, which is the next thing to program.
+`board66-instrument` (the instruments alone) is superseded unwritten.
+

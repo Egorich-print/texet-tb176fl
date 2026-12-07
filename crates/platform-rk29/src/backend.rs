@@ -63,14 +63,28 @@ pub const FRAME_DONE_POLL_LIMIT: u32 = 400_000_000;
 ///
 /// Returns [`MmioError::FrameTimeout`] when the limit is reached without
 /// the frame being done.
-pub fn poll_frame_done<F: FnMut() -> u32>(
+pub fn poll_frame_done<F: FnMut() -> u32>(limit: u32, read_status: F) -> Result<u32, MmioError> {
+    poll_frame_done_counting(limit, read_status).map(|(status, _)| status)
+}
+
+/// The same wait, **counting** the polls it took.
+///
+/// The count is the number that separates two readings of a slow frame that
+/// look identical in the log: a frame that really took that long (the count
+/// is whatever it is) and a wait that ran out its bound (the count is the
+/// limit, and the wait ends in a timeout). Board65 spent **155 s** between
+/// `frame start` and the codes line — near the 400-million bound — and the
+/// log could not say which of the two it was. Now it can.
+///
+/// Returns the status word and the number of polls taken (one or more).
+pub fn poll_frame_done_counting<F: FnMut() -> u32>(
     limit: u32,
     mut read_status: F,
-) -> Result<u32, MmioError> {
-    for _ in 0..limit {
+) -> Result<(u32, u32), MmioError> {
+    for polls in 1..=limit {
         let status = read_status();
         if status & regs::IRQ_FRAME_DONE != 0 {
-            return Ok(status);
+            return Ok((status, polls));
         }
     }
     Err(MmioError::FrameTimeout { polls: limit })
@@ -246,9 +260,22 @@ impl std::error::Error for SimError {}
 #[derive(Debug)]
 pub struct MmioBackend {
     window: MmioWindow,
+    /// How many polls the **last** frame wait took — `None` before the first
+    /// wait. The count is read by the kernel's log so that a long frame can
+    /// be told apart from a wait that ran out its bound (see
+    /// [`poll_frame_done_counting`]).
+    last_polls: Option<u32>,
 }
 
 impl MmioBackend {
+    /// How many polls the last frame wait took, if there was one.
+    ///
+    /// Read by the kernel's log through `HalView::frame_polls`: the count is
+    /// what separates a long frame from a wait that ran out its bound.
+    pub fn last_frame_polls(&self) -> Option<u32> {
+        self.last_polls
+    }
+
     /// # Safety
     ///
     /// `base` must be the mapped physical base of the EBC register block —
@@ -271,6 +298,7 @@ impl MmioBackend {
         // SAFETY: the caller upholds the MmioWindow contract.
         MmioBackend {
             window: unsafe { MmioWindow::new(base) },
+            last_polls: None,
         }
     }
 }
@@ -298,9 +326,16 @@ impl EbcHal for MmioBackend {
         // otherwise hang the kernel forever with no diagnostic, so the wait
         // gives up after `FRAME_DONE_POLL_LIMIT` polls and reports a
         // timeout instead.
-        poll_frame_done(FRAME_DONE_POLL_LIMIT, || {
+        let result = poll_frame_done_counting(FRAME_DONE_POLL_LIMIT, || {
             self.window.read32(regs::IRQ_STATUS)
-        })
+        });
+        // The count is kept even on a timeout: a wait that ran out its bound
+        // is exactly the case the number has to report.
+        self.last_polls = Some(match result {
+            Ok((_, polls)) => polls,
+            Err(_) => FRAME_DONE_POLL_LIMIT,
+        });
+        result.map(|(status, _)| status)
     }
 }
 

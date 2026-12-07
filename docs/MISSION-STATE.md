@@ -8980,3 +8980,59 @@ no ink and leaves the old image exactly where it was.
 
 
 
+
+## 132. The rails held through the settle, and the page still did not paint (2026-12-07)
+
+`board65-home` (`0545f72b…`) was written and the read-back is a **PASS over
+656 pages** — digest and all 8 loader rules. It carried the two things §131
+asked for: the rails re-asserted **after** `program_vcom` and then the
+factory's gap (540 ms) before the frame, and **Home** drawn from the UI model
+rather than the reader's page.
+
+**The rail fix is done.** Four readings across 573 ms all say
+`enable=0x3F power_good=0xFA`, before and after the settle, and the frame
+begins 12 ms after the last one. Board63 had that same word, but only 12 ms
+before the frame started, so the picture it produced could not tell a rail
+that holds from a rail caught on the way down. Now it can.
+
+**The glass moved and did not draw.** The panel came out a **washed light grey
+with vertical streaks** and a ghost of the factory screen
+(`research/device/panel/board65-home-20261207.png`): no header, no list, no
+text. The frame itself reported the page — `ui: frame=home`,
+`codes nonzero=2777057`, `reader moved=480000/480000`, the same
+`top=0x000000D5 scan=0x00E16403 dsp=0xF0030000` as board63.
+
+**And the log could not say whether the EBC finished.** `frame start` to the
+codes line is **158.5 s** this run and **154.6 s** on board63 — and
+`FRAME_DONE_POLL_LIMIT` (400 000 000 polls at ~390 ns) costs the same 155 s.
+So `frame=done` fits two stories: an EBC that really took that long, or a wait
+that ran out its bound. A 240×-slow phase — what an un-programmed
+`dclk_ebook` divider looks like — would also over-drive every phase and
+saturate the ink to the last phase's polarity, which is a white panel with the
+old image stuck where the drive was weakest.
+
+**⇒ the next image answers both questions with numbers, not words — and
+carries the fix the factory's clock list points at.** Reading
+`research/eink/wave3/EBC-BRINGUP.md` §1 against our own code shows the gap:
+`ebc_clocks_enable` opens **nine** clocks, and the EBC's pair sits in
+`CLKGATE3_CON` bits **6** (`hclk_ebook`) and **7** (`dclk_ebook`). Our
+`bring_up_ops` cleared **bit 6 only** — the bus clock, which is what makes the
+registers answer. `dclk_ebook` is the clock the drive codes leave the
+controller on, and its gate was shut: a controller that accepts every register
+write, reads every value back, and never finishes a frame is exactly what that
+looks like, and `poll_frame_done` then waits out its bound. **So `board67-dclk`**
+(approved under the standing authorisation) clears **the factory's own eight**
+gates in that register — bits 0, 1, 2 (the LCDC pair and its AXI port), 6, 7,
+8, 9 and 21 (the display matrix and the CPU's display port) — and not just the
+EBC's pair, because a frame that is clocked but cannot reach the display matrix
+stalls the same way. It also prints the wait's poll count **and** duration
+beside the EBC registers and dumps all **18 CRU CLKSEL** words, read-only. Board66 (instruments only) is
+superseded unwritten. This is a **candidate** fix until the photograph says
+otherwise: the divider and source of `dclk_ebook` are still un-programmed, and
+the poll count is what will say whether the gate alone was the whole fault.
+
+**What this does not do.** It does not put Home on the glass, and the console
+line `the glass shows the home stage` is still a label rather than a reading
+(`E-407`): only a photograph may say what the glass shows, and this one says
+it shows a wash.
+

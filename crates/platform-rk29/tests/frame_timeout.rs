@@ -15,8 +15,50 @@
 //! The status register and its frame-done bit are the factory's: `REG 0x3C`
 //! and bit 1 (`tst r1, #2`, kernel file `0x19B934`).
 
-use texet_platform_rk29::backend::{FRAME_DONE_POLL_LIMIT, MmioError, poll_frame_done};
+use texet_platform_rk29::backend::{
+    FRAME_DONE_POLL_LIMIT, MmioError, poll_frame_done, poll_frame_done_counting,
+};
 use texet_platform_rk29::regs;
+
+/// The wait **counts** its polls, and the count is the one the log needs.
+///
+/// Board65 spent 155 s between `frame start` and the codes line — close to
+/// the 400-million bound — and the log could not say whether the frame took
+/// that long or the wait ran out its bound. The count answers it: a frame
+/// that completes on its own carries its own number; a wait that gives up
+/// cannot, because it ends in `FrameTimeout`.
+#[test]
+fn the_wait_counts_its_polls() {
+    let mut reads = 0u32;
+    let (status, polls) = poll_frame_done_counting(FRAME_DONE_POLL_LIMIT, || {
+        reads += 1;
+        if reads == 5 {
+            regs::IRQ_FRAME_DONE | 0x80
+        } else {
+            0x80
+        }
+    })
+    .expect("the frame is done on the fifth poll");
+    // The count is the number of **reads**, not the number of failed ones:
+    // the poll that saw the bit is the last one and it is counted.
+    assert_eq!(polls, 5);
+    assert_eq!(reads, 5);
+    assert_eq!(status, regs::IRQ_FRAME_DONE | 0x80);
+}
+
+/// A wait that never sees the bit is a timeout — and it takes the **limit**
+/// polls, so the count of a timed-out wait is the limit itself.
+#[test]
+fn a_timed_out_wait_counts_the_whole_limit() {
+    let mut reads = 0u32;
+    let err = poll_frame_done_counting(7, || {
+        reads += 1;
+        0
+    })
+    .expect_err("a frame that never finishes must be a timeout");
+    assert_eq!(err, MmioError::FrameTimeout { polls: 7 });
+    assert_eq!(reads, 7);
+}
 
 /// The wait returns as soon as the frame is done.
 #[test]

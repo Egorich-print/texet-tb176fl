@@ -3663,11 +3663,11 @@
     {
       "id": "board65-home",
       "title": "Board65: Home on the glass, with the rails settled",
-      "why": "Two things in one image: the rails get the factory's gap after they come up (board63 started the frame 12 ms after power_good and the picture came out streaked), and the ui-frame variant finally draws the HOME screen from the UI model instead of the reader's page - which is what the variant and its registry entries had claimed since board49.",
+      "why": "Two things in one image: the rails get the factory gap after they come up, and the ui-frame variant draws the HOME screen from the UI model instead of the reader page.",
       "variant": "ui",
-      "status": "approved",
-      "status_note": "Approved by the agent under write-authorisation-2026-11-12, bound to this exact sha256 (E-271). Settle before the frame plus the Home screen.",
-      "written": null,
+      "status": "written",
+      "status_note": "Written and verified 2026-12-07 (read-back PASS over 656 pages, digest and all 8 loader rules). The rails HELD through the settle this time: enable=0x3F power_good=0xFA before and after the 540 ms gap, where board63 saw the same word only 12 ms before the frame. The frame ran with the Home page in it (ui: frame=home, codes nonzero=2777057, reader moved 480000/480000). THE GLASS DID NOT SHOW THE PAGE: it came out a washed light grey with vertical streaks and a ghost of the factory screen (research/device/panel/board65-home-20261207.png). The frame took 155 s, which is also what the 400-million-poll bound would take, so the log could not say whether the EBC finished or the wait gave up; board66 adds that count.",
+      "written": "2026-12-07",
       "archive": "/Users/egorich/backups/2026-12-07-board65-home/image",
       "record": "reports/board50-2026-12-07/REPORT.md",
       "stamp": {
@@ -3706,6 +3706,110 @@
         "by": "the agent",
         "sha256": "0545f72b6c816d7c2b996a84643fec56bce7c2211440f0f08d3095b4ad873596",
         "scope": "one write of boot, board65-home, this image only",
+        "standing_authorisation": {
+          "id": "write-authorisation-2026-11-12",
+          "date": "2026-11-12"
+        }
+      }
+    },
+    {
+      "id": "board66-instrument",
+      "title": "Board66: the frame wait counted, and the CRU clock selects read back",
+      "why": "The one number board65 log could not give: how many polls the frame wait took, plus a read-only dump of the 18 CRU CLKSEL words.",
+      "variant": "ui",
+      "status": "superseded",
+      "status_note": "Superseded before it was written: board67-dclk carries the same two readings and, with them, the fix the factory clock list points at (dclk_ebook gate bit 7).",
+      "written": null,
+      "archive": "/Users/egorich/backups/2026-12-07-board66-instrument/image",
+      "record": "reports/board50-2026-12-07/REPORT.md",
+      "stamp": {
+        "schema": 1,
+        "kind": "build",
+        "variant": "ui",
+        "features": "rk2918,ebc-window,atag-block,panel-hw,ui-frame",
+        "vcom": {
+          "mv": 1730,
+          "code": 173,
+          "measured": null,
+          "source": "2026-12-04 this unit TPS65185 VCOM1 register 0xAD, read back by Board39 (code 173)",
+          "state": "a traced value, NOT a measurement of the rail — 2026-12-04 this unit TPS65185 VCOM1 register 0xAD, read back by Board39 (code 173)"
+        },
+        "source": {
+          "commit": "3e508a26ccb02d248fbeb5653b1120c3a121cda5",
+          "branch": "main",
+          "state": "the tree the build ran in"
+        },
+        "files": [
+          {
+            "name": "our-boot.bin",
+            "bytes": 2686976,
+            "sha256": "b83a5fe24b903ae4836d5dc632f32c046d4432a335f4b673dbbc1721b5ab9a5e"
+          },
+          {
+            "name": "tb176fl-kernel.bin",
+            "bytes": 2667128,
+            "sha256": "84d0a69a7fc02957fffbcc62035e81814b0b14133b0ed601a040c7f84e576a16"
+          }
+        ],
+        "built_at": "2026-12-07T13:48:43Z"
+      },
+      "approval": {
+        "date": "2026-12-07",
+        "by": "the agent",
+        "sha256": "b83a5fe24b903ae4836d5dc632f32c046d4432a335f4b673dbbc1721b5ab9a5e",
+        "scope": "one write of boot, board66-instrument, this image only",
+        "standing_authorisation": {
+          "id": "write-authorisation-2026-11-12",
+          "date": "2026-11-12"
+        }
+      }
+    },
+    {
+      "id": "board67-dclk",
+      "title": "Board67: both EBC clocks open, and the frame wait measured",
+      "why": "Board65's frame took 155 s and drew nothing, and the log could not say whether the EBC finished. Two things follow from the factory's own nine-clock list (research/eink/wave3/EBC-BRINGUP.md section 1): the bring-up opened hclk_ebook (bit 6) and never dclk_ebook (bit 7), so the pixel clock's gate was shut all along - the registers answer and no drive code ever leaves the controller. This image opens both, prints the frame wait's poll count and duration beside the EBC registers, and reads the 18 CRU CLKSEL words back (read-only).",
+      "variant": "ui",
+      "status": "approved",
+      "status_note": "Approved by the agent under write-authorisation-2026-11-12, bound to this exact sha256 (E-271). The fix under test: dclk_ebook (CLKGATE3_CON bit 7) is opened beside hclk_ebook, plus the poll count and the CRU read-back.",
+      "written": null,
+      "archive": "/Users/egorich/backups/2026-12-07-board67-dclk/image",
+      "record": "reports/board50-2026-12-07/REPORT.md",
+      "stamp": {
+        "schema": 1,
+        "kind": "build",
+        "variant": "ui",
+        "features": "rk2918,ebc-window,atag-block,panel-hw,ui-frame",
+        "vcom": {
+          "mv": 1730,
+          "code": 173,
+          "measured": null,
+          "source": "2026-12-04 this unit TPS65185 VCOM1 register 0xAD, read back by Board39 (code 173)",
+          "state": "a traced value, NOT a measurement of the rail — 2026-12-04 this unit TPS65185 VCOM1 register 0xAD, read back by Board39 (code 173)"
+        },
+        "source": {
+          "commit": "3e508a26ccb02d248fbeb5653b1120c3a121cda5",
+          "branch": "main",
+          "state": "the tree the build ran in"
+        },
+        "files": [
+          {
+            "name": "our-boot.bin",
+            "bytes": 2686976,
+            "sha256": "33ee3af5b7ceb9fe16689e083b21be0a43344be77786222301aff5cf81e15bc4"
+          },
+          {
+            "name": "tb176fl-kernel.bin",
+            "bytes": 2667432,
+            "sha256": "8121cd010ba691ec254a414d4ad924392353a792aff3d11a7f6648f6de115419"
+          }
+        ],
+        "built_at": "2026-12-07T13:50:59Z"
+      },
+      "approval": {
+        "date": "2026-12-07",
+        "by": "the agent",
+        "sha256": "33ee3af5b7ceb9fe16689e083b21be0a43344be77786222301aff5cf81e15bc4",
+        "scope": "one write of boot, board67-dclk, this image only",
         "standing_authorisation": {
           "id": "write-authorisation-2026-11-12",
           "date": "2026-11-12"

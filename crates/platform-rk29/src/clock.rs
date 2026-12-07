@@ -181,6 +181,18 @@ pub const CRU_BASE: u32 = 0x2000_0000;
 /// tree's `cru.h` names that register `CRU_CLKGATE2_CON`.
 pub const CRU_CLKGATE2_OFFSET: u16 = 0x64;
 
+/// Offset of the first **clock-select** register, `CLKSEL0_CON`.
+///
+/// `VERIFIED` - `research/rk29-reference/RK2918-PERIPHERAL-MAP.md:275` gives the
+/// block as `CLKSEL0..17_CON` at `0x14..0x58`, straight out of the tree's
+/// `cru.h:269-298`. Each register carries a source select and the divider of
+/// the clocks that hang off it; the *field* for one clock is what the project
+/// has not mapped yet (`research/boot/CLOCK.md:503`).
+pub const CRU_CLKSEL0_OFFSET: u16 = 0x14;
+
+/// How many `CLKSEL` registers the block has.
+pub const CRU_CLKSEL_COUNT: u16 = 18;
+
 /// The **timer 3** clock's gate id — **69**.
 ///
 /// `VERIFIED` — the factory's clock object for `timer3` (file `0x4E2870`)

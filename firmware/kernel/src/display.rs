@@ -284,6 +284,16 @@ pub trait HalView {
     fn frame_duration_ns(&self) -> Option<u64> {
         None
     }
+
+    /// How many polls the last frame wait took — `None` when nothing waited.
+    ///
+    /// The number separates a **frame that took that long** from a **wait
+    /// that ran out its bound**: the first has a count of its own, the second
+    /// sits on `FRAME_DONE_POLL_LIMIT` (`backend.rs`). Board65's 155 s could
+    /// not be told apart without it.
+    fn frame_polls(&self) -> Option<u32> {
+        None
+    }
 }
 
 impl HalView for RecordingHal {
@@ -303,6 +313,10 @@ impl HalView for MmioBackend {
 
     fn is_hardware(&self) -> bool {
         true
+    }
+
+    fn frame_polls(&self) -> Option<u32> {
+        self.last_frame_polls()
     }
 }
 
@@ -413,6 +427,10 @@ impl<H: HalView, T> HalView for TimedHal<H, T> {
 
     fn frame_duration_ns(&self) -> Option<u64> {
         self.elapsed_ns
+    }
+
+    fn frame_polls(&self) -> Option<u32> {
+        self.inner.frame_polls()
     }
 }
 
@@ -950,8 +968,28 @@ where
         // buffer actually has: if the two differ, the frame was read from
         // somewhere else, which explains `frame=done` and a glass that never
         // moves without any need for an analogue fault.
+        // How many polls the wait took. Beside the status word, this is what
+        // tells a frame that really lasted that long from a wait that ran out
+        // its bound: the first carries its own count, the second sits on the
+        // limit. Board65's 155 s had no such number and could not be read.
+        let polls = {
+            let hal = self.compositor.backend().hal();
+            let count = match hal.frame_polls() {
+                Some(count) => alloc::format!("{count}"),
+                None => alloc::string::String::from("none"),
+            };
+            // The wait's own duration, measured by the kernel's clock. Beside
+            // the count it says **when** the wait ended, not merely that it
+            // did: 155 s with a count of 400 000 000 is a bound, 155 s with a
+            // count of 4 000 is a real frame.
+            let ns = match hal.frame_duration_ns() {
+                Some(ns) => alloc::format!("{ns}"),
+                None => alloc::string::String::from("none"),
+            };
+            alloc::format!("{count} ns={ns}")
+        };
         say(&format!(
-            "panel: ebc top=0x{top:08X} scan=0x{scan:08X} dsp=0x{dsp:08X} irq=0x{irq:08X} img=0x{img_a:08X}/0x{img_b:08X} buffer=0x{:08X}",
+            "panel: ebc top=0x{top:08X} scan=0x{scan:08X} dsp=0x{dsp:08X} irq=0x{irq:08X} img=0x{img_a:08X}/0x{img_b:08X} buffer=0x{:08X} wait={polls}",
             self.code_buffer.address()
         ));
         let irq_status = regs::IRQ_FRAME_DONE;
