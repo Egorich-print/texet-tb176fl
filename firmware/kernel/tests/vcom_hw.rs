@@ -62,6 +62,10 @@ enum Step {
     RailUp,
     /// The VCOM voltage was programmed, in the factory's signed millivolts.
     VcomProgrammed(i32),
+    /// The chip was asked for its **rails**, and where in the sequence it
+    /// happened: 1 after `power_on`, 2 after the VCOM program, 3 before the
+    /// frame. A reading taken at the wrong moment is a different measurement.
+    RailsAsked(u8),
     /// The chip's VCOM registers were read back: VCOM1 and VCOM2.
     VcomReadback(u8, u8),
     /// The panel's own power lines came up.
@@ -333,6 +337,19 @@ impl crate::vcom_hw::PowerPath for RecordingPanel {
         self.log.borrow_mut().push(Step::PanelPowerDown);
         Ok(())
     }
+
+    /// The rail readings the drive asks for, recorded by **where they happen**:
+    /// the chip is read after `power_on`, again after the VCOM program, and a
+    /// third time after the panel's own power lines — and those three moments
+    /// are as much a part of the sequence as the writes are.
+    fn rail_ready<R: texet_platform_rk29::vcom::VcomRail>(&mut self, _rail: &mut R, stage: &str) {
+        let at = match stage {
+            "after power_on" => 1,
+            "after program" => 2,
+            _ => 3,
+        };
+        self.log.borrow_mut().push(Step::RailsAsked(at));
+    }
 }
 
 /// Runs the power path against the two fakes and hands back the log.
@@ -373,8 +390,11 @@ fn the_rail_comes_up_before_the_panel_and_goes_down_before_it() {
             Step::PowerEdge,
             Step::EdgeSettled(EDGE_SETTLE_MS),
             Step::RailUp,
+            Step::RailsAsked(1),
             Step::VcomProgrammed(vcom_level(VCOM_MV_DEFAULT)),
+            Step::RailsAsked(2),
             Step::PanelPowerUp,
+            Step::RailsAsked(3),
             Step::Frame,
             Step::RailDown,
             Step::PanelPowerDown,
@@ -499,8 +519,11 @@ fn a_failed_frame_still_brings_the_panel_and_the_rail_down() {
             Step::PowerEdge,
             Step::EdgeSettled(EDGE_SETTLE_MS),
             Step::RailUp,
+            Step::RailsAsked(1),
             Step::VcomProgrammed(vcom_level(VCOM_MV_DEFAULT)),
+            Step::RailsAsked(2),
             Step::PanelPowerUp,
+            Step::RailsAsked(3),
             Step::Frame,
             Step::RailDown,
             Step::PanelPowerDown,
@@ -522,7 +545,9 @@ fn a_failed_bring_up_still_brings_the_rail_down() {
             Step::PowerEdge,
             Step::EdgeSettled(EDGE_SETTLE_MS),
             Step::RailUp,
+            Step::RailsAsked(1),
             Step::VcomProgrammed(vcom_level(VCOM_MV_DEFAULT)),
+            Step::RailsAsked(2),
             Step::PanelPowerUp,
             Step::RailDown,
         ]
