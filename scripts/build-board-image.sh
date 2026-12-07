@@ -137,10 +137,19 @@ case "$BOARD_VARIANT" in
         FEATURES="$BASE_FEATURES,vcom-probe,i2c-scan"
         VARIANT_REASON="the I²C bus scan runs after the probe — four controllers, one question each"
         ;;
+    ui)
+        FEATURES="$BASE_FEATURES,ui-frame"
+        VARIANT_REASON="the Home frame is driven and held for the photograph — the calibration is skipped"
+        ;;
     *)
-        echo "build-board-image: unknown BOARD_VARIANT '${BOARD_VARIANT}' — it is 'probe', 'panel' or 'scan'" >&2
+        echo "build-board-image: unknown BOARD_VARIANT '${BOARD_VARIANT}' — it is 'probe', 'panel', 'scan' or 'ui'" >&2
         exit 2
         ;;
+esac
+
+DRIVES_PANEL=no
+case "$BOARD_VARIANT" in
+    panel|ui) DRIVES_PANEL=yes ;;
 esac
 
 # --- the voltage -----------------------------------------------------------
@@ -213,7 +222,7 @@ if [ -n "$VCOM_SOURCE" ]; then
     esac
 fi
 
-if [ "$BOARD_VARIANT" = "panel" ] && [ -z "$VCOM_MV" ]; then
+if [ "$DRIVES_PANEL" = "yes" ] && [ -z "$VCOM_MV" ]; then
     cat >&2 <<'EOF'
 build-board-image: BOARD_VARIANT=panel needs a VCOM voltage that can be **traced**.
 
@@ -285,7 +294,7 @@ fi
 # (`vcom_hw.rs`); this is the early, readable refusal.
 PANEL_VCOM_MV_MIN=300
 PANEL_VCOM_MV_MAX=2500
-if [ "$BOARD_VARIANT" = "panel" ] && [ -n "$VCOM_VALUE" ]; then
+if [ "$DRIVES_PANEL" = "yes" ] && [ -n "$VCOM_VALUE" ]; then
     if [ "$VCOM_VALUE" -lt "$PANEL_VCOM_MV_MIN" ] || [ "$VCOM_VALUE" -gt "$PANEL_VCOM_MV_MAX" ]; then
         echo "build-board-image: the panel's own range is ${PANEL_VCOM_MV_MIN} … ${PANEL_VCOM_MV_MAX} mV (E Ink's ED060 datasheet: VCOM −2.5 … −0.3 V) and this build carries ${VCOM_VALUE} mV — the chip could hold it, the glass could not" >&2
         exit 2

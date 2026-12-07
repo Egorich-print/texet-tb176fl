@@ -2417,7 +2417,7 @@ mod tests {
             assert!(
                 matches!(
                     image.variant.as_str(),
-                    "probe" | "panel" | "scan" | "factory"
+                    "probe" | "panel" | "scan" | "factory" | "ui"
                 ),
                 "{} has the variant {:?}",
                 image.id,
@@ -3315,8 +3315,11 @@ T_OK
             .rect;
         let inked_width = |frame: &Frame| {
             let mut widest = 0u32;
-            for x in page_rect.x..page_rect.x + page_rect.width {
-                let column_has_ink = (page_rect.y..page_rect.y + page_rect.height)
+            // The page sits **inside** the panel's frame: the frame itself is
+            // ink, and the book is blitted 4 px in from it. The measure is
+            // the text, so the frame and its margin are left out.
+            for x in (page_rect.x + 4)..(page_rect.x + page_rect.width - 4) {
+                let column_has_ink = (page_rect.y + 4..page_rect.y + page_rect.height - 4)
                     .any(|y| frame.get(Point::new(x, y)) == Some(Gray::BLACK));
                 if column_has_ink {
                     widest = x;

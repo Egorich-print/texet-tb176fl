@@ -737,7 +737,7 @@ pub extern "C" fn rust_boot_main(r0: u32, r1: u32, r2: u32) -> ! {
     // not exist.
     #[cfg(all(feature = "i2c-scan", feature = "rk2918", not(feature = "qemu")))]
     early!("reader:begin");
-    let (app, reader) = match reader::build(display::panel_geometry()) {
+    let (mut app, reader) = match reader::build(display::panel_geometry()) {
         Ok(built) => built,
         Err(e) => {
             // The reader is the device's reason to exist, so a failure to
@@ -753,6 +753,14 @@ pub extern "C" fn rust_boot_main(r0: u32, r1: u32, r2: u32) -> ! {
             halt();
         }
     };
+    let _ = app.go_to_screen(texet_ui_model::Screen::Home);
+    {
+        let mut console = make_console_raw();
+        let mut w = UartWriter::new(&mut console);
+        let _ = w.write_str("ui: screen=");
+        let _ = w.write_str(app.screen().title());
+        let _ = w.write_str("\n");
+    }
     #[cfg(all(feature = "i2c-scan", feature = "rk2918", not(feature = "qemu")))]
     early!("reader:ok");
     boot.mark(Milestone::StorageProbe, Some("ram-fs=ok,nand=absent"));

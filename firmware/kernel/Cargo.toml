@@ -46,6 +46,9 @@ default = []
 # panel path must meet a bus this firmware has not touched. Turn it on only
 # to ask the probe's own questions, never on an image whose job is the panel.
 bus-observe-early = []
+# The Home frame held for a photograph: the reader frame is drawn, the
+# calibration stages are skipped, and the console waits for the camera.
+ui-frame = []
 # The QEMU **realview-pb-a8** platform (Cortex-A8). This is the configuration
 # that is actually executed and verified in CI — `scripts/run-qemu-smoke.sh`
 # runs `-M realview-pb-a8`. (Do not use `versatileab`: it is an ARM926EJ-S,

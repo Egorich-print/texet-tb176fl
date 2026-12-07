@@ -898,16 +898,16 @@
         "name": "our-boot.bin",
         "bytes": 2621440,
         "sha256": "f30caf7078d6eac132c700ff602273bee68a38d3c3506c37c8d5d510eac156e0",
-        "present": false
+        "present": true
       },
       {
         "name": "tb176fl-kernel.bin",
         "bytes": 2603336,
         "sha256": "7356472c14da3a30c08c2c2061943ad27b21ef3cc3ab955072bae487c6f27a87",
-        "present": false
+        "present": true
       }
     ],
-    "archive_present": false,
+    "archive_present": true,
     "approval": {
       "date": "2026-12-02",
       "by": "the agent",
@@ -945,16 +945,16 @@
         "name": "our-boot.bin",
         "bytes": 2621440,
         "sha256": "dc676edb4a08519f189255b1184e8bbb2648a5635e55dd36ed29bbf3661a9ed5",
-        "present": false
+        "present": true
       },
       {
         "name": "tb176fl-kernel.bin",
         "bytes": 2599864,
         "sha256": "27340483056a49ef6d50facd64b121e414b05ad26f3c7c464f6069a63705bede",
-        "present": false
+        "present": true
       }
     ],
-    "archive_present": false,
+    "archive_present": true,
     "approval": {
       "date": "2026-12-02",
       "by": "the agent",
@@ -2479,6 +2479,100 @@
       "by": "the agent",
       "sha256": "1c105ba02fae66e9761e405f247f1a021e2ee94fcc3faa6d5806507c5ce6e3b2",
       "scope": "one write of the boot partition, Board47, this image only"
+    }
+  },
+  {
+    "id": "board48",
+    "title": "Board48: the new Home and the panel",
+    "why": "The new Home on the model, and the panel driven by the kernel's own code, to be written to the board and proved there.",
+    "variant": "panel",
+    "status": "approved",
+    "status_note": "written to boot 2026-12-06; read-back verified PASS (boot-readback-verify.py, 643 pages); the board booted from it (handover captured)",
+    "written": null,
+    "archive": "/Users/egorich/backups/2026-12-06-board48/image",
+    "record": "/Users/egorich/backups/2026-12-06-board48/session",
+    "stamp_kind": "build",
+    "container": "our-boot.bin",
+    "features": "rk2918,ebc-window,atag-block,panel-hw",
+    "vcom": {
+      "mv": 1730,
+      "code": 173,
+      "measured": null,
+      "source": "2026-12-04 this unit TPS65185 VCOM1 register 0xAD, read back by Board39 (code 173)",
+      "state": "a traced value, NOT a measurement of the rail — 2026-12-04 this unit TPS65185 VCOM1 register 0xAD, read back by Board39 (code 173)"
+    },
+    "source": {
+      "commit": "832159aff69cf379636e83528f79ad34e3d11a3b",
+      "branch": "main",
+      "state": "the tree the build ran in"
+    },
+    "files": [
+      {
+        "name": "our-boot.bin",
+        "bytes": 2637824,
+        "sha256": "058fed717577bc4d3d4bfe96a76f4c468d4856c5b1ce09d9319d1b0128006fc0",
+        "present": true
+      },
+      {
+        "name": "tb176fl-kernel.bin",
+        "bytes": 2610680,
+        "sha256": "746806cadbe8b7f486c61829a362545acfc5d623dfbfb5b26dfc3f595e90cb75",
+        "present": true
+      }
+    ],
+    "archive_present": true,
+    "approval": {
+      "date": "2026-12-06",
+      "by": "the agent",
+      "sha256": "058fed717577bc4d3d4bfe96a76f4c468d4856c5b1ce09d9319d1b0128006fc0",
+      "scope": "one write of boot, board48, this image only"
+    }
+  },
+  {
+    "id": "board49-home",
+    "title": "Board49: Home on the glass",
+    "why": "The Home panels overlapped by 64 px on the glass (Board48); the overlap is removed in the model's geometry, and the Home renders straight from the model — the photo on the glass proves it.",
+    "variant": "ui",
+    "status": "approved",
+    "status_note": "built from HEAD 832159a + the Board48 tree diff (snapshot sha256 c71147bdce6683f5c2a74dc086961a670a9e7c81dd7dd2bc90d48252f6ec7053); not written yet",
+    "written": null,
+    "archive": "/Users/egorich/backups/2026-12-07-board49-home/image",
+    "record": "/Users/egorich/backups/2026-12-07-board49-home/session",
+    "stamp_kind": "build",
+    "container": "our-boot.bin",
+    "features": "rk2918,ebc-window,atag-block,panel-hw,ui-frame",
+    "vcom": {
+      "mv": 1730,
+      "code": 173,
+      "measured": null,
+      "source": "2026-12-04 this unit TPS65185 VCOM1 register 0xAD, read back by Board39 (code 173)",
+      "state": "a traced value, NOT a measurement of the rail — 2026-12-04 this unit TPS65185 VCOM1 register 0xAD, read back by Board39 (code 173)"
+    },
+    "source": {
+      "commit": "832159aff69cf379636e83528f79ad34e3d11a3b",
+      "branch": "main",
+      "state": "the tree the build ran in"
+    },
+    "files": [
+      {
+        "name": "our-boot.bin",
+        "bytes": 2637824,
+        "sha256": "7168edb88a4bbcd67ad16300d21be78e3efb62714076dc89e21810c80c54f863",
+        "present": true
+      },
+      {
+        "name": "tb176fl-kernel.bin",
+        "bytes": 2614008,
+        "sha256": "9c3208f426c3b09e9159b8620e34ef475fb704a77f3740964d419f5c0d78b66b",
+        "present": true
+      }
+    ],
+    "archive_present": true,
+    "approval": {
+      "date": "2026-12-07",
+      "by": "the agent",
+      "sha256": "7168edb88a4bbcd67ad16300d21be78e3efb62714076dc89e21810c80c54f863",
+      "scope": "one write of boot, board49-home, this image only"
     }
   }
 ]

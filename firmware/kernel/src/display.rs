@@ -1068,6 +1068,17 @@ where
         reader_probe.width * reader_probe.height
     ));
 
+    #[cfg(feature = "ui-frame")]
+    {
+        say("ui: frame=home");
+        photo_pause("home", "home", drive_kind);
+        return ExperimentProbe {
+            reader: reader_probe,
+            stages: Vec::new(),
+            patches: calibration.patches().len() as u32,
+        };
+    }
+
     // --- the stages of the calibration ----------------------------------------
     let mut stages = Vec::new();
     for stage in calibration.stages() {

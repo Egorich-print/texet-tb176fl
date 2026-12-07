@@ -190,15 +190,15 @@ impl Panel {
     pub const fn title(self) -> &'static str {
         match self {
             Panel::SystemHeader => "SYSTEM",
-            Panel::Clock => "CLOCK",
+            Panel::Clock => "ЧАСЫ",
             Panel::Battery => "BATTERY",
             Panel::Wifi => "WIFI",
-            Panel::RecentDocuments => "RECENT",
-            Panel::LibraryShortcut => "LIBRARY",
+            Panel::RecentDocuments => "НЕДАВНИЕ",
+            Panel::LibraryShortcut => "БИБЛИОТЕКА",
             Panel::RemoteShortcut => "REMOTE",
             Panel::TerminalShortcut => "TERMINAL",
-            Panel::DeviceState => "DEVICE",
-            Panel::SystemFunctions => "SYSTEM",
+            Panel::DeviceState => "УСТРОЙСТВО",
+            Panel::SystemFunctions => "СИСТЕМА",
             Panel::DocumentList => "DOCUMENTS",
             Panel::Page => "PAGE",
             Panel::FileList => "FILES",
@@ -206,7 +206,7 @@ impl Panel {
             Panel::NoteList => "NOTES",
             Panel::NetworkStatus => "NETWORK",
             Panel::RemoteState => "REMOTE",
-            Panel::SettingRow => "SETTING",
+            Panel::SettingRow => "НАСТРОЙКИ",
             Panel::FactRow => "FACT",
             Panel::DiagnosticLine => "DIAGNOSTIC",
             Panel::DeveloperRow => "DEVELOPER",
@@ -302,7 +302,7 @@ impl Layout {
 }
 
 /// The system's header: time, battery, Wi-Fi — one line, always on top.
-const HEADER_HEIGHT: u32 = 48;
+const HEADER_HEIGHT: u32 = 56;
 
 /// Computes a screen's layout for the given panel size.
 ///
@@ -332,23 +332,31 @@ pub fn layout(screen: Screen, dims: Dimensions) -> Layout {
             //
             // A left column of state, a right column of shortcuts, and the
             // recent documents across the bottom.
-            let col = body_w / 2;
+            let gutter = 16;
+            let col = (body_w - gutter) / 2;
             let third = body_h / 3;
+            let right = 8 + col + gutter;
             panels.push(Placement {
                 panel: Panel::Clock,
-                rect: Rect::new(8, top, col - 8, third),
+                rect: Rect::new(8, top, col, third),
                 zone: Zone::Partial,
                 touchable: true,
             });
             panels.push(Placement {
                 panel: Panel::DeviceState,
-                rect: Rect::new(8, top + third, col - 8, third),
+                rect: Rect::new(8, top + third, col, third),
                 zone: Zone::Partial,
                 touchable: true,
             });
             panels.push(Placement {
                 panel: Panel::SystemFunctions,
-                rect: Rect::new(col + 8, top, col - 8, 2 * third),
+                rect: Rect::new(right, top, col, 2 * third - 64),
+                zone: Zone::Partial,
+                touchable: true,
+            });
+            panels.push(Placement {
+                panel: Panel::LibraryShortcut,
+                rect: Rect::new(right, top + 2 * third - 64, col, 64),
                 zone: Zone::Partial,
                 touchable: true,
             });
@@ -450,6 +458,38 @@ pub fn panel_layout(screen: Screen) -> Layout {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_home_panels_do_not_overlap() {
+        let layout = panel_layout(Screen::Home);
+        for (i, a) in layout.panels.iter().enumerate() {
+            for b in layout.panels.iter().skip(i + 1) {
+                let a = a.rect;
+                let b = b.rect;
+                let overlap = a.x < b.x + b.width
+                    && b.x < a.x + a.width
+                    && a.y < b.y + b.height
+                    && b.y < a.y + a.height;
+                assert!(!overlap, "two Home panels overlap");
+            }
+        }
+    }
+
+    #[test]
+    fn the_home_grid_shares_one_right_edge() {
+        let layout = panel_layout(Screen::Home);
+        let right = |panel| {
+            layout
+                .panels
+                .iter()
+                .find(|p| p.panel == panel)
+                .map(|p| p.rect.x + p.rect.width)
+                .expect("the panel is placed")
+        };
+        assert_eq!(right(Panel::SystemFunctions), 592);
+        assert_eq!(right(Panel::RecentDocuments), 592);
+        assert_eq!(right(Panel::Clock), 292);
+    }
 
     #[test]
     fn there_are_thirteen_screens() {

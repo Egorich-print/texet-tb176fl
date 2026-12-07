@@ -60,7 +60,7 @@ pub const ROW_INSET: u32 = 4;
 pub const ROW_GAP: u32 = 2;
 
 /// The status bar's height, at the panel's top.
-pub const STATUS_HEIGHT: u32 = 48;
+pub const STATUS_HEIGHT: u32 = 56;
 
 /// The progress view's height.
 pub const PROGRESS_HEIGHT: u32 = 56;
@@ -179,7 +179,7 @@ impl StatusBar {
         }
         fill_rect(frame, rect, INK);
         let dims = frame.dims();
-        let scale = 1;
+        let scale = 2;
         let glyph_height = font::GLYPH_HEIGHT.saturating_mul(scale);
         if rect.height < glyph_height {
             return;
@@ -207,9 +207,14 @@ impl StatusBar {
         // different word.
         if !self.center.is_empty() {
             let center_width = font::text_width(&self.center, scale);
-            let used = inset + left_width + right_width + inset;
-            if center_width + 4 * inset <= rect.width.saturating_sub(used) {
-                let x = rect.x + (rect.width - center_width) / 2;
+            let right_start = rect
+                .x
+                .saturating_add(rect.width)
+                .saturating_sub(inset)
+                .saturating_sub(right_width);
+            let left_end = rect.x + inset + left_width;
+            if right_start > left_end && center_width + 16 <= right_start - left_end {
+                let x = left_end + (right_start - left_end - center_width) / 2;
                 let _ = draw_text_in(frame, dims, &self.center, x, y, scale, PAPER);
             }
         }

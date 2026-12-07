@@ -9,43 +9,52 @@
 				"x": 0,
 				"y": 0,
 				"w": 600,
-				"h": 48,
+				"h": 56,
 				"zone": "Whole",
 				"touchable": false
 			},
 			{
 				"panel": "Clock",
 				"x": 8,
-				"y": 56,
+				"y": 64,
 				"w": 284,
-				"h": 245,
+				"h": 242,
 				"zone": "Partial",
 				"touchable": true
 			},
 			{
 				"panel": "DeviceState",
 				"x": 8,
-				"y": 301,
+				"y": 306,
 				"w": 284,
-				"h": 245,
+				"h": 242,
 				"zone": "Partial",
 				"touchable": true
 			},
 			{
 				"panel": "SystemFunctions",
-				"x": 300,
-				"y": 56,
+				"x": 308,
+				"y": 64,
 				"w": 284,
-				"h": 490,
+				"h": 420,
+				"zone": "Partial",
+				"touchable": true
+			},
+			{
+				"panel": "LibraryShortcut",
+				"x": 308,
+				"y": 484,
+				"w": 284,
+				"h": 64,
 				"zone": "Partial",
 				"touchable": true
 			},
 			{
 				"panel": "RecentDocuments",
 				"x": 8,
-				"y": 546,
+				"y": 548,
 				"w": 584,
-				"h": 246,
+				"h": 244,
 				"zone": "Partial",
 				"touchable": true
 			}
@@ -61,16 +70,16 @@
 				"x": 0,
 				"y": 0,
 				"w": 600,
-				"h": 48,
+				"h": 56,
 				"zone": "Whole",
 				"touchable": false
 			},
 			{
 				"panel": "DocumentList",
 				"x": 8,
-				"y": 56,
+				"y": 64,
 				"w": 584,
-				"h": 736,
+				"h": 728,
 				"zone": "Partial",
 				"touchable": true
 			}
@@ -86,16 +95,16 @@
 				"x": 0,
 				"y": 0,
 				"w": 600,
-				"h": 48,
+				"h": 56,
 				"zone": "Whole",
 				"touchable": false
 			},
 			{
 				"panel": "Page",
 				"x": 8,
-				"y": 56,
+				"y": 64,
 				"w": 584,
-				"h": 736,
+				"h": 728,
 				"zone": "Partial",
 				"touchable": true
 			}
@@ -111,16 +120,16 @@
 				"x": 0,
 				"y": 0,
 				"w": 600,
-				"h": 48,
+				"h": 56,
 				"zone": "Whole",
 				"touchable": false
 			},
 			{
 				"panel": "SearchResults",
 				"x": 8,
-				"y": 56,
+				"y": 64,
 				"w": 584,
-				"h": 736,
+				"h": 728,
 				"zone": "Partial",
 				"touchable": true
 			}
@@ -136,16 +145,16 @@
 				"x": 0,
 				"y": 0,
 				"w": 600,
-				"h": 48,
+				"h": 56,
 				"zone": "Whole",
 				"touchable": false
 			},
 			{
 				"panel": "NoteList",
 				"x": 8,
-				"y": 56,
+				"y": 64,
 				"w": 584,
-				"h": 736,
+				"h": 728,
 				"zone": "Partial",
 				"touchable": true
 			}
@@ -161,16 +170,16 @@
 				"x": 0,
 				"y": 0,
 				"w": 600,
-				"h": 48,
+				"h": 56,
 				"zone": "Whole",
 				"touchable": false
 			},
 			{
 				"panel": "SettingRow",
 				"x": 8,
-				"y": 56,
+				"y": 64,
 				"w": 584,
-				"h": 736,
+				"h": 728,
 				"zone": "Partial",
 				"touchable": true
 			}
@@ -186,16 +195,16 @@
 				"x": 0,
 				"y": 0,
 				"w": 600,
-				"h": 48,
+				"h": 56,
 				"zone": "Whole",
 				"touchable": false
 			},
 			{
 				"panel": "FileList",
 				"x": 8,
-				"y": 56,
+				"y": 64,
 				"w": 584,
-				"h": 736,
+				"h": 728,
 				"zone": "Partial",
 				"touchable": true
 			}
@@ -211,16 +220,16 @@
 				"x": 0,
 				"y": 0,
 				"w": 600,
-				"h": 48,
+				"h": 56,
 				"zone": "Whole",
 				"touchable": false
 			},
 			{
 				"panel": "NetworkStatus",
 				"x": 8,
-				"y": 56,
+				"y": 64,
 				"w": 584,
-				"h": 736,
+				"h": 728,
 				"zone": "Partial",
 				"touchable": true
 			}
@@ -236,16 +245,16 @@
 				"x": 0,
 				"y": 0,
 				"w": 600,
-				"h": 48,
+				"h": 56,
 				"zone": "Whole",
 				"touchable": false
 			},
 			{
 				"panel": "RemoteState",
 				"x": 8,
-				"y": 56,
+				"y": 64,
 				"w": 584,
-				"h": 736,
+				"h": 728,
 				"zone": "Partial",
 				"touchable": true
 			}
@@ -261,16 +270,16 @@
 				"x": 0,
 				"y": 0,
 				"w": 600,
-				"h": 48,
+				"h": 56,
 				"zone": "Whole",
 				"touchable": false
 			},
 			{
 				"panel": "FactRow",
 				"x": 8,
-				"y": 56,
+				"y": 64,
 				"w": 584,
-				"h": 736,
+				"h": 728,
 				"zone": "Partial",
 				"touchable": true
 			}
@@ -286,16 +295,16 @@
 				"x": 0,
 				"y": 0,
 				"w": 600,
-				"h": 48,
+				"h": 56,
 				"zone": "Whole",
 				"touchable": false
 			},
 			{
 				"panel": "DiagnosticLine",
 				"x": 8,
-				"y": 56,
+				"y": 64,
 				"w": 584,
-				"h": 736,
+				"h": 728,
 				"zone": "Partial",
 				"touchable": true
 			}
@@ -311,16 +320,16 @@
 				"x": 0,
 				"y": 0,
 				"w": 600,
-				"h": 48,
+				"h": 56,
 				"zone": "Whole",
 				"touchable": false
 			},
 			{
 				"panel": "FirmwareFact",
 				"x": 8,
-				"y": 56,
+				"y": 64,
 				"w": 584,
-				"h": 736,
+				"h": 728,
 				"zone": "Partial",
 				"touchable": true
 			}
@@ -336,16 +345,16 @@
 				"x": 0,
 				"y": 0,
 				"w": 600,
-				"h": 48,
+				"h": 56,
 				"zone": "Whole",
 				"touchable": false
 			},
 			{
 				"panel": "DeveloperRow",
 				"x": 8,
-				"y": 56,
+				"y": 64,
 				"w": 584,
-				"h": 736,
+				"h": 728,
 				"zone": "Partial",
 				"touchable": true
 			}

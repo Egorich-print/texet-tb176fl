@@ -178,7 +178,7 @@ struct NoteEntry {
 }
 
 /// How tall one search result row is.
-const SEARCH_RESULT_ROW: u32 = 40;
+const SEARCH_RESULT_ROW: u32 = 64;
 /// How many hits a search keeps. A common word in a long book can occur
 /// hundreds of times; the panel scrolls through them.
 const SEARCH_HITS: usize = 200;
@@ -1110,6 +1110,12 @@ impl ReaderApp {
                 self.frontlight.set_level(next);
                 return true;
             }
+            8 => {
+                if let Some(action) = self.nav.back() {
+                    self.apply(action);
+                }
+                return true;
+            }
             _ => return false,
         }
         self.set_settings(settings);
@@ -1122,7 +1128,7 @@ impl ReaderApp {
             Screen::Home => self.recent_names().len(),
             Screen::Library => self.fs.len(),
             Screen::Notes => self.notes_entries().len(),
-            Screen::Settings => 8,
+            Screen::Settings => 9,
             Screen::Files => self.files_entries().len(),
             _ => 0,
         }
@@ -1292,7 +1298,7 @@ impl ReaderApp {
                 .recent_names()
                 .iter()
                 .map(|name| {
-                    let row = UiRow::new(clip(self.title_of(name), 44).to_string())
+                    let row = UiRow::new(clip_ellipsis(self.title_of(name), 43).to_string())
                         .with_lead(self.shelf_lead());
                     match self.book_progress(name) {
                         Some((page, total, percent)) => row
@@ -1311,7 +1317,7 @@ impl ReaderApp {
                 .shelf_entries()
                 .iter()
                 .map(|entry| {
-                    let row = UiRow::new(clip(self.title_of(&entry.name), 44).to_string())
+                    let row = UiRow::new(clip_ellipsis(self.title_of(&entry.name), 43).to_string())
                         .with_lead(self.shelf_lead());
                     match self.book_progress(&entry.name) {
                         Some((_, _, percent)) => {
@@ -1353,7 +1359,11 @@ impl ReaderApp {
                 UiRow::new("LIBRARY SORT")
                     .with_value(self.state.library_sort().title().to_string()),
                 UiRow::new("CARD").with_value(String::from("FILES")),
-                UiRow::new("BACKLIGHT").with_value(format!("{}%", self.brightness_percent())),
+                UiRow::new("ПОДСВЕТКА").with_value(
+                    self.brightness_display()
+                        .unwrap_or_else(|| String::from("ВЫКЛ"))
+                ),
+                UiRow::new("НАЗАД"),
             ],
             _ => return None,
         };
@@ -2080,7 +2090,12 @@ impl ReaderApp {
             .panels
             .iter()
             .find(|p| p.panel == texet_ui_model::Panel::Page)
-            .map(|p| Dimensions::new(p.rect.width, p.rect.height))
+            .map(|p| {
+                Dimensions::new(
+                    p.rect.width.saturating_sub(8),
+                    p.rect.height.saturating_sub(8),
+                )
+            })
             .unwrap_or(self.dims)
     }
 
@@ -2091,7 +2106,7 @@ impl ReaderApp {
             .panels
             .iter()
             .find(|p| p.panel == texet_ui_model::Panel::Page)
-            .map(|p| (p.rect.x, p.rect.y))
+            .map(|p| (p.rect.x + 4, p.rect.y + 4))
             .unwrap_or((0, 0))
     }
 
@@ -2114,15 +2129,12 @@ impl ReaderApp {
     /// The status line for a screen: the left segment names the screen, the
     /// middle carries the page, the right the count or the book.
     fn status_bar(&self, screen: Screen) -> StatusBar {
-        let bar = StatusBar::new(screen.title());
+        let bar = StatusBar::new(title_ru(screen));
         match screen {
             Screen::Home => {
-                let recent = self.recent_names().len();
-                if recent == 0 {
-                    bar
-                } else {
-                    bar.with_right(format!("{recent} recent"))
-                }
+                let clock = self.status.clock_text();
+                let battery = self.status.battery_text();
+                bar.with_right(format!("{clock} {battery}"))
             }
             Screen::Library => {
                 let books = self.fs.len();
@@ -2356,13 +2368,16 @@ impl ReaderApp {
             let Some(row) = list.row_rect(rect, index) else {
                 continue;
             };
+            let invert = index == list.focus;
             let x0 = row.x + 6;
             let y0 = row.y + (row.height.saturating_sub(image.height)) / 2;
             for y in 0..image.height {
                 for x in 0..image.width {
                     let dst = Point::new(x0 + x, y0 + y);
                     if dst.x < frame.dims().width && dst.y < frame.dims().height {
-                        frame.set(dst, Gray::new(image.tone(x, y)));
+                        let tone = image.tone(x, y);
+                        let tone = if invert { 15 - tone } else { tone };
+                        frame.set(dst, Gray::new(tone));
                     }
                 }
             }
@@ -2461,8 +2476,52 @@ impl ReaderApp {
                     self.draw_note(frame);
                 }
             }
-            _ => {}
+            Screen::Network
+            | Screen::Remote
+            | Screen::SystemInfo
+            | Screen::Diagnostics
+            | Screen::Firmware
+            | Screen::Developer => self.draw_placeholder(frame, screen),
         }
+    }
+
+    fn draw_placeholder(&self, frame: &mut Frame, screen: Screen) {
+        let layout = panel_layout(screen);
+        let Some(panel) = layout
+            .panels
+            .iter()
+            .find(|p| p.panel != Panel::SystemHeader)
+        else {
+            return;
+        };
+        let rect = panel.rect;
+        let _ = draw_text_in(
+            frame,
+            frame.dims(),
+            "НЕДОСТУПНО В ЭТОЙ СБОРКЕ",
+            rect.x + 12,
+            rect.y + 16,
+            2,
+            Gray::BLACK,
+        );
+        let reason = match screen {
+            Screen::Network => "НЕТ ДРАЙВЕРА WI-FI",
+            Screen::Remote => "REMOTE НЕ ИСПОЛЬЗУЕТСЯ",
+            Screen::SystemInfo => "СБОРКА: BOARD48",
+            Screen::Diagnostics => "ДИАГНОСТИКА: ПОЗЖЕ",
+            Screen::Firmware => "ПРОШИВКА: ПОЗЖЕ",
+            Screen::Developer => "РЕЖИМ РАЗРАБОТЧИКА: ВЫКЛ",
+            _ => "",
+        };
+        let _ = draw_text_in(
+            frame,
+            frame.dims(),
+            reason,
+            rect.x + 12,
+            rect.y + 56,
+            1,
+            Gray::BLACK,
+        );
     }
 
     /// Draws the current screen into a fresh frame of the panel's geometry.
@@ -2471,6 +2530,24 @@ impl ReaderApp {
         frame.fill(Gray::WHITE);
         self.render(&mut frame);
         frame
+    }
+}
+
+fn title_ru(screen: Screen) -> &'static str {
+    match screen {
+        Screen::Home => "ГЛАВНАЯ",
+        Screen::Library => "БИБЛИОТЕКА",
+        Screen::Reader => "ЧТЕНИЕ",
+        Screen::Search => "ПОИСК",
+        Screen::Notes => "ЗАМЕТКИ",
+        Screen::Settings => "НАСТРОЙКИ",
+        Screen::Files => "ФАЙЛЫ",
+        Screen::Network => "СЕТЬ",
+        Screen::Remote => "REMOTE",
+        Screen::SystemInfo => "СИСТЕМА",
+        Screen::Diagnostics => "ДИАГНОСТИКА",
+        Screen::Firmware => "ПРОШИВКА",
+        Screen::Developer => "РАЗРАБОТЧИК",
     }
 }
 
@@ -2716,6 +2793,17 @@ fn clip(text: &str, max_chars: usize) -> &str {
     match text.char_indices().nth(max_chars) {
         Some((index, _)) => &text[..index],
         None => text,
+    }
+}
+
+fn clip_ellipsis(text: &str, max_chars: usize) -> String {
+    match text.char_indices().nth(max_chars) {
+        Some((index, _)) => {
+            let mut out = String::from(&text[..index]);
+            out.push('…');
+            out
+        }
+        None => String::from(text),
     }
 }
 
@@ -3221,14 +3309,16 @@ And a body paragraph under it.
     }
 
     #[test]
-    fn the_home_status_carries_the_recent_count() {
+    fn the_home_status_carries_the_clock_and_the_battery() {
         let mut app = app_with_books(2);
         app.open("book-0.txt").expect("the book opens");
         app.close();
         assert!(app.go_to_screen(Screen::Home));
         let bar = app.status_bar(Screen::Home);
-        assert_eq!(bar.left, "HOME");
-        assert_eq!(bar.right, "1 recent");
+        assert_eq!(bar.left, "ГЛАВНАЯ");
+        // The battery package is disconnected in this build: the honest
+        // placeholder, not a number.
+        assert_eq!(bar.right, "--:-- BATTERY --");
     }
 
     #[test]
@@ -4014,11 +4104,11 @@ And a body paragraph under it.
     fn the_status_bar_carries_the_screen_the_page_and_the_count() {
         let mut app = app_with_books(3);
         let bar = app.status_bar(Screen::Library);
-        assert_eq!(bar.left, "LIBRARY");
+        assert_eq!(bar.left, "БИБЛИОТЕКА");
         assert_eq!(bar.right, "1/3");
         app.open("book-0.txt").expect("the first book opens");
         let bar = app.status_bar(Screen::Reader);
-        assert_eq!(bar.left, "READER");
+        assert_eq!(bar.left, "ЧТЕНИЕ");
         let pages = app.page_count();
         assert!(
             bar.center.starts_with(&format!("1/{pages} ")),

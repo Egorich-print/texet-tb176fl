@@ -30,13 +30,16 @@ fn reader_page() -> texet_common::Rect {
 fn the_reader_page_is_where_the_book_is_laid_out() {
     let page = reader_page();
     assert_eq!(page.x, 8, "the page starts 8 px from the left edge");
-    assert_eq!(page.y, 56, "the page starts below the system header");
+    assert_eq!(
+        page.y, 64,
+        "the page starts below the 56 px header and its 8 px gap"
+    );
     assert_eq!(
         page.width, 584,
         "the page is the panel less 8 px on each side"
     );
     assert_eq!(
-        page.height, 736,
+        page.height, 728,
         "the page is the panel less the header and the gap"
     );
 }
@@ -70,8 +73,8 @@ fn the_page_area_is_the_same_for_every_panel_size() {
         assert_eq!(page.width, width - 16, "the page is 8 px from each side");
         assert_eq!(
             page.height,
-            height - 64,
-            "the header is 48 px and the gap is 8 px"
+            height - 72,
+            "the header is 56 px and the gap is 8 px"
         );
     }
 }
