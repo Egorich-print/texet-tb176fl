@@ -114,8 +114,19 @@ Legend: **✅** done · **▶** in progress · **○** not started · **🔒** b
   could fill only the region it drives is a question about the controller,
   and the controller is `BLOCKED_HARDWARE` until the book is powered on.
 * ▶ Real font: embed a small typeface subset, measure the size and shaping cost.
-* 🔒 The actual panel driver — controller protocol, waveform handling, safe
-  state on failure.
+* ✅ **The panel driver itself** — the controller protocol, the waveform
+  container and the failure path. The driver writes the factory's own
+  28-register sequence, stages the board's 54-phase table, drives the frame and
+  reports `frame=done` with the drive codes and the image address **read back**
+  (`board56-frame`, `board62-status`).
+* 🔒 **The panel's power: the TPS65185's rails.** This is the one blocker, and it
+  is measured, not guessed. On 2026-12-07 the part answered
+  `revid=0x65 enable=0x00 vcom1=0xAD vcom2=0x00 power_good=0x00`: it is there,
+  it holds the VCOM code, and its rail-enable mask is **zero** — the glass was
+  never given a voltage. The factory raises the rails with the same two writes
+  we send (`ENABLE 0x20` → `0xAF`, `ACTIVE` = bit 7), so the question is whether
+  the mask never lands or the part cancels its own power-up; `INT_STATUS1/2` at
+  three moments answer it (`MISSION-STATE.md` §131).
 
 ## M4 — Document engine · ▶ in progress
 
