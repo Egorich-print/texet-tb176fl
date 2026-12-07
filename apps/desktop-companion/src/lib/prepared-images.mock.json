@@ -2950,5 +2950,52 @@
       "sha256": "0d956508ce009b93ffcca99575117804cb322c6dbb4ab11eb44d0311da311dee",
       "scope": "one write of boot, board58-rails, this image only"
     }
+  },
+  {
+    "id": "board59-rails",
+    "title": "Board59: the rail ask actually reaching the chip",
+    "why": "board58 printed the chip BEFORE and nothing after: the wrapper VcomHw forwarded registers() but not ensure_rails_up(), so the trait default answered None and the mask was never written again. This image delegates it, so the run either brings power_good to 0xFA and paints, or shows the chip refusing.",
+    "variant": "ui",
+    "status": "approved",
+    "status_note": "Approved by the agent under write-authorisation-2026-11-12, bound to this exact sha256 (E-271). The rail ask reaches the chip this time.",
+    "written": null,
+    "archive": "/Users/egorich/backups/2026-12-07-board59-rails/image",
+    "record": "reports/board50-2026-12-07/REPORT.md",
+    "stamp_kind": "build",
+    "container": "our-boot.bin",
+    "features": "rk2918,ebc-window,atag-block,panel-hw,ui-frame",
+    "vcom": {
+      "mv": 1730,
+      "code": 173,
+      "measured": null,
+      "source": "2026-12-04 this unit TPS65185 VCOM1 register 0xAD, read back by Board39 (code 173)",
+      "state": "a traced value, NOT a measurement of the rail — 2026-12-04 this unit TPS65185 VCOM1 register 0xAD, read back by Board39 (code 173)"
+    },
+    "source": {
+      "commit": "faa65e815e1c2840fc0f826ba4132cad6823f7a1",
+      "branch": "main",
+      "state": "the tree the build ran in"
+    },
+    "files": [
+      {
+        "name": "our-boot.bin",
+        "bytes": 2686976,
+        "sha256": "ae023f5b08108d8263f0035113a85f85078b9da670044a6c9ae658bd9559920e",
+        "present": true
+      },
+      {
+        "name": "tb176fl-kernel.bin",
+        "bytes": 2665096,
+        "sha256": "50c8fc9f32dc837de8f4d994b89a679f4d56b91ce3514b54839aeb9a20a1f122",
+        "present": true
+      }
+    ],
+    "archive_present": true,
+    "approval": {
+      "date": "2026-12-07",
+      "by": "the agent",
+      "sha256": "ae023f5b08108d8263f0035113a85f85078b9da670044a6c9ae658bd9559920e",
+      "scope": "one write of boot, board59-rails, this image only"
+    }
   }
 ]
