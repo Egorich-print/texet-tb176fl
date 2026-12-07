@@ -172,9 +172,41 @@ rules.
    property of the target, not of the code.)
 5. **Modularity is real but uneven.** The seams are good: `PanelBackend`,
    `Counter`/`Uart` traits, `PowerPath`, the `texet-platform-rk29` crate, and
-   the variant map in `scripts/build-board-image.sh`. What a porter must still
-   edit by hand is the board's own numbers — `regs::EBC_BASE`, the VCOM pins
-   on GPIO port 6, `TIMER3_BASE`, the RAM window — and they are scattered as
-   constants rather than gathered into one port description. That is the next
-   structural improvement worth making, and it is cheap: one `board.rs` per
-   board, and the kernel takes it as a parameter.
+   the variant map in `scripts/build-board-image.sh`. The board's own numbers
+   were scattered; that is no longer true — `firmware/kernel/src/board.rs`
+   gathers them into one `Board` struct with four tests that tie it to the
+   driver's window word, the bring-up pins and the loader's window (`f15470b`).
+   What remains is **parameterisation**: the kernel still names `TB176FL`
+   directly rather than taking a `Board`, so a second board is a second build
+   rather than a second constant.
+
+## 8. Board63 — the glass moved
+
+The three-point read answered what four earlier runs could not, and the answer
+was in one line per moment:
+
+```
+rail before[after power_on] revid=0x65 enable=0xA0 vcom1=0xAD power_good=0x20
+rail after [after power_on] revid=0x65 enable=0xAF vcom1=0xAD power_good=0xFA
+rail before[after program]  revid=0x65 enable=0x00 vcom1=0xAD power_good=0x00   int1=0x00 int2=0x00
+rail after [after program]  revid=0x65 enable=0x3F vcom1=0xAD power_good=0xFA
+rail before[before frame]   revid=0x65 enable=0x3F vcom1=0xAD power_good=0xFA
+```
+
+**`program_vcom` drops the rails.** Its own step drives the enable line, and that
+is a fresh power edge — the part clears its registers on one (`E-291`, measured
+here). No fault bit is set (`int1`/`int2` are zero), so nothing aborted: the mask
+was simply wiped. Writing `ENABLE = 0xAF` again puts `power_good` at `0xFA`, and
+`ACTIVE` reads clear afterwards because it is **self-clearing** — `0xAF` is the
+command, `0x3F` the healthy post-sequence word.
+
+**The glass moved.** The photograph taken in the boot's own window shows the
+factory's USB screen **streaked and half-erased** — the first time this kernel
+has put ink on the panel. It is not a page, and the timestamp says why: the frame
+started 12 ms after `power_good` rose.
+
+**What is built for the next visit.** `board65-home` holds the rails for the
+factory's own gap after they come up, prints `power_good` after the hold, and
+draws **Home** from the UI model (the `ui-frame` variant had claimed Home since
+board49 and drawn the reader's page instead). The pipeline this report opened
+with — "no picture until a photograph shows it" — is one photograph away.
