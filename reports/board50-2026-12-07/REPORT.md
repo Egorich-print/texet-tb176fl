@@ -210,3 +210,20 @@ factory's own gap after they come up, prints `power_good` after the hold, and
 draws **Home** from the UI model (the `ui-frame` variant had claimed Home since
 board49 and drawn the reader's page instead). The pipeline this report opened
 with — "no picture until a photograph shows it" — is one photograph away.
+
+**The next suspect, if the settle does not fix the streaks.** Our driver never
+programs \`dclk_ebook\`. The factory re-parents it to \`general_pll\` and sets it to
+**80 MHz** (\`clk_set_parent\` 0x19BF08, \`clk_set_rate\` 0x19BF14, the rate constant
+\`0x04C4B400\` = 80 000 000 written by \`set_epd_info\` 0x19D4DC — \`,
+\`research/eink/wave3/EBC-BRINGUP.md\` §1). Our bring-up opens the **gate** and
+stops there.
+
+The arithmetic fits: the refresh measured **531 ms per phase** against the
+panel's declared 85 Hz (11.8 ms), which is **45×** — the ratio between 80 MHz and
+an effective **~1.8 MHz**, which is what an un-programmed divider looks like. A
+waveform assumes its phases arrive at the panel's own rate, so a 45× slow drive
+is a candidate for the streaks as well as for the 28.7 s refresh.
+
+Evidence to settle it, when the board is next in loader: read the CRU's divider
+for \`dclk_ebook\` and print it beside \`per-phase=\`. If it says a megahertz-ish
+rate, the fix is a CRU write the project has never made.
