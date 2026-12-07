@@ -359,3 +359,55 @@ sits on; the string and gate-id sweeps give candidates but not the struct. That
 is a bounded offline job against `research/device/rkflashtool/kernel-from-device.bin`,
 and it is the last step between this project and a page on the glass.
 
+
+## 11. The gate was never the fault — the pixel clock's parent was (2026-12-07, offline)
+
+**The question §10 left open** was which descriptor in the factory kernel is
+`dclk_ebook`'s, and which source it sits on. The factory's own clock object
+answers it, and the answer is not the shift decoder §10 guessed at: it is a
+plain divider plus a source index.
+
+**The object.** `dclk_ebook` lives at file `0x4E3040` — name at `+0x08`, gate
+id `0x67` at `+0x44` — and carries, as bytes:
+
+| offset | value | meaning |
+|---|---|---|
+| `+0x46` | `0x54` | the CRU register — **`CLKSEL16_CON`** |
+| `+0x47` | `0x1F` | the divider's mask |
+| `+0x48` | `0x0D` | its shift — bits **17:13** |
+| `+0x4A` | `0x03` | the source's mask |
+| `+0x4B` | `0x0B` | its shift — bits **12:11** |
+| `+0x4C` | file `0x4E41B0` | the parent table |
+
+Its rate function (file `0x347FC`) computes `parent / (field + 1)`; its
+set-rate (file `0x34854`) picks the first field whose rate fits under the
+target. The parent table reads `codec_pll, ddr_pll, general_pll, arm_pll`, and
+`clk_set_parent` (file `0x356E4`) writes the index, read-modify-write. The
+general PLL's own word (`GPLL_CON`, `CRU + 0x0C`) is
+`24 MHz × (FBDIV+1) / (POSTDIV+1) / 2^OD` (file `0x35198`), and `MODE_CON`
+bits 3:2 must be `NORMAL` for the PLL to be the source at all.
+
+**What board68 was running.** `CLKSEL16 = 0x0231C01C` — source **0**,
+`codec_pll` (an audio PLL in the tens of MHz), divider **14** (÷15). That is
+the few-MHz pixel clock the 28.7-second frame measured. The divisor was right
+for the target; the **parent was wrong**.
+
+**The arithmetic that names the rate.** The board's own timer measurement —
+74 856 240 Hz — is 0.2 % under **1.2 GHz ÷ 16**, which is exactly
+`FBDIV = 99, POSTDIV = 1, OD = 0`. So `general_pll` runs at 1.2 GHz on this
+board, and ÷15 is **80 MHz** — the factory's own request. None of that chain
+is assumed at run time: the divider is computed from `GPLL_CON`.
+
+**What `board69-ebcclock` does.** `bringup::program_ebook_clock` re-parents
+`dclk_ebook` to `general_pll`, computes its rate from the board's `GPLL_CON`,
+and writes the first divider that keeps the result at or under 80 MHz — the
+factory's own rule (read-modify-write: no other field of `CLKSEL16` moves). One
+line is printed before the frame,
+`panel: ebc clock mode=… gpll=… cpll=… parent=… div=… dclk=… sel=…->…`, so the
+next capture carries the whole chain as numbers. The image is
+**`board69-ebcclock`**, sha256 `5e52500f126b6944…`, approved under the
+standing authorisation.
+
+**What it is not yet.** A picture. The write needs the loader and the owner's
+power cycle, and only the photograph may say the glass shows Home. Until then
+the claim stays where §10 left it: the page is in the codes, not on the glass.

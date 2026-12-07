@@ -9036,3 +9036,36 @@ line `the glass shows the home stage` is still a label rather than a reading
 (`E-407`): only a photograph may say what the glass shows, and this one says
 it shows a wash.
 
+
+## 133. The pixel clock was parented to the codec PLL (2026-12-07)
+
+**The finding.** The factory's own `dclk_ebook` object (file `0x4E3040`) names
+its register and both of its fields: `CLKSEL16_CON` (`0x54`), a source index at
+bits **12:11** into `codec_pll, ddr_pll, general_pll, arm_pll`, and a divider
+at bits **17:13** whose rate function (file `0x347FC`) is
+`parent / (field + 1)` — a plain divider, not the shift decoder §10 suspected.
+Board68 read back `CLKSEL16 = 0x0231C01C`: source **0** (`codec_pll`, an audio
+PLL in the tens of MHz), divider **14**. That is the few-MHz pixel clock behind
+the 28.7-second frame — the divisor was right for 80 MHz, the **parent was
+wrong**.
+
+**The rate.** The general PLL's own word (`GPLL_CON`, `CRU + 0x0C`) is
+`24 MHz × (FBDIV+1) / (POSTDIV+1) / 2^OD` (file `0x35198`), with
+`MODE_CON` bits 3:2 deciding whether the PLL is the source at all. The board's
+timer measurement (74 856 240 Hz) is 0.2 % under **1.2 GHz ÷ 16**, so
+`general_pll` runs at 1.2 GHz here and ÷15 is **80 MHz** — the factory's own
+request. The PLL roles are corrected with it: general = `GPLL_CON` `0x0C`,
+codec = `CPLL_CON` `0x08` (the reference map had inferred the opposite).
+
+**What is built.** `bringup::program_ebook_clock` re-parents `dclk_ebook` to
+`general_pll`, computes the general PLL's rate from the board's own word, and
+writes the first divider that keeps the result at or under 80 MHz — the
+factory's rule (file `0x34854`), read-modify-write. `bring_up` runs it before
+the gates and prints the report before the frame
+(`panel: ebc clock mode=… gpll=… parent=… div=… dclk=…`). The image is
+`board69-ebcclock`, sha256 `5e52500f126b6944…`, read-back verified and
+approved under the standing authorisation.
+
+**What is not done.** The write needs the loader and a power cycle, and the
+glass has not shown Home yet. The console's claim stays a label until a
+photograph says otherwise (`E-407`).

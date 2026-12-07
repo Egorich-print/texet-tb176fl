@@ -3420,5 +3420,52 @@
       "sha256": "fd7f06c8609f2c1bfbd8d0b6c27a92d5336fa1be54b1d9ffb1748d76ce9ead76",
       "scope": "one write of boot, board68-gates, this image only"
     }
+  },
+  {
+    "id": "board69-ebcclock",
+    "title": "board69 — the pixel clock comes from general_pll",
+    "why": "board68 read CLKSEL16 = 0x0231C01C: source 0 (codec_pll, tens of MHz), divider 14 — a ~1.6 MHz pixel clock and a 28.7-second frame. This image re-parents dclk_ebook to general_pll and divides its measured rate to 80 MHz (divider 15 for the 1.2 GHz the timer measurement implies), and prints the clock report before the frame.",
+    "variant": "ui",
+    "status": "approved",
+    "status_note": "the standing authorisation of 2026-11-12 (E-271/E-352); the write itself needs the loader and a live read-back preflight",
+    "written": null,
+    "archive": "/Users/egorich/backups/2026-12-07-board69-ebcclock/image",
+    "record": "reports/board50-2026-12-07/REPORT.md",
+    "stamp_kind": "build",
+    "container": "our-boot.bin",
+    "features": "rk2918,ebc-window,atag-block,panel-hw,ui-frame",
+    "vcom": {
+      "mv": 1730,
+      "code": 173,
+      "measured": null,
+      "source": "2026-12-04 this unit TPS65185 VCOM1 register 0xAD, read back by Board39 (code 173)",
+      "state": "a traced value, NOT a measurement of the rail — 2026-12-04 this unit TPS65185 VCOM1 register 0xAD, read back by Board39 (code 173)"
+    },
+    "source": {
+      "commit": "577fcb02f3e85ffb9b3d3a9b40faed06ce3a4cd7",
+      "branch": "main",
+      "state": "the tree the build ran in"
+    },
+    "files": [
+      {
+        "name": "our-boot.bin",
+        "bytes": 2686976,
+        "sha256": "5e52500f126b6944764138229a875fc9e212a4dbeab531861e64a17e76002714",
+        "present": true
+      },
+      {
+        "name": "tb176fl-kernel.bin",
+        "bytes": 2668600,
+        "sha256": "bc53da9d1100ec5b5fd0f8756f0530fc35ab68e7e26b52e340fd5a7660496103",
+        "present": true
+      }
+    ],
+    "archive_present": true,
+    "approval": {
+      "date": "2026-12-07",
+      "by": "the agent",
+      "sha256": "5e52500f126b6944764138229a875fc9e212a4dbeab531861e64a17e76002714",
+      "scope": "one write of boot, board69-ebcclock, this image only"
+    }
   }
 ]
