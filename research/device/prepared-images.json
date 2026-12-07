@@ -3561,9 +3561,9 @@
       "title": "Board63: three rail readings, the fault registers, and a second power-up window",
       "why": "The rail mask reads zero while the VCOM code is intact. This image reads the part at three moments with INT_STATUS1/2 beside each, asserts the mask again at the last two, and - unlike board62 - gives the power-up sequence a second 50 ms window before calling the rails down: a reading taken 10 ms after ACTIVE is a false down, and a false down would waste the visit.",
       "variant": "ui",
-      "status": "approved",
-      "status_note": "Approved by the agent under write-authorisation-2026-11-12, bound to this exact sha256 (E-271). Three rail readings, fault registers, second power-up window.",
-      "written": null,
+      "status": "written",
+      "status_note": "Written and verified 2026-12-07 (read-back PASS over 656 pages, digest and all 8 loader rules). THE GLASS MOVED for the first time: with the rails re-asserted before the frame (power_good=0xFA) the factory image streaked and half-erased (research/device/panel/board63-glass-20261207.jpg). The three readings also say what happened: power_on leaves enable=0xA0/power_good=0x20, program_vcom DROPS the rails (enable=0x00, power_good=0x00, int1=int2=0 - no fault bit, so the drive of the enable line inside write_vcom_sequence is a fresh edge), and the re-assert gives enable=0x3F/power_good=0xFA; ACTIVE is self-clearing, so 0x3F is the healthy post-sequence word and 0xAF was only the command. The frame began 10 ms after the rails came up, which is why the picture is a mess rather than a page.",
+      "written": "2026-12-07",
       "archive": "/Users/egorich/backups/2026-12-07-board63-rails/image",
       "record": "reports/board50-2026-12-07/REPORT.md",
       "stamp": {

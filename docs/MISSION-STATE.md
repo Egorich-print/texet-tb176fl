@@ -8907,6 +8907,48 @@ without another guess.
 
 **Evidence:** `reports/board50-2026-12-07/console-lines-board57.txt`, registry
 entry `board57-rail`.
+### The glass moved (board63-rails, 2026-12-07)
+
+The three-point read put the rails up **before the frame**, and for the first
+time the glass answered:
+
+```
+rail before[after power_on] revid=0x65 enable=0xA0 vcom1=0xAD vcom2=0x00 power_good=0x20
+chip[after power_on] int1=0x00 int2=0x00
+rail after [after power_on] revid=0x65 enable=0xAF vcom1=0xAD vcom2=0x00 power_good=0xFA
+rail before[after program]  revid=0x65 enable=0x00 vcom1=0xAD vcom2=0x00 power_good=0x00
+chip[after program] int1=0x00 int2=0x00
+rail after [after program]  revid=0x65 enable=0x3F vcom1=0xAD vcom2=0x00 power_good=0xFA
+rail before[before frame]   revid=0x65 enable=0x3F vcom1=0xAD vcom2=0x00 power_good=0xFA
+panel: frame start
+```
+
+**Three facts no earlier run could show.**
+
+1. `power_on` leaves `enable=0xA0` — `ACTIVE` (0x80) plus 0x20 — and
+   `power_good=0x20`: the rails are **not** up yet when the VCOM program starts.
+2. **`program_vcom` drops them.** After it the mask is `0x00` and
+   `power_good=0x00`, with `int1=0x00 int2=0x00` — **no fault bit at all**, so the
+   part did not abort: the drive of the enable line inside
+   `write_vcom_sequence` is a fresh power edge, and it clears the mask.
+3. The re-assert works: `enable=0x3F` (the rail bits) with **`power_good=0xFA`**
+   before the frame. `ACTIVE` reads 0 afterwards because it is
+   **self-clearing** — writing it starts the sequence and the part clears it when
+   done, which is why `0x3F` is the healthy post-sequence word and `0xAF` was
+   only ever the *command*.
+
+**And the glass moved.** The photograph of 2026-12-07 16:15 shows the factory's
+USB screen **streaked and half-erased** — the panel was driven for the first
+time by this kernel (`research/device/panel/board63-glass-20261207.jpg`). It is
+not our page: the drive began about **10 ms** after the rails came up
+(`78.685` → `frame start` `78.697`), and an e-ink panel needs its own settle
+before a frame means anything. The next image waits after the re-assert, prints
+`power_good` again after the wait, and only then starts the frame.
+
+**Evidence:** `reports/board50-2026-12-07/console-lines-board63.txt`,
+`research/device/panel/board63-glass-20261207.jpg`, registry entry
+`board63-rails`.
+
 
 
 ### The pins, read back (board52-pins, 2026-12-07)
