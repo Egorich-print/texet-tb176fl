@@ -8875,6 +8875,39 @@ completed a frame" and "the glass received a voltage".
 **Evidence:** `reports/board50-2026-12-07/console-lines-board56.txt`,
 `research/device/panel/board56-glass-20261207.jpg`, registry entry
 `board56-frame`.
+### The rails are down (board57-rail, 2026-12-07)
+
+Written and verified the same way (read-back PASS over 656 pages), then booted.
+The line the previous run could not produce:
+
+```
+panel: rail revid=0x65 enable=0x00 vcom1=0xAD vcom2=0x00 power_good=0x00
+```
+
+**The chip is there** (`revid=0x65`) and **the VCOM code is in it** (`vcom1=0xAD`
+= 173, the traced value). But **`enable=0x00`**: the rail-enable mask is zero,
+and **`power_good=0x00`** is the chip's own word for "the rails are down"
+(`E-405`: `0xFA` is good, `0x00` is down). These are **bus reads**, not the
+driver's cached images — `read_registers` reads every field through the same
+two-message read the factory uses.
+
+So the glass never moved because **it was never given a voltage**: VDDH, VGH,
+VGL, VPOS and VNEG all hang off that mask, and the part was asked to program a
+VCOM level with its rails off. Every "success" above it — the EBC's frame, the
+non-zero codes, the ready bit — is true and beside the point.
+
+`program_vcom` does not write `ENABLE` at all (`crates/platform-rk29/src/vcom.rs`:
+it writes `REG_VCOM1`, `REG_VCOM2`, then `VCOM2 | UPDATE`), so the mask was either
+never written or was cleared after `power_on` wrote `0xAF`. The two candidates,
+in order: the part's **power edge** (which clears its registers, `E-291`) running
+after the mask was set, or `bring_up`'s own drive of the enable line producing a
+second edge. The next image reads the chip at **both** moments — right after
+`power_on` and again after `program_vcom` — which says which of the two it is
+without another guess.
+
+**Evidence:** `reports/board50-2026-12-07/console-lines-board57.txt`, registry
+entry `board57-rail`.
+
 
 ### The pins, read back (board52-pins, 2026-12-07)
 
