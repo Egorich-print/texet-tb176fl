@@ -48,6 +48,11 @@ use crate::cp1251::cp1251_char;
 
 /// The largest number of spans one paragraph may hold; past it, text
 /// joins the last span (the cap protects the allocation, not the prose).
+/// The most rows a table may carry, and the most columns a row may name:
+/// the same shape of bound the HTML reader has, for the same reason.
+const MAX_TABLE_ROWS: usize = 10_000;
+const MAX_TABLE_COLUMNS: usize = 256;
+
 const MAX_SPANS_PER_PARAGRAPH: usize = 16 * 1024;
 
 /// Parses an RTF document into a Document.
@@ -59,6 +64,9 @@ pub fn parse_rtf(input: &[u8]) -> Result<Document, ParseError> {
     crate::check_input_size(input)?;
     let mut reader = RtfReader::default();
     reader.read(input)?;
+    // A table still open has to be closed before anything is taken: the last
+    // row's `\row` may be missing, and `\par` inside a row emits nothing.
+    reader.flush_table();
     let mut doc = Document::new();
     if let Some(title) = reader.title {
         doc.title = title;
@@ -94,6 +102,20 @@ struct RtfReader {
     depth: usize,
     /// Set after \'uN: the fallback byte that follows is skipped.
     skip_hex_fallback: bool,
+    /// The table being read: the rows finished so far.
+    table: Vec<Vec<texet_document_core::Cell>>,
+    /// The row being filled.
+    row: Vec<texet_document_core::Cell>,
+    /// The spans of the cell being read.
+    cell_spans: Vec<Span>,
+    /// Whether the reader is inside a row definition (`\trowd` ... `\row`).
+    in_row: bool,
+    /// How many cells the row definition named (the `\cellx` count).
+    row_columns: usize,
+    /// Whether the current row carries `\trhdr`.
+    row_is_header: bool,
+    /// Whether the table's first row was a header row.
+    table_header: bool,
 }
 
 impl RtfReader {
@@ -269,6 +291,26 @@ impl RtfReader {
         match name {
             "par" => self.flush_paragraph(),
             "line" => self.push_text("\n"),
+            // --- tables ---------------------------------------------------
+            //
+            // RTF describes a table **row first**: `\trowd` opens a row's
+            // definition, each `\cellx` names one cell's right edge (the
+            // count is the row's column count), then the row's text arrives
+            // with `\cell` between cells and `\row` at the end.
+            //
+            // The reader used to let every cell flow into the surrounding
+            // paragraphs, which turned a table into a run of sentences. A
+            // file with `\cell` but no `\trowd` never enters a row, so its
+            // text stays prose - the old behaviour is the fallback.
+            "trowd" => self.begin_row(),
+            "cellx" => {
+                if self.in_row {
+                    self.row_columns = self.row_columns.saturating_add(1);
+                }
+            }
+            "trhdr" => self.row_is_header = true,
+            "cell" => self.end_cell(),
+            "row" => self.end_row(),
             "plain" => self.style = TextStyle::PLAIN,
             // Underline is \\ul; \\u is the unicode escape below.
             "b" | "i" | "ul" => {
@@ -364,19 +406,26 @@ impl RtfReader {
     /// Pushes one decoded character: merged into the last span while
     /// the style agrees, capped past which text joins the last span.
     fn push_char(&mut self, c: char) {
-        if let Some(span) = self.spans.last_mut()
+        // Inside a table row the character belongs to the **cell**, not to a
+        // paragraph: the cell is what `\cell` closes.
+        let spans = if self.in_row {
+            &mut self.cell_spans
+        } else {
+            &mut self.spans
+        };
+        if let Some(span) = spans.last_mut()
             && span.style == self.style
         {
             span.text.push(c);
             return;
         }
-        if self.spans.len() >= MAX_SPANS_PER_PARAGRAPH {
-            if let Some(span) = self.spans.last_mut() {
+        if spans.len() >= MAX_SPANS_PER_PARAGRAPH {
+            if let Some(span) = spans.last_mut() {
                 span.text.push(c);
             }
             return;
         }
-        self.spans.push(Span {
+        spans.push(Span {
             text: alloc::format!("{c}"),
             style: self.style,
             link: None,
@@ -387,6 +436,13 @@ impl RtfReader {
     /// paragraphs are dropped, and the style does not cross the
     /// boundary (a stray bold must not swallow the rest of the book).
     fn flush_paragraph(&mut self) {
+        // A paragraph inside a table row is a cell's own text: the cell ends
+        // at `\cell`, so nothing is emitted here.
+        if self.in_row {
+            return;
+        }
+        // A table has to reach the blocks before the prose that follows it.
+        self.flush_table();
         if self.spans.is_empty() {
             return;
         }
@@ -397,6 +453,87 @@ impl RtfReader {
             return;
         }
         self.blocks.push(Block::Paragraph { spans });
+    }
+
+    /// Opens a table row (`\trowd`).
+    ///
+    /// A row definition that arrives while a row is still open means the
+    /// previous row's `\row` was missing: it is closed rather than lost.
+    fn begin_row(&mut self) {
+        if self.in_row {
+            self.end_row();
+        }
+        self.in_row = true;
+        self.row.clear();
+        self.cell_spans.clear();
+        self.row_columns = 0;
+        self.row_is_header = false;
+    }
+
+    /// Ends the cell being read (`\cell`).
+    fn end_cell(&mut self) {
+        if !self.in_row {
+            return;
+        }
+        let mut spans = core::mem::take(&mut self.cell_spans);
+        // RTF pads a cell with a trailing space before `\cell`; it is
+        // formatting, not text.
+        if let Some(last) = spans.last_mut() {
+            while last.text.ends_with(' ') {
+                last.text.pop();
+            }
+            if last.text.is_empty() {
+                spans.pop();
+            }
+        }
+        if self.row.len() < MAX_TABLE_COLUMNS {
+            self.row
+                .push(texet_document_core::Cell { spans, colspan: 1 });
+        }
+    }
+
+    /// Ends the row (`\row`): its last cell, then the row itself.
+    fn end_row(&mut self) {
+        if !self.in_row {
+            return;
+        }
+        if !self.cell_spans.is_empty() {
+            self.end_cell();
+        }
+        self.in_row = false;
+        // A row is padded to the definition's own column count, so a short
+        // row keeps its shape instead of sliding left.
+        while self.row.len() < self.row_columns && self.row.len() < MAX_TABLE_COLUMNS {
+            self.row.push(texet_document_core::Cell {
+                spans: Vec::new(),
+                colspan: 1,
+            });
+        }
+        if self.row.is_empty() {
+            return;
+        }
+        if self.table.is_empty() {
+            self.table_header = self.row_is_header;
+        }
+        if self.table.len() < MAX_TABLE_ROWS {
+            self.table.push(core::mem::take(&mut self.row));
+        } else {
+            self.row.clear();
+        }
+        self.row_columns = 0;
+    }
+
+    /// Emits the table that was read, if any.
+    fn flush_table(&mut self) {
+        if self.in_row {
+            self.end_row();
+        }
+        if self.table.is_empty() {
+            return;
+        }
+        let rows = core::mem::take(&mut self.table);
+        let header = core::mem::take(&mut self.table_header);
+        self.blocks.push(Block::Table { header, rows });
     }
 
     /// The block count is capped, exactly as in the other parsers.
@@ -442,12 +579,30 @@ mod tests {
         spans.iter().map(|s| s.text.as_str()).collect()
     }
 
+    /// Every block's text, in order. A table renders as its rows joined by
+    /// spaces, so a fixture that carries one can still be read as a sequence
+    /// of texts without the helper pretending tables do not exist.
     fn texts(doc: &Document) -> Vec<String> {
         doc.blocks
             .iter()
             .map(|b| match b {
                 Block::Paragraph { spans } => spans.iter().map(|s| s.text.as_str()).collect(),
-                _ => panic!("a paragraph"),
+                Block::Table { rows, .. } => rows
+                    .iter()
+                    .map(|row| {
+                        row.iter()
+                            .map(|cell| {
+                                cell.spans
+                                    .iter()
+                                    .map(|s| s.text.as_str())
+                                    .collect::<String>()
+                            })
+                            .collect::<Vec<String>>()
+                            .join(" ")
+                    })
+                    .collect::<Vec<String>>()
+                    .join(" | "),
+                _ => String::new(),
             })
             .collect()
     }
@@ -545,8 +700,42 @@ mod tests {
     }
 
     #[test]
-    fn table_cell_text_flows_into_paragraphs() {
-        let doc = parse("{\\trowd\\cell A\\cell B\\row}");
+    fn a_table_becomes_a_table_block() {
+        // A deliberate change of behaviour: the reader used to let every cell
+        // flow into the paragraphs around it, so a table read as one long line
+        // of concatenated cells. The cells reach a `Block::Table` now, and the
+        // column count is the row definition's own `\cellx` count.
+        let doc = parse("{\\rtf1\\trowd\\cellx2000\\cellx4000 A\\cell B\\cell\\row}");
+        let Block::Table { header, rows } = &doc.blocks[0] else {
+            panic!("a table");
+        };
+        assert!(!header, "a row without \\trhdr is not a header");
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].len(), 2, "the \\cellx count is the column count");
+        assert_eq!(rows[0][0].spans[0].text, "A");
+        assert_eq!(rows[0][1].spans[0].text, "B");
+    }
+
+    /// The row whose definition carries `\trhdr` is the header, and it is the
+    /// table's **first** row that decides.
+    #[test]
+    fn a_header_row_is_the_one_that_says_so() {
+        let doc = parse(
+            "{\\rtf1\\trowd\\trhdr\\cellx2000\\cellx4000 H1\\cell H2\\cell\\row\\trowd\\cellx2000\\cellx4000 a\\cell b\\cell\\row}",
+        );
+        let Block::Table { header, rows } = &doc.blocks[0] else {
+            panic!("a table");
+        };
+        assert!(header);
+        assert_eq!(rows.len(), 2);
+        assert_eq!(rows[1][1].spans[0].text, "b");
+    }
+
+    /// Without a row definition the cell word changes nothing: the text is
+    /// prose, exactly as it was before tables were read.
+    #[test]
+    fn a_cell_without_a_row_definition_stays_prose() {
+        let doc = parse("{\\rtf1 A\\cell B}");
         assert_eq!(paragraph_text(&doc), "AB");
     }
 
@@ -601,6 +790,23 @@ mod tests {
                 Block::Paragraph { spans } => {
                     spans.iter().map(|s| s.text.as_str()).collect::<String>()
                 }
+                // A table's text lives in its cells: a fixture that keeps a
+                // table must not lose the words inside it.
+                Block::Table { rows, .. } => rows
+                    .iter()
+                    .map(|row| {
+                        row.iter()
+                            .map(|cell| {
+                                cell.spans
+                                    .iter()
+                                    .map(|s| s.text.as_str())
+                                    .collect::<String>()
+                            })
+                            .collect::<Vec<String>>()
+                            .join(" ")
+                    })
+                    .collect::<Vec<String>>()
+                    .join("\n"),
                 _ => String::new(),
             })
             .collect::<Vec<String>>()

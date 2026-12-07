@@ -185,13 +185,18 @@ def check_format_table() -> None:
 
 def check_geometry() -> None:
     """The panel geometry in the documents is the code's geometry."""
-    display = read(REPO / "firmware/kernel/src/display.rs")
-    if not display:
+    # The geometry has **one** home: the board's own description
+    # (`firmware/kernel/src/board.rs`), which `display.rs` reads. The check
+    # follows it there rather than pinning the constants to one file — a
+    # checker that only knew the old location would fail the moment the fact
+    # moved, which is exactly what a port does.
+    board = read(REPO / "firmware/kernel/src/board.rs")
+    if not board:
         return
-    width = re.search(r"const PANEL_WIDTH:\s*u32\s*=\s*(\d+);", display)
-    height = re.search(r"const PANEL_HEIGHT:\s*u32\s*=\s*(\d+);", display)
+    width = re.search(r"width:\s*(\d+),", board)
+    height = re.search(r"height:\s*(\d+),", board)
     if not width or not height:
-        fail("the kernel's PANEL_WIDTH/PANEL_HEIGHT were not found")
+        fail("the board's panel geometry was not found in board.rs")
         return
     w, h = width.group(1), height.group(1)
     for path in (OVERVIEW, LIMITATIONS, README, REPO / "docs/HANDOFF.md"):
