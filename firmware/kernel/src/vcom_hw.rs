@@ -2176,6 +2176,15 @@ impl VcomRail for VcomHw {
         self.rail.registers()
     }
 
+    /// The rails, asked for again — **delegated**, not left to the trait's
+    /// default: a wrapper that forwards the reads and forgets the writes would
+    /// answer `None` for ever, which is exactly what board58's first run did
+    /// (the chip was read, the mask was never written again, and no `after`
+    /// line appeared at all).
+    fn ensure_rails_up(&mut self) -> Option<texet_platform_rk29::vcom::VcomRegisters> {
+        self.rail.ensure_rails_up()
+    }
+
     /// The rail's own power edge — see [`VcomRail::power_edge`].
     fn power_edge(&mut self) -> Result<(), Self::Error> {
         self.rail.power_edge().map_err(flatten)

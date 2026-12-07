@@ -843,8 +843,10 @@ where
         if before.power_good & 0xFA == 0xFA {
             return Some(before);
         }
-        self.write_reg(REG_ENABLE, ENABLE_ON).ok()?;
-        self.delay.sleep_ms(POWER_ON_SETTLE_MS).ok()?;
+        // Best effort on both steps: a write that fails must not hide the
+        // **read** that follows it, because that read is the measurement.
+        let _ = self.write_reg(REG_ENABLE, ENABLE_ON);
+        let _ = self.delay.sleep_ms(POWER_ON_SETTLE_MS);
         self.read_registers().ok()
     }
 
