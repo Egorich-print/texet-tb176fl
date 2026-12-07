@@ -2185,6 +2185,11 @@ impl VcomRail for VcomHw {
         self.rail.ensure_rails_up()
     }
 
+    /// The part's interrupt status registers, delegated like every other read.
+    fn status(&mut self) -> Option<(u8, u8)> {
+        self.rail.status()
+    }
+
     /// The rail's own power edge — see [`VcomRail::power_edge`].
     fn power_edge(&mut self) -> Result<(), Self::Error> {
         self.rail.power_edge().map_err(flatten)

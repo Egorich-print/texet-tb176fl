@@ -202,6 +202,10 @@ pub const REG_VCOM2: u8 = 0x04;
 /// `VERIFIED` (factory poll, file `0x1A44EC`).
 pub const REG_INT_STATUS1: u8 = 0x07;
 
+/// `0x08` - the second interrupt status register: the part's own account of a
+/// sequence that did not finish (a rail fault, a thermal event, a timeout).
+pub const REG_INT_STATUS2: u8 = 0x08;
+
 /// Register `0x0D` — **TMST1**; written `0x80` to start a conversion.
 ///
 /// `VERIFIED` (factory write, file `0x1A4370`).
@@ -623,6 +627,14 @@ pub trait VcomRail {
     fn ensure_rails_up(&mut self) -> Option<VcomRegisters> {
         None
     }
+
+    /// The part's two **interrupt status** registers: what it says about the
+    /// sequence it was asked to run. A part that clears its rail mask because a
+    /// rail failed says so here, and that is a different fault from a mask that
+    /// was never written.
+    fn status(&mut self) -> Option<(u8, u8)> {
+        None
+    }
 }
 
 /// The TPS65185, driven the way the factory drives it.
@@ -848,6 +860,13 @@ where
         let _ = self.write_reg(REG_ENABLE, ENABLE_ON);
         let _ = self.delay.sleep_ms(POWER_ON_SETTLE_MS);
         self.read_registers().ok()
+    }
+
+    /// The two interrupt status registers, read through the same bus.
+    fn status(&mut self) -> Option<(u8, u8)> {
+        let one = self.read_reg(REG_INT_STATUS1).ok()?;
+        let two = self.read_reg(REG_INT_STATUS2).ok()?;
+        Some((one, two))
     }
 
     /// The factory's power-on: GPIO 217 high, 10 ms, **ENABLE = mask |

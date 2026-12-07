@@ -425,6 +425,14 @@ impl PowerPath for BoardPreparation<'_> {
         // cleared by the part's own power edge (`E-291`); board57 measured
         // `enable=0x00` with the VCOM code still intact, so the drive asks the
         // chip once more and prints the answer instead of assuming.
+        // ...and the part's own account of the sequence it ran: a rail fault,
+        // a thermal event or a timeout is written here, and it is a different
+        // fault from a mask that never landed.
+        if let Some((one, two)) = rail.status() {
+            mark(&format!(
+                "panel: chip[{stage}] int1=0x{one:02X} int2=0x{two:02X}"
+            ));
+        }
         if let Some(r) = rail.ensure_rails_up() {
             mark(&format!(
                 "panel: rail after [{stage}] revid=0x{:02X} enable=0x{:02X} vcom1=0x{:02X} vcom2=0x{:02X} power_good=0x{:02X}",
