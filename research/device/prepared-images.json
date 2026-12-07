@@ -3402,7 +3402,7 @@
     },
     {
       "id": "board60-rails",
-      "title": "Board60: the rails asserted again right before the frame",
+      "title": "Board60: the rails asserted again right before the frame (superseded by board61-rails, never written)",
       "why": "board57 showed enable=0x00 and power_good=0x00 with the VCOM code intact, and the panel's own power lines (drive of the enable pin among them) are another power edge that clears the part's registers. This image asks the chip for its rails twice - after the VCOM program and again after the panel's power lines come up, immediately before the frame - and prints both readings with the stage named.",
       "variant": "ui",
       "status": "approved",
@@ -3446,6 +3446,58 @@
         "by": "the agent",
         "sha256": "6ce22945b37c26b2b8645dca63e1753607e073e22e539afccc539ab3e725b6b1",
         "scope": "one write of boot, board60-rails, this image only",
+        "standing_authorisation": {
+          "id": "write-authorisation-2026-11-12",
+          "date": "2026-11-12"
+        }
+      }
+    },
+    {
+      "id": "board61-rails",
+      "title": "Board61: the chip read after power_on, after the program and before the frame",
+      "why": "Three readings instead of one: board57 saw enable=0x00 with the VCOM code intact, which says the mask was gone but not WHICH step lost it. This image reads the part immediately after power_on, again after the VCOM program, and a third time after the panel's power lines come up; the rails are asserted again at each of the last two, so a run either paints or names the step.",
+      "variant": "ui",
+      "status": "approved",
+      "status_note": "Approved by the agent under write-authorisation-2026-11-12, bound to this exact sha256 (E-271). Three read points: after power_on, after the program, before the frame.",
+      "written": null,
+      "archive": "/Users/egorich/backups/2026-12-07-board61-rails/image",
+      "record": "reports/board50-2026-12-07/REPORT.md",
+      "stamp": {
+        "schema": 1,
+        "kind": "build",
+        "variant": "ui",
+        "features": "rk2918,ebc-window,atag-block,panel-hw,ui-frame",
+        "vcom": {
+          "mv": 1730,
+          "code": 173,
+          "measured": null,
+          "source": "2026-12-04 this unit TPS65185 VCOM1 register 0xAD, read back by Board39 (code 173)",
+          "state": "a traced value, NOT a measurement of the rail — 2026-12-04 this unit TPS65185 VCOM1 register 0xAD, read back by Board39 (code 173)"
+        },
+        "source": {
+          "commit": "913c1bd141688e0559cb6a9a3e118c650f4faa42",
+          "branch": "main",
+          "state": "the tree the build ran in"
+        },
+        "files": [
+          {
+            "name": "our-boot.bin",
+            "bytes": 2686976,
+            "sha256": "5357ee3f48386940daf46d07b47b2998d919ea1dad7c6b5043bda283e57755fc"
+          },
+          {
+            "name": "tb176fl-kernel.bin",
+            "bytes": 2665224,
+            "sha256": "af6a754c52a17cee04fef655c70b56fd4032a34c4a7bba36bbde35a2d45204da"
+          }
+        ],
+        "built_at": "2026-12-07T12:46:11Z"
+      },
+      "approval": {
+        "date": "2026-12-07",
+        "by": "the agent",
+        "sha256": "5357ee3f48386940daf46d07b47b2998d919ea1dad7c6b5043bda283e57755fc",
+        "scope": "one write of boot, board61-rails, this image only",
         "standing_authorisation": {
           "id": "write-authorisation-2026-11-12",
           "date": "2026-11-12"
