@@ -2399,7 +2399,15 @@ where
     // of that line is another power edge — which is what clears the part's
     // registers (`E-291`). So the mask is asserted again, right before the
     // frame, and the chip is asked whether the rails are up *now*.
+    // ...and then **wait**, because a frame started inside the rails' own ramp
+    // drives the glass while its bias is still moving. Board63 proved the point
+    // the hard way: `power_good` came up at 78.685 s and the frame started at
+    // 78.697 s — twelve milliseconds — and the picture came out streaked and
+    // half-erased instead of a page. The hold is the factory's own gap between
+    // powering the panel and using it.
     panel.rail_ready(rail, "before frame");
+    let _ = rail.edge_settle_ms(EDGE_SETTLE_MS);
+    panel.rail_ready(rail, "after settle");
 
     let frame = panel.frame();
 

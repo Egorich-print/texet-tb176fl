@@ -346,7 +346,8 @@ impl crate::vcom_hw::PowerPath for RecordingPanel {
         let at = match stage {
             "after power_on" => 1,
             "after program" => 2,
-            _ => 3,
+            "before frame" => 3,
+            _ => 4,
         };
         self.log.borrow_mut().push(Step::RailsAsked(at));
     }
@@ -395,6 +396,8 @@ fn the_rail_comes_up_before_the_panel_and_goes_down_before_it() {
             Step::RailsAsked(2),
             Step::PanelPowerUp,
             Step::RailsAsked(3),
+            Step::EdgeSettled(EDGE_SETTLE_MS),
+            Step::RailsAsked(4),
             Step::Frame,
             Step::RailDown,
             Step::PanelPowerDown,
@@ -524,6 +527,8 @@ fn a_failed_frame_still_brings_the_panel_and_the_rail_down() {
             Step::RailsAsked(2),
             Step::PanelPowerUp,
             Step::RailsAsked(3),
+            Step::EdgeSettled(EDGE_SETTLE_MS),
+            Step::RailsAsked(4),
             Step::Frame,
             Step::RailDown,
             Step::PanelPowerDown,
