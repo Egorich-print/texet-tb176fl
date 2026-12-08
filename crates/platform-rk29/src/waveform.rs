@@ -951,23 +951,26 @@ pub fn waveform_moves(mode_id: u8, target: u8, current: u8) -> bool {
     pairs[target as usize] & (1 << current) == 0
 }
 
-/// How many of a frame's pixels the board's own table actually **moves**.
+/// How many of a frame's pixels the board's own table **predicts** the
+/// refresh moves.
 ///
 /// `source` is the packed source window (four greys per 16-bit word) and
 /// `lanes` the lane array the driver carries for it — both in the EBC's
 /// packing, so pixel `i` is nibble `i % 4` of word `i / 4` in each, and the
 /// two agree about which pixel is which.
 ///
-/// This is the device's own answer to "how much of the panel did this
-/// refresh actually move", and it is what the **full** refresh's lane array
-/// is built to make maximal: a pixel whose drive balances out keeps its tone
-/// — ghost included — so a refresh that moved few pixels drew few pixels,
-/// and the image would come out half-drawn.
+/// This is the **mask's** answer to "how much of the panel should this
+/// refresh move", and it is what the **full** refresh's lane array is built
+/// to make maximal: a pixel whose drive balances out keeps its tone — ghost
+/// included — so a refresh that changes little is predicted to move few
+/// pixels, and the image would come out half-drawn.
 ///
-/// The count is the **table's** answer, not the driver's: it says what the
-/// waveform does with the (target, carried tone) pair the driver looked up.
-/// The bytes the driver stages are the same table's answer, read out one
-/// phase at a time.
+/// The count is the **table's** answer, not the glass's: it says what the
+/// waveform does with the (target, carried tone) pair the driver looked up,
+/// **whatever the staged codes say** (§135). Board70 printed this count at
+/// its maximum — 480000/480000 — and moved no ink; whether the glass moved
+/// is the photograph's answer, not this number's. The bytes the driver
+/// stages are the same table's answer, read out one phase at a time.
 pub fn moved_pixels(source: &[u16], lanes: &[u16], mode_id: u8) -> u32 {
     if source.len() != lanes.len() {
         return 0;
@@ -992,12 +995,15 @@ pub fn moved_pixels(source: &[u16], lanes: &[u16], mode_id: u8) -> u32 {
 /// do not cancel over the phases — the balance the board's own table was
 /// measured by (`E-282`), and the same count [`balance_of`] makes.
 ///
-/// This reads the **bytes the driver wrote**, so it is the truth for
-/// whichever waveform drove the panel: the board's own container moves the
-/// whole picture, while the synthetic fallback — a broadcast, every lane
-/// carrying the same code — moves **none** of it. That is the difference
-/// between "the table says so" and "the bytes say so", and only the second
-/// one is what the glass will do.
+/// This reads the **bytes the driver wrote**, so it answers "what was the
+/// panel handed" for whichever waveform drove it: the board's own container
+/// carries the whole picture, while the synthetic fallback — a broadcast,
+/// every lane carrying the same code — carries **none** of it. But the
+/// device's own log never calls this (§135: the on-device report prints the
+/// mask prediction and a non-zero byte count, which says only that the
+/// buffer is not empty), and staged bytes are still not glass: board70
+/// staged a factory-identical table and moved no ink. The observation of
+/// the glass is the photograph's.
 ///
 /// `words` is the number of source words (four pixels each); `phases` is how
 /// many phases the buffer holds.

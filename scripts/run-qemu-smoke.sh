@@ -161,11 +161,14 @@ if ! grep -q "win=0x02580320" "$LOG"; then
     exit 1
 fi
 
-# The panel must have **moved** every pixel of the picture. A pixel the
-# board's own table leaves alone keeps its tone - ghost included - so a
-# refresh that moved few pixels *drew* few pixels, and the image came out
-# half-drawn. That is what the fourth write did, and the board said nothing
-# about it (E-282). The number is in the boot log for exactly this.
+# The full refresh's **prediction** must cover every pixel of the picture.
+# A pixel the board's own table leaves alone keeps its tone - ghost included
+# - so a refresh that changes little is predicted to move few pixels, and the
+# image came out half-drawn when that prediction was not checked (E-282).
+# The number is in the boot log for exactly this. It is the **mask
+# prediction**, not a measurement of the glass (MISSION-STATE §135: board70
+# printed 480000/480000 and moved no ink) - the glass observation is the
+# photograph's, and the PHOTO cues below ask for it.
 MOVED="$(grep -o 'panel: moved=[0-9]*/[0-9]*' "$LOG" | head -1 || true)"
 if [ -z "$MOVED" ]; then
     echo "FAIL: the panel milestone did not report how many pixels it moved" >&2
@@ -213,8 +216,9 @@ if ! printf '%s' "$FAST_MOVED" | grep -q "moved=26600/480000"; then
     exit 1
 fi
 
-# The **full** stage must move every pixel: it carries the opposite extreme
-# of every target, and that is the only drive that cleans the glass.
+# The **full** stage's prediction must cover every pixel: it carries the
+# opposite extreme of every target, and that is the only drive that cleans
+# the glass.
 FULL_MOVED="$(grep -o 'panel: residue: stage=full mode=full moved=[0-9]*/[0-9]*' "$LOG" | head -1 || true)"
 if [ -z "$FULL_MOVED" ]; then
     echo "FAIL: the full stage did not report how many pixels it moved" >&2
@@ -230,7 +234,9 @@ fi
 # The **cue to photograph** must be on the console - three of them, one per
 # photograph, and the last one must name the stage the glass is showing. The
 # photograph is the measurement (E-298), so a boot that never says
-# "photograph it now" has told the owner nothing to do.
+# "photograph it now" has told the owner nothing to do. PHOTO is an
+# **invitation**: without the photograph the observation of the glass stays
+# unknown, whatever the moved= prediction said (§135).
 PHOTO_LINES=""
 for PHOTO in A B C; do
     if ! grep -q "PHOTO $PHOTO —" "$LOG"; then

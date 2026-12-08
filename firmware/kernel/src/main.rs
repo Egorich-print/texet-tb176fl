@@ -838,8 +838,8 @@ pub extern "C" fn rust_boot_main(r0: u32, r1: u32, r2: u32) -> ! {
     {
         // The stages of the calibration.
         //
-        // The **live** lines — the stage, its mode, how much of the picture
-        // the panel moved and the cue to photograph — were printed as each
+        // The **live** lines — the stage, its mode, the refresh's predicted
+        // coverage and the cue to photograph — were printed as each
         // stage ran: the glass holds one state at a time, so the cue has to
         // be said while it is true. What is printed here is the **detail**:
         // the register sequence, the geometry, and what the hardware said.
@@ -1280,7 +1280,7 @@ fn make_console() -> Console {
 /// being reported.
 /// Prints what one refresh produced: the waveform it was driven with, the
 /// duration the hardware reported, the geometry it was programmed with and
-/// how much of the picture the panel actually moved.
+/// how much of the picture the table predicts it moves.
 ///
 /// `label` goes right after `panel: ` — empty for the **reader's page** (the
 /// QEMU smoke test reads that line) and a name for the residue
@@ -1384,13 +1384,14 @@ fn report_refresh<W: Uart>(w: &mut UartWriter<'_, W>, label: &str, panel: &displ
         let _ = w.write_str("\n");
     }
     {
-        // **How much of the picture the panel actually moves.**
+        // **How much of the picture the table predicts the refresh moves.**
         //
         // A pixel the board's own table leaves alone keeps its tone — ghost
-        // included — so a refresh that moved few pixels *drew* few pixels,
-        // and the image came out half-drawn. That is what the fourth write
-        // did, and the board said nothing about it (`E-282`). This line is
-        // the number that would have said so.
+        // included — so a refresh that changes little is predicted to move
+        // few pixels (`E-282`). The key `moved=` stays for the old captures
+        // to parse; the number is the **mask prediction**, not a measurement
+        // of the glass (§135): board70 printed 480000/480000 with the glass
+        // moving no ink. The observation is the photograph's.
         let _ = w.write_str("panel: ");
         let _ = w.write_str(label);
         let _ = w.write_str("moved=");

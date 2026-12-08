@@ -102,14 +102,17 @@ pub struct PanelProbe {
     pub code_bytes: u32,
     /// How many phases the buffer holds.
     pub phases: u32,
-    /// How many pixels of the picture the board's own table actually
-    /// **moves**.
+    /// How many pixels the board's own table **predicts** this refresh
+    /// moves — a mask prediction, not a measurement of the glass.
     ///
-    /// This is the number that says whether the image was **drawn**: a pixel
-    /// whose drive balances out keeps its tone — ghost included — so a
-    /// refresh that moved few pixels drew few pixels, and the picture came
-    /// out half-drawn (`E-282`). A full refresh carries the opposite extreme
-    /// of every target so that this is the whole picture.
+    /// The count says what the (target, carried tone) pair drives under the
+    /// table's balance rule: a pixel whose drive balances out keeps its tone
+    /// — ghost included — so a refresh that changes little is predicted to
+    /// move few pixels (`E-282`). A full refresh carries the opposite
+    /// extreme of every target, so its prediction is the whole picture
+    /// **whatever the codes say** — and board70 printed 480000/480000 while
+    /// the glass moved no ink at all (§135). Whether the glass actually
+    /// moved is an **observation**: the photograph (§135, `E-407`).
     pub moved_pixels: u32,
     /// The window register the EBC was programmed with.
     ///
@@ -871,17 +874,18 @@ where
                 }),
             );
         };
-        // **How much of the picture the panel actually moves.**
+        // **How much of the picture the table predicts the refresh moves.**
         //
-        // The board's own table says which pixels a refresh moves: where the
-        // drive balances out, the pixel keeps its tone — ghost included — so a
-        // refresh that moved few pixels **drew** few pixels, and the image came
-        // out half-drawn. The full refresh carries the opposite extreme of every
-        // target precisely so that this number is the whole picture (`E-282`).
+        // The board's own table says which pixels a refresh is supposed to
+        // move: where the drive balances out, the pixel keeps its tone —
+        // ghost included — so a refresh that changes little is predicted to
+        // move few pixels (`E-282`). The full refresh carries the opposite
+        // extreme of every target, so its prediction is the whole picture.
         //
-        // It is the number the fourth write's failure did **not** have: the
-        // image came out half-drawn and the board said nothing about it. Now it
-        // says so — in the log, on the device.
+        // This is a **prediction from the mask**, not evidence about the
+        // glass (§135): board70 printed 480000/480000 and moved no ink at
+        // all. What the glass did is the photograph's answer, and the byte
+        // report below is what the EBC was actually handed.
         let source = self.source_window.window();
         let moved_pixels =
             waveform::moved_pixels(&source[..self.words], &self.lane_buffer, mode_id);
@@ -920,14 +924,13 @@ where
         let trace_start = self.compositor.backend().hal().trace().len();
         // **What the EBC will actually read.**
         //
-        // `moved_pixels` above is a **prediction** from the waveform: it says
+        // `moved_pixels` above is a **prediction** from the mask: it says
         // what the codes *should* be. This says what they **are** — the
-        // address the EBC is handed, how many bytes the frame uses, how many of
-        // them are non-zero, and a hash. The distinction is the whole of
-        // board52: the frame completed, the power line was on at the pad, and
-        // the glass did not move — which is exactly what a frame of **zero**
-        // drive codes does, and nothing in the log could have told it apart
-        // from a frame of real ones.
+        // address the EBC is handed, how many bytes the frame uses, how many
+        // of them are non-zero, and a hash. But a non-zero count only says
+        // the buffer is not empty (§135): board70 staged a factory-identical
+        // table (nz=3361, crc=0x0aac1d35), completed the frame, and still
+        // moved no ink. The observation of the glass is the photograph's.
         let driven = self.compositor.refresh(intent);
         // **What the EBC will read**, measured **after** the driver filled it.
         //
@@ -1165,6 +1168,9 @@ where
     run.compositor
         .invalidate(Rect::new(0, 0, dims.width, dims.height));
     let reader_probe = run.refresh(RefreshIntent::Quality);
+    // The key `moved=` stays for the old captures to parse (§135): it is the
+    // table's **prediction** for this refresh, not a measurement of the
+    // glass — the photograph is the observation.
     say(&format!(
         "panel: reader moved={}/{}",
         reader_probe.moved_pixels,
@@ -1268,9 +1274,13 @@ pub fn photo_pause_ms() -> u64 {
 
 /// Waits for the owner's photograph.
 ///
-/// The **lines** are printed on the board and in the QEMU model — the smoke
-/// test reads them — but the **wait** is the board's: only there is the
-/// panel really driven, and a camera waiting for the picture.
+/// PHOTO is an **invitation**: the line says the glass is showing a stage
+/// and asks for the picture, and until the photograph exists the observation
+/// of the glass is **unknown** — even when the whole frame fell inside the
+/// mask's prediction (§135, board70). The **lines** are printed on the board
+/// and in the QEMU model — the smoke test reads them — but the **wait** is
+/// the board's: only there is the panel really driven, and a camera waiting
+/// for the picture.
 ///
 /// The wait is timed on the kernel's own clock, or on the board's timer at
 /// its **nominal** rate when the clock could not be measured against the
@@ -1502,15 +1512,17 @@ mod tests {
         assert_eq!(probe.code_bytes, (600 * 800 / 4) as u32 * 54);
     }
 
-    /// **The picture is drawn.** A pixel the board's own table leaves alone
-    /// keeps its tone — ghost included — so a refresh that moved few pixels
-    /// *drew* few pixels, and the image came out half-drawn. That is what the
-    /// fourth write did (`E-280`), and the board said nothing about it.
+    /// **The full refresh's prediction covers the whole picture.** A pixel
+    /// the board's own table leaves alone keeps its tone — ghost included —
+    /// so a refresh that changes little is predicted to move few pixels, and
+    /// a half-drawn image is what the table's balance rule explains
+    /// (`E-280`). The full refresh carries the opposite extreme of every
+    /// target precisely so that its prediction is the whole picture.
     ///
-    /// The full refresh carries the opposite extreme of every target
-    /// precisely so that this number is the whole picture, and the number is
-    /// now in the boot log — on the device, in the line that says
-    /// `moved=480000/480000`.
+    /// The number now reaches the boot log — on the device, in the line that
+    /// says `moved=480000/480000` — as the **mask prediction** it is (§135):
+    /// board70 printed that line with the glass moving no ink, so the
+    /// photograph, not the count, is the observation.
     #[test]
     fn the_full_refresh_moves_the_whole_picture() {
         let path = concat!(
@@ -1528,7 +1540,7 @@ mod tests {
         assert_eq!(
             probe.moved_pixels,
             PANEL_WIDTH * PANEL_HEIGHT,
-            "the full refresh must move every pixel of the picture"
+            "the full refresh must predict every pixel of the picture"
         );
     }
 
@@ -1928,12 +1940,12 @@ mod tests {
         let (app, _) = reader::build(panel_geometry()).expect("the reader must build");
         let experiment = drive_panel_with(&app, 22, Some(waveform));
 
-        // The full refresh moves the whole picture.
+        // The full refresh's prediction covers the whole picture.
         let base = experiment.base().expect("the base stage ran");
         assert_eq!(
             base.probe.moved_pixels,
             PANEL_WIDTH * PANEL_HEIGHT,
-            "a full refresh must move every pixel"
+            "a full refresh must predict every pixel"
         );
         // The differential one moves less: the clean ladder is not touched.
         let differential = experiment
