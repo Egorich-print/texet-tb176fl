@@ -38,6 +38,10 @@ use alloc::vec::Vec;
 pub enum BlockError {
     /// The read lies outside the device.
     OutOfRange,
+    /// The device refused the operation: a write or a flush that did not
+    /// happen. What had been written before it is the device's own
+    /// question, not this library's.
+    Device,
 }
 
 /// A random-access block device, in bytes.
@@ -76,11 +80,20 @@ impl BlockDevice for BytesDevice<'_> {
 /// mounted read-only cannot be written by accident.
 pub trait WritableBlockDevice: BlockDevice {
     /// Writes exactly buf.len() bytes at offset.
+    ///
+    /// The write either applies completely or not at all: a device that
+    /// cannot apply all of it reports [BlockError::Device] and changes
+    /// nothing. This is the contract the volume's guarantees rest on —
+    /// they extend no further than it.
     fn write(&mut self, offset: u64, buf: &[u8]) -> Result<(), BlockError>;
 
     /// Flushes what was written, when the device has a cache to flush.
     ///
-    /// A RAM device has none; a card does, and its driver will say so here.
+    /// Success means every byte written before this call has reached the
+    /// media. A failure means their fate is unknown, and a volume that
+    /// was told so treats the card as indeterminate: it refuses further
+    /// writes until it is mounted again. A RAM device has none; a card
+    /// does, and its driver will say so here.
     fn flush(&mut self) -> Result<(), BlockError> {
         Ok(())
     }
@@ -155,6 +168,11 @@ pub enum Error {
     NoSpace,
     /// The name is already taken.
     Exists,
+    /// A write failed and the state of the card is indeterminate: the
+    /// volume refuses further writes until it is mounted again. A fresh
+    /// mount re-reads the FAT the card actually holds, and that is the
+    /// only safe way to resume.
+    Poisoned,
 }
 
 const FAT_MASK: u32 = 0x0FFF_FFFF;
@@ -204,6 +222,9 @@ pub struct Fat32<D> {
     data_offset: u64,
     root_cluster: u32,
     cluster_count: u32,
+    /// A write failed and the FAT cache may no longer match the card:
+    /// further writes are refused until the volume is mounted again.
+    dirty: bool,
 }
 
 impl<D: BlockDevice> Fat32<D> {
@@ -284,6 +305,7 @@ impl<D: BlockDevice> Fat32<D> {
             data_offset: u64::from(data_sector) * u64::from(bytes_per_sector),
             root_cluster,
             cluster_count,
+            dirty: false,
         })
     }
 

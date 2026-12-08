@@ -378,6 +378,236 @@ fn a_cut_between_two_writes_keeps_the_first() {
     assert_eq!(after.read_path("STATE.1").expect("reads"), b"second");
 }
 
+/// A card image in RAM that refuses chosen operations: the Nth write and
+/// the Nth flush, each counted from the mount (1-based), each a one-off
+/// refusal. The bytes it holds are the bytes a later mount would read:
+/// into_bytes hands the card to a fresh mount after the failure.
+#[derive(Debug, Clone)]
+struct FlakyDevice {
+    inner: RamDevice,
+    fail_write_at: Option<usize>,
+    fail_flush_at: Option<usize>,
+    writes: usize,
+    flushes: usize,
+}
+
+impl FlakyDevice {
+    fn new(bytes: Vec<u8>) -> Self {
+        Self {
+            inner: RamDevice::new(bytes),
+            fail_write_at: None,
+            fail_flush_at: None,
+            writes: 0,
+            flushes: 0,
+        }
+    }
+
+    /// Refuse the Nth write, counted from the mount (1-based).
+    fn fail_write(mut self, at: usize) -> Self {
+        self.fail_write_at = Some(at);
+        self
+    }
+
+    /// Refuse the Nth flush, counted from the mount (1-based).
+    fn fail_flush(mut self, at: usize) -> Self {
+        self.fail_flush_at = Some(at);
+        self
+    }
+
+    /// The card's bytes, for a fresh mount.
+    fn into_bytes(self) -> Vec<u8> {
+        self.inner.into_bytes()
+    }
+}
+
+impl BlockDevice for FlakyDevice {
+    fn read(&mut self, offset: u64, buf: &mut [u8]) -> Result<(), BlockError> {
+        self.inner.read(offset, buf)
+    }
+}
+
+impl WritableBlockDevice for FlakyDevice {
+    fn write(&mut self, offset: u64, buf: &[u8]) -> Result<(), BlockError> {
+        self.writes += 1;
+        if Some(self.writes) == self.fail_write_at {
+            return Err(BlockError::Device);
+        }
+        self.inner.write(offset, buf)
+    }
+
+    fn flush(&mut self) -> Result<(), BlockError> {
+        self.flushes += 1;
+        if Some(self.flushes) == self.fail_flush_at {
+            return Err(BlockError::Device);
+        }
+        self.inner.flush()
+    }
+}
+
+#[test]
+fn a_refused_write_leaves_the_volume_unable_to_vouch() {
+    // The neighbour takes four writes (the FAT's two copies, the data,
+    // the directory slot). The next file takes three clusters: six FAT
+    // writes, then its data. Refuse the second cluster's data write.
+    let device = FlakyDevice::new(image()).fail_write(12);
+    let mut fs = Fat32::mount(device).expect("the flaky card mounts");
+    fs.write_file("KEEP.TXT", b"keep")
+        .expect("the neighbour writes");
+    let data = vec![9u8; 3 * 512];
+    assert_eq!(fs.write_file("BIG.TXT", &data), Err(Error::Device));
+    // The refusal is not a save, and the volume must not write through a
+    // FAT cache it can no longer vouch for.
+    assert!(
+        fs.write_file("MORE.TXT", b"more").is_err(),
+        "a volume whose write was refused must refuse to continue, not write through a cache it can no longer vouch for"
+    );
+    // The card itself is whole: the refused file's chain was released.
+    let saved = fs.device().clone().into_bytes();
+    let mut after = Fat32::mount(RamDevice::new(saved)).expect("the card mounts");
+    assert_eq!(after.read_path("BIG.TXT"), Err(Error::NotFound));
+    assert_eq!(after.free_clusters(), 26, "the released chain left no leak");
+    assert_eq!(after.read_path("KEEP.TXT").expect("reads"), b"keep");
+}
+
+#[test]
+fn a_one_off_refusal_can_be_retried_after_a_fresh_mount() {
+    // The same one-off refusal as the test above, but the card is handed
+    // to a fresh mount: the refusal is a moment, not a verdict on the
+    // card. The retry writes, and the card keeps what it had.
+    let device = FlakyDevice::new(image()).fail_write(12);
+    let mut fs = Fat32::mount(device).expect("the flaky card mounts");
+    fs.write_file("KEEP.TXT", b"keep")
+        .expect("the neighbour writes");
+    let data = vec![9u8; 3 * 512];
+    assert_eq!(fs.write_file("BIG.TXT", &data), Err(Error::Device));
+    let saved = fs.device().clone().into_bytes();
+    let mut retry = Fat32::mount(RamDevice::new(saved)).expect("the card mounts");
+    retry
+        .write_file("BIG.TXT", &data)
+        .expect("the retry writes");
+    assert_eq!(retry.read_path("BIG.TXT").expect("reads"), data);
+    assert_eq!(retry.read_path("KEEP.TXT").expect("reads"), b"keep");
+    assert_eq!(
+        retry.free_clusters(),
+        23,
+        "the retry used the same three clusters"
+    );
+}
+
+#[test]
+fn a_failed_second_fat_copy_is_a_leak_the_remount_accepts() {
+    // The FAT writes go copy by copy, cluster by cluster: the sixth is
+    // the first cluster's second copy, refused mid-allocate. The card's
+    // two copies now disagree — copy zero claims the cluster, copy one
+    // still calls it free — and allocate never gets to release.
+    let device = FlakyDevice::new(image()).fail_write(6);
+    let mut fs = Fat32::mount(device).expect("the flaky card mounts");
+    fs.write_file("KEEP.TXT", b"keep")
+        .expect("the neighbour writes");
+    let data = vec![9u8; 3 * 512];
+    assert_eq!(fs.write_file("BIG.TXT", &data), Err(Error::Device));
+    assert!(
+        fs.write_file("MORE.TXT", b"more").is_err(),
+        "the volume refuses to write through a cache that diverged from the card"
+    );
+    let saved = fs.device().clone().into_bytes();
+    let mut after = Fat32::mount(RamDevice::new(saved)).expect("the card mounts");
+    // The remount reads copy zero and trusts it: the file is nowhere and
+    // the cluster is leaked. That is the documented limit — there is no
+    // journal to roll back to, and the volume keeps working.
+    assert_eq!(after.read_path("BIG.TXT"), Err(Error::NotFound));
+    assert_eq!(after.free_clusters(), 25);
+    assert_eq!(after.read_path("KEEP.TXT").expect("reads"), b"keep");
+}
+
+#[test]
+fn a_failed_directory_write_names_nothing_and_leaks_the_chain() {
+    // The neighbour (four writes), the FAT of three clusters (six), the
+    // data (three): the directory entry is the fourteenth write, refused.
+    let device = FlakyDevice::new(image()).fail_write(14);
+    let mut fs = Fat32::mount(device).expect("the flaky card mounts");
+    fs.write_file("KEEP.TXT", b"keep")
+        .expect("the neighbour writes");
+    let data = vec![9u8; 3 * 512];
+    assert_eq!(fs.write_file("BIG.TXT", &data), Err(Error::Device));
+    assert!(fs.write_file("MORE.TXT", b"more").is_err());
+    let saved = fs.device().clone().into_bytes();
+    let mut after = Fat32::mount(RamDevice::new(saved)).expect("the card mounts");
+    // The clusters stay claimed and unnamed: leaked beside a volume that
+    // still mounts and still reads its neighbour.
+    assert_eq!(after.read_path("BIG.TXT"), Err(Error::NotFound));
+    assert_eq!(after.free_clusters(), 23);
+    assert_eq!(after.read_path("KEEP.TXT").expect("reads"), b"keep");
+}
+
+#[test]
+fn a_failed_flush_is_not_a_save_and_the_remount_says_what_was() {
+    // The neighbour's flush is the first; the refused file's is the
+    // second.
+    let device = FlakyDevice::new(image()).fail_flush(2);
+    let mut fs = Fat32::mount(device).expect("the flaky card mounts");
+    fs.write_file("KEEP.TXT", b"keep")
+        .expect("the neighbour writes");
+    let data = vec![9u8; 512];
+    assert_eq!(fs.write_file("BIG.TXT", &data), Err(Error::Device));
+    assert!(fs.write_file("MORE.TXT", b"more").is_err());
+    let saved = fs.device().clone().into_bytes();
+    let mut after = Fat32::mount(RamDevice::new(saved)).expect("the card mounts");
+    // This device has no cache to lose: the bytes were already on the
+    // card, and the remount says so. On a card with a cache the remount
+    // is what would tell "saved" from "not saved".
+    assert_eq!(after.read_path("BIG.TXT").expect("reads"), data);
+    assert_eq!(after.free_clusters(), 25);
+    assert_eq!(after.read_path("KEEP.TXT").expect("reads"), b"keep");
+}
+
+#[test]
+fn a_refused_replacement_keeps_the_old_file_whole() {
+    // The first save: the neighbour (four writes), three clusters (six
+    // FAT, three data, one slot — writes five to fourteen). The
+    // replacement allocates one cluster (fifteen, sixteen), writes its
+    // data (seventeen) and would publish it at eighteen — refused.
+    let device = FlakyDevice::new(image()).fail_write(18);
+    let mut fs = Fat32::mount(device).expect("the flaky card mounts");
+    fs.write_file("KEEP.TXT", b"keep")
+        .expect("the neighbour writes");
+    let old = vec![1u8; 3 * 512];
+    fs.write_file("BIG.TXT", &old)
+        .expect("the first save writes");
+    assert_eq!(fs.write_file("BIG.TXT", b"tiny"), Err(Error::Device));
+    assert!(fs.write_file("MORE.TXT", b"more").is_err());
+    let saved = fs.device().clone().into_bytes();
+    let mut after = Fat32::mount(RamDevice::new(saved)).expect("the card mounts");
+    // The entry was never overwritten: the old file is still there with
+    // its old chain, and the replacement's cluster is claimed and
+    // unnamed.
+    assert_eq!(after.read_path("BIG.TXT").expect("reads"), old);
+    assert_eq!(after.free_clusters(), 22);
+    assert_eq!(after.read_path("KEEP.TXT").expect("reads"), b"keep");
+}
+
+#[test]
+fn a_refused_cleanup_leaves_the_new_file_complete_and_the_old_chain_leaked() {
+    // Same start; the replacement publishes at eighteen and its cleanup
+    // of the old chain begins at nineteen — refused at the first copy.
+    let device = FlakyDevice::new(image()).fail_write(19);
+    let mut fs = Fat32::mount(device).expect("the flaky card mounts");
+    fs.write_file("KEEP.TXT", b"keep")
+        .expect("the neighbour writes");
+    fs.write_file("BIG.TXT", &[1u8; 3 * 512])
+        .expect("the first save writes");
+    assert_eq!(fs.write_file("BIG.TXT", b"tiny"), Err(Error::Device));
+    assert!(fs.write_file("MORE.TXT", b"more").is_err());
+    let saved = fs.device().clone().into_bytes();
+    let mut after = Fat32::mount(RamDevice::new(saved)).expect("the card mounts");
+    // The new entry was published: the replacement is complete. The old
+    // chain was never cleaned, copy zero still links it, and the remount
+    // keeps it claimed — leaked clusters beside a working file.
+    assert_eq!(after.read_path("BIG.TXT").expect("reads"), b"tiny");
+    assert_eq!(after.free_clusters(), 22);
+    assert_eq!(after.read_path("KEEP.TXT").expect("reads"), b"keep");
+}
+
 #[test]
 fn a_replaced_file_keeps_its_directory_slot() {
     let mut fs = Fat32::mount(RamDevice::new(image())).expect("the image mounts");

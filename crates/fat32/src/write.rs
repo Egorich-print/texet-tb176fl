@@ -20,12 +20,64 @@
 //! slot: writing a file over a directory's entry would turn the directory's
 //! cluster chain loose. So the name of a directory cannot be taken by a file,
 //! and a directory cannot be removed or renamed *as* a file.
+//!
+//! # Failure model
+//!
+//! A write to the card can fail in the middle of an operation. What each
+//! failure leaves behind, and what the volume promises afterwards:
+//!
+//! - A single device write either applies completely or not at all; that
+//!   is the device contract, and the volume's guarantees extend no
+//!   further. A write_file spanning many device writes is **not** atomic:
+//!   the card can hold any prefix of it.
+//! - flush succeeding means every byte written before it reached the
+//!   media; a failed flush leaves their fate unknown.
+//! - write_file puts the data on disk and links the FAT **before** the
+//!   directory entry names it, so a failure in that order never leaves a
+//!   file pointing at garbage. Each point of failure leaves the card:
+//!   - inside allocate, the FAT's copies can diverge — one claims a
+//!     cluster the other still calls free. A remount reads copy zero and
+//!     trusts it: the cluster stays claimed, the volume keeps working with
+//!     it leaked. That is the recovery limit; there is no whole-volume
+//!     journal to roll back to.
+//!   - during the data write, the chain is released again: the card
+//!     returns to "no file", with the free space it had before.
+//!   - during the directory write, the new chain stays claimed and
+//!     unnamed: leaked, while a replaced file's old entry is untouched.
+//!   - during the old chain's cleanup, the old chain stays linked and
+//!     leaked beside a complete, named new file.
+//!   - at flush, on a RAM device nothing more was pending; on a card the
+//!     remount is what tells "saved" from "not saved".
+//! - After any of these the volume **refuses further writes**
+//!   ([Error::Poisoned]): its FAT cache may no longer match the card, and
+//!   writing through it would compound the divergence. The only safe
+//!   resumption is a fresh mount — it re-reads the FAT the card actually
+//!   holds, whatever the failure left there.
 
 use super::*;
 
 impl<D: WritableBlockDevice> Fat32<D> {
     /// Writes a file into an existing directory, creating or replacing it.
+    ///
+    /// A device failure is not a save: the volume marks itself
+    /// indeterminate and refuses further writes until it is mounted again
+    /// (the failure model above).
     pub fn write_file(&mut self, path: &str, bytes: &[u8]) -> Result<(), Error> {
+        if self.dirty {
+            return Err(Error::Poisoned);
+        }
+        match self.write_file_inner(path, bytes) {
+            Ok(()) => Ok(()),
+            Err(error) => {
+                if error == Error::Device {
+                    self.dirty = true;
+                }
+                Err(error)
+            }
+        }
+    }
+
+    fn write_file_inner(&mut self, path: &str, bytes: &[u8]) -> Result<(), Error> {
         if bytes.len() > MAX_FILE_BYTES as usize {
             return Err(Error::TooLarge);
         }
@@ -72,7 +124,25 @@ impl<D: WritableBlockDevice> Fat32<D> {
     }
 
     /// Removes a file by name.
+    ///
+    /// A device failure marks the volume indeterminate, as in
+    /// [Self::write_file].
     pub fn remove_file(&mut self, path: &str) -> Result<(), Error> {
+        if self.dirty {
+            return Err(Error::Poisoned);
+        }
+        match self.remove_file_inner(path) {
+            Ok(()) => Ok(()),
+            Err(error) => {
+                if error == Error::Device {
+                    self.dirty = true;
+                }
+                Err(error)
+            }
+        }
+    }
+
+    fn remove_file_inner(&mut self, path: &str) -> Result<(), Error> {
         let (directory, name) = self.parent_of(path)?;
         let short = eight_three(&name).ok_or(Error::BadName)?;
         let listing = self.read_chain(directory, MAX_DIR_BYTES)?;
@@ -87,7 +157,24 @@ impl<D: WritableBlockDevice> Fat32<D> {
     ///
     /// The name is rewritten in place, so the data keeps its clusters and is
     /// never unnamed — a cut leaves the old name or the new one, not a hole.
+    /// A device failure marks the volume indeterminate, as in
+    /// [Self::write_file].
     pub fn rename(&mut self, from: &str, to: &str) -> Result<(), Error> {
+        if self.dirty {
+            return Err(Error::Poisoned);
+        }
+        match self.rename_inner(from, to) {
+            Ok(()) => Ok(()),
+            Err(error) => {
+                if error == Error::Device {
+                    self.dirty = true;
+                }
+                Err(error)
+            }
+        }
+    }
+
+    fn rename_inner(&mut self, from: &str, to: &str) -> Result<(), Error> {
         let (from_directory, from_name) = self.parent_of(from)?;
         let (to_directory, to_name) = self.parent_of(to)?;
         if from_directory != to_directory {
@@ -189,6 +276,10 @@ impl<D: WritableBlockDevice> Fat32<D> {
         Ok(())
     }
 
+    /// Hands a chain back to the free pool, ignoring the cleanup's own
+    /// failures: the caller is already on the error path, and a second
+    /// failure here must not hide the first. The clusters this leaves
+    /// claimed are the documented limit of a mid-write recovery.
     fn release(&mut self, chain: &[u32]) {
         for cluster in chain {
             let _ = self.set_fat_entry(*cluster, 0);
