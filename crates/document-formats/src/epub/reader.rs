@@ -451,7 +451,7 @@ pub(crate) mod tests {
             out.extend_from_slice(&0u16.to_le_bytes());
             out.extend_from_slice(&0u16.to_le_bytes());
             out.extend_from_slice(&0x21u16.to_le_bytes());
-            out.extend_from_slice(&0u32.to_le_bytes());
+            out.extend_from_slice(&crate::png::crc32(content).to_le_bytes());
             out.extend_from_slice(&(content.len() as u32).to_le_bytes());
             out.extend_from_slice(&(content.len() as u32).to_le_bytes());
             out.extend_from_slice(&(name.len() as u16).to_le_bytes());
@@ -468,7 +468,7 @@ pub(crate) mod tests {
             out.extend_from_slice(&0u16.to_le_bytes());
             out.extend_from_slice(&0u16.to_le_bytes());
             out.extend_from_slice(&0x21u16.to_le_bytes());
-            out.extend_from_slice(&0u32.to_le_bytes());
+            out.extend_from_slice(&crate::png::crc32(content).to_le_bytes());
             out.extend_from_slice(&(content.len() as u32).to_le_bytes());
             out.extend_from_slice(&(content.len() as u32).to_le_bytes());
             out.extend_from_slice(&(name.len() as u16).to_le_bytes());

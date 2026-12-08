@@ -485,13 +485,14 @@ fn to_four_bits(grey: u8) -> u8 {
     ((u32::from(grey) * 15 + 127) / 255) as u8
 }
 
-/// The PNG chunk checksum — the standard CRC-32 (IEEE 802.3), over the
+/// The standard CRC-32 (IEEE 802.3) — the PNG chunk checksum, over the
 /// chunk's type and its payload.
 ///
 /// PNG stores it after every chunk's payload, and the specification requires
 /// the reader to check it: a decoder that skips those four bytes cannot tell
-/// a truncated file from a complete one.
-fn crc32(data: &[u8]) -> u32 {
+/// a truncated file from a complete one. The ZIP container verifies its
+/// entries with the same checksum.
+pub(crate) fn crc32(data: &[u8]) -> u32 {
     let mut crc = 0xFFFF_FFFFu32;
     for byte in data {
         crc ^= u32::from(*byte);

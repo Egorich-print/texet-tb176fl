@@ -54,6 +54,9 @@ pub struct Entry {
     pub method: u16,
     pub compressed_size: u32,
     pub uncompressed_size: u32,
+    /// The CRC-32 of the entry's uncompressed bytes, as recorded in the
+    /// central directory.
+    pub crc32: u32,
     pub local_header_offset: u32,
 }
 
@@ -95,6 +98,7 @@ impl<'a> ZipArchive<'a> {
             }
             let compressed_size = u32_at(data, p + 20).ok_or(ZipError::UnexpectedEof)?;
             let uncompressed_size = u32_at(data, p + 24).ok_or(ZipError::UnexpectedEof)?;
+            let crc32 = u32_at(data, p + 16).ok_or(ZipError::UnexpectedEof)?;
             let name_len = u16_at(data, p + 28).ok_or(ZipError::UnexpectedEof)? as usize;
             let extra_len = u16_at(data, p + 30).ok_or(ZipError::UnexpectedEof)? as usize;
             let comment_len = u16_at(data, p + 32).ok_or(ZipError::UnexpectedEof)? as usize;
@@ -113,6 +117,7 @@ impl<'a> ZipArchive<'a> {
                 method,
                 compressed_size,
                 uncompressed_size,
+                crc32,
                 local_header_offset: local_off,
             });
             p += 46 + name_len + extra_len + comment_len;
@@ -131,7 +136,8 @@ impl<'a> ZipArchive<'a> {
         self.entries.iter().find(|e| e.name == name)
     }
 
-    /// Reads and decompresses one entry, capped at `ceiling` bytes.
+    /// Reads and decompresses one entry, capped at `ceiling` bytes, and
+    /// verifies the decompressed bytes against the entry's CRC-32.
     pub fn read(&self, entry: &Entry, ceiling: usize) -> Result<Vec<u8>, ZipError> {
         let ceiling = ceiling.min(MAX_FILE_SIZE);
         if entry.uncompressed_size as usize > ceiling {
@@ -167,6 +173,9 @@ impl<'a> ZipArchive<'a> {
             other => return Err(ZipError::UnsupportedMethod(other)),
         }
         if out.len() != entry.uncompressed_size as usize {
+            return Err(ZipError::CorruptEntry);
+        }
+        if crate::png::crc32(&out) != entry.crc32 {
             return Err(ZipError::CorruptEntry);
         }
         Ok(out)
@@ -222,6 +231,7 @@ mod tests {
     fn stored_zip(name: &str, content: &[u8]) -> Vec<u8> {
         let mut out = Vec::new();
         let local_off = 0u32;
+        let crc = crate::png::crc32(content);
         // local file header
         out.extend_from_slice(&0x0403_4b50u32.to_le_bytes());
         out.extend_from_slice(&20u16.to_le_bytes()); // version
@@ -229,7 +239,7 @@ mod tests {
         out.extend_from_slice(&0u16.to_le_bytes()); // method stored
         out.extend_from_slice(&0u16.to_le_bytes()); // time
         out.extend_from_slice(&0x21u16.to_le_bytes()); // date
-        out.extend_from_slice(&0u32.to_le_bytes()); // crc (unchecked here)
+        out.extend_from_slice(&crc.to_le_bytes());
         out.extend_from_slice(&(content.len() as u32).to_le_bytes());
         out.extend_from_slice(&(content.len() as u32).to_le_bytes());
         out.extend_from_slice(&(name.len() as u16).to_le_bytes());
@@ -245,7 +255,7 @@ mod tests {
         out.extend_from_slice(&0u16.to_le_bytes()); // method
         out.extend_from_slice(&0u16.to_le_bytes()); // time
         out.extend_from_slice(&0x21u16.to_le_bytes()); // date
-        out.extend_from_slice(&0u32.to_le_bytes()); // crc
+        out.extend_from_slice(&crc.to_le_bytes());
         out.extend_from_slice(&(content.len() as u32).to_le_bytes());
         out.extend_from_slice(&(content.len() as u32).to_le_bytes());
         out.extend_from_slice(&(name.len() as u16).to_le_bytes());
@@ -267,6 +277,81 @@ mod tests {
         out.extend_from_slice(&cd_off.to_le_bytes());
         out.extend_from_slice(&0u16.to_le_bytes()); // comment len
         out
+    }
+
+    const PY_STORED_ZIP: &[u8] = &[
+        0x50, 0x4b, 0x03, 0x04, 0x14, 0x00, 0x00, 0x00, 0x00, 0x00, 0x75, 0x18, 0x88, 0x5d, 0xd0,
+        0x0a, 0x9f, 0x48, 0x82, 0x00, 0x00, 0x00, 0x82, 0x00, 0x00, 0x00, 0x09, 0x00, 0x00, 0x00,
+        0x68, 0x65, 0x6c, 0x6c, 0x6f, 0x2e, 0x74, 0x78, 0x74, 0x68, 0x65, 0x6c, 0x6c, 0x6f, 0x2c,
+        0x20, 0x77, 0x6f, 0x72, 0x6c, 0x64, 0x0a, 0x68, 0x65, 0x6c, 0x6c, 0x6f, 0x2c, 0x20, 0x77,
+        0x6f, 0x72, 0x6c, 0x64, 0x0a, 0x68, 0x65, 0x6c, 0x6c, 0x6f, 0x2c, 0x20, 0x77, 0x6f, 0x72,
+        0x6c, 0x64, 0x0a, 0x68, 0x65, 0x6c, 0x6c, 0x6f, 0x2c, 0x20, 0x77, 0x6f, 0x72, 0x6c, 0x64,
+        0x0a, 0x68, 0x65, 0x6c, 0x6c, 0x6f, 0x2c, 0x20, 0x77, 0x6f, 0x72, 0x6c, 0x64, 0x0a, 0x68,
+        0x65, 0x6c, 0x6c, 0x6f, 0x2c, 0x20, 0x77, 0x6f, 0x72, 0x6c, 0x64, 0x0a, 0x68, 0x65, 0x6c,
+        0x6c, 0x6f, 0x2c, 0x20, 0x77, 0x6f, 0x72, 0x6c, 0x64, 0x0a, 0x68, 0x65, 0x6c, 0x6c, 0x6f,
+        0x2c, 0x20, 0x77, 0x6f, 0x72, 0x6c, 0x64, 0x0a, 0x68, 0x65, 0x6c, 0x6c, 0x6f, 0x2c, 0x20,
+        0x77, 0x6f, 0x72, 0x6c, 0x64, 0x0a, 0x68, 0x65, 0x6c, 0x6c, 0x6f, 0x2c, 0x20, 0x77, 0x6f,
+        0x72, 0x6c, 0x64, 0x0a, 0x50, 0x4b, 0x01, 0x02, 0x14, 0x03, 0x14, 0x00, 0x00, 0x00, 0x00,
+        0x00, 0x75, 0x18, 0x88, 0x5d, 0xd0, 0x0a, 0x9f, 0x48, 0x82, 0x00, 0x00, 0x00, 0x82, 0x00,
+        0x00, 0x00, 0x09, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x80,
+        0x01, 0x00, 0x00, 0x00, 0x00, 0x68, 0x65, 0x6c, 0x6c, 0x6f, 0x2e, 0x74, 0x78, 0x74, 0x50,
+        0x4b, 0x05, 0x06, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x01, 0x00, 0x37, 0x00, 0x00, 0x00,
+        0xa9, 0x00, 0x00, 0x00, 0x00, 0x00,
+    ];
+    const PY_DEFLATED_ZIP: &[u8] = &[
+        0x50, 0x4b, 0x03, 0x04, 0x14, 0x00, 0x00, 0x00, 0x08, 0x00, 0x75, 0x18, 0x88, 0x5d, 0xd0,
+        0x0a, 0x9f, 0x48, 0x12, 0x00, 0x00, 0x00, 0x82, 0x00, 0x00, 0x00, 0x09, 0x00, 0x00, 0x00,
+        0x68, 0x65, 0x6c, 0x6c, 0x6f, 0x2e, 0x74, 0x78, 0x74, 0xcb, 0x48, 0xcd, 0xc9, 0xc9, 0xd7,
+        0x51, 0x28, 0xcf, 0x2f, 0xca, 0x49, 0xe1, 0xca, 0x18, 0x08, 0x0e, 0x00, 0x50, 0x4b, 0x01,
+        0x02, 0x14, 0x03, 0x14, 0x00, 0x00, 0x00, 0x08, 0x00, 0x75, 0x18, 0x88, 0x5d, 0xd0, 0x0a,
+        0x9f, 0x48, 0x12, 0x00, 0x00, 0x00, 0x82, 0x00, 0x00, 0x00, 0x09, 0x00, 0x00, 0x00, 0x00,
+        0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x80, 0x01, 0x00, 0x00, 0x00, 0x00, 0x68, 0x65,
+        0x6c, 0x6c, 0x6f, 0x2e, 0x74, 0x78, 0x74, 0x50, 0x4b, 0x05, 0x06, 0x00, 0x00, 0x00, 0x00,
+        0x01, 0x00, 0x01, 0x00, 0x37, 0x00, 0x00, 0x00, 0x39, 0x00, 0x00, 0x00, 0x00, 0x00,
+    ];
+
+    /// The same archive with the stored entry's CRC-32 field in the central
+    /// directory flipped: a value guaranteed different from the original,
+    /// with every length left correct.
+    fn python_zip_with_broken_crc(zip: &[u8]) -> Vec<u8> {
+        let mut out = zip.to_vec();
+        let cd = out
+            .windows(4)
+            .position(|w| w == [0x50u8, 0x4b, 0x01, 0x02].as_slice())
+            .expect("central directory present");
+        out[cd + 16..cd + 20].iter_mut().for_each(|b| *b ^= 0xff);
+        out
+    }
+
+    #[test]
+    fn a_crc_mismatch_with_the_right_length_is_refused() {
+        for zip in [PY_STORED_ZIP, PY_DEFLATED_ZIP] {
+            let archive = ZipArchive::parse(zip).unwrap();
+            let entry = archive.by_name("hello.txt").unwrap();
+            let data = archive.read(entry, 4096).unwrap();
+            assert_eq!(
+                data,
+                b"hello, world\n".repeat(10),
+                "a correct archive must read back unchanged"
+            );
+
+            let broken = python_zip_with_broken_crc(zip);
+            let archive = ZipArchive::parse(&broken).unwrap();
+            let entry = archive.by_name("hello.txt").unwrap();
+            assert_eq!(
+                archive.read(entry, 4096),
+                Err(ZipError::CorruptEntry),
+                "the same entry with a wrong CRC must be refused even when the decompressed length is correct"
+            );
+        }
+    }
+
+    #[test]
+    fn an_empty_entry_with_the_valid_zero_crc_is_read() {
+        let zip = stored_zip("empty", b"");
+        let archive = ZipArchive::parse(&zip).unwrap();
+        let entry = archive.by_name("empty").unwrap();
+        assert_eq!(archive.read(entry, 4096).unwrap(), Vec::<u8>::new());
     }
 
     #[test]
