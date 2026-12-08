@@ -816,7 +816,10 @@ mod tests {
         assert_eq!(handover_atag_address(last_fit + 4, ram_base, ram_end), None);
 
         // A RAM window shorter than the block itself: nothing fits.
-        assert_eq!(handover_atag_address(ram_base, ram_base, ram_base + 0x400), None);
+        assert_eq!(
+            handover_atag_address(ram_base, ram_base, ram_base + 0x400),
+            None
+        );
 
         // An address whose window would wrap u32 is refused, not trusted.
         assert_eq!(handover_atag_address(0xFFFF_F800, 0, u32::MAX), None);
