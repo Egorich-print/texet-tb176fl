@@ -27,10 +27,10 @@ Markdown document under `docs/`, with its first heading and its size.
 | `DECISIONS-REQUIRED.md` | Decisions Required from the Owner | 10.7 KB |
 | `FEATURES.md` | Feature matrix — current state | 9.4 KB |
 | `HANDOFF.md` | Handoff — current project briefing | 12.8 KB |
-| `KNOWN-LIMITATIONS.md` | Known Limitations | 63.6 KB |
+| `KNOWN-LIMITATIONS.md` | Known Limitations | 65.2 KB |
 | `LICENSE-DECISION.md` | Licence Decision | 6.2 KB |
 | `MISSION-002-BRIEF.md` | MISSION-002 — RK2918 Hardware Reconstruction & EPD Driver Foundation | 17.1 KB |
-| `MISSION-STATE.md` | Mission State — teXet TB-176FL | 497.0 KB |
+| `MISSION-STATE.md` | Mission State — teXet TB-176FL | 497.3 KB |
 | `PERFORMANCE.md` | Performance — budgets and measurements | 4.5 KB |
 | `PRODUCT-ROADMAP.md` | Product roadmap — from a proven slice to a daily reader (2026–2030) | 7.6 KB |
 | `PROJECT-GRAPH.md` | Project graph — what connects to what | 6.5 KB |
@@ -71,7 +71,7 @@ Markdown document under `docs/`, with its first heading and its size.
 | Document | Title | Size |
 |---|---|---|
 | `architecture/MODULE-BOUNDARIES.md` | Module Boundaries — teXet TB-176FL | 8.9 KB |
-| `architecture/OVERVIEW.md` | teXet TB-176FL — Architecture Overview | 9.6 KB |
+| `architecture/OVERVIEW.md` | teXet TB-176FL — Architecture Overview | 10.0 KB |
 | `architecture/SYSTEM-DESIGN.md` | System Design — teXet TB-176FL | 14.0 KB |
 
 ## audit/

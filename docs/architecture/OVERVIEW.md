@@ -82,8 +82,8 @@ recorded as `E-001` and as lesson #2 in `docs/MISSION-STATE.md`.
 | ARM ELF produced, 80 024 bytes | `qemu-verified` |
 | Host test suite | `host-verified` — the count is whatever `cargo test --workspace` reports; the tree holds ~300 `#[test]` functions |
 | `rk2918` feature compiles | `compile-only`, off by default |
-| **E-Ink driver** | **exists and runs** — `firmware/drivers/src/lib.rs` (`Rk29Panel`) and `crates/platform-rk29/src/ebc.rs`; the kernel drives it. `qemu-verified`, **not** silicon-verified |
-| touch / Wi-Fi / NAND drivers | do not exist — `HARDWARE REQUIRED` |
+| **E-Ink driver** | **exists and runs** — `firmware/drivers/src/lib.rs` (`Rk29Panel`) and `crates/platform-rk29/src/ebc.rs`; the kernel drives it. Driven on the silicon (2026-12-07): a full frame completed on the board (`frame=done refresh=637 ms`, `docs/MISSION-STATE.md` §135), but the photograph shows no ink moved — glass movement **unproven** |
+| touch / Wi-Fi / NAND | touch: the CYTOPS driver exists (`E-170`, `E-185`, `crates/platform-rk29/src/touch.rs`) but is not wired into the input loop; NAND: the read-only `NandReader` exists (`crates/platform-rk29/src/nand_read.rs`) but is not connected to the store and carries no ECC yet; Wi-Fi: no driver — `HARDWARE REQUIRED` |
 | RK2918 peripheral base addresses | `UNKNOWN` (`E-048`) |
 | E-Ink **host-side** driver: register block, ioctl ABI, 13 modes, waveform container | **recovered** (`E-024`, `E-097`, `E-133`) — implemented in `crates/platform-rk29` and driven by `firmware/drivers` |
 | E-Ink **panel-side** controller type | `UNKNOWN` — it lives on the panel module, which has not been opened (`E-095`, `E-150`) |

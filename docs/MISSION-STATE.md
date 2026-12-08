@@ -9,7 +9,7 @@
 > `research/device/TEARDOWN-EVIDENCE.md`; index rows `E-002b`, `E-008b`, `E-029b`,
 > `E-090`–`E-095`.
 
-_Last updated: 2026-12-04 — a Phase 0 documentation pass; the current hardware state is §121 (board38, 2026-12-04). The wave notes below keep their own dates._
+_Last updated: 2026-12-07 — the board49–50 write and the 2026-12-07 bring-up (§130–135): the clock chain is settled (72 MHz pixel clock, a full frame in 637 ms, `frame=done waveform=container` over the factory's own table); the remaining fault is the panel's analogue path — the photograph in light shows the factory USB screen, no ink moved (`board71-glass-20261207.png`). Current hardware state: §135. The wave notes below keep their own dates._
 
 _2026-11-08 (later) — the **energy wave**: the owner's GPU question is answered with the board's own numbers — the CPU is busy **0.28 %** of wall time while the book is awake, there is **no `/dev/mali`** at all, and the factory reader renders with MuPDF and the *software* compositor (`E-196`…`E-198`, `research/device/POWER-EXPERIMENT.md`). Earlier the same day: the **live device** wave: the console turned out to be a **root shell**; the peripheral map, the I²C bus map, the touch geometry, the MTD layout and the **waveform source** are now measured facts (`E-180`…`E-193`, `research/device/LIVE-CONSOLE-FACTS.md`)._
 
