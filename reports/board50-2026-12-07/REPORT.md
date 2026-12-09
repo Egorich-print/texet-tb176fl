@@ -684,3 +684,41 @@ value chosen before the build, and leave every register, the clock, the LUT, the
 pre-rail `0x04`, the GPIOs and `0x28` exactly as Board72 had them. Host tests
 pin the new sizes and the row count; the board run is judged by a room-light
 photograph, not by `frame=done`. Not built and not written in this pass.
+
+## 17. Board73: 896 rows, and the same glass (2026-12-09)
+
+**The write.** `board73-window-896`, sha256 `0692fffd…`, written once
+under the owner's instruction of that day. A live pre-flight against a fresh
+16 MiB backup passed; the post-write read-back verified all 660 pages, the
+loader's digest `b452e5b4…` and its eight applicable rules, and all
+14 073 856 bytes beyond the image were byte-identical to the backup.
+
+**What changed.** Nothing but the buffer geometry: the source window, lane
+array and phase-major code array are sized from the window's 896 rows
+instead of the panel's 800. Registers, clock, LUT, pre-rail `0x04`, the
+GPIOs and `0x28` are Board72's.
+
+**The board.** `TB176FL_BOOT_OK`; `geometry=600x800 words=134400
+codes=7257600/54ph`; `frame=done`, 637 ms, factory table
+`crc=0x0aac1d35`; the photograph cue at 219.8 s and the whole summary at
+339.7 s. The new geometry reached the controller.
+
+**The glass did not change.** The webcam frame taken after the run
+(`target/board73-photo/board73-glass.jpg`, not committed) is the same
+factory USB-connection screen under the same streaks. Recorded as **no
+visible change**, not as proof that no ink moved.
+
+**What that says.** The row count was not the fault — or not the whole of it.
+The factory trace in §15 says why: mode 3 never calls the host transform and
+never stages a phase-major code array. It points `0x24`/`0x28` at two
+**4-bpp framebuffer payloads** and feeds the LUT to the aperture. Board72 and
+Board73 both filled a code array the mode-3 path does not read, and both
+pointed `0x24` at it. Two independent negative images now agree with the
+disassembly: this firmware has been driving the wrong buffer for the mode it
+selects.
+
+**The next candidate is therefore the two-address mode-3 path**, not another
+size: two owned, aligned, non-overlapping 4-bpp payloads, the previous and
+the current, written once in the factory's order with no late zero, the LUT
+in the aperture, and everything else unchanged. That is a real change to the
+driver's contract and is not started here.

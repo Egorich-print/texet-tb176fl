@@ -4042,6 +4042,78 @@
           "date": "2026-11-12"
         }
       }
+    },
+    {
+      "id": "board73-window-896",
+      "title": "Board73: EBC buffers sized to the 896-row window",
+      "why": "The window register 0x2C says 896 rows; buffers were sized from the panel's 800, so every phase slice was 14400 bytes short of the window scanned.",
+      "variant": "ui",
+      "status": "written",
+      "status_note": "One bench write on 2026-12-09 on the owner's instruction. Preflight and whole-partition read-back passed; no bytes beyond the image changed. The board booted and drove 54 phases at 637 ms with words=134400 and codes=7257600/54ph, so the new geometry reached the controller. The webcam photograph after the run shows the same factory USB screen under the same streaks: no visible change. Two negative images now agree with the factory trace - mode 3 reads two 4-bpp payloads, not the phase-major code array this path fills. Registers, clock, LUT, pre-rail 0x04, GPIOs and 0x28 are identical to Board72. VCOM 1730 mV is register-derived, not a meter reading.",
+      "written": "2026-12-09",
+      "archive": "target/board73",
+      "record": "reports/board50-2026-12-07/REPORT.md",
+      "stamp": {
+        "schema": 1,
+        "kind": "build",
+        "variant": "ui",
+        "features": "rk2918,ebc-window,atag-block,panel-hw,ui-frame",
+        "vcom": {
+          "mv": 1730,
+          "code": 173,
+          "measured": null,
+          "source": "2026-12-04 this unit TPS65185 VCOM1 register 0xAD, read back by Board39 (code 173)",
+          "state": "a traced value, NOT a measurement of the rail — 2026-12-04 this unit TPS65185 VCOM1 register 0xAD, read back by Board39 (code 173)"
+        },
+        "source": {
+          "commit": "3e949cf273610ca59430cd23b04a19483477421b",
+          "branch": "main",
+          "state": "the tree the build ran in"
+        },
+        "files": [
+          {
+            "name": "our-boot.bin",
+            "bytes": 2703360,
+            "sha256": "0692fffd6bb9d8b58a6e9b5de0bd77f39b7abff64bf7c10cfb36c2c338acd5bc"
+          },
+          {
+            "name": "tb176fl-kernel.bin",
+            "bytes": 2674968,
+            "sha256": "db58b2aca03f0eab163c2ad4cf4358fb1f55f7c2c271127db0fa71490e2538e3"
+          }
+        ],
+        "built_at": "2026-12-09T11:23:17Z",
+        "write": {
+          "backup": {
+            "path": "target/board73-session/backup/boot-part.bin",
+            "bytes": 16777216,
+            "sha256": "aa0d6002e37906242b40a88a1794f3762a9a5491f388db05abf915d8b5e71a4f"
+          },
+          "preflight": {
+            "script": "scripts/board-write-preflight.py",
+            "result": "PASS with live whole-partition backup, exact image SHA-256, approved scope, stamp, board layout and loader rules."
+          },
+          "readback": {
+            "path": "target/board73-session/boot-readback.bin",
+            "bytes": 16777216,
+            "sha256": "89dcfcbdf300bbbdb5f5c5f18f3ce12a25d804ee7b5359bb9c61c44c8379b2e7",
+            "written_range_sha256": "0d262c2c57537664938069b3145c5c3d249284ce4491992e93fb67b4c88d9685",
+            "result": "PASS: 660 pages checked, loader digest matches, all 8 applicable loader rules pass (no ramdisk), all 14073856 bytes beyond the image unchanged."
+          },
+          "loader_digest": "b452e5b41f5f242422fd47982487cbe8417e62fb",
+          "boot": "Board73 booted: TB176FL_BOOT_OK, frame=done 637 ms, 54 phases, words=134400, codes=7257600/54ph."
+        }
+      },
+      "approval": {
+        "date": "2026-12-09",
+        "by": "the agent",
+        "sha256": "0692fffd6bb9d8b58a6e9b5de0bd77f39b7abff64bf7c10cfb36c2c338acd5bc",
+        "scope": "One write of the boot partition on this unit only, under the owner instruction of 2026-12-09 to build and flash the 896-row candidate.",
+        "standing_authorisation": {
+          "id": "write-authorisation-2026-11-12",
+          "date": "2026-11-12"
+        }
+      }
     }
   ]
 }

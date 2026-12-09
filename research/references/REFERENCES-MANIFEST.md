@@ -157,3 +157,4 @@ are listed here so the rule can tell the difference.
 | `8c55045912629997358804e237699b5f5bde8428` | the header id of the **forty-fifth image** (`board45-both-reads`) as read back from the board on 2026-12-04 |
 | `acb81b94a28471eefcbc4895dc99cd7a8aed7335` | the header id of the **forty-sixth image** (`board46-regdump`) as read back from the board on 2026-12-05 |
 | `6341edd4a72c7001caa33d0230580c37d3950616` | the Rockchip loader digest verified over the Board72 boot partition after writing `board72-pre-rail-scan` on 2026-12-09; matches the image header id |
+| `b452e5b41f5f242422fd47982487cbe8417e62fb` | the Rockchip loader digest verified over the Board73 boot partition after writing `board73-window-896` on 2026-12-09; matches the image header id |
