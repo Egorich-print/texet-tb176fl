@@ -3843,5 +3843,46 @@
       "sha256": "40ca74f923cbbcf2e714c98a70701a8fda30e8ec60d390580e4f5b63354d797a",
       "scope": "One write of the boot partition on this teXet TB-176FL, per the owner request of 2026-12-09."
     }
+  },
+  {
+    "id": "factory-restore-boot-4mib-ebc-20261210",
+    "title": "Unchanged factory boot for UART EBC diagnostics",
+    "why": "The live Board77 boot differs from factory through sector 8191; use the minimal untouched stock prefix that covers every differing sector.",
+    "variant": "factory",
+    "status": "written",
+    "status_note": "One write; full 16 MiB read-back SHA-256 a36f4f989556845b65c41fc8d800187d8feeb1f6623ff8ccdbbc96ff96b7084f; all 1024 written pages, loader digest, all nine rules and unchanged 12 MiB tail verified.",
+    "written": "2026-12-10",
+    "archive": "/Volumes/Netac_SSD/ai-workstation/Projects/texet-tb176fl/target/board78-mmio/oem-session/stock-prefix-4mib",
+    "record": "docs/task.md §Board78 checkpoint",
+    "stamp_kind": "record",
+    "container": "factory-boot-4mib.bin",
+    "features": "",
+    "vcom": {
+      "mv": 1730,
+      "code": 173,
+      "measured": null,
+      "source": "2026-11-30 this same unit on unchanged factory boot: TPS65185 VCOM1 read-back 0xAD, E-359 and docs/MISSION-STATE.md §107",
+      "state": "Historical factory register read-back, not a voltage measurement or a constant injected into the OEM image; stock driver controls the panel, the UART probe writes no VCOM register."
+    },
+    "source": {
+      "commit": null,
+      "branch": null,
+      "state": "UNKNOWN — the image was built before the stamp existed and the record does not name a commit"
+    },
+    "files": [
+      {
+        "name": "factory-boot-4mib.bin",
+        "bytes": 4194304,
+        "sha256": "9a4e7b311867caaec0c1049b2c2f5e4c04afa032ab8945655eca4ef303f89e3b",
+        "present": true
+      }
+    ],
+    "archive_present": true,
+    "approval": {
+      "date": "2026-12-10",
+      "by": "the agent",
+      "sha256": "9a4e7b311867caaec0c1049b2c2f5e4c04afa032ab8945655eca4ef303f89e3b",
+      "scope": "One write of the exact 4 MiB unmodified stock prefix to boot on this TB-176FL for the owner-requested UART EBC bench visit; immediate whole-partition read-back required."
+    }
   }
 ]
