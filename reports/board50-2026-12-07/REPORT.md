@@ -640,3 +640,47 @@ model.
 block now draws Home from the UI model (`display.rs:1176-1181`), so the label
 matches the screen; the stale line is the comment above it
 (`display.rs:1194-1198`), which still calls the frame the reader's page.
+
+## 15. Factory mode 3 preserves two addresses (2026-12-09)
+
+In the stock kernel (SHA-256 8d4c01a89bd54ce12adfb9ab8b758a2003c077733c73f1178e64c54e52b74b5c), descriptor field +0x04 is a payload **physical address**, not a descriptor pointer (file offsets 0x19FC44/0x19FC50 for virtual/physical fields). The dispatcher reads the previous and current descriptors at 0x19A1A8–0x19A1BC, then calls op +0x14 (0x19A1C4); its callee writes those addresses into 0x24 and 0x28 (0x199E7C/0x199E8C).
+
+Mode 3 uses jump-table entry 0x19A7DC + 3*4 → 0x19AA6C: LUT copy and frame trigger, **no late rewrite** of the address pair. Mode 9 jumps to 0x19A8C8 and overwrites the pair with a transform-buffer address and zero (0x19A8F8/0x19A90C), then calls full_win_mode_data_change at 0x19A92C. That transform selects the phase once at entry (0x199EF8–0x199F08); the index reset at 0x199FFC is a row boundary, not a phase boundary. A separate call selects the next phase. The mode-9 result does not apply to mode 3.
+
+Offline ARM replay in Unicorn executed only the dispatcher and start routines against fake MMIO with a stub LUT callback. For mode 3 the start wrote 0x00=0xD4/0xD5 and preserved the two synthetic inputs. Mode 9 cleared 0x28 and reached the transform, where the replay stopped. This verifies the writes in the software model, not the physical DMA fetch or ink movement.
+
+Board72 instead gives mode 3 the address of a phase-major code array and zero. The factory gives it two 4-bpp pool slots (268,800 bytes each, 600×896 at 4 bpp). At probe the factory fills the pool with 0xFF (0x19C188–0x19C190), queues a mode-5 frame, may queue a mode-1 logo, and conditionally fills another slot with 0xFF (0x19C7AC–0x19C7C8). The first descriptor can seed both slots (0x19C60C/0x19C614), and the previous slot is advanced after processing (0x19C764/0x19C768). This is not a license to assume the glass is white at the first mode-3 frame. The boot-animation copy computes each destination as base + (x + y * stride_pixels) / 2 (0x1A0780/0x1A07A8/0x1A07C0), giving 448 bytes per row when stride_pixels is 896. This is a producer reference, not proof of the compositor-to-panel rotation or pad bytes. Next compare a known asymmetric factory input and resolve initial history. Do not copy any numeric address from the replay to the board. No new image was written for this investigation.
+
+## 16. The buffer is 896 rows; ours is 800 (2026-12-09)
+
+The window register `0x2C` carries `0x02580380`: low half **896**, high half
+**600** (`WinDsp::tb176fl`, `win2_low`/`win2_high`). Both this tree and the
+factory write that value. The panel's own scan block (`0x30`) carries
+`800 | 600 << 16` — the panel has 800 lines, the EBC's window 896.
+
+The factory sizes its buffers from the **window**, not the panel:
+`(600 × 896 + 3) >> 2 = 134 400` bytes of codes per phase, and
+`600 × 896 / 2 = 268 800` bytes of 4-bpp pixels per queue slot
+(`research/eink/wave3/EBC-REGISTER-VALUES.md` §1, §2). This tree sizes both
+from the **panel**: `600 × 800 / 4 = 120 000` codes per phase and
+`600 × 800 / 2 = 240 000` pixels.
+
+So every phase slice this firmware stages is **14 400 bytes short** of the
+window it programmed, and every pixel buffer is **28 800 bytes short**. With
+the phase-major layout the code slices are packed back to back, so the window
+the EBC scans for phase *n* extends 96 rows into phase *n+1*. Row width is the
+same in both (300 bytes: 600 pixels, two per byte), so this is a row-count
+mismatch, not a stride or rotation one.
+
+`INFERRED`, and stated as such: that `0x2C`'s low half is the number of rows
+the EBC scans. It is the reading that makes the factory's three sizes agree
+with one word. It is **not** yet confirmed on the glass, and the last 96 rows
+are outside the panel, so their codes need a defined value rather than
+whatever follows in the heap.
+
+**Next candidate, minimal and one-variable:** build the buffers at
+`600 × 896`, pack the page into the first 800 rows, give the last 96 a defined
+value chosen before the build, and leave every register, the clock, the LUT, the
+pre-rail `0x04`, the GPIOs and `0x28` exactly as Board72 had them. Host tests
+pin the new sizes and the row count; the board run is judged by a room-light
+photograph, not by `frame=done`. Not built and not written in this pass.

@@ -14,7 +14,7 @@ python3 scripts/project-inventory.py
 python3 scripts/project-inventory.py --check
 ```
 
-**Total: 859 tracked files in 84 sorted groups.**
+**Total: 860 tracked files in 85 sorted groups.**
 
 ## Top-level totals
 
@@ -25,7 +25,7 @@ python3 scripts/project-inventory.py --check
 | `apps` | 55 |
 | `assets` | 4 |
 | `crates` | 159 |
-| `docs` | 83 |
+| `docs` | 84 |
 | `firmware` | 36 |
 | `goose` | 6 |
 | `reports` | 10 |
@@ -920,6 +920,12 @@ python3 scripts/project-inventory.py --check
 | [`docs/hardware/MEMORY-MAP.md`](../docs/hardware/MEMORY-MAP.md) | Markdown documentation |
 | [`docs/hardware/POWER-TREE.md`](../docs/hardware/POWER-TREE.md) | Markdown documentation |
 | [`docs/hardware/SOC-REGISTER-MAP.md`](../docs/hardware/SOC-REGISTER-MAP.md) | Markdown documentation |
+
+## docs / plan.md (1)
+
+| Path | File role |
+|---|---|
+| [`docs/plan.md`](../docs/plan.md) | Markdown documentation |
 
 ## docs / ports (3)
 
