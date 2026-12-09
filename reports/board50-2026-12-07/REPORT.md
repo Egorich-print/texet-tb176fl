@@ -791,3 +791,48 @@ are shorter than the window's, or a source driver enabled on one edge,
 produces. Both are now cheap to tell apart — the first by comparing the
 packed payload's row length with the 300-byte row the window implies, the
 second by the port-0 reading above.
+
+## 19. Board75: the payload's packing, and port 0 at last (2026-12-09)
+
+**The write.** `board75-payload-column-major`, sha256 `b0fd9be1…`; live
+pre-flight against a fresh backup, post-write read-back over 660 pages, the
+loader digest `24ffef5a…` and its rules, tail unchanged.
+
+**What changed.** Only the packing. The payload is the factory's own frame:
+**600 rows of 448 bytes**, one row per **page column**, 800 pixels along the
+row and 48 pad bytes at its end — the geometry read out of the factory's own
+arithmetic in §16. Board74 copied the page in row-major, which is why only a
+strip of it landed. Host tests pin the column-major order, the pad, and the
+refusal of a wrong-sized destination.
+
+**The glass moved again, and differently.** Against Board74 the frame
+changed across the whole page (mean difference 33): the bright left region
+rose from 163 to 215 while the right edge fell from 176 to 124, and the page
+text is fainter still. So the packing **does** reach the glass — the
+evidence now says the picture is being driven, just not correctly.
+
+**And port 0 was read for the first time:**
+
+```text
+panel: gpio0 dr=0x00000000 ddr=0x00000000 ext=0xFD00F03E
+panel: iomux raw fields gdoe=Some(0) sdoe=Some(0)
+```
+
+`DDR = 0` means **every port-0 pin is an input**, and the mux field reads 0
+— GPIO, not the EBC's function. GDOE (`gpio0b7`), SDOE (`gpio0d0`), GDCLK,
+GDSP, GDR1, BORDER0/1, VCOM, SDSHR and SDCE0-2 are therefore **not connected
+to the EBC's outputs at all** in this firmware, and nothing drives them.
+
+That is the first measurement that explains a *complete* mechanism rather
+than a symptom: the EBC can complete a frame, with the factory's table and
+timing, while its gate and source signals never leave the SoC along those
+pads. It also corrects the reading of `E-253`: the factory's *table* records
+mode 0 for all 178 pins, but the factory's own boot log prints
+`rk29_ebc io mux set ok!` (`E-352`) — it does mux the EBC's pins at run time,
+and this tree never has.
+
+**Next: set the EBC pin mux and its output directions from the factory's own
+`ebc_io_init`, pin by pin, with the values taken from the factory's
+instructions.** That is a register change on a measured defect, not a guess —
+and it is the first candidate in this series whose absence is measured rather
+than inferred. Not started in this pass.

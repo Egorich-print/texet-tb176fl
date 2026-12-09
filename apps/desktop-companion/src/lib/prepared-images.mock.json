@@ -3655,5 +3655,52 @@
       "sha256": "a8e926bb7b400a25c04681654c5601cf2ff01dfd39e149d3db0b60ffe4a09174",
       "scope": "One write of the boot partition on this unit only, under the owner instruction of 2026-12-09 to continue with the next revision."
     }
+  },
+  {
+    "id": "board75-payload-column-major",
+    "title": "Board75: the mode-3 payload packed the factory's way",
+    "why": "The EBC scans 800 px over 600 lines with a 896-px row (0x2C=(600<<16)|896); the payload is 600 rows of 448 bytes, one row per page column, 48 pad bytes at the row end. Board74 copied the page row-major, which is why only a strip landed.",
+    "variant": "ui",
+    "status": "written",
+    "status_note": "One bench write on 2026-12-09. The payload is now the factory frame: 600 rows of 448 bytes, one row per page column, 800 px along the row and 48 pad bytes. The glass changed across the whole page (mean difference 33 against Board74), so the packing reaches it. This image printed port 0 for the first time: gpio0 dr=0 ddr=0 ext=0xFD00F03E with the mux field 0 - every panel control pin is an INPUT and not muxed to the EBC, the first measured complete mechanism for a frame that completes and does not paint.",
+    "written": "2026-12-09",
+    "archive": "target/board75",
+    "record": "reports/board50-2026-12-07/REPORT.md",
+    "stamp_kind": "build",
+    "container": "our-boot.bin",
+    "features": "rk2918,ebc-window,atag-block,panel-hw,ui-frame",
+    "vcom": {
+      "mv": 1730,
+      "code": 173,
+      "measured": null,
+      "source": "2026-12-04 this unit TPS65185 VCOM1 register 0xAD, read back by Board39 (code 173)",
+      "state": "a traced value, NOT a measurement of the rail — 2026-12-04 this unit TPS65185 VCOM1 register 0xAD, read back by Board39 (code 173)"
+    },
+    "source": {
+      "commit": "07fd35cbb7edd1b3fff44809d692ce8309e9b307",
+      "branch": "main",
+      "state": "the tree the build ran in"
+    },
+    "files": [
+      {
+        "name": "our-boot.bin",
+        "bytes": 2703360,
+        "sha256": "b0fd9be1490c1967f28169ca8ba4dfcf5fc12ab27f08767ad71fec3c97f7497b",
+        "present": true
+      },
+      {
+        "name": "tb176fl-kernel.bin",
+        "bytes": 2677336,
+        "sha256": "ee69921edaa392c59b776ca7c47f98cab5e1ccc85cd2683b936767329c21e5f9",
+        "present": true
+      }
+    ],
+    "archive_present": true,
+    "approval": {
+      "date": "2026-12-09",
+      "by": "the agent",
+      "sha256": "b0fd9be1490c1967f28169ca8ba4dfcf5fc12ab27f08767ad71fec3c97f7497b",
+      "scope": "One write of the boot partition on this unit only, under the owner instruction of 2026-12-09 to continue the revision series."
+    }
   }
 ]
