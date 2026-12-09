@@ -501,26 +501,54 @@ impl<H: EbcHal<Error: core::fmt::Debug>, W: WaveformSource> Rk29Panel<H, W> {
         previous: u32,
         current: u32,
         total_phases: u32,
+        stage_page: impl FnMut(usize) -> Result<(), &'static str>,
+    ) -> Result<(), BackendError> {
+        self.drive_paged(RESET_MODE, previous, current, total_phases, stage_page)
+    }
+
+    /// A **paged** frame of any mode -- the shape the reset uses, opened to the
+    /// mode a caller names.
+    ///
+    /// The factory ends a frame in two forms depending on the chunks it staged,
+    /// and a table longer than one 4 KiB page is driven page by page: stage,
+    /// end with GO, wait for a fresh frame-done, acknowledge, repeat. Mode 5
+    /// (the reset) was the first user; mode 1 -- the row the factory draws its
+    /// own full frame through -- is the second, and it is why this is a function
+    /// with a mode rather than the reset's private loop.
+    pub fn drive_paged(
+        &mut self,
+        mode: ModeId,
+        previous: u32,
+        current: u32,
+        total_phases: u32,
         mut stage_page: impl FnMut(usize) -> Result<(), &'static str>,
     ) -> Result<(), BackendError> {
+        let what = if mode.get() == RESET_MODE.get() {
+            "reset"
+        } else {
+            "paged"
+        };
         validate_image_pair(previous, current)
-            .map_err(|message| BackendError::Transport(format!("reset: {message}")))?;
+            .map_err(|message| BackendError::Transport(format!("{what}: {message}")))?;
         let expected = (total_phases as usize)
             .checked_mul(PHASE_BYTES)
             .filter(|bytes| *bytes > 0)
-            .ok_or_else(|| BackendError::Transport(String::from("reset: bad phase count")))?;
+            .ok_or_else(|| BackendError::Transport(format!("{what}: bad phase count")))?;
         let table = self
             .waveform
-            .phase_table(RESET_MODE.get(), self.temperature_c)
-            .ok_or_else(|| BackendError::Transport(String::from("reset: no mode-5 waveform")))?;
+            .phase_table(mode.get(), self.temperature_c)
+            .ok_or_else(|| {
+                BackendError::Transport(format!("{what}: no mode-{} waveform", mode.get()))
+            })?;
         if table.len() != expected {
             return Err(BackendError::Transport(format!(
-                "reset: mode 5 table is {} bytes, not {expected}",
+                "{what}: mode {} table is {} bytes, not {expected}",
+                mode.get(),
                 table.len()
             )));
         }
 
-        let dsp_word = RESET_MODE.dsp_ctrl_word();
+        let dsp_word = mode.dsp_ctrl_word();
         // The reset always programs the geometry: it is where the values the
         // first Home may keep come from.
         self.prepare_frame(dsp_word, false)?;
@@ -535,7 +563,7 @@ impl<H: EbcHal<Error: core::fmt::Debug>, W: WaveformSource> Rk29Panel<H, W> {
         let mut running_top_bit0 = 0u32;
         while remaining > 0 {
             stage_page(page).map_err(|message| {
-                BackendError::Transport(format!("reset page {page}: {message}"))
+                BackendError::Transport(format!("{what} page {page}: {message}"))
             })?;
             let tail = if remaining > PHASES_PER_PAGE as u32 {
                 FrameTail::ModeGroup
@@ -548,10 +576,10 @@ impl<H: EbcHal<Error: core::fmt::Debug>, W: WaveformSource> Rk29Panel<H, W> {
             let status = self
                 .hal
                 .wait_irq()
-                .map_err(|e| BackendError::Transport(format!("reset page {page}: {e:?}")))?;
+                .map_err(|e| BackendError::Transport(format!("{what} page {page}: {e:?}")))?;
             if status & regs::IRQ_FRAME_DONE == 0 {
                 return Err(BackendError::Transport(format!(
-                    "reset page {page}: no frame-done bit"
+                    "{what} page {page}: no frame-done bit"
                 )));
             }
             self.acknowledge(tail.irq_control())?;
@@ -571,7 +599,7 @@ impl<H: EbcHal<Error: core::fmt::Debug>, W: WaveformSource> Rk29Panel<H, W> {
             .map_err(transport_error)?;
         if status & regs::IRQ_FRAME_DONE != 0 {
             return Err(BackendError::Transport(String::from(
-                "reset: the frame-done flag is stale",
+                "the frame-done flag is stale",
             )));
         }
         Ok(())

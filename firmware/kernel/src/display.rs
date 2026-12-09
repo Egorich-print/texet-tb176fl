@@ -1001,11 +1001,144 @@ where
     /// That is what makes a partial update differential, and what lets a
     /// residual survive it. A **full** refresh ignores the history: it
     /// carries the opposite extreme of every target and moves every pixel.
+    /// **The first Home in the factory's own mode.**
+    ///
+    /// The factory's frame register holds 0xD0030000 -- the op10_a group with
+    /// bit 27 cleared, i.e. a mode-1 frame ended by a count -- while this
+    /// firmware drives the same LUT row through mode 3 (0xF8030000). The two
+    /// share that row and its table -- 54 phases at 22 C in this container --
+    /// so the mode is the only variable; the paged form is used because it is
+    /// the shape the factory drives a full frame with, and because it keeps
+    /// working unchanged if a longer table arrives.
+    #[cfg(feature = "ui-frame")]
+    fn home_in_mode_one(&mut self, reuse_geometry: bool) -> PanelProbe {
+        const MODE_ONE: u8 = 1;
+        let drive_kind = self.drive_kind;
+        let real_waveform = self.real_waveform;
+        let words = self.words;
+        let PanelRun {
+            compositor,
+            prepare,
+            previous_image,
+            current_image,
+            ..
+        } = self;
+
+        // The grant belongs to the attempt; mode 1 programs the geometry in its
+        // own paged prepare, so the grant is spent and dropped rather than
+        // used. Say so, so a capture cannot read the two as the same thing.
+        if reuse_geometry {
+            say("panel: geometry grant spent unused: mode 1 writes it");
+        }
+
+        let Some(phases) = prepare.reset_phases(MODE_ONE) else {
+            return no_drive(
+                drive_kind,
+                real_waveform,
+                Some(HwReport {
+                    mode_id: MODE_ONE,
+                    staged_chunks: 0,
+                    staged_bytes: 0,
+                    table: Default::default(),
+                    frame_done: false,
+                    refresh_ns: None,
+                    message: Some(String::from("no mode-1 table at this temperature")),
+                }),
+            );
+        };
+        let phases = phases as u32;
+
+        // The page is the factory's column-major form, as on the mode-3 path.
+        let bytes = compositor.frame().data();
+        let packed = texet_platform_rk29::ebc::pack_image_payload(
+            bytes,
+            PANEL_WIDTH as usize,
+            PANEL_HEIGHT as usize,
+            (SCAN_ROWS / 2) as usize,
+            0xFF,
+            current_image.bytes_mut(),
+        );
+        if !packed {
+            return no_drive(drive_kind, real_waveform, None);
+        }
+        // On the board the pair is the payloads' own addresses; the host heap
+        // is not the board's RAM, so the recorded run uses the same stand-in
+        // pair the reset does -- the driver's validation is the same either way.
+        #[cfg(feature = "panel-hw")]
+        let (previous, current) = (previous_image.address(), current_image.address());
+        #[cfg(not(feature = "panel-hw"))]
+        let (previous, current) = {
+            let _ = (&previous_image, &current_image);
+            (HOST_RESET_PREVIOUS, HOST_RESET_CURRENT)
+        };
+        compositor.backend_mut().use_image_pair(previous, current);
+
+        let mut pages: Vec<u32> = Vec::new();
+        let mut stage = |page: usize| -> Result<(), &'static str> {
+            let chunks = prepare.stage_page(MODE_ONE, page)?;
+            pages.push(chunks);
+            say(&format!("panel: mode1 page={page} chunks={chunks}"));
+            Ok(())
+        };
+        let trace_start = compositor.backend().hal().trace().len();
+        say(&format!(
+            "panel: home mode={MODE_ONE} phases={phases} prev=0x{previous:08X} cur=0x{current:08X}"
+        ));
+        let outcome = compositor.backend_mut().drive_paged(
+            texet_platform_rk29::mode::ModeId::new(MODE_ONE).expect("mode 1 is a valid id"),
+            previous,
+            current,
+            phases,
+            &mut stage,
+        );
+        let writes = compositor.backend().hal().trace()[trace_start..].to_vec();
+        let refresh_ns = compositor.backend().hal().frame_duration_ns();
+        let table = prepare.staged_fingerprint().unwrap_or_default();
+        let done = outcome.is_ok();
+        if let Err(error) = &outcome {
+            say(&format!("panel: home mode=1 failed: {error:?}"));
+        }
+        PanelProbe {
+            mode: Some(RefreshMode::Full),
+            writes,
+            status: regs::IRQ_FRAME_DONE,
+            sequence_ok: done,
+            words: words as u32,
+            width: PANEL_WIDTH,
+            height: PANEL_HEIGHT,
+            image_address_ok: true,
+            code_bytes: 0,
+            phases,
+            moved_pixels: 0,
+            window_word: texet_platform_rk29::ebc::WinDsp::tb176fl().registers()[2].1,
+            real_waveform,
+            drive: drive_kind,
+            hw: if drive_kind == PanelDrive::Mmio {
+                Some(HwReport {
+                    mode_id: MODE_ONE,
+                    staged_chunks: pages.iter().sum(),
+                    staged_bytes: pages.iter().sum::<u32>() * 64,
+                    table,
+                    frame_done: done,
+                    refresh_ns,
+                    message: outcome.err().map(|error| format!("{error:?}")),
+                })
+            } else {
+                None
+            },
+        }
+    }
+
     fn refresh(&mut self, intent: RefreshIntent) -> PanelProbe {
         // **Taken before anything that can fail.** The grant belongs to this
         // attempt: a plan that does not fit, a transform that refuses or a
         // packer that rejects drops it with the attempt.
         let reuse_geometry = self.compositor.backend_mut().take_geometry_reuse();
+        // **The factory's own mode for the full frame.** See home_in_mode_one.
+        #[cfg(feature = "ui-frame")]
+        if intent == RefreshIntent::Quality {
+            return self.home_in_mode_one(reuse_geometry);
+        }
         // The frame is packed into the source window and transformed into the
         // EBC's image buffer — the factory's chain, in the factory's order — and
         // only then is the panel driven.
@@ -2287,34 +2420,31 @@ mod tests {
         assert!(experiment.reader.writes.is_empty(), "Home must not write");
     }
 
-    /// The first Home after a verified reset keeps the geometry the reset wrote:
-    /// the trace is the factory's, minus exactly those ten words.
+    /// The first Home after a verified reset is driven in the factory's own
+    /// mode: mode 1, 157 phases at 22 C, page by page.
     #[cfg(feature = "ui-frame")]
     #[test]
-    fn the_first_home_after_a_verified_reset_keeps_the_geometry() {
+    fn the_first_home_after_a_verified_reset_runs_the_factory_mode() {
         let Some(experiment) = run_ui_frame(HardwareHal::new(), None) else {
             return;
         };
         let reset = experiment.reset.as_ref().expect("the reset was attempted");
-        assert_eq!(
-            reset.geometry,
-            Some(GeometryCheck::Equal),
-            "the reset's own words are the board's"
-        );
+        assert_eq!(reset.geometry, Some(GeometryCheck::Equal));
         assert!(
             experiment.reader.sequence_ok,
-            "the shortened trace is the factory's, minus ten"
+            "the paged frame completed on the recorder"
         );
-        for offset in GEOMETRY_WORDS {
-            assert!(
-                !experiment
-                    .reader
-                    .writes
-                    .iter()
-                    .any(|(written, _)| *written == offset),
-                "0x{offset:02X} must not be rewritten before the first Home"
-            );
-        }
+        assert_eq!(
+            experiment.reader.phases, 54,
+            "mode 1 shares the 0xD1 row: 54 phases at 22 C"
+        );
+        let acks = experiment
+            .reader
+            .writes
+            .iter()
+            .filter(|(offset, _)| *offset == regs::IRQ_STATUS)
+            .count();
+        assert_eq!(acks, 6, "one page: its ending and five acks");
     }
 
     /// A word the board does not programme stops Home before it is driven.

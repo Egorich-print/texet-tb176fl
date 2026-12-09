@@ -4494,6 +4494,55 @@
           "date": "2026-11-12"
         }
       }
+    },
+    {
+      "id": "factory-full-boot-frame-capture",
+      "title": "Factory boot, back for a frame-register capture",
+      "why": "The factory frame-time registers have never been read; the geometry path is excluded and the ending is the remaining lead.",
+      "variant": "factory",
+      "status": "approved",
+      "status_note": "Unmodified factory bytes; read-only capture after the boot.",
+      "written": null,
+      "archive": "/Volumes/Netac_SSD/ai-workstation/Projects/texet-tb176fl/target/board78-session/stock-full",
+      "record": "docs/task.md",
+      "stamp": {
+        "schema": 1,
+        "kind": "record",
+        "variant": "factory",
+        "features": "",
+        "vcom": {
+          "mv": 1730,
+          "code": 173,
+          "measured": null,
+          "source": "2026-11-30 this unit on unchanged factory boot: TPS65185 VCOM1 0xAD (E-359)",
+          "state": "a traced value, NOT a measurement of the rail — 2026-11-30 this unit on unchanged factory boot: TPS65185 VCOM1 0xAD (E-359)"
+        },
+        "source": {
+          "commit": null,
+          "branch": null,
+          "state": "UNKNOWN — the image was built before the stamp existed and the record does not name a commit"
+        },
+        "files": [
+          {
+            "name": "factory-reference-boot.bin",
+            "bytes": 16777216,
+            "sha256": "05b4e7aa9179f1bc80cc4f3b7db8d3ca2544d003c23d698f9b9ca17c74f64cee"
+          }
+        ],
+        "recorded_at": "2026-12-09T22:45:00Z",
+        "note": "The factory's own full 16 MiB boot partition, read from this board on 2026-11-09 (05b4e7aa..., E-338/E-352). Unmodified vendor bytes; written back only to capture the factory frame registers.",
+        "container": "factory-reference-boot.bin"
+      },
+      "approval": {
+        "date": "2026-12-10",
+        "by": "the agent",
+        "sha256": "05b4e7aa9179f1bc80cc4f3b7db8d3ca2544d003c23d698f9b9ca17c74f64cee",
+        "scope": "One write of the factory boot partition on this TB-176FL, to capture its frame registers read-only.",
+        "standing_authorisation": {
+          "id": "write-authorisation-2026-11-12",
+          "date": "2026-11-12"
+        }
+      }
     }
   ]
 }

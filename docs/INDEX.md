@@ -40,7 +40,7 @@ Markdown document under `docs/`, with its first heading and its size.
 | `UI-GUIDE.md` | UI guide — the screens, the touch zones and the keys | 9.6 KB |
 | `plan.md` | Plan — factory reset before Home | 5.2 KB |
 | `review.md` | Review — Board77 pre-write | 3.0 KB |
-| `task.md` | Task — Board78: skip the ten repeated geometry writes before the first Home | 12.2 KB |
+| `task.md` | Task — Board78: skip the ten repeated geometry writes before the first Home | 14.8 KB |
 
 ## adr/
 
