@@ -4237,6 +4237,162 @@
           "date": "2026-11-12"
         }
       }
+    },
+    {
+      "id": "board76-ebc-pin-mux",
+      "title": "Board76: the panel's pads on the EBC function",
+      "why": "The factory table names the EBC function for 28 pads; Board76 tests that mux independently.",
+      "variant": "ui",
+      "status": "written",
+      "status_note": "Post-write read-back verified the image and loader digest; UART confirms GDOE/SDOE function 1 and 54 phases. Later loader photo still exhibits factory USB residue, not readable Home.",
+      "written": "2026-12-09",
+      "archive": "/Volumes/Netac_SSD/ai-workstation/Projects/texet-tb176fl/target/board76",
+      "record": "reports/board50-2026-12-07/REPORT.md",
+      "stamp": {
+        "schema": 1,
+        "kind": "build",
+        "variant": "ui",
+        "features": "rk2918,ebc-window,atag-block,panel-hw,ui-frame",
+        "vcom": {
+          "mv": 1730,
+          "code": 173,
+          "measured": null,
+          "source": "2026-12-04 this unit TPS65185 VCOM1 register 0xAD, read back by Board39 (code 173)",
+          "state": "a traced value, NOT a measurement of the rail — 2026-12-04 this unit TPS65185 VCOM1 register 0xAD, read back by Board39 (code 173)"
+        },
+        "source": {
+          "commit": "d412998cc07c3a41bb173f7f2d02f7f21aece7a8",
+          "branch": "main",
+          "state": "the tree the build ran in"
+        },
+        "files": [
+          {
+            "name": "our-boot.bin",
+            "bytes": 2703360,
+            "sha256": "2a2337dfa5675c130010e8840c57e849089d74204cb44e7ef09ff2143ea2333a"
+          },
+          {
+            "name": "tb176fl-kernel.bin",
+            "bytes": 2678344,
+            "sha256": "6a0e75492be1cc9e4c3200952cb0ef7d996a61390bd792319e067375b45a369f"
+          }
+        ],
+        "built_at": "2026-12-09T14:47:37Z"
+      },
+      "approval": {
+        "date": "2026-12-09",
+        "by": "the agent",
+        "sha256": "2a2337dfa5675c130010e8840c57e849089d74204cb44e7ef09ff2143ea2333a",
+        "scope": "One write of the boot partition on this unit only, under the owner instruction of 2026-12-09.",
+        "standing_authorisation": {
+          "id": "write-authorisation-2026-11-12",
+          "date": "2026-11-12"
+        }
+      }
+    },
+    {
+      "id": "board77-oem-reset-before-home",
+      "title": "Board77: complete OEM panel reset before Home (first build)",
+      "why": "The factory uses mode 5 with a white pair before the first image; Board76 showed retained USB residue.",
+      "variant": "ui",
+      "status": "superseded",
+      "status_note": "Never written. Review required truthful Home completion and shutdown-error handling; a replacement will be approved by its own hash.",
+      "written": null,
+      "archive": "/Volumes/Netac_SSD/ai-workstation/Projects/texet-tb176fl/target/board77",
+      "record": "docs/review.md",
+      "stamp": {
+        "schema": 1,
+        "kind": "build",
+        "variant": "ui",
+        "features": "rk2918,ebc-window,atag-block,panel-hw,ui-frame",
+        "vcom": {
+          "mv": 1730,
+          "code": 173,
+          "measured": null,
+          "source": "2026-12-04 this unit TPS65185 VCOM1 register 0xAD, read back by Board39 (code 173)",
+          "state": "a traced value, NOT a measurement of the rail — 2026-12-04 this unit TPS65185 VCOM1 register 0xAD, read back by Board39 (code 173)"
+        },
+        "source": {
+          "commit": "d412998cc07c3a41bb173f7f2d02f7f21aece7a8",
+          "branch": "main",
+          "state": "the tree the build ran in"
+        },
+        "files": [
+          {
+            "name": "our-boot.bin",
+            "bytes": 2703360,
+            "sha256": "db58e93ed7c8c27528231dd9eca43d35d7c85ee868d30e78b72916379136d018"
+          },
+          {
+            "name": "tb176fl-kernel.bin",
+            "bytes": 2684088,
+            "sha256": "2e6aa0faf6ee8f7e6b67305856ffc2943f710e747c72fdfc6355f107b226825e"
+          }
+        ],
+        "built_at": "2026-12-09T15:48:04Z"
+      },
+      "approval": {
+        "date": "2026-12-09",
+        "by": "the agent",
+        "sha256": "db58e93ed7c8c27528231dd9eca43d35d7c85ee868d30e78b72916379136d018",
+        "scope": "One write of the boot partition on this teXet TB-176FL, per the owner request of 2026-12-09.",
+        "standing_authorisation": {
+          "id": "write-authorisation-2026-11-12",
+          "date": "2026-11-12"
+        }
+      }
+    },
+    {
+      "id": "board77-oem-reset-before-home-r2",
+      "title": "Board77: complete OEM panel reset before Home",
+      "why": "The factory uses mode 5 with a white pair before the first image; Board76 retained USB residue.",
+      "variant": "ui",
+      "status": "written",
+      "status_note": "Full boot read-back accepted by loader rules, image pages verified and all bytes beyond the image unchanged; optical results recorded separately.",
+      "written": "2026-12-09",
+      "archive": "/Volumes/Netac_SSD/ai-workstation/Projects/texet-tb176fl/target/board77-final",
+      "record": "reports/board50-2026-12-07/REPORT.md",
+      "stamp": {
+        "schema": 1,
+        "kind": "build",
+        "variant": "ui",
+        "features": "rk2918,ebc-window,atag-block,panel-hw,ui-frame",
+        "vcom": {
+          "mv": 1730,
+          "code": 173,
+          "measured": null,
+          "source": "2026-12-04 this unit TPS65185 VCOM1 register 0xAD, read back by Board39 (code 173)",
+          "state": "a traced value, NOT a measurement of the rail — 2026-12-04 this unit TPS65185 VCOM1 register 0xAD, read back by Board39 (code 173)"
+        },
+        "source": {
+          "commit": "d412998cc07c3a41bb173f7f2d02f7f21aece7a8",
+          "branch": "main",
+          "state": "the tree the build ran in"
+        },
+        "files": [
+          {
+            "name": "our-boot.bin",
+            "bytes": 2703360,
+            "sha256": "40ca74f923cbbcf2e714c98a70701a8fda30e8ec60d390580e4f5b63354d797a"
+          },
+          {
+            "name": "tb176fl-kernel.bin",
+            "bytes": 2684776,
+            "sha256": "3480a0b86abd373b7ce76c51db097d95267d34d7a086001eafa357e19da52efe"
+          }
+        ],
+        "built_at": "2026-12-09T16:09:14Z"
+      },
+      "approval": {
+        "date": "2026-12-09",
+        "by": "the agent",
+        "sha256": "40ca74f923cbbcf2e714c98a70701a8fda30e8ec60d390580e4f5b63354d797a",
+        "scope": "One write of the boot partition on this teXet TB-176FL, per the owner request of 2026-12-09.",
+        "standing_authorisation": {
+          "id": "write-authorisation-2026-11-12",
+          "date": "2026-11-12"
+        }
+      }
     }
   ]
 }

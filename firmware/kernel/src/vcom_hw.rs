@@ -137,6 +137,7 @@ use texet_platform_rk29::vcom::{
     self, BusGpioError, Delay, Gpio, Tps65185, VcomError, VcomRail, VcomWatch,
 };
 
+use crate::display::HwReport;
 use crate::loader_reboot::{TriggerMatcher, UART_POLL_LIMIT};
 use crate::uart::{Uart, UartWriter};
 
@@ -2320,6 +2321,42 @@ pub enum DriveError<R, P> {
     Panel(P),
 }
 
+/// The **frame's own verdict**: did the refresh actually complete?
+///
+/// A real drive is answered by the EBC's done bit; a recorded run has only its
+/// sequence. The mode is *planned*, not driven — reading it as done is what
+/// printed the frame-done marker over a NO-DONE run (docs/review.md item 4).
+pub fn frame_completed(hw: Option<&HwReport>, sequence_ok: bool) -> bool {
+    match hw {
+        Some(hw) => hw.frame_done,
+        None => sequence_ok,
+    }
+}
+
+/// A line on the board's console — the bench record's only channel.
+///
+/// Board only: the host has no port, and a test build must never touch one.
+#[cfg(not(feature = "vcom-probe"))]
+fn note(line: &str) {
+    #[cfg(target_arch = "arm")]
+    {
+        let mut console = crate::uart::console_raw();
+        let mut writer = UartWriter::new(&mut console);
+        let _ = writer.write_str(line);
+        let _ = writer.write_str("\n");
+    }
+    #[cfg(not(target_arch = "arm"))]
+    let _ = line;
+}
+
+/// A way down that failed while the drive had already failed, as the bench
+/// record says it. Returned rather than printed, so the host can check it
+/// (docs/review.md item 5).
+#[cfg(not(feature = "vcom-probe"))]
+fn shutdown_failure_line(step: &str, error: &dyn core::fmt::Debug) -> alloc::string::String {
+    alloc::format!("panel: shutdown failed step={step} error={error:?}")
+}
+
 /// Drives the panel **with the rail around it**, in the one order.
 ///
 /// 0. prepare the controller and program scan timing; no panel GPIO changes;
@@ -2341,6 +2378,10 @@ pub enum DriveError<R, P> {
 /// The panel and the rail go down **whatever the frame did**: a failed frame
 /// must not leave the high-voltage rail up. The same holds for a failed
 /// bring-up — the rail goes back down there too.
+///
+/// **Neither shutdown result is dropped.** The caller gets the drive's own
+/// error; a way down that failed beside it is named on the console first
+/// (docs/review.md item 5).
 #[cfg(not(feature = "vcom-probe"))]
 pub fn drive_with_rail<R, S, P>(
     rail: &mut R,
@@ -2352,6 +2393,10 @@ where
     R: VcomRail,
     S: BoardState,
     P: PowerPath,
+    // The way down's own failures are printed beside the drive's, so their
+    // values have to be sayable (docs/review.md item 5).
+    R::Error: core::fmt::Debug,
+    P::Error: core::fmt::Debug,
 {
     // The board's **power state** comes first — before the rail, and so
     // before the chip: the factory's chip was in that state when it
@@ -2421,9 +2466,19 @@ where
     })();
 
     // The factory's way down: **the rail first**, then the panel's power
-    // lines — and both of them, whatever the frame did.
+    // lines — and **both of them**, whatever the frame did.
     let rail_down = rail.power_off();
     let panel_down = panel.power_down();
+
+    // **Neither result is dropped.** Only one error can be returned, so each
+    // failure is named on the console before the drive's own error leaves
+    // (docs/review.md item 5).
+    if let Err(error) = &rail_down {
+        note(&shutdown_failure_line("rail", error));
+    }
+    if let Err(error) = &panel_down {
+        note(&shutdown_failure_line("panel", error));
+    }
 
     drive?;
     rail_down.map_err(DriveError::Rail)?;
@@ -2476,3 +2531,94 @@ where
 #[cfg(test)]
 #[path = "../tests/vcom_hw.rs"]
 mod vcom_hw_tests;
+
+/// The host tests of what the review found unrecorded (`docs/review.md` 4-5).
+#[cfg(all(test, not(feature = "vcom-probe")))]
+mod shutdown_guard_tests {
+    use super::*;
+    use std::cell::Cell;
+    use std::rc::Rc;
+
+    /// One fake for both sides: the rail's and the panel's way down both
+    /// fail, and both count themselves in the same counter.
+    struct Fakes {
+        downs: Rc<Cell<u32>>,
+    }
+
+    impl VcomRail for Fakes {
+        type Error = &'static str;
+        fn power_on(&mut self) -> Result<(), Self::Error> {
+            Ok(())
+        }
+        fn power_off(&mut self) -> Result<(), Self::Error> {
+            self.downs.set(self.downs.get() + 1);
+            Err("the rail's ENABLE did not come down")
+        }
+        fn program_vcom(&mut self, _level: i32) -> Result<(), Self::Error> {
+            Ok(())
+        }
+    }
+
+    impl PowerPath for Fakes {
+        type Error = &'static str;
+        fn prepare_controller(&mut self) -> Result<(), Self::Error> {
+            Ok(())
+        }
+        fn power_up(&mut self) -> Result<(), Self::Error> {
+            Ok(())
+        }
+        fn frame(&mut self) -> Result<(), Self::Error> {
+            Err("the frame did not complete")
+        }
+        fn power_down(&mut self) -> Result<(), Self::Error> {
+            self.downs.set(self.downs.get() + 1);
+            Err("the panel's power lines stayed up")
+        }
+    }
+
+    struct NoState;
+
+    impl BoardState for NoState {
+        fn establish(&mut self) {}
+    }
+
+    /// **Both ways down are attempted, and the frame's own error survives** a
+    /// rail and a panel that failed after it (`docs/review.md` 5).
+    #[test]
+    fn a_failed_shutdown_keeps_the_frames_own_error() {
+        let downs = Rc::new(Cell::new(0));
+        let mut rail = Fakes {
+            downs: Rc::clone(&downs),
+        };
+        let mut panel = Fakes {
+            downs: Rc::clone(&downs),
+        };
+
+        let outcome = drive_with_rail(&mut rail, &mut NoState, &mut panel, 4_700);
+
+        assert_eq!(downs.get(), 2, "both ways down were attempted");
+        assert_eq!(
+            outcome,
+            Err(DriveError::Panel("the frame did not complete")),
+            "the frame's error is the one returned"
+        );
+    }
+
+    /// A planned frame is not a driven one (`docs/review.md` 4).
+    #[test]
+    fn a_frame_that_did_not_complete_is_not_done() {
+        let report = |frame_done: bool| crate::display::HwReport {
+            mode_id: 3,
+            staged_chunks: 54,
+            staged_bytes: 54 * 64,
+            table: Default::default(),
+            frame_done,
+            refresh_ns: None,
+            message: None,
+        };
+
+        assert!(!frame_completed(Some(&report(false)), true));
+        assert!(frame_completed(Some(&report(true)), false));
+        assert!(frame_completed(None, true));
+    }
+}

@@ -723,7 +723,11 @@ the current, written once in the factory's order with no late zero, the LUT
 in the aperture, and everything else unchanged. That is a real change to the
 driver's contract and is not started here.
 
-## 18. Board74: the pair, and the same glass (2026-12-09)
+## 18. Board74: the pair, and the glass moved at one edge (2026-12-09)
+
+*Title corrected 2026-12-09: the section's own measurement is a **change**, not
+"the same glass"; the original heading contradicted its evidence. The section
+below is otherwise left as written.*
 
 **The write.** `board74-mode3-pair`, sha256 `a8e926bb…`. Live pre-flight
 against a fresh 16 MiB backup; post-write read-back verified all 660 pages,
@@ -836,3 +840,207 @@ and this tree never has.
 instructions.** That is a register change on a measured defect, not a guess —
 and it is the first candidate in this series whose absence is measured rather
 than inferred. Not started in this pass.
+
+*Corrected 2026-12-09 — §20: the mux half of that was executed
+(`board76-ebc-pin-mux`, 28 fields set to function 1; the board read back
+`gdoe=Some(1) sdoe=Some(1)`), and it was not enough — `DDR` stayed 0 and the
+glass showed no visible change. The direction half and `0x28` remain. The
+paragraph above is otherwise left as written.*
+
+## 20. Board76: the mux applied, and the glass did not answer (2026-12-09)
+
+**The write.** `board76-ebc-pin-mux`, archive `target/board76`,
+`our-boot.bin` 2 703 360 B, sha256
+`2a2337dfa5675c130010e8840c57e849089d74204cb44e7ef09ff2143ea2333a` — the exact
+bytes written. The approval is the standing authorisation bound to that sha
+(`research/device/prepared-images.json`, `board76-ebc-pin-mux`), the pre-flight
+ran against a fresh 16 MiB backup of the boot partition, and the write itself
+is `target/board76-session/write.log` (`rkflashtool`, partition `boot`, offset
+`0x00008000`). The board was handed back with the reset verb alone
+(`scripts/loader-reset.sh`, `target/board76-session/reset.log`): it writes no
+flash byte and loads no image.
+
+**Post-write read-back — PASS on every check**
+(`target/board76-session/readback-verify.log`):
+
+- every byte the image carries is on the device — 660 pages checked: 603 with
+  content, 3 empty-and-erased, 54 empty-and-zero, 0 partially written;
+- the loader's own digest over the board's bytes,
+  `8f35963d…`, is the one the container stores (the full value is in the log);
+- all 8 of the loader's own rules accept the container as the board holds it;
+- the 14 073 856 bytes beyond the image lie outside this check — the 16 777 216 B read back were not compared past the image by this log.
+
+**What changed — one variable.** Only the 28 EBC pad mux fields: set to
+function 1, the factory's own EBC signal per its 178-pin table, in
+`prepare_ebc`, with the applied count printed. Register `0xC0`, clocks, rails,
+payload, addresses and packing are Board75's, unchanged.
+
+**What the board printed.** The 400-second capture
+(`target/board76-session/uart.log`) is read only through
+`scripts/capture_lines.py` and `scripts/session-report.py` — never by searching
+the raw log:
+
+```text
+[  77.239] panel: ebc pin mux=28 applied
+[  79.054] panel: gpio0 dr=0x00000000 ddr=0x00000000 ext=0xFD00F03E
+[  79.059] panel: iomux raw fields gdoe=Some(1) sdoe=Some(1)
+[ 334.254] panel: hw=mmio mode=3 chunks=54 bytes=3456 nz=3361 crc=0x0aac1d35 frame=done refresh=636 ms waveform=container per-phase=11 ms over 54 phases
+```
+
+The mux moved: Board75 read `gdoe=Some(0) sdoe=Some(0)`, this board reads
+`Some(1)` — the pads now carry the EBC's function, which is what `E-352` says
+the factory does at run time. The port-0 GPIO `DDR` read-back stayed zero;
+that is not a measurement of EBC output direction. The frame is unchanged — 54 phases at 11 ms,
+`refresh=636 ms`, the factory container `crc=0x0aac1d35`, `nz=3361`.
+
+**The boot completed.** `TB176FL-HANDOVER` at 15.791 s, `ui: screen=HOME` at
+31.995 s, and `TB176FL_BOOT_OK` at 334.337 s — after the frame, not inside a
+hang. The clock is the measured one, 74 882 160 Hz (±17 692 ppm).
+
+**The glass.** The control photograph is
+`target/board76-photo/board76-glass.jpg` (1920×1080). It was taken **later,
+with the board already back in the loader** — not inside the print window,
+whose cue fired at 214.312 s and whose 120 s wait expired before `frame done`
+at 334.149 s. It is therefore a **control image of what the glass is holding**,
+not a same-boot before/after pair, and **no optical delta is measured from it**.
+
+What it shows: the factory Android screen — the "USB-подключение" caption, the
+plug icon and the vendor USB text — still on the glass, the whole page reading
+**upside down** (an orientation earlier photo sets also showed, so it is not a
+new fact); dark **vertical streaks and bands**, glare along one edge, and **no
+readable Home page**. So the mux change produced **no visible change** in this
+control image. That is *no visible improvement*; it is **not** proof that zero
+ink moved, and it does **not** establish that the glass is immutable.
+
+**What is left.** Board76 renders the Home layout into its current payload;
+the photo cue is not evidence that the hardware reproduced it. Separate GPIO
+DDR read-back does not establish direction while a pin is assigned to EBC.
+Mux function alone was insufficient for readable Home; the next candidate
+tests the factory’s separate full-screen reset instead of treating white DMA
+history as a measurement of the glass.
+
+## 21. Board77: the OEM reset ran, the factory page left the glass, and Home did not paint (2026-12-09)
+
+**The write.** `board77-oem-reset-before-home-r2`, archive
+`target/board77-final`, `our-boot.bin` 2 703 360 B, sha256
+`40ca74f923cbbcf2e714c98a70701a8fda30e8ec60d390580e4f5b63354d797a` — the exact
+bytes written. The approval is the standing authorisation bound to that sha
+(`research/device/prepared-images.json`); the first build of this image,
+`board77-oem-reset-before-home` (`db58e93e…`), is **superseded and was never
+written**. The pre-flight ran against a **live 16 MiB read-back** of the boot
+partition, and that read-back is byte-identical to the hashed backup — both
+`e5acc88fac735ac7114a3e5f3a374c1601d0c3726d3d53026a2977eb15914a7e`
+(`target/board77-session/preflight-final.log`); the image sha, the loader's
+rules, the kernel layout (`stack=0x616a7788`, reset vector is a branch), the
+prepared-image approval, the stamp and the rollback backup all PASS there. The
+write itself is `target/board77-session/write.log` (`rkflashtool`, partition
+`boot`, sectors `0x8000..0x949f`). Its trailing
+`premature end-of-file reached` is the same benign message Board76's write
+carries; what settles the write is the read-back, not that line.
+
+**Post-write read-back — PASS on every check**
+(`target/board77-session/readback-verify.log`):
+
+- every byte the image carries is on the device — **660 pages** checked:
+  **605** with content, **3** empty-and-erased, **52** empty-and-zero,
+  **0** partially written;
+- the loader's own digest over the board's bytes, `88265244…`, is the one the
+  container stores (the full value is in the log);
+- **all 8** of the loader's own rules accept the container as the board holds
+  it, and the **9th** — the conditional ramdisk placement rule — **is not
+  applicable: there is no ramdisk**;
+- the **14 073 856 bytes beyond the image are unchanged** (full 16 MiB
+  read-back sha256 `2c3c17065897e20e9590d502d20647cb1503a1b962f86dd1a32087cd135cc3a3`).
+
+**What changed — one variable.** The factory's own **complete panel reset
+before the first Home frame** — mode 5, the stage the registry entry describes
+as the factory's white pair. Nothing else in this section is claimed as changed.
+
+**The console, read as lines only** (`scripts/capture_lines.py` +
+`scripts/session-report.py` over `target/board77-session/uart.log`):
+
+```text
+[  15.100] TB176FL-HANDOVER r0=0x00000000 r1=0x00000b71 r2=0x60000800
+[  30.584] ui: screen=HOME
+[  74.768] panel: drive start
+[  74.774] panel: ebc pin mux=28 applied
+[  76.598] panel: iomux raw fields gdoe=Some(1) sdoe=Some(1)
+[  78.751] panel: reset start mode=5 phases=157 prev=0x6137C0E4 cur=0x613BDAE4
+[  78.791] panel: reset page=0 chunks=64 mode=5
+[  79.582] panel: reset page=1 chunks=64 mode=5
+[  80.371] panel: reset page=2 chunks=29 mode=5
+[  80.714] panel: reset done mode=5 phases=157 pages=3 driven=true
+[  80.717] panel: residue: PHOTO reset — the glass shows the reset stage; photograph it now
+[  90.706] panel: residue: waiting 5000 ms for the photograph
+```
+
+The reset ran **whole and reported itself complete**: **157 phases** as
+**64 + 64 + 29** chunks over **3 pages**, `driven=true`, done at **80.714 s**,
+with the driver's own state word moving (`prev=0x6137C0E4` →
+`cur=0x613BDAE4`). The handover at 15.100 s and `ui: screen=HOME` at 30.584 s
+say the boot reached its layout stage; the clock reads 74 873 520 Hz.
+
+**The glass changed at the reset, and it is not Home.**
+`target/board77-session/baseline.jpg`
+(before the write, 18:47) holds the factory Android page — the
+"USB-подключение" caption, the plug icon, the vendor text — under dark
+vertical bands and streaks along one side. `target/board77-session/reset.jpg`
+was taken **at the cue**, 19:11:59.527→19:12:00.185, i.e. at the 80.717 s
+invitation, in **this** boot (unlike §20's late control): the glass reads as a
+**near-uniform white/light field**, glare over the lower corner, a faint
+vertical tone near one edge, **no readable content at all**. So the factory
+page is **visibly gone** and the panel answered the reset — a visible change
+at the cue, in the same boot as the line that announces it.
+
+It is **not** a Home page, and it must not be read as one: white is the reset
+stage's own colour by design, so this photograph says the reset reached the
+glass, **not** that the Home frame that follows was drawn. No pixel-level
+delta is computed (contrast only), and none of this establishes that the glass
+is immutable.
+
+**The Home frame, and what the glass did with it.** The capture runs on to the
+end of the boot (89 console lines). After the reset wait, the Home stage:
+
+```text
+[ 231.443] panel: codes addr=0x60C13F64 bytes=7257600 nonzero=3079457 crc=0x5889CA18
+[ 231.449] panel: ebc top=0x000000D5 scan=0x00E16403 dsp=0xF0030000 irq=0x00006C28 img=0x6137C0E4/0x613BDAE4 buffer=0x60C13F64 wait=733914 ns=636988804
+[ 231.463] ui: frame=home
+[ 231.466] panel: residue: PHOTO home — the glass shows the home stage; photograph it now
+[ 246.447] panel: frame done
+[ 246.551] panel: hw=mmio mode=3 chunks=54 bytes=3456 nz=3361 crc=0x0aac1d35 frame=done refresh=636 ms waveform=container per-phase=11 ms over 54 phases
+[ 246.563] panel: geometry=600x800 words=134400 irq=0x00000002 img=ok codes=7257600/54ph win=0x02580320
+[ 246.635] TB176FL_BOOT_OK
+```
+
+The frame is the factory's own table and the factory's timing — 54 phases at
+11 ms, `refresh=636 ms`, `crc=0x0aac1d35`, `nz=3361` — the code buffer is not
+empty (`nonzero=3079457` of 7 257 600 bytes), and the boot **completed**
+(`TB176FL_BOOT_OK` at 246.635 s, 12 milestones, heap 14 820 172 B used).
+
+**Two register facts differ from the earlier boards** and are recorded, not
+explained: the image pair printed here is `0x6137C0E4/0x613BDAE4` — exactly the
+reset's own `prev`/`cur` words from 78.751 s — and it is **not** the code
+buffer `buffer=0x60C13F64`; on board56 and board71 `img` *was* the buffer. With
+it, the code and geometry words changed too (`bytes=7257600`,
+`words=134400`, `crc=0x5889CA18`, against the earlier 6 480 000 / 120 000 /
+`0x22DD0C83`). What the EBC read its codes from on this run is therefore not
+established by this line, and the photograph below is the only reading of the
+glass.
+
+**The Home photograph — the marks came back, the page did not.**
+`target/board77-session/home.jpg` was taken **at its own cue**, 19:14:30.366→
+19:14:30.991, the 231.466 s invitation, in the same boot
+(`photo-watch.log`). Against the reset frame's near-uniform white it shows
+**dark horizontal dashed bands and tick rows across the upper part**, a **dark
+vertical line near the right edge**, and a light lower field: the glass moved
+again between the two cue-timed frames, so this boot's later stage is visible
+on it. But there is **no legible USB label, no header, no list and no readable
+Home page** — the marks are streaks and dashes, not a page.
+
+Therefore: the factory page is gone, the reset left the glass blank, and the
+Home stage **did not draw readable Home** — a visible change, not a readable
+result. Contrast only: no pixel-level delta is computed, and the cause of the
+bands is not identified by the photograph. The console's own
+`the glass keeps the nothing stage` is a **label**, not a reading. None of this
+establishes that the glass is immutable — it establishes that this image's
+Home frame did not paint Home.

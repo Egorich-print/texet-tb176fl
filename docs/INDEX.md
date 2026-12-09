@@ -30,16 +30,17 @@ Markdown document under `docs/`, with its first heading and its size.
 | `KNOWN-LIMITATIONS.md` | Known Limitations | 65.2 KB |
 | `LICENSE-DECISION.md` | Licence Decision | 6.2 KB |
 | `MISSION-002-BRIEF.md` | MISSION-002 — RK2918 Hardware Reconstruction & EPD Driver Foundation | 17.1 KB |
-| `MISSION-STATE.md` | Mission State — teXet TB-176FL | 500.3 KB |
+| `MISSION-STATE.md` | Mission State — teXet TB-176FL | 506.9 KB |
 | `PERFORMANCE.md` | Performance — budgets and measurements | 4.5 KB |
 | `PRODUCT-ROADMAP.md` | Product roadmap — from a proven slice to a daily reader (2026–2030) | 7.6 KB |
 | `PROJECT-GRAPH.md` | Project graph — what connects to what | 6.5 KB |
-| `PROJECT-INVENTORY.md` | Complete project inventory | 102.9 KB |
+| `PROJECT-INVENTORY.md` | Complete project inventory | 103.0 KB |
 | `ROADMAP.md` | Roadmap | 37.1 KB |
 | `THIRD-PARTY-LICENSES.md` | Third-Party Licenses | 19.1 KB |
 | `UI-GUIDE.md` | UI guide — the screens, the touch zones and the keys | 9.6 KB |
-| `plan.md` | Plan — factory mode-3 DMA inputs | 5.3 KB |
-| `task.md` | Task — match the factory mode-3 DMA inputs | 4.3 KB |
+| `plan.md` | Plan — factory reset before Home | 5.2 KB |
+| `review.md` | Review — Board77 pre-write | 3.0 KB |
+| `task.md` | Task — full panel reset before the first Home frame | 1.6 KB |
 
 ## adr/
 

@@ -263,7 +263,8 @@ else
     unknown=""
     while IFS= read -r sha; do
         [ -z "$sha" ] && continue
-        printf '%s\n' "$ours" | grep -qxF "$sha" && continue
+        # Feed grep directly: an early match must not SIGPIPE printf under pipefail.
+        grep -qxF "$sha" <<< "$ours" && continue
         grep -qF "$sha" "$MANIFEST" && continue
         unknown="$unknown $sha"
     done <<< "$(printf '%s' "$shas" | sort -u)"

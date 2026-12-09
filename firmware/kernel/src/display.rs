@@ -46,6 +46,7 @@ use texet_eink_compositor::{Compositor, PanelBackend};
 use texet_eink_core::pattern::Calibration;
 use texet_eink_core::{Frame, PixelFormat, RefreshIntent, RefreshMode};
 use texet_eink_simulator::{SimulatedPanel, vendor_phase_counts};
+use texet_firmware_drivers::PANEL_IMAGE_PAYLOAD_BYTES;
 use texet_firmware_drivers::WaveformSource;
 use texet_firmware_drivers::mode_id_for;
 use texet_firmware_drivers::{
@@ -461,6 +462,19 @@ pub trait PreFrame {
     fn staged_fingerprint(&self) -> Option<texet_platform_rk29::waveform::TableFingerprint> {
         None
     }
+
+    /// The phases the **reset** table (`mode_id`) holds at this temperature.
+    /// The default `None` (a mock without a container) means no reset ran.
+    fn reset_phases(&mut self, _mode_id: u8) -> Option<usize> {
+        None
+    }
+
+    /// Stages **one page** of `mode_id`'s table into the EBC's aperture and
+    /// returns its 64-byte chunk count. The default **refuses**: a preparation
+    /// that has not said how its pages are written must not write the aperture.
+    fn stage_page(&mut self, _mode_id: u8, _page: usize) -> Result<u32, &'static str> {
+        Err("this preparation cannot stage a phase-table page")
+    }
 }
 
 /// The host's preparation: there is no panel here, so nothing is prepared.
@@ -506,6 +520,31 @@ const SCAN_ROWS: u32 = 896;
 /// The factory fills its pool with `0xFF` before the first frame
 /// (`0x19C188`–`0x19C190`); the rows the panel never scans keep that value.
 const PAD_WORD: u16 = 0xFFFF;
+
+/// The 4-bpp payload the EBC reads — the **driver's** own size, so the buffer
+/// packed here is the one the driver validates and drives.
+const IMAGE_PAYLOAD_BYTES: usize = PANEL_IMAGE_PAYLOAD_BYTES as usize;
+
+// The payload is the window's rows, two pixels per byte. If the two ever
+// drift, this refuses to compile rather than packing a short payload.
+const _: () = assert!(IMAGE_PAYLOAD_BYTES == (PANEL_WIDTH as usize * SCAN_ROWS as usize) / 2);
+
+/// The vendor mode id of the panel's **full reset** — mode 5, the `RST` table
+/// (`0x91`, slot 1). At 22 °C the board's container decodes it to 157 phases,
+/// staged as three pages: 64 + 64 + 29.
+pub const RESET_MODE_ID: u8 = 5;
+
+/// The pair a **host** run points the reset at.
+///
+/// The host heap is not the board's System RAM, and the driver's own pair
+/// validation refuses an address outside it — so the recorded run uses a
+/// stand-in pair inside the board's RAM window, the same one the driver's
+/// unit test uses. Nothing is DMA'd: the writes are recorded, and the page
+/// loop between them is the driver's own.
+#[cfg(all(not(feature = "panel-hw"), feature = "ui-frame"))]
+const HOST_RESET_PREVIOUS: u32 = 0x6100_0000;
+#[cfg(all(not(feature = "panel-hw"), feature = "ui-frame"))]
+const HOST_RESET_CURRENT: u32 = 0x6104_2000;
 
 /// The panel's geometry, as a [`Dimensions`].
 ///
@@ -658,6 +697,44 @@ pub fn drive_panel_with(
     }
 }
 
+/// One 4-bpp payload of the image pair, backed by **`u32` words**.
+///
+/// The EBC reads the pair by DMA and the driver refuses a payload that is not
+/// 4-byte aligned (`validate_image_pair`); a `Vec<u8>` is aligned to 1, so the
+/// bump allocator could hand back a good image the driver cannot use. The
+/// words are allocated white (`0xFFFF_FFFF`), which is the factory pool's own
+/// `0xFF` bytes.
+struct ImagePayload {
+    words: Vec<u32>,
+}
+
+impl ImagePayload {
+    fn new(byte_len: usize) -> Self {
+        debug_assert_eq!(byte_len, IMAGE_PAYLOAD_BYTES);
+        ImagePayload {
+            words: vec![u32::MAX; byte_len / 4],
+        }
+    }
+
+    /// The payload's physical address — what the EBC's registers hold.
+    fn address(&self) -> u32 {
+        self.words.as_ptr() as u32
+    }
+
+    /// The payload's bytes, for the packer.
+    fn bytes_mut(&mut self) -> &mut [u8] {
+        // SAFETY: the slice is the words' own storage, borrowed mutably for
+        // as long as the borrow lasts; `u8` has no invalid bit patterns and
+        // the length is the allocation's byte length.
+        unsafe {
+            core::slice::from_raw_parts_mut(
+                self.words.as_mut_ptr() as *mut u8,
+                self.words.len() * 4,
+            )
+        }
+    }
+}
+
 /// One run of the panel: the driver, the compositor, and the buffers a frame
 /// is transformed through.
 ///
@@ -690,16 +767,12 @@ struct PanelRun<'a, H: EbcHal<Error: core::fmt::Debug>, P> {
     words: usize,
     /// Whether the panel was really driven, or only recorded.
     drive_kind: PanelDrive,
-    /// The **previous** frame's 4-bpp payload — what the glass is showing.
-    ///
-    /// Mode 3 does not read the drive-code buffer: it reads two 4-bpp frames,
-    /// the previous and the current, and applies the LUT in the aperture to
-    /// them. The factory fills its pool with `0xFF` (white) before the first
-    /// frame (`0x19C188`), so the first frame here starts from white too — an
-    /// approximation of the glass it cannot read, stated as such.
-    previous_image: Vec<u8>,
-    /// The **current** frame's 4-bpp payload: the page about to be driven.
-    current_image: Vec<u8>,
+    /// The two 4-bpp payloads the factory's image path reads: what the glass
+    /// is showing, and the page about to be driven. Both start white, the
+    /// factory pool's own fill (`0x19C188`) — an approximation of a glass the
+    /// device cannot read back.
+    previous_image: ImagePayload,
+    current_image: ImagePayload,
     /// Whether the waveform was the panel's **own** container.
     real_waveform: bool,
     /// The panel's preparation — the staging of the phase table.
@@ -760,8 +833,7 @@ where
         // taken **before** the refresh — a refusal has to happen before any
         // of the memory is gone.
         let history_bytes = (PANEL_WIDTH as usize * PANEL_HEIGHT as usize) / 2;
-        // The mode-3 image pair: two 4-bpp payloads of the **window's** rows.
-        let image_bytes = (PANEL_WIDTH as usize * SCAN_ROWS as usize) / 2;
+        let image_bytes = IMAGE_PAYLOAD_BYTES;
         let needed = refresh_footprint_bytes(PANEL_WIDTH, SCAN_ROWS, phases as u32) as usize
             + history_bytes
             + image_bytes * 2;
@@ -781,8 +853,8 @@ where
         let previous_frame = Frame::new(dims, PixelFormat::Gray4);
         let lane_buffer = vec![0u16; words];
         // The factory's own start: the pool is white before anything draws.
-        let previous_image = vec![0xFFu8; image_bytes];
-        let current_image = vec![0xFFu8; image_bytes];
+        let previous_image = ImagePayload::new(image_bytes);
+        let current_image = ImagePayload::new(image_bytes);
 
         // --- the compositor's side, with the **real panel** as its backend ------
         //
@@ -827,6 +899,73 @@ where
     /// again, because the heap never frees.
     fn remember(&mut self) {
         self.previous_frame.copy_from(self.compositor.frame());
+    }
+
+    /// Drives the panel's own **full reset** (mode 5) over the run's two
+    /// all-white payloads, before anything is drawn. Nothing is rasterised:
+    /// Home is packed into the current payload only **after** it completed.
+    /// A failure comes back in [`ResetProbe::failure`] and blocks Home.
+    #[cfg(feature = "ui-frame")]
+    fn reset_before_home(&mut self) -> Option<ResetProbe> {
+        if self.drive_kind != PanelDrive::Mmio {
+            return None;
+        }
+        let PanelRun {
+            compositor,
+            prepare,
+            previous_image,
+            current_image,
+            ..
+        } = self;
+        // **The pair the reset is pointed at.** On the board they are the two
+        // payloads' own addresses, and the driver's pair validation covers the
+        // very buffers Home then gets. The host heap is not the board's RAM:
+        // its addresses are refused by that same validation, so the recorded
+        // run uses the stand-in pair inside the RAM window — the loop that
+        // runs between the writes is the driver's either way.
+        #[cfg(feature = "panel-hw")]
+        let (previous, current) = (previous_image.address(), current_image.address());
+        #[cfg(not(feature = "panel-hw"))]
+        let (previous, current) = {
+            let _ = (&previous_image, &current_image);
+            (HOST_RESET_PREVIOUS, HOST_RESET_CURRENT)
+        };
+        let Some(phases) = prepare.reset_phases(RESET_MODE_ID) else {
+            return Some(ResetProbe {
+                pages: Vec::new(),
+                driven: false,
+                failure: Some(String::from("no reset table at this temperature")),
+            });
+        };
+        let phases = phases as u32;
+        let mut pages: Vec<u32> = Vec::new();
+        say(&format!(
+            "panel: reset start mode={} phases={phases} prev=0x{previous:08X} cur=0x{current:08X}",
+            RESET_MODE_ID
+        ));
+        let mut stage = |page: usize| -> Result<(), &'static str> {
+            let chunks = prepare.stage_page(RESET_MODE_ID, page)?;
+            pages.push(chunks);
+            say(&format!(
+                "panel: reset page={page} chunks={chunks} mode={}",
+                RESET_MODE_ID
+            ));
+            Ok(())
+        };
+        // **The driver's own page loop** — stage, GO, wait, acknowledge, per
+        // page — and it is the same code in both builds. What the host lacks
+        // is the chip: its HAL records the writes and answers the frame-done
+        // wait from the stand-in, so a failed interrupt ends the loop and
+        // blocks Home exactly as it does on the board.
+        let outcome: Result<(), String> = compositor
+            .backend_mut()
+            .reset_panel(previous, current, phases, &mut stage)
+            .map_err(|error| format!("{error:?}"));
+        Some(ResetProbe {
+            pages,
+            driven: cfg!(feature = "panel-hw"),
+            failure: outcome.err(),
+        })
     }
 
     /// Plans and drives **one** refresh.
@@ -913,13 +1052,13 @@ where
                 PANEL_HEIGHT as usize,
                 (SCAN_ROWS / 2) as usize,
                 0xFF,
-                &mut self.current_image,
+                self.current_image.bytes_mut(),
             );
             if !packed {
                 return no_drive(self.drive_kind, self.real_waveform, None);
             }
-            let previous = self.previous_image.as_ptr() as u32;
-            let current = self.current_image.as_ptr() as u32;
+            let previous = self.previous_image.address();
+            let current = self.current_image.address();
             self.compositor
                 .backend_mut()
                 .use_image_pair(previous, current);
@@ -1109,8 +1248,8 @@ where
                 &writes,
                 if plan.mode == RefreshMode::Full {
                     ImageAddresses::Pair(
-                        self.previous_image.as_ptr() as u32,
-                        self.current_image.as_ptr() as u32,
+                        self.previous_image.address(),
+                        self.current_image.address(),
                     )
                 } else {
                     ImageAddresses::Single(self.code_buffer.address())
@@ -1159,6 +1298,20 @@ pub struct StageProbe {
     pub changed_pixels: u64,
 }
 
+/// What the panel's own reset (mode 5) did, before Home was drawn.
+///
+/// `pages` is the chunk count of each page in order — at 22 °C the proof is
+/// **64, 64, 29**, i.e. 157 phases. `driven = false` says the pages were
+/// staged but no frame was started for them: a build without the board's
+/// registers must not pretend it reset a glass.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ResetProbe {
+    pub pages: Vec<u32>,
+    pub driven: bool,
+    /// Why the reset failed — `None` when it completed.
+    pub failure: Option<String>,
+}
+
 /// What the residual experiment did.
 #[derive(Debug)]
 pub struct ExperimentProbe {
@@ -1168,6 +1321,9 @@ pub struct ExperimentProbe {
     pub stages: Vec<StageProbe>,
     /// How many patches the pattern has.
     pub patches: u32,
+    /// The panel's own reset, when the build drives one (`None` on every
+    /// non-ui build). A `failure` in it means Home must not be driven.
+    pub reset: Option<ResetProbe>,
 }
 
 impl ExperimentProbe {
@@ -1238,6 +1394,7 @@ where
         reader: no_drive(drive_kind, real_waveform, None),
         stages: Vec::new(),
         patches: calibration.patches().len() as u32,
+        reset: None,
     };
     let Some(mut run) = PanelRun::new(
         hal,
@@ -1261,6 +1418,51 @@ where
     // `frame=home` - a label that claimed more than the code did (`E-407`).
     // Home is drawn from the same UI model the reader app and the harness use,
     // so the glass shows the screen the model describes, not a stand-in.
+    //
+    // --- the reset, **before** Home ------------------------------------------
+    //
+    // A reset that does not complete stops the experiment here: no Home GO,
+    // no Home PHOTO, and the failure goes back to the caller.
+    #[cfg(feature = "ui-frame")]
+    let reset: Option<ResetProbe> = match run.reset_before_home() {
+        None => None,
+        Some(reset) if reset.failure.is_none() => {
+            say(&format!(
+                "panel: reset done mode={} phases={} pages={} driven={}",
+                RESET_MODE_ID,
+                reset.pages.iter().sum::<u32>(),
+                reset.pages.len(),
+                reset.driven
+            ));
+            // The glass is on the reset's end state — the last moment before
+            // Home overwrites it.
+            photo_pause("reset", "reset", drive_kind);
+            Some(reset)
+        }
+        Some(reset) => {
+            let reason = reset.failure.clone().unwrap_or_default();
+            say(&format!("panel: reset failed: {reason}"));
+            say("panel: reset: Home was not driven");
+            return ExperimentProbe {
+                reader: no_drive(
+                    drive_kind,
+                    real_waveform,
+                    Some(HwReport {
+                        mode_id: RESET_MODE_ID,
+                        staged_chunks: reset.pages.iter().sum(),
+                        staged_bytes: reset.pages.iter().sum::<u32>() * 64,
+                        table: Default::default(),
+                        frame_done: false,
+                        refresh_ns: None,
+                        message: Some(format!("the panel reset failed: {reason}")),
+                    }),
+                ),
+                stages: Vec::new(),
+                patches: calibration.patches().len() as u32,
+                reset: Some(reset),
+            };
+        }
+    };
     #[cfg(feature = "ui-frame")]
     {
         let layout = texet_ui_model::panel_layout(texet_ui_model::Screen::Home);
@@ -1283,16 +1485,26 @@ where
 
     #[cfg(feature = "ui-frame")]
     {
-        // The frame on the glass is the **reader's** page — `draw_reader`
-        // above is the one that filled it. The label says so: an earlier
-        // build called it `home` and sent the camera to photograph a page
-        // under the wrong name (`E-407`).
-        say("ui: frame=home");
-        photo_pause("home", "home", drive_kind);
+        // **`ui: frame=home` is the drive's claim, not the glass's** (`E-407`):
+        // printed only when the frame completed. A real drive is answered by
+        // the EBC's done bit — the board's HAL keeps no write trace, so its
+        // sequence check is not evidence there; a recorded run has only the
+        // sequence to go on.
+        let home_drove = match &reader_probe.hw {
+            Some(hw) => hw.frame_done,
+            None => reader_probe.sequence_ok,
+        };
+        if home_drove {
+            say("ui: frame=home");
+            photo_pause("home", "home", drive_kind);
+        } else {
+            say("ui: frame=home NO-DONE: the frame did not complete");
+        }
         return ExperimentProbe {
             reader: reader_probe,
             stages: Vec::new(),
             patches: calibration.patches().len() as u32,
+            reset,
         };
     }
 
@@ -1338,6 +1550,7 @@ where
         reader: reader_probe,
         stages,
         patches: calibration.patches().len() as u32,
+        reset: None,
     }
 }
 
@@ -1619,6 +1832,227 @@ mod tests {
         assert_eq!(PAD_WORD, 0xFFFF);
     }
     use texet_platform_rk29::waveform::NOMINAL_PANEL_TEMPERATURE_C;
+
+    /// **The reset's table is 157 phases: 64 + 64 + 29.**
+    ///
+    /// Mode 5 at 22 °C decodes to 157 blocks, copied one 64-block page per
+    /// frame. An exact-64 page is the factory's whole-page form (`Count(64)`
+    /// is the same bytes: `0x8028`, `0xFD`), not its tail form.
+    #[test]
+    fn the_reset_table_is_157_phases_in_three_pages() {
+        use texet_platform_rk29::dspram;
+        let path = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../research/eink/artifacts/waveform-tb176fl-board.rkf"
+        );
+        let Ok(bytes) = std::fs::read(path) else {
+            eprintln!("skipped: this board's waveform artefact is not present");
+            return;
+        };
+        let waveform = waveform_from_window(&bytes).expect("the window's bytes are the container");
+        let image = dspram::image_for(&waveform, RESET_MODE_ID, 22)
+            .expect("the container carries the reset table at 22 °C");
+        assert_eq!(image.phases(), 157, "mode 5 at 22 °C is 157 phases");
+        // **The table's content, not just its shape.** 157 × 64 = 10 048
+        // bytes, and the vendor CRC-32 over them is the number the console
+        // prints after staging. Measured from this container with
+        // `cargo run -p texet-platform-rk29 --example waveform-report -- <file> 22`
+        // (mode 5: phases=157 table=10048 B nonzero=7680 crc=0xE3A9302A), not
+        // assumed — a table of the right length and the wrong bytes would
+        // still leave the glass as it was.
+        assert_eq!(
+            texet_platform_rk29::waveform::crc32_vendor(image.table()),
+            0xE3A9_302A,
+            "the reset table's vendor CRC over its 10 048 bytes"
+        );
+        let chunks: Vec<u32> = image.pages().map(|page| page.phases() as u32).collect();
+        assert_eq!(chunks, vec![64, 64, 29], "the reset runs 64 + 64 + 29");
+        assert_eq!(
+            image.page(2).expect("the tail page").tail(),
+            FrameTail::Count(29),
+            "the last page is the factory's tail"
+        );
+        assert_eq!(
+            image.page(0).expect("the first page").tail(),
+            FrameTail::Count(64),
+            "an exact-64 page is the whole-page form"
+        );
+        assert_eq!(FrameTail::Count(64).irq_control(), 0x8028);
+    }
+
+    /// A preparation with the board's **reset** table, refusing page `fail_at`.
+    #[cfg(feature = "ui-frame")]
+    struct ResetPreparation<'a> {
+        blob: &'a WaveformBlob,
+        fail_at: Option<usize>,
+    }
+
+    #[cfg(feature = "ui-frame")]
+    impl PreFrame for ResetPreparation<'_> {
+        fn prepare(&mut self, mode_id: u8) -> Result<u32, &'static str> {
+            Ok(u32::from(
+                texet_platform_rk29::waveform::vendor_phase_count(mode_id, 22).unwrap_or(1),
+            ))
+        }
+
+        fn reset_phases(&mut self, mode_id: u8) -> Option<usize> {
+            texet_platform_rk29::dspram::image_for(self.blob, mode_id, 22)
+                .map(|image| image.phases())
+        }
+
+        fn stage_page(&mut self, mode_id: u8, page: usize) -> Result<u32, &'static str> {
+            if self.fail_at == Some(page) {
+                return Err("the test refused this page");
+            }
+            let image = texet_platform_rk29::dspram::image_for(self.blob, mode_id, 22)
+                .ok_or("no reset table")?;
+            image
+                .page(page)
+                .map(|page| page.phases() as u32)
+                .ok_or("no such reset page")
+        }
+    }
+
+    /// Runs the ui-frame experiment as the board would: the HAL claims to be
+    /// the hardware, so the reset is attempted and Home is gated (it runs no
+    /// chip — the writes are recorded). The reset goes through the driver
+    /// itself, on the panel's own container, so the mode-5 loop it runs is
+    /// the one the board runs; `hal` chooses whether a frame-done wait fails.
+    #[cfg(feature = "ui-frame")]
+    fn run_ui_frame(hal: HardwareHal, fail_at: Option<usize>) -> Option<ExperimentProbe> {
+        let path = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../research/eink/artifacts/waveform-tb176fl-board.rkf"
+        );
+        let Ok(bytes) = std::fs::read(path) else {
+            eprintln!("skipped: this board's waveform artefact is not present");
+            return None;
+        };
+        let waveform = waveform_from_window(&bytes).expect("the window's bytes are the container");
+        let (app, _) = reader::build(panel_geometry()).expect("the reader must build");
+        let phases = usize::from(vendor_phase_counts(22).full);
+        // **The panel's own container is the driver's source**, not a
+        // stand-in: the reset asks the driver for its mode-5 table, and the
+        // driver checks that table against the phase count — so a synthetic
+        // table would fail before a single page ran.
+        Some(drive_panel_experiment(
+            hal,
+            Source::Container(&waveform),
+            &app,
+            22,
+            phases,
+            ResetPreparation {
+                blob: &waveform,
+                fail_at,
+            },
+            false,
+        ))
+    }
+
+    /// **The reset completes before Home, and Home is then driven.**
+    ///
+    /// The order is the point: the whole 64 + 64 + 29 reset first, and only
+    /// then the frame Home is packed into. The probe carries both — the reset
+    /// pages in order, and the reader's frame with the factory's sequence.
+    #[cfg(feature = "ui-frame")]
+    #[test]
+    fn the_reset_completes_before_home() {
+        let Some(experiment) = run_ui_frame(HardwareHal::new(), None) else {
+            return;
+        };
+        let reset = experiment.reset.as_ref().expect("the reset was attempted");
+        assert!(reset.failure.is_none(), "the reset failed: {reset:?}");
+        assert_eq!(reset.pages, vec![64, 64, 29], "64 + 64 + 29 = 157 phases");
+        // Home was drawn **after** the reset and driven: the marker is gated
+        // on this, not on a photograph.
+        assert!(experiment.reader.sequence_ok, "Home was not driven");
+        assert!(
+            experiment
+                .reader
+                .hw
+                .as_ref()
+                .is_some_and(|hw| hw.frame_done)
+        );
+    }
+
+    /// **A reset that does not complete stops Home** — one row per failure:
+    /// a refused page, and a preparation with no reset table at all.
+    #[cfg(feature = "ui-frame")]
+    #[test]
+    fn a_failed_reset_drives_no_home() {
+        let (app, _) = reader::build(panel_geometry()).expect("the reader must build");
+        let counts = vendor_phase_counts(22);
+        let phases = usize::from(counts.full.max(1));
+        let no_table = drive_panel_experiment(
+            HardwareHal::new(),
+            Source::Synthetic(SyntheticWaveform::new(phases)),
+            &app,
+            22,
+            phases,
+            HostPreparation { temperature_c: 22 },
+            false,
+        );
+        let mut cases: Vec<(&str, ExperimentProbe, Vec<u32>)> =
+            vec![("no reset table", no_table, Vec::new())];
+        if let Some(experiment) = run_ui_frame(HardwareHal::new(), Some(1)) {
+            cases.push(("a refused page", experiment, vec![64]));
+        }
+        for (case, experiment, staged) in cases {
+            let reset = experiment.reset.as_ref().expect("the reset was attempted");
+            assert_eq!(reset.pages, staged, "{case}");
+            assert!(reset.failure.is_some(), "{case}: the reason is kept");
+            // **No Home GO**: the reader's probe is the "nothing was driven"
+            // one — no register writes at all, and nothing claimed.
+            assert!(experiment.reader.mode.is_none(), "{case}: Home was driven");
+            assert!(experiment.reader.writes.is_empty(), "{case}");
+            let report = experiment.reader.hw.as_ref().expect("the failure report");
+            assert!(!report.frame_done, "{case}");
+            assert!(
+                report
+                    .message
+                    .as_deref()
+                    .is_some_and(|message| message.contains("reset failed")),
+                "{case}: the failure carries the reset"
+            );
+        }
+    }
+
+    /// **A reset whose frame-done wait times out stops Home** — through the
+    /// driver's own IRQ loop, not a refused page: page 0 is staged and its
+    /// ending written, the wait fails, and nothing after it runs.
+    #[cfg(feature = "ui-frame")]
+    #[test]
+    fn a_reset_irq_timeout_drives_no_home() {
+        let Some(experiment) = run_ui_frame(HardwareHal::failing_irq_on(1), None) else {
+            return;
+        };
+        let reset = experiment.reset.as_ref().expect("the reset was attempted");
+        let failure = reset
+            .failure
+            .as_deref()
+            .expect("a failed wait is a failure");
+        assert!(
+            failure.contains("simulated EBC timeout"),
+            "the failure is the driver IRQ wait: {failure}"
+        );
+        assert!(
+            failure.contains("reset page 0"),
+            "the driver names the page whose wait failed: {failure}"
+        );
+        assert_eq!(reset.pages, vec![64], "page 0 staged, page 1 never reached");
+        // **No Home GO** after the timeout — and no write of any kind.
+        assert!(experiment.reader.mode.is_none(), "Home was driven");
+        assert!(experiment.reader.writes.is_empty());
+        let report = experiment.reader.hw.as_ref().expect("the failure report");
+        assert!(!report.frame_done, "a timeout is not a completed frame");
+        assert!(
+            report
+                .message
+                .as_deref()
+                .is_some_and(|message| message.contains("reset failed")),
+            "the failure carries the reset"
+        );
+    }
 
     /// The panel driver writes the expected register sequence.
     ///
@@ -1941,25 +2375,56 @@ mod tests {
     /// The host has no EBC, so the board-only report (`hw`) is never produced
     /// there — and with it the one field that carries the measured duration.
     /// This stand-in says it is the hardware so that the whole path, from the
-    /// wait to the report, can be checked on the host.
+    /// wait to the report, can be checked on the host. It can also **fail** a
+    /// chosen frame-done wait, so the driver's stop conditions - the reset's
+    /// own IRQ loop included - run on the host.
     #[derive(Debug)]
     struct HardwareHal {
         inner: RecordingHal,
+        irq_calls: usize,
+        fail_irq_on: Option<usize>,
+    }
+
+    impl HardwareHal {
+        fn new() -> Self {
+            HardwareHal {
+                inner: RecordingHal::new(),
+                irq_calls: 0,
+                fail_irq_on: None,
+            }
+        }
+
+        /// Fails the `call`-th frame-done wait - counted from 1.
+        #[cfg(feature = "ui-frame")]
+        fn failing_irq_on(call: usize) -> Self {
+            HardwareHal {
+                fail_irq_on: Some(call),
+                ..HardwareHal::new()
+            }
+        }
     }
 
     impl EbcHal for HardwareHal {
-        type Error = core::convert::Infallible;
+        type Error = &'static str;
 
         fn write_reg(&mut self, offset: u16, value: u32) -> Result<(), Self::Error> {
-            self.inner.write_reg(offset, value)
+            // The recording HAL cannot fail; widen its `Infallible` error to
+            // this HAL's, which can.
+            self.inner
+                .write_reg(offset, value)
+                .map_err(|never| match never {})
         }
 
         fn read_reg(&mut self, offset: u16) -> Result<u32, Self::Error> {
-            self.inner.read_reg(offset)
+            self.inner.read_reg(offset).map_err(|never| match never {})
         }
 
         fn wait_irq(&mut self) -> Result<u32, Self::Error> {
-            self.inner.wait_irq()
+            self.irq_calls += 1;
+            if self.fail_irq_on == Some(self.irq_calls) {
+                return Err("simulated EBC timeout");
+            }
+            self.inner.wait_irq().map_err(|never| match never {})
         }
     }
 
@@ -2012,7 +2477,11 @@ mod tests {
     // hardware path is **not** compiled in (`panel-hw` off). With the
     // feature on, this test cannot build — and it never could, it simply
     // had not been compiled with the board's feature set until 2026-12-04.
-    #[cfg(not(feature = "panel-hw"))]
+    //
+    // Not in the ui-frame build either: that run is the Home frame with the
+    // panel reset in front, and the reset needs a table this preparation does
+    // not have — so the frame this test measures is not the one driven there.
+    #[cfg(all(not(feature = "panel-hw"), not(feature = "ui-frame")))]
     #[test]
     fn the_driven_frame_reports_its_own_duration() {
         let (app, _) = reader::build(panel_geometry()).expect("the reader must build");
@@ -2022,12 +2491,7 @@ mod tests {
             now: 5_000_000,
             step: 1_000_000,
         };
-        let hal = TimedHal::with_time(
-            HardwareHal {
-                inner: RecordingHal::new(),
-            },
-            clock,
-        );
+        let hal = TimedHal::with_time(HardwareHal::new(), clock);
         let probe = drive_panel_experiment(
             hal,
             Source::Synthetic(SyntheticWaveform::new(phases)),

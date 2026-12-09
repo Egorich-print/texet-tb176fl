@@ -27,14 +27,19 @@
 extern crate alloc;
 
 use alloc::format;
+use alloc::string::String;
 use core::fmt::Debug;
 
 use texet_common::Dimensions;
 use texet_eink_compositor::{BackendError, PanelBackend};
 use texet_eink_core::{Frame, PixelFormat, RefreshMode, RefreshPlan};
+use texet_platform_rk29::dspram::{PHASE_BYTES, PHASES_PER_PAGE};
 use texet_platform_rk29::ebc::{
     EbcDriver, EbcHal, FrameTail, PanelGeometry, PanelScan, PixelWord, WinDsp,
+    image_address_is_usable,
 };
+use texet_platform_rk29::mode::ModeId;
+use texet_platform_rk29::regs;
 use texet_platform_rk29::waveform;
 
 mod hal;
@@ -321,52 +326,9 @@ impl<H: EbcHal<Error: core::fmt::Debug>, W: WaveformSource> Rk29Panel<H, W> {
             return Err(BackendError::NoWaveform(plan.mode));
         }
 
-        // The factory driver has two phases: it *prepares* the panel (the
-        // scan parameters, the window/DSP geometry) and then *updates* it
-        // (DSP control, image address, and the control words that start the
-        // frame). This driver does the same, minus the waveform application
-        // itself - the EBC's DSP does that.
-        //
-        // The order of the writes is this project's own (the factory writes
-        // the scan/window block at probe time and `REG 0x04` at power-up,
-        // not per frame); the *registers* and their values are the factory's
-        // (`research/eink/EBC-REFRESH-SEQUENCE.md`). The frame's closing
-        // ending is the factory's byte for byte (`E-269`,
-        // `research/eink/EBC-FRAME-ENDING.md`).
-        //
-        // The order is: the scan block `0x0C`..`0x1C`, the line count, the
-        // scan control, the window block `0x20`..`0x38`, the line count
-        // again - and then the frame: the DSP word, the line count, the
-        // image address pair, the line count, the address with the start
-        // flag, and the ending's control words.
-        //
-        // The factory does **not** clear the border registers: its
-        // `ebc_border_set` is never called, so this driver does not either.
-        self.driver
-            .program_panel_scan(&mut self.hal, self.scan)
-            .map_err(|e| BackendError::Transport(format!("{e:?}")))?;
-        self.driver
-            .program_line_count(&mut self.hal)
-            .map_err(|e| BackendError::Transport(format!("{e:?}")))?;
-        if !self.scan_ctrl_preprogrammed {
-            self.driver
-                .program_scan_ctrl(&mut self.hal)
-                .map_err(|e| BackendError::Transport(format!("{e:?}")))?;
-        }
-        self.driver
-            .program_win_dsp(&mut self.hal, self.window)
-            .map_err(|e| BackendError::Transport(format!("{e:?}")))?;
-        self.driver
-            .program_line_count(&mut self.hal)
-            .map_err(|e| BackendError::Transport(format!("{e:?}")))?;
-
+        // Prepare, then update; the prepare half is shared with the reset.
         let dsp_word = mode_id.dsp_ctrl_word();
-        self.driver
-            .program_dsp_word(&mut self.hal, dsp_word)
-            .map_err(|e| BackendError::Transport(format!("{e:?}")))?;
-        self.driver
-            .program_line_count(&mut self.hal)
-            .map_err(|e| BackendError::Transport(format!("{e:?}")))?;
+        self.prepare_frame(dsp_word)?;
         // **Two paths, one register pair.** Mode 3 — the mode this firmware
         // selects for a full refresh — is the factory's *image* path: it points
         // `REG 0x24` at the previous 4-bpp payload and `REG 0x28` at the current
@@ -399,41 +361,165 @@ impl<H: EbcHal<Error: core::fmt::Debug>, W: WaveformSource> Rk29Panel<H, W> {
                 .program_frame_start(&mut self.hal, self.image_address)
                 .map_err(|e| BackendError::Transport(format!("{e:?}")))?;
         }
-        // The frame path's ending — the factory's, five writes, byte for
-        // byte (`E-269`, `research/eink/EBC-FRAME-ENDING.md`): the control
-        // word `REG 0x3C`, the DSP word `REG 0x08`, the top control word
-        // `REG 0x00` with bit 0 **clear**, the line count `REG 0x50`, and
-        // the top control word again with bit 0 **set**. Which of the
-        // factory's two endings it is depends on the runtime chunk count
-        // (see `Self::frame_tail`): the whole-page form — `0x3C = 0x8028`,
-        // `0x00 = 0xFC` then `0xFD` — on its **full-page** branch (a whole
-        // 4 KiB page was staged), and the count form — `0x3C = (count << 9) |
-        // 0x28`, `0x00 = ((count - 1) << 2) & 0xFF` then that word with bit
-        // 0 set — on the *tail* branch, which copies a short frame. The
-        // default is the whole-page form; a caller that knows the runtime
-        // count states it with `set_frame_tail`.
-        self.driver
-            .program_frame_go(&mut self.hal, dsp_word, self.frame_tail)
-            .map_err(|e| BackendError::Transport(format!("{e:?}")))?;
+        // The factory's five-write ending; `frame_tail` picks its form.
+        self.write_ending(
+            dsp_word,
+            self.frame_tail,
+            self.frame_tail.top_control() & !1,
+        )?;
 
         let status = self
             .hal
             .wait_irq()
             .map_err(|e| BackendError::Transport(format!("{e:?}")))?;
-        // The factory's **acknowledge** — five writes to `REG 0x3C`, then the
-        // completion write. The factory's interrupt handler (`rk29_ebc_irq`,
-        // file `0x19B918`…`0x19B9FC`) keeps the interrupt shadow in its own
-        // structure and writes *that* — never the register's own value; the
-        // register is read only to test the frame-done bit. The shadow is
-        // the word the ending above wrote to `REG 0x3C`, so the five words
-        // follow from it (`E-270`, `research/eink/wave3/EBC-IRQ.md`).
-        self.driver
-            .acknowledge_frame(&mut self.hal, self.frame_tail.irq_control())
-            .map_err(|e| BackendError::Transport(format!("{e:?}")))?;
-        self.driver
-            .write_completion(&mut self.hal)
-            .map_err(|e| BackendError::Transport(format!("{e:?}")))?;
+        // The factory's acknowledge: five `REG 0x3C` writes, then completion.
+        self.acknowledge(self.frame_tail.irq_control())?;
         Ok(status)
+    }
+
+    /// The factory's prepare half (`EBC-REFRESH-SEQUENCE.md`), shared.
+    fn prepare_frame(&mut self, dsp_word: u32) -> Result<(), BackendError> {
+        self.driver
+            .program_panel_scan(&mut self.hal, self.scan)
+            .map_err(transport_error)?;
+        self.program_line_count()?;
+        if !self.scan_ctrl_preprogrammed {
+            self.driver
+                .program_scan_ctrl(&mut self.hal)
+                .map_err(transport_error)?;
+        }
+        self.driver
+            .program_win_dsp(&mut self.hal, self.window)
+            .map_err(transport_error)?;
+        self.program_line_count()?;
+        self.driver
+            .program_dsp_word(&mut self.hal, dsp_word)
+            .map_err(transport_error)?;
+        self.program_line_count()
+    }
+
+    /// `REG 0x50 = 0xFFFF`.
+    fn program_line_count(&mut self) -> Result<(), BackendError> {
+        self.driver
+            .program_line_count(&mut self.hal)
+            .map_err(transport_error)
+    }
+
+    /// The factory's five-write ending (`E-269`). `first_top` is the first
+    /// `REG 0x00` word: `top & !1` for one frame; a reset continuation keeps
+    /// the running GO bit (`0x19AB1C`…`0x19AB74`).
+    fn write_ending(
+        &mut self,
+        dsp_shadow: u32,
+        tail: FrameTail,
+        first_top: u32,
+    ) -> Result<(), BackendError> {
+        let hal = &mut self.hal;
+        hal.write_reg(regs::IRQ_STATUS, tail.irq_control())
+            .map_err(transport_error)?;
+        hal.write_reg(regs::DSP_CTRL, tail.dsp_ctrl_word(dsp_shadow))
+            .map_err(transport_error)?;
+        hal.write_reg(regs::TOP_CTRL, first_top)
+            .map_err(transport_error)?;
+        hal.write_reg(regs::LINE_COUNT, regs::LINE_COUNT_ALL)
+            .map_err(transport_error)?;
+        hal.write_reg(regs::TOP_CTRL, tail.top_control())
+            .map_err(transport_error)
+    }
+
+    /// The factory's acknowledge (`E-270`): five `REG 0x3C` writes, then
+    /// `REG 0x50 = 0xFFFF`.
+    fn acknowledge(&mut self, shadow: u32) -> Result<(), BackendError> {
+        self.driver
+            .acknowledge_frame(&mut self.hal, shadow)
+            .map_err(transport_error)?;
+        self.program_line_count()
+    }
+
+    /// OEM mode-5 (`EPD_FULL_GLD16`) reset. The pair is validated and written
+    /// once (`0x19AA6C`); the table must be exactly `total_phases × 64` bytes
+    /// (157 at 22 °C). `stage_page(page)` stages that page (short for the
+    /// tail), then each page takes the ending (GO), a fresh frame-done IRQ and
+    /// the acknowledge. >64 remaining is whole-page; the final page — 64
+    /// included — the count ending (`REG 0x08` bit 27 clear, `E-269`). Page 0
+    /// writes `0xFC → 0xFD`; continuations keep GO bit 0 (`0x71 → 0x71`).
+    pub fn reset_panel(
+        &mut self,
+        previous: u32,
+        current: u32,
+        total_phases: u32,
+        mut stage_page: impl FnMut(usize) -> Result<(), &'static str>,
+    ) -> Result<(), BackendError> {
+        validate_image_pair(previous, current)
+            .map_err(|message| BackendError::Transport(format!("reset: {message}")))?;
+        let expected = (total_phases as usize)
+            .checked_mul(PHASE_BYTES)
+            .filter(|bytes| *bytes > 0)
+            .ok_or_else(|| BackendError::Transport(String::from("reset: bad phase count")))?;
+        let table = self
+            .waveform
+            .phase_table(RESET_MODE.get(), self.temperature_c)
+            .ok_or_else(|| BackendError::Transport(String::from("reset: no mode-5 waveform")))?;
+        if table.len() != expected {
+            return Err(BackendError::Transport(format!(
+                "reset: mode 5 table is {} bytes, not {expected}",
+                table.len()
+            )));
+        }
+
+        let dsp_word = RESET_MODE.dsp_ctrl_word();
+        self.prepare_frame(dsp_word)?;
+        self.driver
+            .program_image_addr(&mut self.hal, previous, current)
+            .map_err(transport_error)?;
+        self.program_line_count()?;
+
+        self.require_frame_done_clear()?;
+        let mut remaining = total_phases;
+        let mut page = 0usize;
+        let mut running_top_bit0 = 0u32;
+        while remaining > 0 {
+            stage_page(page).map_err(|message| {
+                BackendError::Transport(format!("reset page {page}: {message}"))
+            })?;
+            let tail = if remaining > PHASES_PER_PAGE as u32 {
+                FrameTail::ModeGroup
+            } else {
+                FrameTail::Count(remaining)
+            };
+            let top = tail.top_control();
+            self.write_ending(dsp_word, tail, (top & !1) | running_top_bit0)?;
+            running_top_bit0 = top & 1;
+            let status = self
+                .hal
+                .wait_irq()
+                .map_err(|e| BackendError::Transport(format!("reset page {page}: {e:?}")))?;
+            if status & regs::IRQ_FRAME_DONE == 0 {
+                return Err(BackendError::Transport(format!(
+                    "reset page {page}: no frame-done bit"
+                )));
+            }
+            self.acknowledge(tail.irq_control())?;
+            self.require_frame_done_clear()?;
+            remaining -= remaining.min(PHASES_PER_PAGE as u32);
+            page += 1;
+        }
+        Ok(())
+    }
+
+    /// `REG 0x3C`'s frame-done bit must be clear before a page starts: a set
+    /// bit is stale, and the acknowledge leaves it clear.
+    fn require_frame_done_clear(&mut self) -> Result<(), BackendError> {
+        let status = self
+            .hal
+            .read_reg(regs::IRQ_STATUS)
+            .map_err(transport_error)?;
+        if status & regs::IRQ_FRAME_DONE != 0 {
+            return Err(BackendError::Transport(String::from(
+                "reset: the frame-done flag is stale",
+            )));
+        }
+        Ok(())
     }
 }
 
@@ -601,6 +687,42 @@ pub fn mode_id_for(mode: RefreshMode) -> Option<u8> {
     vendor_mode_for(mode).map(|id| id.get())
 }
 
+/// The vendor's mode 5, `EPD_FULL_GLD16` — the only RST-form record
+/// (`E-273`), 157 phases at 22 °C.
+const RESET_MODE: ModeId = ModeId::new(5).unwrap();
+
+/// One EBC image payload: the factory's 600 × 448 (800 px + 96 pad, two
+/// pixels per byte) 4 bpp frame (`pack_image_payload`).
+pub const PANEL_IMAGE_PAYLOAD_BYTES: u32 = 600 * 448;
+
+fn transport_error<E: Debug>(error: E) -> BackendError {
+    BackendError::Transport(format!("{error:?}"))
+}
+
+fn validate_payload_range(address: u32) -> Result<u32, &'static str> {
+    if !address.is_multiple_of(4) {
+        return Err("payload address is not 4-byte aligned");
+    }
+    let end = address
+        .checked_add(PANEL_IMAGE_PAYLOAD_BYTES)
+        .ok_or("payload range overflows")?;
+    if !image_address_is_usable(address) || !image_address_is_usable(end - 1) {
+        return Err("payload range is outside System RAM");
+    }
+    Ok(end)
+}
+
+/// Validates a `(previous, current)` 4-bpp pair: 4-byte aligned, both full
+/// [`PANEL_IMAGE_PAYLOAD_BYTES`] ranges inside RAM, non-overlapping.
+pub fn validate_image_pair(previous: u32, current: u32) -> Result<(), &'static str> {
+    let previous_end = validate_payload_range(previous)?;
+    let current_end = validate_payload_range(current)?;
+    if previous < current_end && current < previous_end {
+        return Err("previous and current payload ranges overlap");
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -683,6 +805,180 @@ mod tests {
             win5_b: 0,
             win5_c: 0,
         }
+    }
+
+    const RESET_PREVIOUS: u32 = 0x6100_0000;
+    const RESET_CURRENT: u32 = 0x6104_2000;
+
+    fn fake_panel<W: WaveformSource>(waveform: W) -> Rk29Panel<FakeHal, W> {
+        Rk29Panel::new(FakeHal::default(), waveform, window(), 0x6BF0_0000, 22)
+    }
+
+    /// A HAL that records writes and can fail, omit or stale the frame-done
+    /// IRQ, so the reset's stop conditions can be exercised.
+    #[derive(Debug, Default)]
+    struct FlakyHal {
+        writes: Vec<(u16, u32)>,
+        irq_calls: usize,
+        fail_irq_on: Option<usize>,
+        status: Option<u32>,
+        read_status: Option<u32>,
+    }
+
+    impl EbcHal for FlakyHal {
+        type Error = &'static str;
+
+        fn write_reg(&mut self, offset: u16, value: u32) -> Result<(), Self::Error> {
+            self.writes.push((offset, value));
+            Ok(())
+        }
+
+        fn read_reg(&mut self, _offset: u16) -> Result<u32, Self::Error> {
+            Ok(self.read_status.unwrap_or(0))
+        }
+
+        fn wait_irq(&mut self) -> Result<u32, Self::Error> {
+            self.irq_calls += 1;
+            if self.fail_irq_on == Some(self.irq_calls) {
+                return Err("simulated EBC timeout");
+            }
+            Ok(self.status.unwrap_or(regs::IRQ_FRAME_DONE))
+        }
+    }
+
+    fn flaky_panel(hal: FlakyHal) -> Rk29Panel<FlakyHal, SyntheticWaveform> {
+        Rk29Panel::new(hal, SyntheticWaveform::new(157), window(), 0x6BF0_0000, 22)
+    }
+
+    fn written_values(writes: &[(u16, u32)], offset: u16) -> Vec<u32> {
+        writes
+            .iter()
+            .filter(|(o, _)| *o == offset)
+            .map(|(_, v)| *v)
+            .collect()
+    }
+
+    /// 157 phases stage 64/64/29, 64 as one page; the pair is written once
+    /// and every page is started and acknowledged in order.
+    #[test]
+    fn the_reset_schedule_is_exact() {
+        for (total, pages, dsp, top) in [
+            (
+                157u32,
+                vec![0usize, 1, 2],
+                vec![0xD803_0000, 0xD803_0000, 0xD803_0000, 0xD003_0000],
+                vec![0x00FC, 0x00FD, 0x00FD, 0x00FD, 0x0071, 0x0071],
+            ),
+            (
+                64,
+                vec![0],
+                vec![0xD803_0000, 0xD003_0000],
+                vec![0x00FC, 0x00FD],
+            ),
+        ] {
+            let mut panel = fake_panel(SyntheticWaveform::new(total as usize));
+            let mut staged = Vec::new();
+            panel
+                .reset_panel(RESET_PREVIOUS, RESET_CURRENT, total, |page| {
+                    staged.push(page);
+                    Ok(())
+                })
+                .expect("the reset runs");
+            assert_eq!(staged, pages);
+            let w = &panel.hal.writes;
+            assert_eq!(w.len(), 18 + pages.len() * 11);
+            // The prepare block is `drive`'s (golden-pinned); the pair is
+            // written once at its head and never again between pages.
+            assert_eq!(w[0].0, regs::SCAN_PARAM_1);
+            assert_eq!(
+                &w[15..17],
+                &[
+                    (regs::IMAGE_ADDR, RESET_PREVIOUS),
+                    (regs::IMAGE_ADDR_2, RESET_CURRENT),
+                ]
+            );
+            assert_eq!(written_values(w, regs::IMAGE_ADDR), vec![RESET_PREVIOUS]);
+            assert_eq!(written_values(w, regs::IMAGE_ADDR_2), vec![RESET_CURRENT]);
+            assert_eq!(written_values(w, regs::DSP_CTRL), dsp);
+            assert_eq!(written_values(w, regs::TOP_CTRL), top);
+            let irq = written_values(w, regs::IRQ_STATUS);
+            assert_eq!(irq.len(), pages.len() * 6);
+            if total == 157 {
+                assert_eq!(irq[12], 0x3A28, "the 29-phase tail's control word");
+            }
+        }
+    }
+
+    /// Bad pairs and bad tables are refused before any register is written.
+    #[test]
+    fn a_reset_refuses_bad_inputs() {
+        for (previous, current) in [
+            (0x5FFF_F000u32, RESET_CURRENT),
+            (0x6100_0001u32, RESET_CURRENT),
+            (RESET_PREVIOUS, RESET_PREVIOUS + 4),
+            (0x6BDD_0000u32, RESET_CURRENT),
+        ] {
+            let mut panel = fake_panel(SyntheticWaveform::new(157));
+            assert!(
+                panel
+                    .reset_panel(previous, current, 157, |_| Ok(()))
+                    .is_err()
+            );
+            assert!(panel.hal.writes.is_empty());
+        }
+        let mut missing = fake_panel(OneMode(3));
+        assert!(
+            missing
+                .reset_panel(RESET_PREVIOUS, RESET_CURRENT, 157, |_| Ok(()))
+                .is_err()
+        );
+        assert!(missing.hal.writes.is_empty());
+        let mut mismatched = fake_panel(SyntheticWaveform::new(54));
+        assert!(
+            mismatched
+                .reset_panel(RESET_PREVIOUS, RESET_CURRENT, 157, |_| Ok(()))
+                .is_err()
+        );
+        assert!(mismatched.hal.writes.is_empty());
+    }
+
+    /// A failed interrupt stops the reset: the failed page is not
+    /// acknowledged and the next page is not staged.
+    #[test]
+    fn a_reset_stops_on_a_failed_interrupt() {
+        let mut panel = flaky_panel(FlakyHal {
+            fail_irq_on: Some(2),
+            ..FlakyHal::default()
+        });
+        let mut pages = Vec::new();
+        assert!(
+            panel
+                .reset_panel(RESET_PREVIOUS, RESET_CURRENT, 157, |page| {
+                    pages.push(page);
+                    Ok(())
+                })
+                .is_err()
+        );
+        assert_eq!(pages, vec![0, 1]);
+        let w = &panel.hal.writes;
+        assert_eq!(
+            written_values(w, regs::IRQ_STATUS),
+            vec![0x8028, 0x8068, 0x80E8, 0x81E8, 0x81F8, 0x81E8, 0x8028]
+        );
+        assert!(!written_values(w, regs::TOP_CTRL).contains(&0x0071));
+
+        // A frame-done bit already set before the first page is stale, not
+        // a fresh completion, so the reset refuses to start.
+        let mut stale = flaky_panel(FlakyHal {
+            read_status: Some(regs::IRQ_FRAME_DONE),
+            ..FlakyHal::default()
+        });
+        assert!(
+            stale
+                .reset_panel(RESET_PREVIOUS, RESET_CURRENT, 157, |_| Ok(()))
+                .is_err()
+        );
+        assert!(written_values(&stale.hal.writes, regs::TOP_CTRL).is_empty());
     }
 
     #[test]

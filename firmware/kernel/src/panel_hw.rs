@@ -313,6 +313,14 @@ impl PreFrame for &mut BoardPreparation<'_> {
     fn staged_fingerprint(&self) -> Option<texet_platform_rk29::waveform::TableFingerprint> {
         self.fingerprint
     }
+
+    fn reset_phases(&mut self, mode_id: u8) -> Option<usize> {
+        (**self).reset_phases(mode_id)
+    }
+
+    fn stage_page(&mut self, mode_id: u8, page: usize) -> Result<u32, &'static str> {
+        (**self).stage_page(mode_id, page)
+    }
 }
 
 impl BoardPreparation<'_> {
@@ -342,6 +350,43 @@ impl BoardPreparation<'_> {
         // (`E-273`).
         self.fingerprint = Some(texet_platform_rk29::waveform::fingerprint(image.table()));
         // The window's error type is `Infallible`: the write cannot fail.
+        dspram::write_page(self.window, &page).unwrap_or(());
+        Ok(chunks)
+    }
+
+    /// The number of phases the **reset** table holds at this run's own
+    /// temperature — the container's decode of mode 5 (`0x91`, the RST form).
+    ///
+    /// `None` when there is no container, or it carries no table for the mode
+    /// at this temperature: the reset then cannot be staged, and the caller
+    /// must not drive Home over it.
+    fn reset_phases(&mut self, mode_id: u8) -> Option<usize> {
+        let blob = self.blob?;
+        dspram::image_for(blob, mode_id, self.temperature_c).map(|image| image.phases())
+    }
+
+    /// Stages **one page** of the reset table into the EBC's aperture.
+    ///
+    /// The table is decoded at the run's **actual** temperature (`self.temperature_c`)
+    /// — the container's tables are per band, and a page staged from another
+    /// band's table is not the waveform the factory would drive. The page
+    /// replaces the aperture's content, exactly as the factory's own copy
+    /// does (a short tail page leaves the rest as it was), and its chunk
+    /// count is what the page's ending is built from.
+    fn stage_page(&mut self, mode_id: u8, page: usize) -> Result<u32, &'static str> {
+        let Some(blob) = self.blob else {
+            return Err("no waveform container: the reset has no phase table");
+        };
+        let Some(image) = dspram::image_for(blob, mode_id, self.temperature_c) else {
+            return Err("the container carries no reset phase table at this temperature");
+        };
+        let Some(page) = image.page(page) else {
+            return Err("the reset table has no such page");
+        };
+        let chunks = page.phases() as u32;
+        // What went into the aperture, measured — the same fingerprint the
+        // mode-3 path reports, so the reset's table is checkable too.
+        self.fingerprint = Some(texet_platform_rk29::waveform::fingerprint(image.table()));
         dspram::write_page(self.window, &page).unwrap_or(());
         Ok(chunks)
     }
@@ -497,6 +542,48 @@ impl PowerPath for BoardPreparation<'_> {
             &mut *self,
             scan_ctrl_preprogrammed,
         );
+        // **The reset's verdict travels the drive's own path.** A reset that
+        // did not complete means Home was never driven: this is a failure of
+        // the drive — the rail and the panel's power lines come down through
+        // [`vcom_hw::drive_with_rail`] either way. The reason itself is
+        // already on the console (the reset prints it).
+        if probe
+            .reset
+            .as_ref()
+            .is_some_and(|reset| reset.failure.is_some())
+        {
+            mark("panel: frame not driven: the reset did not complete");
+            return Err("the panel reset failed: Home was not driven");
+        }
+        // The marker is the **frame's** own verdict, and the verdict is the
+        // hardware's: `mode` is set when the refresh was *planned*, so it says
+        // nothing about a Home whose frame-done bit never arrived. Reading it as
+        // done is what printed `panel: frame done` over the same run's `NO-DONE`
+        // (`docs/review.md` item 4).
+        let planned = probe.reader.mode.is_some();
+        if !vcom_hw::frame_completed(probe.reader.hw.as_ref(), probe.reader.sequence_ok) {
+            // The reason the hardware gave — the driver's own error — goes on the
+            // console. The failure itself travels the drive's own path, so the rail
+            // and the panel's power lines still come down through
+            // [`vcom_hw::drive_with_rail`], and **nothing** is marked done.
+            match (
+                planned,
+                probe
+                    .reader
+                    .hw
+                    .as_ref()
+                    .and_then(|hw| hw.message.as_deref()),
+            ) {
+                (_, Some(reason)) => mark(&format!("panel: frame not driven: {reason}")),
+                (true, None) => mark("panel: frame not driven: the frame did not complete"),
+                (false, None) => mark("panel: frame not driven: the frame was never driven"),
+            }
+            return Err(if planned {
+                "the frame did not complete"
+            } else {
+                "the frame was never driven"
+            });
+        }
         mark("panel: frame done");
         self.probe = Some(probe);
         Ok(())
@@ -598,5 +685,6 @@ fn failed(message: &str, real_waveform: bool) -> ExperimentProbe {
         reader,
         stages: Vec::new(),
         patches: 0,
+        reset: None,
     }
 }
