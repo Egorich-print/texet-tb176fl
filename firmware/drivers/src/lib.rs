@@ -139,6 +139,15 @@ pub struct Rk29Panel<H, W> {
     /// address, so no translation is applied; see
     /// [`texet_platform_rk29::ebc::image_address_is_usable`].
     image_address: u32,
+    /// The two 4-bpp payloads the factory's **mode 3** path addresses.
+    ///
+    /// Mode 3 never runs the host transform: it points `REG 0x24` at the
+    /// previous frame's payload and `REG 0x28` at the current one, feeds the
+    /// LUT to the aperture, and starts the frame with its ending. Both values
+    /// are **physical** addresses of 4-bpp frames. When this is set and the
+    /// refresh resolves to mode 3, the driver writes that pair once and does
+    /// not write the single image address or the frame-start address.
+    image_pair: Option<(u32, u32)>,
     /// The scan parameters the EBC is programmed with (`REG 0x0C`…`0x1C`).
     ///
     /// The factory computes these from the board's own `ebc_info` block; the
@@ -186,10 +195,21 @@ impl<H, W> Rk29Panel<H, W> {
             temperature_c,
             window,
             image_address,
+            image_pair: None,
             scan: PanelScan::tb176fl(),
             scan_ctrl_preprogrammed: false,
             frame_tail: FrameTail::ModeGroup,
         }
+    }
+
+    /// Points the **mode 3** path at two 4-bpp payloads: previous, current.
+    ///
+    /// The factory's mode-3 branch leaves the pair in place and starts the
+    /// frame with its ending: there is no single-address write and no separate
+    /// frame-start write on that path. The addresses must be physical payloads
+    /// the EBC may read; the caller owns that check.
+    pub fn use_image_pair(&mut self, previous: u32, current: u32) {
+        self.image_pair = Some((previous, current));
     }
 
     /// Keeps the power-on `REG 0x04` value instead of rewriting it per frame.
@@ -347,17 +367,38 @@ impl<H: EbcHal<Error: core::fmt::Debug>, W: WaveformSource> Rk29Panel<H, W> {
         self.driver
             .program_line_count(&mut self.hal)
             .map_err(|e| BackendError::Transport(format!("{e:?}")))?;
-        self.driver
-            .program_image_addr(&mut self.hal, self.image_address, 0)
-            .map_err(|e| BackendError::Transport(format!("{e:?}")))?;
-        self.driver
-            .program_line_count(&mut self.hal)
-            .map_err(|e| BackendError::Transport(format!("{e:?}")))?;
-        // The frame starts when the image address is written: the factory's
-        // `ebc_frame_start` points the EBC at the frame's buffer (E-239).
-        self.driver
-            .program_frame_start(&mut self.hal, self.image_address)
-            .map_err(|e| BackendError::Transport(format!("{e:?}")))?;
+        // **Two paths, one register pair.** Mode 3 — the mode this firmware
+        // selects for a full refresh — is the factory's *image* path: it points
+        // `REG 0x24` at the previous 4-bpp payload and `REG 0x28` at the current
+        // one, and starts the frame with the ending below. Every other mode goes
+        // through the host transform and is addressed by the single image
+        // address (E-239). Board72 and Board73 both filled a phase-major code
+        // array and pointed `0x24` at it while selecting mode 3 — a buffer that
+        // path never reads (report §15–17).
+        let mode3_pair = match (mode_id.get(), self.image_pair) {
+            (3, Some((previous, current))) => Some((previous, current)),
+            _ => None,
+        };
+        if let Some((previous, current)) = mode3_pair {
+            self.driver
+                .program_image_addr(&mut self.hal, previous, current)
+                .map_err(|e| BackendError::Transport(format!("{e:?}")))?;
+            self.driver
+                .program_line_count(&mut self.hal)
+                .map_err(|e| BackendError::Transport(format!("{e:?}")))?;
+        } else {
+            self.driver
+                .program_image_addr(&mut self.hal, self.image_address, 0)
+                .map_err(|e| BackendError::Transport(format!("{e:?}")))?;
+            self.driver
+                .program_line_count(&mut self.hal)
+                .map_err(|e| BackendError::Transport(format!("{e:?}")))?;
+            // The frame starts when the image address is written: the factory's
+            // `ebc_frame_start` points the EBC at the frame's buffer (E-239).
+            self.driver
+                .program_frame_start(&mut self.hal, self.image_address)
+                .map_err(|e| BackendError::Transport(format!("{e:?}")))?;
+        }
         // The frame path's ending — the factory's, five writes, byte for
         // byte (`E-269`, `research/eink/EBC-FRAME-ENDING.md`): the control
         // word `REG 0x3C`, the DSP word `REG 0x08`, the top control word

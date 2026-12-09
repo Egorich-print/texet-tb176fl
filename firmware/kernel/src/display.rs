@@ -690,6 +690,16 @@ struct PanelRun<'a, H: EbcHal<Error: core::fmt::Debug>, P> {
     words: usize,
     /// Whether the panel was really driven, or only recorded.
     drive_kind: PanelDrive,
+    /// The **previous** frame's 4-bpp payload — what the glass is showing.
+    ///
+    /// Mode 3 does not read the drive-code buffer: it reads two 4-bpp frames,
+    /// the previous and the current, and applies the LUT in the aperture to
+    /// them. The factory fills its pool with `0xFF` (white) before the first
+    /// frame (`0x19C188`), so the first frame here starts from white too — an
+    /// approximation of the glass it cannot read, stated as such.
+    previous_image: Vec<u8>,
+    /// The **current** frame's 4-bpp payload: the page about to be driven.
+    current_image: Vec<u8>,
     /// Whether the waveform was the panel's **own** container.
     real_waveform: bool,
     /// The panel's preparation — the staging of the phase table.
@@ -750,8 +760,11 @@ where
         // taken **before** the refresh — a refusal has to happen before any
         // of the memory is gone.
         let history_bytes = (PANEL_WIDTH as usize * PANEL_HEIGHT as usize) / 2;
-        let needed =
-            refresh_footprint_bytes(PANEL_WIDTH, SCAN_ROWS, phases as u32) as usize + history_bytes;
+        // The mode-3 image pair: two 4-bpp payloads of the **window's** rows.
+        let image_bytes = (PANEL_WIDTH as usize * SCAN_ROWS as usize) / 2;
+        let needed = refresh_footprint_bytes(PANEL_WIDTH, SCAN_ROWS, phases as u32) as usize
+            + history_bytes
+            + image_bytes * 2;
         let free = crate::heap::HEAP_SIZE.saturating_sub(crate::heap::heap_used());
         if needed > free {
             return None;
@@ -767,6 +780,9 @@ where
         let image_address = code_buffer.address();
         let previous_frame = Frame::new(dims, PixelFormat::Gray4);
         let lane_buffer = vec![0u16; words];
+        // The factory's own start: the pool is white before anything draws.
+        let previous_image = vec![0xFFu8; image_bytes];
+        let current_image = vec![0xFFu8; image_bytes];
 
         // --- the compositor's side, with the **real panel** as its backend ------
         //
@@ -791,6 +807,8 @@ where
             code_buffer,
             previous_frame,
             lane_buffer,
+            previous_image,
+            current_image,
             words,
             drive_kind,
             real_waveform,
@@ -871,6 +889,24 @@ where
             // The driver's own refusal: the frame did not fit, or the mode has no
             // waveform. Nothing is driven in that case.
             return no_drive(self.drive_kind, self.real_waveform, None);
+        }
+
+        // --- the mode-3 pair: two 4-bpp frames -----------------------------
+        //
+        // Mode 3 is not the transform's path (report §15). It reads the
+        // **previous** and **current** 4-bpp frames and applies the LUT staged
+        // in the aperture. The frame is already Gray4 — two pixels per byte,
+        // the even one low — which is the payload's own layout; the rows the
+        // panel does not scan stay white, as the factory's pool is.
+        {
+            let bytes = self.compositor.frame().data();
+            let take = bytes.len().min(self.current_image.len());
+            self.current_image[..take].copy_from_slice(&bytes[..take]);
+            let previous = self.previous_image.as_ptr() as u32;
+            let current = self.current_image.as_ptr() as u32;
+            self.compositor
+                .backend_mut()
+                .use_image_pair(previous, current);
         }
 
         // --- the frame's ending --------------------------------------------------
@@ -1053,7 +1089,17 @@ where
 
         PanelProbe {
             mode: Some(plan.mode),
-            sequence_ok: is_factory_sequence(&writes, self.code_buffer.address()),
+            sequence_ok: is_factory_sequence(
+                &writes,
+                if plan.mode == RefreshMode::Full {
+                    ImageAddresses::Pair(
+                        self.previous_image.as_ptr() as u32,
+                        self.current_image.as_ptr() as u32,
+                    )
+                } else {
+                    ImageAddresses::Single(self.code_buffer.address())
+                },
+            ),
             writes,
             status: irq_status,
             words: self.words as u32,
@@ -1415,7 +1461,20 @@ fn no_drive(drive: PanelDrive, real_waveform: bool, hw: Option<HwReport>) -> Pan
 ///
 /// The factory does **not** clear the border registers: its
 /// `ebc_border_set` is never called, so neither does this driver.
-fn is_factory_sequence(writes: &[(u16, u32)], expected_image_address: u32) -> bool {
+/// What the frame's address pair should hold.
+///
+/// Every mode but 3 goes through the host transform: the single image address,
+/// then a zero, then the frame-start address. Mode 3 is the factory's **image**
+/// path: the previous payload and the current one, once, with no zero after
+/// them (report §15).
+enum ImageAddresses {
+    /// The transform's path: one address, a zero, then the frame start.
+    Single(u32),
+    /// Mode 3: previous, current — written exactly once.
+    Pair(u32, u32),
+}
+
+fn is_factory_sequence(writes: &[(u16, u32)], expected: ImageAddresses) -> bool {
     const EXPECTED_OFFSETS: [u16; 31] = [
         // prepare
         regs::SCAN_PARAM_1,
@@ -1456,26 +1515,73 @@ fn is_factory_sequence(writes: &[(u16, u32)], expected_image_address: u32) -> bo
         // the completion write
         regs::LINE_COUNT,
     ];
-    if writes.len() < EXPECTED_OFFSETS.len() {
-        return false;
-    }
-    for (index, offset) in EXPECTED_OFFSETS.iter().enumerate() {
-        if writes[index].0 != *offset {
-            return false;
+    match expected {
+        ImageAddresses::Single(address) => {
+            if writes.len() < EXPECTED_OFFSETS.len() {
+                return false;
+            }
+            for (index, offset) in EXPECTED_OFFSETS.iter().enumerate() {
+                if writes[index].0 != *offset {
+                    return false;
+                }
+            }
+            // The image address is the frame buffer's **physical** address —
+            // this kernel has no virtual layer, and the factory's
+            // `+0xA0000000` is its own address translation, not a flag
+            // (E-239). The second word is zero on this path.
+            if writes[18].1 != address || writes[19].1 != 0 {
+                return false;
+            }
+            // The completion write asks for every line.
+            writes[30].1 == regs::LINE_COUNT_ALL
+        }
+        ImageAddresses::Pair(previous, current) => {
+            // Mode 3 has **one** address pair and no frame-start write: the
+            // frame starts with the ending's last control word.
+            const PAIR_OFFSETS: [u16; 29] = [
+                regs::SCAN_PARAM_1,
+                regs::SCAN_PARAM_2,
+                regs::SCAN_PARAM_3,
+                regs::SCAN_PARAM_4,
+                regs::SCAN_PARAM_5,
+                regs::LINE_COUNT,
+                regs::SCAN_CTRL,
+                regs::WIN_DSP,
+                regs::WIN_DSP_2,
+                regs::WIN_DSP_3,
+                regs::WIN_DSP_4,
+                regs::WIN_DSP_5,
+                regs::LINE_COUNT,
+                regs::DSP_CTRL,
+                regs::LINE_COUNT,
+                regs::IMAGE_ADDR,
+                regs::IMAGE_ADDR_2,
+                regs::LINE_COUNT,
+                regs::IRQ_STATUS,
+                regs::DSP_CTRL,
+                regs::TOP_CTRL,
+                regs::LINE_COUNT,
+                regs::TOP_CTRL,
+                regs::IRQ_STATUS,
+                regs::IRQ_STATUS,
+                regs::IRQ_STATUS,
+                regs::IRQ_STATUS,
+                regs::IRQ_STATUS,
+                regs::LINE_COUNT,
+            ];
+            if writes.len() < PAIR_OFFSETS.len() {
+                return false;
+            }
+            for (index, offset) in PAIR_OFFSETS.iter().enumerate() {
+                if writes[index].0 != *offset {
+                    return false;
+                }
+            }
+            writes[15].1 == previous
+                && writes[16].1 == current
+                && writes[28].1 == regs::LINE_COUNT_ALL
         }
     }
-    // The image address is the frame buffer's **physical** address — this
-    // kernel has no virtual layer, and the factory's `+0xA0000000` is its own
-    // address translation, not a flag (E-239). The second word is zero.
-    let image = writes[18].1;
-    if image != expected_image_address {
-        return false;
-    }
-    if writes[19].1 != 0 {
-        return false;
-    }
-    // The completion write asks for every line.
-    writes[30].1 == regs::LINE_COUNT_ALL
 }
 
 #[cfg(test)]
@@ -1519,17 +1625,18 @@ mod tests {
         );
         // The driver's sequence, register by register: the scan block, the
         // line count, the scan control, the window block, the line count;
-        // then the DSP word, the address pair, the address with the start
-        // flag, the factory's ending (five writes) and its acknowledge
-        // (five more).
-        assert_eq!(probe.writes.len(), 31);
+        // then the DSP word, the **one** address pair of the mode-3 image
+        // path, the factory's ending (five writes) and its acknowledge
+        // (five more). There is no second pair and no frame-start address:
+        // the factory's mode-3 branch writes the pair once (report §15).
+        assert_eq!(probe.writes.len(), 29);
         let offsets: Vec<u16> = probe.writes.iter().map(|(offset, _)| *offset).collect();
         assert_eq!(
             offsets,
             vec![
                 0x0c, 0x10, 0x14, 0x18, 0x1c, 0x50, 0x04, 0x20, 0x2c, 0x30, 0x34, 0x38, 0x50, 0x08,
-                0x50, 0x24, 0x28, 0x50, 0x24, 0x28, 0x3c, 0x08, 0x00, 0x50, 0x00, 0x3c, 0x3c, 0x3c,
-                0x3c, 0x3c, 0x50,
+                0x50, 0x24, 0x28, 0x50, 0x3c, 0x08, 0x00, 0x50, 0x00, 0x3c, 0x3c, 0x3c, 0x3c, 0x3c,
+                0x50,
             ]
         );
         // The factory never clears the border registers.

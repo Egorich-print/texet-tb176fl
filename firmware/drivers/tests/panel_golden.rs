@@ -351,6 +351,55 @@ fn a_window_taller_than_the_frame_sizes_the_codes() {
     );
 }
 
+/// **Mode 3 is the image path**: one pair of addresses, no late zero.
+///
+/// The factory's mode-3 branch points `0x24` at the previous 4-bpp payload and
+/// `0x28` at the current one, and starts the frame with its ending — it never
+/// writes the single image address and never writes a zero into `0x28`
+/// (report §15). Board72 and Board73 pointed `0x24` at a phase-major code
+/// array this path does not read (§17).
+#[test]
+fn the_mode_three_pair_is_written_once_without_a_zero() {
+    const PREVIOUS: u32 = 0x6100_0000;
+    const CURRENT: u32 = 0x6104_2000;
+    let dims = Dimensions::new(PANEL_WIDTH, PANEL_HEIGHT);
+    let plan = full_plan(dims);
+    let phases = usize::from(plan.mechanism.phases);
+
+    let mut panel = Rk29Panel::new(
+        RecordingHal::new(),
+        SyntheticWaveform::new(phases),
+        WinDsp::tb176fl(),
+        IMAGE_ADDRESS,
+        TEMPERATURE_C,
+    );
+    panel.use_image_pair(PREVIOUS, CURRENT);
+    panel.drive(&plan).expect("the image path drives");
+
+    let writes = panel.hal().writes();
+    let addr_writes: Vec<u32> = writes
+        .iter()
+        .filter(|(offset, _)| *offset == regs::IMAGE_ADDR)
+        .map(|(_, value)| *value)
+        .collect();
+    let second_writes: Vec<u32> = writes
+        .iter()
+        .filter(|(offset, _)| *offset == regs::IMAGE_ADDR_2)
+        .map(|(_, value)| *value)
+        .collect();
+
+    assert_eq!(
+        addr_writes,
+        vec![PREVIOUS],
+        "REG 0x24 carries the previous payload, exactly once"
+    );
+    assert_eq!(
+        second_writes,
+        vec![CURRENT],
+        "REG 0x28 carries the current payload, exactly once — no zero follows it"
+    );
+}
+
 /// The packed frame and the drive codes are pinned.
 ///
 /// The frame is the panel's **real** geometry, so the packing is exercised
