@@ -100,6 +100,30 @@ ITEMS = [
         r"code=(?P<v>[0-9]+ \([^)]*\))",
     ),
     Item("the rail's verdict", r"vcom-probe:"),
+    # The **early** scan read-back: the board prints it before the rail comes
+    # up, which is the whole point of the reading — it says what the EBC's
+    # scan control held *before* anything this kernel did to the panel. The
+    # end-of-frame line ('panel: ebc top=… scan=…') carries the same register
+    # later; the search below names 'pre-rail' so the report quotes the
+    # **early** value and not the last one it happens to see.
+    Item(
+        "the pre-rail scan",
+        r"panel: pre-rail scan=",
+        r"scan=(?P<v>0x[0-9A-Fa-f]{8})",
+    ),
+    # The raw IOMUX fields, as the board prints them: 'gdoe=Some(0)
+    # sdoe=Some(0)'. The value pattern keeps the fields **as written**,
+    # because 'None' here is a **reading** — the field could not be read —
+    # and not an absence from the capture. Matching only 'Some(…)' would
+    # turn a readable 'None' into a silent blank, which is the failure this
+    # tool exists to prevent. What the fields do *not* do is identify which
+    # peripheral drives the pads, so the report names the raw values and
+    # infers no owner.
+    Item(
+        "the raw IOMUX fields",
+        r"panel: iomux raw fields",
+        r"(?P<v>gdoe=\S+ sdoe=\S+)",
+    ),
     Item(
         "the refresh's duration",
         r"panel: .*refresh=",
@@ -110,7 +134,16 @@ ITEMS = [
         r"per-phase=",
         r"per-phase=(?P<v>[0-9]+ ms over [0-9]+ phases)",
     ),
-    Item("the photo cues", r"PHOTO [ABC]", every=True),
+    # The photographs' cues. 'PHOTO A/B/C' are the three-stage
+    # experiment's cues; 'PHOTO home' is the same instruction for the Home
+    # screen, and the board prints it in **lower case** — a pattern that
+    # only knew '[ABC]' reported the cue as absent while the line was in
+    # the capture.
+    #
+    # A cue is a **photograph instruction**, not a reading: 'PHOTO home'
+    # (like 'moved=') does not establish that the ink changed, so the
+    # report repeats the cue and infers nothing from it.
+    Item("the photo cues", r"PHOTO (?:[ABC]|home)", every=True),
 ]
 
 # The panel's own report line — the source of the two numbers above it.
@@ -118,6 +151,9 @@ PANEL_LINE = re.compile(r"panel: .*refresh=")
 
 # The three photographs, and the letters the board names them by.
 PHOTO_LETTERS = ("A", "B", "C")
+# Only the letters count towards the three-stage completeness warning: a
+# 'PHOTO home' cue belongs to a different experiment, so a capture that
+# carries it and none of A/B/C must not be named as ending before A/B/C.
 PHOTO_CUE = re.compile(r"PHOTO ([ABC])")
 
 
@@ -515,6 +551,91 @@ def self_test() -> int:
             "a capture with every cue raises no such warning",
             "the capture ended before the cue" in whole_text,
             False,
+        )
+
+        # **Board72's own report.** The capture this tool was asked to read
+        # carries three lines the earlier rehearsals did not:
+        #
+        #   panel: pre-rail scan=0x00E16403          (before the rail)
+        #   panel: iomux raw fields gdoe=Some(0) sdoe=Some(0)
+        #   panel: residue: PHOTO home — …
+        #
+        # The cue is **lower case**, and a pattern that only knew PHOTO A/B/C
+        # reported it as absent while the line was in the capture. The scan
+        # must be the **early** one, not the end-of-frame 'scan=' that
+        # follows it, and 'None' in the mux fields is a reading, not a blank.
+        board72_lines = [
+            (2.100, "TB176FL-HANDOVER r0=0x00000000"),
+            (76.161, "panel: pre-rail scan=0x00E16403"),
+            (77.965, "panel: iomux raw fields gdoe=Some(0) sdoe=Some(0)"),
+            (208.028, "panel: ebc top=0x00000D5 scan=0x00E16403 dsp=0xF0030000"),
+            (208.042, "ui: frame=home"),
+            (
+                208.044,
+                "panel: residue: PHOTO home — the glass shows the home stage; "
+                "photograph it now",
+            ),
+        ]
+        board72 = Path(folder) / "board72.log"
+        board72.write_text(render_capture(board72_lines), encoding="utf-8")
+        board72_found = collect(read_lines(board72))
+        board72_text = _report_text(board72)
+        check(
+            "board72: the pre-rail scan",
+            board72_found["the pre-rail scan"][2],
+            "0x00E16403",
+        )
+        check(
+            "board72: the early scan, not the end-of-frame one",
+            board72_found["the pre-rail scan"][1].startswith("panel: pre-rail scan="),
+            True,
+        )
+        check(
+            "board72: the raw IOMUX fields",
+            board72_found["the raw IOMUX fields"][2],
+            "gdoe=Some(0) sdoe=Some(0)",
+        )
+        check("board72: the home cue is found", len(board72_found["the photo cues"]), 1)
+        check("board72: the home cue is reported", "PHOTO home" in board72_text, True)
+        check(
+            "board72: a home cue alone raises no A/B/C warning",
+            "ended before the cue" in board72_text,
+            False,
+        )
+        # The chunking is the point: the adapter's 40-byte read cuts the mux
+        # pair in two, so the raw log does not carry it whole — while the
+        # rebuilt lines do.
+        check(
+            "board72: the raw log does not carry the IOMUX pair",
+            "gdoe=Some(0) sdoe=Some(0)" in board72.read_text(encoding="utf-8"),
+            False,
+        )
+
+        # 'None' is a **reading**, not an absence: the board printed the
+        # field, and its value says the field could not be read. A pattern
+        # that only matched 'Some(…)' would show this as absent from the
+        # capture — a plausible blank, which is the worst kind of missing
+        # reading.
+        no_raw = Path(folder) / "board72-none.log"
+        no_raw.write_text(
+            render_capture(
+                [
+                    (2.100, "TB176FL-HANDOVER r0=0x00000000"),
+                    (77.965, "panel: iomux raw fields gdoe=None sdoe=None"),
+                ]
+            ),
+            encoding="utf-8",
+        )
+        no_raw_found = collect(read_lines(no_raw))
+        check(
+            "board72: None is a reading, not an absence",
+            no_raw_found["the raw IOMUX fields"][2],
+            "gdoe=None sdoe=None",
+        )
+        check(
+            "board72: None is shown, not dropped",
+            "gdoe=None sdoe=None" in _report_text(no_raw),
+            True,
         )
 
         # **A line's time is the time of its first byte.** The adapter's
