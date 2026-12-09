@@ -1054,7 +1054,7 @@ where
             bytes,
             PANEL_WIDTH as usize,
             PANEL_HEIGHT as usize,
-            (SCAN_ROWS / 2) as usize,
+            SCAN_ROWS as usize,
             0xFF,
             current_image.bytes_mut(),
         );
@@ -1211,7 +1211,7 @@ where
                 bytes,
                 PANEL_WIDTH as usize,
                 PANEL_HEIGHT as usize,
-                (SCAN_ROWS / 2) as usize,
+                SCAN_ROWS as usize,
                 0xFF,
                 self.current_image.bytes_mut(),
             );

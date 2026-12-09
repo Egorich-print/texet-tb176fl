@@ -9314,3 +9314,140 @@ only, no pixel-level delta).
 **not** `buffer=0x60C13F64`, where board56 and board71 read `img` as the
 buffer. Which address the EBC read its codes from on this run is therefore not
 established, and the photograph is the only reading of the glass. Report §21.
+
+---
+
+## 139. Board78-79, the factory capture, and the transposed packer (2026-12-10)
+
+**What this section is for.** It is the handover record of one long bench session.
+Everything below is either measured on this board or read out of the tree with a
+file reference; anything inferred is marked as such.
+
+### 139.1 The two revisions that ran
+
+| | Board78 | Board79 |
+|---|---|---|
+| image | `620a719c...cbd0`, 5312 sectors | `8c320009...e611`, 5280 sectors |
+| variant | mode 3, ten geometry writes skipped | mode 1, paged |
+| write | one, verified: 664 pages, digest `8ecf504f...`, all applicable rules | one, verified: 660 pages, digest `4f8657bc...`, all applicable rules |
+| markers | `geometry after reset=equal`, `geometry=reused` | `geometry grant spent unused: mode 1 writes it`, `home mode=1 phases=54`, `mode1 page=0 chunks=54` |
+| frame | 54 chunks, `crc=0x0aac1d35`, 637 ms | same table, 637 ms |
+| glass | sparse dark dashes, upper third | dense **vertical** streaks over a gradient |
+
+Both ran the full mode-5 reset first (157 phases, pages 64/64/29, `driven=true`)
+and both left a near-uniform white field at the reset cue. **Neither showed a
+readable page.** The owner's observation of the Board78 restart - the screen first
+cleared completely, then the broken Home appeared - is stronger than any
+photograph and is the primary reading of the glass.
+
+### 139.2 The geometry question is closed
+
+The ten words were read on the live factory boot (twice, identical) and again on
+the board after the reset: they equal `PanelScan::tb176fl()` and
+`WinDsp::tb176fl()` exactly, including `0x38 = 0x00080024`. Skipping their
+rewrite before Home changed nothing on the glass. **Geometry is excluded as a
+cause**; do not re-test it.
+
+**How that read was possible, because it is the reusable part.** The factory
+kernel builds the EBC driver in, so there is no module to reuse; a minimal one
+was written instead, with its ABI copied from the stock `rk29xxnand_ko.ko` of
+this exact build rather than assumed: `sizeof(struct module) = 0x144`, name at
+`0x0c`, `init` at `0xbc`, `exit` at `0x134`, vermagic
+`2.6.32.27 preempt mod_unload ARMv7 `, `CONFIG_MODVERSIONS` off, and the
+relocation set limited to `R_ARM_ABS32/CALL/PREL31` (so built for ARMv5TE).
+It takes the eight clocks the factory's own `ebc_clocks_enable` takes, through
+the stock **refcounted** `clk_get/clk_enable`, reads, and releases with
+`clk_disable/clk_put`; no CRU bit is ever forced. Sources and logs:
+`target/board78-mmio/oem-session/`.
+
+**A gated block reads as zeros, not as an error.** Holding only `hclk_ebook` and
+`dclk_ebook` made every geometry word read `0x00000000` while the gate bits
+were already clear; real values appeared only once `aclk_lcdc`,
+`aclk_ddr_lcdc`, `hclk_lcdc`, `aclk_disp_matrix`, `hclk_disp_matrix` and
+`hclk_cpu_display` were held too. Any snapshot comparator must treat a zero read
+as **not measured**, never as a wrong value.
+
+### 139.3 The factory's own frame registers
+
+Read on the unmodified factory boot (16 MiB image `05b4e7aa...`, written once and
+verified: 4096 pages, digest `1c58b3d5...`, all nine rules, partition
+`a36f4f98...`):
+
+`~
+0x0c..0x38 = 01510014 014F0023 02750004 02610008 02580320 000107C0 02580380 02580320 02580320 00080024
+0x04 = 0x00E16403      0x08 = 0xD0030000      0x24 = 0x6B041A00
+0x28 = 0x6B000000      0x3C = 0x00006628      0x00 = 0x000000C9
+PWM  0x20050000: ctl=0x9 duty=0x23D8 period=0x4650
+`~
+
+Two things follow. `0x08` is the `op10_a` group with bit 27 clear, while this
+firmware drove the same LUT row through mode 3 (`0xF8030000`) - so the factory
+draws that row through a mode in {1, 4, 5, 8, 10}, not through mode 3. And
+`0x3C = 0x6628` decodes as `(51 << 9) | 0x28`, a **completed** count ending.
+
+### 139.4 What the frame path actually is (disassembly, this board's binary)
+
+`REG 0x3C = (chunks << 9) | 0x28` where `chunks` is the 64-byte chunks staged in
+that pass, 1...64; `0x8028` is simply `chunks = 64`. The table is **paged for
+every mode**, not only for mode 5: modes 1-8 and 10 share one block at
+`0x19AA6C`, which stages a page, ends it, and repeats while a count remains.
+Mode to DSP word: 2/3/6 -> `0xF8030000`; **4/5 -> `0xD8030000`**;
+0/9/11/12 -> `0xC8030000`; built at `ebc_dsp_ctl_set` `0x199E24`.
+
+### 139.5 The finding that matters: the payload was transposed
+
+`REG 0x30` is built as `(ebc_info[0x94] & 0xFFFF) | (ebc_info[0x98] << 16)`,
+where `0x94` is the panel's **800 scan lines** and `0x98` its **600 pixels per
+line** (`crates/platform-rk29/src/ebc.rs:1271-1272`), and
+`PanelScan::scan_period` reads that same `0x94` as a line count. So the **low**
+half of a geometry word is lines and the high half is pixels.
+
+`REG 0x2C = 0x0258_0380` is therefore **896 lines of 600 pixels**, not 600 lines
+of 896. `896 x 300 = 268 800 B` - the pool slot exactly, which is why a
+transposed packing has the same size and **no size check could catch it**. The
+tree held both readings at once (`ebc.rs:214` said 600 rows of 896;
+`REPORT.md:656` said 896 rows) and they are arithmetically identical.
+
+The packer was rearranging the page instead of copying it, with the pad inside
+every row instead of at the tail. **It now copies the page straight**, 896 rows of
+300 B, rows 800...895 filled with the pad - the form report section 16 already
+named ("pack the page into the first 800 rows, give the last 96 a defined value").
+This is the first hypothesis that explains the *shape* of the artefact rather than
+only its presence. **It has not been tested on the glass yet.**
+
+### 139.6 What has never happened
+
+No boot of this firmware has ever put a readable page, label or interface on the
+glass. Every readable result in the record is the vendor stack's (the library
+screen of 2026-11-10, the USB page of 2026-12-07), which proves the panel can
+render a page. The one claim of our Home appearing (board48, "panels overlapped by
+64 px") has no photograph, no state section, and was contradicted a day later;
+treat it as unverified.
+
+### 139.7 Open leads, in the order the evidence supports
+
+1. **Payload geometry** - fixed in this session, untested on glass.
+2. **Pair order** - this firmware writes `0x24 < 0x28` (previous, current); the
+   factory's held pair is `0x24 > 0x28` with `0x28` page-aligned. Never varied.
+3. **Temperature band** - 51 phases exists only in slot 2 at band 8/9 (27-30 C);
+   this firmware plans at 22 C (band 7, 54 phases). Static inference from an idle
+   residue, not an observed factory frame.
+
+### 139.8 Operational facts a next session needs
+
+* **`reboot loader` from this kernel crashes** - `EXCEPTION slot=4`,
+  `EXCEPTION_HALT` - and the board then needs a power cycle. It is the only
+  reason every write still needs the owner's HOME gesture. Root cause in
+  `firmware/kernel/src/loader_reboot.rs` was not found.
+* **The loader erases to the 4 MiB mark** when writing a smaller image: after a
+  write the tail differs from the backup up to 4 MiB and matches beyond it. The
+  rollback is therefore the **full 16 MiB backup**, never a prefix.
+* **The panel has its own front light.** PWM at physical `0x20050000` (virtual
+  `0xFED50000`), `ctl=0x00000009`, `period=0x00004650` (18 000), and the duty
+  is exactly linear in the sysfs brightness: `130 x 18000 / 255 = 9176 = 0x23D8`.
+  The factory exposes it as `/sys/class/backlight/rk28_bl` (max 255,
+  `bl_power=0` = on). **This kernel does not drive it at all**, which is why
+  bench photographs need room light.
+* **Capture discipline held throughout:** every console statement above was
+  rebuilt into lines with `scripts/capture_lines.py` before it was read; no raw
+  capture was grepped for a number.

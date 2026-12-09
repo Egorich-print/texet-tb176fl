@@ -208,60 +208,44 @@ pub const fn refresh_footprint_bytes(width: u32, height: u32, phases: u32) -> u3
 
 /// Packs a portrait page into the **mode-3 image payload**: one 4-bpp frame.
 ///
-/// The geometry is the factory's, read out of its own arithmetic
-/// (report §15, §16; kernel file offsets in `research/eink/wave3`):
+/// The geometry is the factory's, and the field order is the one its own
+/// dispatcher uses: REG 0x30 is built as (ebc_info[0x94] & 0xFFFF) |
+/// (ebc_info[0x98] << 16), where 0x94 is the panel's **800 scan lines** and
+/// 0x98 its **600 pixels per line** (PanelScan; EBC-FACTORY-DRIVER.md A1-A11),
+/// and PanelScan::scan_period reads that same 0x94 as a line count. So the
+/// **low** half of a geometry word is lines and the high half is pixels.
 ///
-/// * register `0x2C` is `(rows << 16) | pixels_per_line` = `(600 << 16) | 896`,
-///   and `0x30` is `(600 << 16) | 800` — so the EBC scans **800 pixels along
-///   the line over 600 lines**, and the buffer's row is **896** pixels: the
-///   visible 800 and 96 of pad (`0x19C154`–`0x19C164`, `0x19D140`–`0x19D174`).
-/// * the pool slot is `600 × 896 / 2 = 268 800` bytes, one row per **page
-///   column**: the buffer is column-major for a 600×800 portrait page.
+/// REG 0x2C = 0x0258_0380 is therefore **896 lines of 600 pixels**, not 600
+/// lines of 896: 896 x 300 B = 268 800 B, the pool slot exactly -- which is why
+/// a transposed packing has the same size and no size check can catch it.
 ///
-/// So payload row `r` (0..600) carries the page's **column** `x = r` down its
-/// 800 pixels, and each pixel `c` is the page's `y = c`. Rows are 448 bytes:
-/// 400 of picture and 48 of pad, which `pad` fills.
+/// The payload is the page **straight**: payload row y holds page row y byte
+/// for byte, and the 96 lines the window has beyond the 800-line page are the
+/// tail, filled with pad (report section 16: pack the page into the first 800
+/// rows and give the last 96 a defined value).
 ///
-/// Returns `false` when the destination is not exactly `width * row_bytes`.
+/// Returns false when the destination is not exactly scan_rows * width / 2.
 pub fn pack_image_payload(
     src: &[u8],
     width: usize,
     height: usize,
-    row_bytes: usize,
+    scan_rows: usize,
     pad: u8,
     dst: &mut [u8],
 ) -> bool {
-    if width == 0 || height == 0 || row_bytes < height.div_ceil(2) {
+    let row_bytes = width.div_ceil(2);
+    if width == 0 || height == 0 || height > scan_rows {
         return false;
     }
-    if dst.len() != width * row_bytes {
+    if dst.len() != scan_rows * row_bytes {
         return false;
     }
-    // The source is the page's own Gray4 layout: two pixels per byte, the
-    // **even** x in the low nibble, `width / 2` bytes per row.
-    let src_row = width.div_ceil(2);
-    if src.len() < src_row * height {
+    if src.len() < row_bytes * height {
         return false;
     }
     dst.fill(pad);
-    let picture_bytes = height.div_ceil(2);
-    for row in 0..width {
-        let out = row * row_bytes;
-        let (x, nibble_low) = (row, row % 2 == 0);
-        for c in 0..height {
-            let byte = src[c * src_row + x / 2];
-            let grey = if nibble_low { byte & 0x0F } else { byte >> 4 };
-            // Two pixels per payload byte, the **even** c low — the layout
-            // the factory's transform reads with `ubfx` from bits 0…3 up.
-            let slot = out + c / 2;
-            if c.is_multiple_of(2) {
-                dst[slot] = (dst[slot] & 0xF0) | grey;
-            } else {
-                dst[slot] = (dst[slot] & 0x0F) | (grey << 4);
-            }
-        }
-        debug_assert!(out + picture_bytes <= dst.len());
-    }
+    let used = row_bytes * height;
+    dst[..used].copy_from_slice(&src[..used]);
     true
 }
 
@@ -1289,45 +1273,50 @@ mod tests {
         );
     }
 
-    /// The payload is the factory's **column-major** 600×448 frame.
-    ///
-    /// A page column of one grey must come out as one payload row of that
-    /// grey, with the 48 pad bytes at the row's end untouched. A transposed or
-    /// row-major packing smears the column across rows, and this catches it.
+    /// The payload is the page **straight**, and the window's extra lines are the
+    /// tail -- not a transpose and not a per-row pad.
     #[test]
-    fn the_image_payload_is_column_major_with_a_padded_row_end() {
+    fn the_image_payload_is_the_page_straight_with_trailing_scan_lines() {
         const WIDTH: usize = 600;
         const HEIGHT: usize = 800;
-        const ROW_BYTES: usize = 896 / 2; // 448
-        let mut page = vec![0u8; (WIDTH / 2) * HEIGHT];
-        // Column 42 carries grey 0x9 everywhere: both nibbles of its byte.
-        for y in 0..HEIGHT {
-            page[y * (WIDTH / 2) + 42 / 2] = 0x99;
+        const SCAN_ROWS: usize = 896;
+        const ROW_BYTES: usize = WIDTH / 2;
+        let mut page = vec![0u8; ROW_BYTES * HEIGHT];
+        for byte in page[42 * ROW_BYTES..43 * ROW_BYTES].iter_mut() {
+            *byte = 0x99;
         }
-        let mut payload = vec![0x00u8; WIDTH * ROW_BYTES];
+        let mut payload = vec![0x00u8; ROW_BYTES * SCAN_ROWS];
         assert!(super::pack_image_payload(
             &page,
             WIDTH,
             HEIGHT,
-            ROW_BYTES,
+            SCAN_ROWS,
             0xFF,
             &mut payload
         ));
         assert_eq!(payload.len(), 268_800);
-        let row = 42 * ROW_BYTES;
-        assert!(payload[row..row + 400].iter().all(|b| *b == 0x99));
         assert!(
-            payload[row + 400..row + ROW_BYTES]
+            payload[42 * ROW_BYTES..43 * ROW_BYTES]
                 .iter()
-                .all(|b| *b == 0xFF)
+                .all(|byte| *byte == 0x99)
         );
-        // A row the page leaves at zero is zero, then pad.
-        assert!(payload[0..400].iter().all(|b| *b == 0x00));
-        assert!(payload[400..ROW_BYTES].iter().all(|b| *b == 0xFF));
-        // A wrong-sized destination is refused rather than half-filled.
+        assert!(payload[0..ROW_BYTES].iter().all(|byte| *byte == 0x00));
+        assert!(
+            payload[ROW_BYTES * HEIGHT..]
+                .iter()
+                .all(|byte| *byte == 0xFF)
+        );
         let mut short = vec![0u8; 10];
         assert!(!super::pack_image_payload(
-            &page, WIDTH, HEIGHT, ROW_BYTES, 0xFF, &mut short
+            &page, WIDTH, HEIGHT, SCAN_ROWS, 0xFF, &mut short
+        ));
+        assert!(!super::pack_image_payload(
+            &page,
+            WIDTH,
+            HEIGHT,
+            HEIGHT - 1,
+            0xFF,
+            &mut payload
         ));
     }
 

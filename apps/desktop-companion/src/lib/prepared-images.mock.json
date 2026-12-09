@@ -3935,13 +3935,13 @@
   {
     "id": "factory-full-boot-frame-capture",
     "title": "Factory boot, back for a frame-register capture",
-    "why": "The factory frame-time registers have never been read; the geometry path is excluded and the ending is the remaining lead.",
+    "why": "The factory frame-time registers were never read; the geometry path is excluded and the ending was the remaining lead.",
     "variant": "factory",
-    "status": "approved",
-    "status_note": "Unmodified factory bytes; read-only capture after the boot.",
-    "written": null,
+    "status": "written",
+    "status_note": "One write; full 16 MiB read-back a36f4f98...; 4096 pages, loader digest 1c58b3d5..., all nine rules. The module then read the geometry and the frame registers on the factory boot.",
+    "written": "2026-12-10",
     "archive": "/Volumes/Netac_SSD/ai-workstation/Projects/texet-tb176fl/target/board78-session/stock-full",
-    "record": "docs/task.md",
+    "record": "docs/MISSION-STATE.md §139",
     "stamp_kind": "record",
     "container": "factory-reference-boot.bin",
     "features": "",
@@ -3971,6 +3971,53 @@
       "by": "the agent",
       "sha256": "05b4e7aa9179f1bc80cc4f3b7db8d3ca2544d003c23d698f9b9ca17c74f64cee",
       "scope": "One write of the factory boot partition on this TB-176FL, to capture its frame registers read-only."
+    }
+  },
+  {
+    "id": "board79-factory-mode-one-home",
+    "title": "Board79: the first Home in the factory mode 1",
+    "why": "The factory frame register holds 0xD0030000 (op10_a, count ending) while we drove the same LUT row through mode 3 (0xF8030000).",
+    "variant": "ui",
+    "status": "written",
+    "status_note": "One write; read-back 660 pages, digest 4f8657bc..., all applicable rules. On the glass: vertical streaks, no readable page.",
+    "written": "2026-12-10",
+    "archive": "/Volumes/Netac_SSD/ai-workstation/Projects/texet-tb176fl/target/board79-final",
+    "record": "docs/MISSION-STATE.md §139",
+    "stamp_kind": "build",
+    "container": "our-boot.bin",
+    "features": "rk2918,ebc-window,atag-block,panel-hw,ui-frame",
+    "vcom": {
+      "mv": 1730,
+      "code": 173,
+      "measured": null,
+      "source": "2026-12-04 this unit TPS65185 VCOM1 register 0xAD, read back by Board39 (code 173)",
+      "state": "a traced value, NOT a measurement of the rail — 2026-12-04 this unit TPS65185 VCOM1 register 0xAD, read back by Board39 (code 173)"
+    },
+    "source": {
+      "commit": "82e986ce5d8d71bb076a8a4e575a1cd468cab3f2",
+      "branch": "main",
+      "state": "the tree the build ran in"
+    },
+    "files": [
+      {
+        "name": "our-boot.bin",
+        "bytes": 2703360,
+        "sha256": "8c32000925fbd490d8e1a1c6b7b53f1bd34e55e7c992b9f7e73dab62507be611",
+        "present": true
+      },
+      {
+        "name": "tb176fl-kernel.bin",
+        "bytes": 2683384,
+        "sha256": "c0f71c63dadabbdb14fc541c51f50f92662b71da0a0ca8a85122552b6eb121af",
+        "present": true
+      }
+    ],
+    "archive_present": true,
+    "approval": {
+      "date": "2026-12-10",
+      "by": "the agent",
+      "sha256": "8c32000925fbd490d8e1a1c6b7b53f1bd34e55e7c992b9f7e73dab62507be611",
+      "scope": "One write of the boot partition on this TB-176FL, per the owner request of 2026-12-10."
     }
   }
 ]
