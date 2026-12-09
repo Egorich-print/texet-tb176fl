@@ -14,7 +14,7 @@ python3 scripts/project-inventory.py
 python3 scripts/project-inventory.py --check
 ```
 
-**Total: 858 tracked files in 83 sorted groups.**
+**Total: 859 tracked files in 84 sorted groups.**
 
 ## Top-level totals
 
@@ -25,7 +25,7 @@ python3 scripts/project-inventory.py --check
 | `apps` | 55 |
 | `assets` | 4 |
 | `crates` | 159 |
-| `docs` | 82 |
+| `docs` | 83 |
 | `firmware` | 36 |
 | `goose` | 6 |
 | `reports` | 10 |
@@ -949,6 +949,12 @@ python3 scripts/project-inventory.py --check
 | [`docs/research/GOOSE-FEASIBILITY.md`](../docs/research/GOOSE-FEASIBILITY.md) | Markdown documentation |
 | [`docs/research/H264-VPU.md`](../docs/research/H264-VPU.md) | Markdown documentation |
 | [`docs/research/POCKETBOOK-COMPARISON.md`](../docs/research/POCKETBOOK-COMPARISON.md) | Markdown documentation |
+
+## docs / task.md (1)
+
+| Path | File role |
+|---|---|
+| [`docs/task.md`](../docs/task.md) | Markdown documentation |
 
 ## research / EVIDENCE-177.md (1)
 

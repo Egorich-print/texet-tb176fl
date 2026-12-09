@@ -9,7 +9,9 @@
 > `research/device/TEARDOWN-EVIDENCE.md`; index rows `E-002b`, `E-008b`, `E-029b`,
 > `E-090`–`E-095`.
 
-_Last updated: 2026-12-07 — the board49–50 write and the 2026-12-07 bring-up (§130–135): the clock chain is settled (72 MHz pixel clock, a full frame in 637 ms, `frame=done waveform=container` over the factory's own table); the remaining fault is the panel's analogue path — the photograph in light shows the factory USB screen, no ink moved (`board71-glass-20261207.png`). Current hardware state: §135. The wave notes below keep their own dates._
+_Last updated: 2026-12-09 — §136: board72 wrote scan timing `0x04` before the panel rail; the frame completed exactly as before (637 ms, 54 phases, factory `crc=0x0aac1d35`) and the owner's photograph shows the same factory USB screen, same stripe and streaks — **no visible change**, and that is *no visible improvement*, not proof that zero ink moved. Current hardware state: §136._
+
+_2026-12-07 — the board49–50 write and the 2026-12-07 bring-up (§130–135): the clock chain is settled (72 MHz pixel clock, a full frame in 637 ms, `frame=done waveform=container` over the factory's own table); the remaining fault is the panel's analogue path — the photograph in light shows the factory USB screen, no ink moved (`board71-glass-20261207.png`). State as of 2026-12-07: §135. The wave notes below keep their own dates._
 
 _2026-11-08 (later) — the **energy wave**: the owner's GPU question is answered with the board's own numbers — the CPU is busy **0.28 %** of wall time while the book is awake, there is **no `/dev/mali`** at all, and the factory reader renders with MuPDF and the *software* compositor (`E-196`…`E-198`, `research/device/POWER-EXPERIMENT.md`). Earlier the same day: the **live device** wave: the console turned out to be a **root shell**; the peripheral map, the I²C bus map, the touch geometry, the MTD layout and the **waveform source** are now measured facts (`E-180`…`E-193`, `research/device/LIVE-CONSOLE-FACTS.md`)._
 
@@ -9162,3 +9164,45 @@ factory's own sequence says):
 **Not the fault: the ENABLE mask.** `enable=0x3F` against the factory's `0xAF`
 looks wrong, but board65's own record says `enable=0x3F` — and **board65 is the
 one board whose ink moved**.
+
+## 136. Board72: pre-rail `0x04`, and a photograph that shows no change
+
+**2026-12-09.** Board72 wrote the scan-timing register `0x04` **before** the
+panel rail — the §135 candidate 1, tested alone, with the rest of the image
+unchanged. The console rebuilt into lines reads `panel: pre-rail scan=0x00E16403`
+at 76.161 s, before the first post-power-on snapshot at 76.878 s. Image sha256
+`dc634477…`, loader digest `6341edd4…`; the full pre-write backup (16 MiB) and
+live preflight passed, the post-write read-back verified all 660 image pages and
+all eight applicable loader rules, and the 14,073,856 bytes beyond the image
+were byte-identical to the backup. Hashes and approval:
+`research/device/prepared-images.json` (`board72-pre-rail-scan`).
+
+**The run behaved exactly as board71 did.** `power_good=0xFA` before the frame
+and after the settle; `frame=done`, `refresh=637 ms`, factory container
+`crc=0x0aac1d35`, `nz=3361`, 54 phases at 11 ms; `TB176FL_BOOT_OK` at 328.018 s.
+The raw mux fields read `gdoe=Some(0) sdoe=Some(0)` — that does not identify
+which peripheral drives the pads. The end-of-frame `scan` read-back equals the
+pre-rail word. The Board72 MMIO path skips the per-frame rewrite; the
+host/QEMU path retains it.
+
+**The glass did not answer.** The owner's photograph (2026-12-09 04:40 Moscow,
+supplied inline in the session and **not** stored in the tree — no bytes copied)
+shows the **original Android USB-connection screen** with the dark stripe at the
+left edge and the scattered vertical streaks, in the same places as
+`board71-glass-20261207.png`; the owner's verdict is **nothing new versus
+board71**. That is *no visible improvement*: a photograph resolves contrast, not
+bytes, so it is **not** proof that zero ink moved — but as a test of candidate 1
+it failed, and candidate 1 alone is insufficient.
+
+**What is left, and the line not to cross.** Output enables (candidate 2,
+contested by `E-253`; a measurement through `iomux::read_function` against the
+factory's own pin table) and register `0x28` (candidate 3), which carries
+**explicit uncertainty**: the factory puts a *runtime descriptor pointer* there
+(`ebc_image_addr_set`, file `0x199E8C`) and its transform substitutes that
+descriptor's `+0x24` word into the source words, while the descriptor's layout
+and required contents on this board are unknown. Writing an invented pointer
+would hand the EBC a DMA address nobody has confirmed — a silent new failure,
+not a fix, so it must not be patched blind. Next: read `0x28` and its target on
+the board and compare with the factory dump's post-bring-up state, and finish
+the pin measurement, **before** any source change. No stack change — same
+crates, same image format, same panel model.

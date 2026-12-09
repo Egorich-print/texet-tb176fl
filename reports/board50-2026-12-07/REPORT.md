@@ -570,3 +570,73 @@ does not block the stroke.
 **The next image.** Board72 writes register `0x04` at power-on, before the rail,
 and reads back the pin functions of GDOE/SDOE so the measurement is on the
 console either way.
+
+## 14. Board72 — pre-rail scan timing (2026-12-09)
+
+Board72 was written once to `boot` with the owner’s bench exception for the
+documentation-only gate failure and register-derived VCOM. The 1730 mV value
+is decoded from code `0xAD`, not a meter reading. The verified image SHA-256
+is `dc63447730243ad347c7eb7287b2fc2d74918ac4e20a5fc16e1f8b1d851b2cb9`.
+
+The full pre-write backup (16 MiB) and live preflight passed. The full
+post-write read-back verified all 660 image pages and all eight applicable
+loader rules (the image has no ramdisk). The loader digest was
+`6341edd4…`; the 14,073,856 bytes beyond the image were byte-identical to the
+backup. The hashes and approval are in `research/device/prepared-images.json`
+(`board72-pre-rail-scan`). The build stamp names the base commit, not a clean
+checkout of it: the image included the uncommitted Board72 code.
+
+**UART, reconstructed from the capture:** `pre-rail scan=0x00E16403` at
+76.161 s, before the first post-power-on rail snapshot at 76.878 s.
+Power-good was `0xFA` before the frame and after the settle. The raw
+GDOE and SDOE mux fields were both `0`; that does not identify which
+peripheral drives the pads. The end-of-frame scan read-back was still
+`0x00E16403`. The controller reported `frame=done`, 637 ms, factory
+container `crc=0x0aac1d35` and 54 phases, matching Board71’s controller
+result. The capture covered the Home photo cue, the hold and
+`TB176FL_BOOT_OK` at 328.018 s. Neither `PHOTO home` nor `moved=` establishes
+that the ink changed.
+
+**The photograph (owner, 2026-12-09 04:40 Moscow).** Supplied inline in the
+session and **not** stored in the tree — no file created, no image bytes copied
+— so this section carries the description, not an artefact. It shows the
+**original Android USB-connection screen**, with the dark stripe at the left edge
+and the scattered vertical streaks, in the same places as
+`board71-glass-20261207.png`. The owner's comparison verdict: **nothing new
+versus board71**.
+
+**What that settles.** Pre-rail `0x04` alone produced **no visible change**: the
+one hypothesis board72 tested — "the controller latches scan timing at power-on
+and ignores our late write" — got no answer from the glass. It is recorded as
+*no visible improvement*, **not** as *proof that zero ink moved*: a photograph
+resolves contrast, not bytes, and a change below its resolution would look
+exactly like this. What the run does add is mechanical: the pre-rail write and
+the end-of-frame read-back are the same word `0x00E16403`, so the value is not
+lost on the bus. Board72 passed the verified early value to the driver and
+skipped the late write; host/QEMU still use the original per-frame write.
+
+**`0x28` depends on the factory call path.** One path writes a runtime
+value (`ebc_image_addr_set`, file `0x199E8C`), while `ebc_frame_start` clears
+the register on another path (file `0x19A83C`). This does not establish a
+nonzero value for mode 3. Before any register change, compare the factory
+mode-3 write order and DMA buffer indexing (stride, phase, row, column) with
+`firmware/drivers/src/hal.rs`.
+
+**Next discrimination, both measurements.** (i) Read `0x28` and, if it points
+into RAM, the descriptor it names, then compare with the factory dump's
+post-bring-up state: is that pointer ours to supply, or filled by the factory's
+own boot path? (ii) Finish the output-enable measurement with
+`iomux::read_function` against the pads the **factory's** table names, not the
+tree's names — `gdoe=Some(0) sdoe=Some(0)` is already on the console, and
+`E-253` says the factory programs none of the 178 pins, so a zero field proves
+nothing until the comparison exists. No source change until one of the two
+names the fault; no stack change — same crates, same image format, same panel
+model.
+
+**One text defect, noted and not fixed.** The board72 capture prints
+`ui: frame=home` (208.039 s) although §3 records the label corrected to
+`frame=page`. The working tree does print `frame=home`
+(`firmware/kernel/src/display.rs:1200`) inside the `ui-frame` block, and that
+block now draws Home from the UI model (`display.rs:1176-1181`), so the label
+matches the screen; the stale line is the comment above it
+(`display.rs:1194-1198`), which still calls the frame the reader's page.

@@ -3514,5 +3514,52 @@
       "sha256": "638448e260f7d1a44ba7904ebbf394d4aef39780277baebeb8f72f492735179e",
       "scope": "one write of boot, board70-pll, this image only"
     }
+  },
+  {
+    "id": "board72-pre-rail-scan",
+    "title": "Board72: program scan timing before the TPS65185 rail",
+    "why": "Move EBC 0x04 before rail startup, avoid per-frame rewrite, and read GDOE/SDOE without changing mux.",
+    "variant": "ui",
+    "status": "written",
+    "status_note": "One bench write on 2026-12-09; preflight and whole-boot read-back passed, and no bytes beyond the image changed. Owner exception for the docs-only gate failure and register-derived VCOM. UART: pre-rail scan 0x00E16403, raw GDOE/SDOE 0/0, frame done in 637 ms with factory waveform, TB176FL_BOOT_OK after the photo hold. The owner photo shows the old Android USB screen and streaks, with no visible improvement over Board71. The early 0x04 write was not sufficient to produce a visible Home frame.",
+    "written": "2026-12-09",
+    "archive": "target/board72-final",
+    "record": "reports/board50-2026-12-07/REPORT.md",
+    "stamp_kind": "build",
+    "container": "our-boot.bin",
+    "features": "rk2918,ebc-window,atag-block,panel-hw,ui-frame",
+    "vcom": {
+      "mv": 1730,
+      "code": 173,
+      "measured": null,
+      "source": "2026-12-04 this unit TPS65185 VCOM1 register 0xAD, read back by Board39 (code 173)",
+      "state": "a traced value, NOT a measurement of the rail — 2026-12-04 this unit TPS65185 VCOM1 register 0xAD, read back by Board39 (code 173)"
+    },
+    "source": {
+      "commit": "306d4afcea3aba9d0237867d61065540a7f6fc9d",
+      "branch": "main",
+      "state": "the tree the build ran in"
+    },
+    "files": [
+      {
+        "name": "our-boot.bin",
+        "bytes": 2703360,
+        "sha256": "dc63447730243ad347c7eb7287b2fc2d74918ac4e20a5fc16e1f8b1d851b2cb9",
+        "present": false
+      },
+      {
+        "name": "tb176fl-kernel.bin",
+        "bytes": 2671608,
+        "sha256": "200ddc0455e1161d4fd33020d10bd93020a2a489e758bc3cc00c964658f306ec",
+        "present": false
+      }
+    ],
+    "archive_present": false,
+    "approval": {
+      "date": "2026-12-09",
+      "by": "the agent",
+      "sha256": "dc63447730243ad347c7eb7287b2fc2d74918ac4e20a5fc16e1f8b1d851b2cb9",
+      "scope": "One write of the boot partition on this unit only, per the owner exception for the docs-only gate failure and register-derived VCOM; mandatory backup, preflight and read-back unchanged."
+    }
   }
 ]
