@@ -111,3 +111,33 @@ failed premise means "try something else on the board".
 1. `docs/MISSION-STATE.md` §139 and the new dated section.
 2. `target/night-2026-12-10/REPORT.md`.
 3. The last `target/boardNN-session/*.jpg` with its cue timestamps.
+
+## W0 findings (filled in as the studies land, 2026-12-10)
+
+### W0.1 — the PWM gate and the mux for the front light: **answered**
+
+* **Clock gate:** CRU `CLKGATE2_CON`, offset **`0x64`** (physical `0x2000_0064`),
+  **bit 21**, mask `0x0020_0000`, **active low** — clear it to run the clock.
+  Derivation: the factory's `pwm` clock object is at file `0x4E3AE0`, its gate-id
+  byte at `+0x44` (file `0x4E3B24`) is **85**; `(85>>5)*4 + 0x5C = 0x64`,
+  `85 & 0x1F = 21`. Written by `gate_mode` (file `0x34974` opens) through
+  `clk_enable` at file `0x192AB4`, *before* the first PWM write.
+  **Corroborated live:** the factory read `CLKGATE2 = 0x07CC300E` with bit 21
+  **clear** while the light was on at brightness 130.
+* **Pin mux:** `GPIO1L_CON` = GRF + `0x50` (physical `0x2000_8050`), field
+  **bits 27:26** (shift 26), **function 1 = PWM0** (0 = GPIO). Factory record
+  `gpio1b5_pwm0_name` at file `0x4DF6FC`; call sites `0x4046C` (to PWM) and
+  `0x403B4` (back to GPIO on suspend).
+* **GPIO 186:** the factory drives it as an **output held high** — `direction_output(186, 0)`
+  at `0x4049C`, `set 186 = 0` at `0x404A8`, `msleep(50)`, `set 186 = 1` at
+  `0x192B20/0x192B2C`. ⚠ The same pin is the EBC's panel-power line and
+  `ebc_power_off` also drives it high (file `0x401B8`), so the polarity is
+  **contested** in the tree (`FRONTLIGHT-DEEP.md` §6.1–6.4). This kernel's panel
+  path already drives it, so the front light should start with **gate + mux + PWM
+  only** and touch 186 only if the glass stays dark.
+* Registers to write, already measured live: `period = 18000` (`0x4650`),
+  `duty = brightness * period / 255`, control `0x9`; block at `0x20050000`.
+
+### W0.2 — the loader-reboot fault: **still running**
+
+### W0.3 — which LUT row the EBC applies: **not started**

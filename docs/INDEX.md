@@ -38,7 +38,7 @@ Markdown document under `docs/`, with its first heading and its size.
 | `ROADMAP.md` | Roadmap | 37.1 KB |
 | `THIRD-PARTY-LICENSES.md` | Third-Party Licenses | 19.1 KB |
 | `UI-GUIDE.md` | UI guide — the screens, the touch zones and the keys | 9.6 KB |
-| `night-run-plan.md` | Night run plan — 2026-12-10/11 (autonomous, YOLO) | 5.3 KB |
+| `night-run-plan.md` | Night run plan — 2026-12-10/11 (autonomous, YOLO) | 7.1 KB |
 | `plan.md` | Plan — factory reset before Home | 5.2 KB |
 | `review.md` | Review — Board77 pre-write | 3.0 KB |
 | `task.md` | Task — Board78: skip the ten repeated geometry writes before the first Home | 17.0 KB |
