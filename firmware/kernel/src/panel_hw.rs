@@ -68,6 +68,8 @@ use texet_firmware_drivers::SyntheticWaveform;
 use texet_platform_rk29::backend::{MmioBackend, MmioBus};
 use texet_platform_rk29::bringup;
 use texet_platform_rk29::dspram;
+use texet_platform_rk29::ebc::{EbcDriver, EbcHal};
+use texet_platform_rk29::iomux;
 use texet_platform_rk29::mmio::MmioWindow;
 use texet_platform_rk29::regs;
 use texet_platform_rk29::waveform::WaveformBlob;
@@ -348,15 +350,14 @@ impl PowerPath for BoardPreparation<'_> {
     type Error = &'static str;
 
     /// The factory's order: the pixel clock's source and rate, the clock
-    /// gates, the bus mux, the panel's power lines. Nothing may touch the
-    /// EBC before this.
+    /// gates and bus mux, then scan timing before the TPS65185 is enabled.
     ///
     /// The clock report is printed **before the frame** on purpose: it says
     /// which PLL `dclk_ebook` came from, what `GPLL_CON` held, and what the
     /// divider works out to. Board68 ran a 28.7-second frame because that
     /// line did not exist yet and the source was the codec PLL.
-    fn power_up(&mut self) -> Result<(), Self::Error> {
-        let clock = bringup::bring_up(self.bus);
+    fn prepare_controller(&mut self) -> Result<(), Self::Error> {
+        let clock = bringup::prepare_ebc(self.bus);
         // The general PLL just left bypass (`MODE_CON` field 0 → 1). A PLL
         // needs a settle window after the switch before its output is
         // trustworthy; the factory's own clock code waits between the mode
@@ -378,6 +379,23 @@ impl PowerPath for BoardPreparation<'_> {
             clock.clksel_before,
             clock.clksel_after,
         ));
+
+        let hal = self.hal.as_mut().ok_or("the EBC HAL was already taken")?;
+        EbcDriver::tb176fl()
+            .program_scan_ctrl(hal)
+            .map_err(|_| "EBC scan control write failed")?;
+        let scan = hal
+            .read_reg(regs::SCAN_CTRL)
+            .map_err(|_| "EBC scan control read-back failed")?;
+        mark(&format!("panel: pre-rail scan=0x{scan:08X}"));
+        if scan != EbcDriver::tb176fl().scan_ctrl().bits() {
+            return Err("EBC scan control read-back did not match");
+        }
+        Ok(())
+    }
+
+    fn power_up(&mut self) -> Result<(), Self::Error> {
+        bringup::power_up_panel(self.bus);
         Ok(())
     }
 
@@ -433,6 +451,14 @@ impl PowerPath for BoardPreparation<'_> {
                 "panel: {name} dr=0x{dr:08X} ddr=0x{ddr:08X} ext=0x{ext:08X}"
             ));
         }
+        // SAFETY: this is the board GRF, already mapped by the bring-up.
+        // Sample the individual pin fields without changing the mux.
+        let mut grf = unsafe { MmioWindow::with_size(iomux::GRF_BASE, iomux::GRF_SIZE) };
+        let gdoe = iomux::read_function(&mut grf, 0, 15); // gpio0b7
+        let sdoe = iomux::read_function(&mut grf, 0, 24); // gpio0d0
+        mark(&format!(
+            "panel: iomux raw fields gdoe={gdoe:?} sdoe={sdoe:?}"
+        ));
         mark("panel: frame start");
         let hal = self
             .hal
@@ -442,6 +468,8 @@ impl PowerPath for BoardPreparation<'_> {
             Some(blob) => Source::Container(blob),
             None => Source::Synthetic(SyntheticWaveform::new(self.phases)),
         };
+        // The power path already verified REG 0x04 before enabling the rail.
+        let scan_ctrl_preprogrammed = true;
         let probe = display::drive_panel_experiment(
             hal,
             source,
@@ -449,6 +477,7 @@ impl PowerPath for BoardPreparation<'_> {
             self.temperature_c,
             self.phases,
             &mut *self,
+            scan_ctrl_preprogrammed,
         );
         mark("panel: frame done");
         self.probe = Some(probe);

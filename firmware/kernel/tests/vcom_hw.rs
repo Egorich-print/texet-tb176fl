@@ -51,6 +51,8 @@ enum Step {
     /// The board's **power state** was established — the factory's own boot
     /// state, before the chip is asked anything.
     BoardState,
+    /// EBC clocks and scan timing were prepared without the panel GPIOs.
+    ControllerPrepared,
     /// The rail's **power edge** was applied — the enable line low, then
     /// high, which is the part's power-on (`E-291`). Without it the chip's
     /// I²C interface is dead and its first transaction is a `NACK` (`E-400`).
@@ -296,6 +298,7 @@ impl Delay for FakeDelay {
 #[derive(Debug)]
 struct RecordingPanel {
     log: Log,
+    prepare_fails: bool,
     /// Whether the frame is the step that fails.
     frame_fails: bool,
     /// Whether the panel's own bring-up is the step that fails.
@@ -307,6 +310,7 @@ impl RecordingPanel {
     fn new(log: Log) -> Self {
         RecordingPanel {
             log,
+            prepare_fails: false,
             frame_fails: false,
             power_up_fails: false,
         }
@@ -316,6 +320,14 @@ impl RecordingPanel {
 #[cfg(not(feature = "vcom-probe"))]
 impl crate::vcom_hw::PowerPath for RecordingPanel {
     type Error = &'static str;
+
+    fn prepare_controller(&mut self) -> Result<(), Self::Error> {
+        self.log.borrow_mut().push(Step::ControllerPrepared);
+        if self.prepare_fails {
+            return Err("the scan control did not match");
+        }
+        Ok(())
+    }
 
     fn power_up(&mut self) -> Result<(), Self::Error> {
         self.log.borrow_mut().push(Step::PanelPowerUp);
@@ -388,6 +400,7 @@ fn the_rail_comes_up_before_the_panel_and_goes_down_before_it() {
         steps,
         vec![
             Step::BoardState,
+            Step::ControllerPrepared,
             Step::PowerEdge,
             Step::EdgeSettled(EDGE_SETTLE_MS),
             Step::RailUp,
@@ -519,6 +532,7 @@ fn a_failed_frame_still_brings_the_panel_and_the_rail_down() {
         steps,
         vec![
             Step::BoardState,
+            Step::ControllerPrepared,
             Step::PowerEdge,
             Step::EdgeSettled(EDGE_SETTLE_MS),
             Step::RailUp,
@@ -547,6 +561,7 @@ fn a_failed_bring_up_still_brings_the_rail_down() {
         steps,
         vec![
             Step::BoardState,
+            Step::ControllerPrepared,
             Step::PowerEdge,
             Step::EdgeSettled(EDGE_SETTLE_MS),
             Step::RailUp,
@@ -555,6 +570,31 @@ fn a_failed_bring_up_still_brings_the_rail_down() {
             Step::RailsAsked(2),
             Step::PanelPowerUp,
             Step::RailDown,
+            Step::PanelPowerDown,
+        ]
+    );
+}
+
+#[cfg(not(feature = "vcom-probe"))]
+#[test]
+fn a_failed_scan_control_check_never_enables_the_rail() {
+    let log: Log = Rc::new(RefCell::new(Vec::new()));
+    let mut rail = RecordingRail::new(Rc::clone(&log));
+    let mut panel = RecordingPanel::new(Rc::clone(&log));
+    panel.prepare_fails = true;
+    let error = drive_with_rail(&mut rail, &mut state_for(&log), &mut panel, VCOM_MV_DEFAULT);
+    assert_eq!(
+        error,
+        Err(crate::vcom_hw::DriveError::Panel(
+            "the scan control did not match"
+        ))
+    );
+    assert_eq!(
+        *log.borrow(),
+        [
+            Step::BoardState,
+            Step::ControllerPrepared,
+            Step::PanelPowerDown
         ]
     );
 }

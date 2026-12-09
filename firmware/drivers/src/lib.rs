@@ -144,6 +144,7 @@ pub struct Rk29Panel<H, W> {
     /// The factory computes these from the board's own `ebc_info` block; the
     /// values here are that block's, so they are the panel's own.
     scan: PanelScan,
+    scan_ctrl_preprogrammed: bool,
     /// How the frame path ends — the factory's two endings.
     ///
     /// The default is the factory's **whole-page** form (`REG 0x3C = 0x8028`,
@@ -186,8 +187,15 @@ impl<H, W> Rk29Panel<H, W> {
             window,
             image_address,
             scan: PanelScan::tb176fl(),
+            scan_ctrl_preprogrammed: false,
             frame_tail: FrameTail::ModeGroup,
         }
+    }
+
+    /// Keeps the power-on `REG 0x04` value instead of rewriting it per frame.
+    /// Call only after programming it for this power cycle.
+    pub fn use_preprogrammed_scan_ctrl(&mut self) {
+        self.scan_ctrl_preprogrammed = true;
     }
 
     /// The hardware abstraction the driver programs.
@@ -320,9 +328,11 @@ impl<H: EbcHal<Error: core::fmt::Debug>, W: WaveformSource> Rk29Panel<H, W> {
         self.driver
             .program_line_count(&mut self.hal)
             .map_err(|e| BackendError::Transport(format!("{e:?}")))?;
-        self.driver
-            .program_scan_ctrl(&mut self.hal)
-            .map_err(|e| BackendError::Transport(format!("{e:?}")))?;
+        if !self.scan_ctrl_preprogrammed {
+            self.driver
+                .program_scan_ctrl(&mut self.hal)
+                .map_err(|e| BackendError::Transport(format!("{e:?}")))?;
+        }
         self.driver
             .program_win_dsp(&mut self.hal, self.window)
             .map_err(|e| BackendError::Transport(format!("{e:?}")))?;

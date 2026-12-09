@@ -759,11 +759,26 @@ pub fn program_ebook_clock(bus: &mut impl Bus) -> EbookClock {
 /// every frame 45× too slow, and no gate or waveform can fix that
 /// (board68, `reports/board50-2026-12-07/REPORT.md` §10–§11).
 pub fn bring_up(bus: &mut impl Bus) -> EbookClock {
+    let clock = prepare_ebc(bus);
+    power_up_panel(bus);
+    clock
+}
+
+/// Starts the EBC clocks and selects the bus mux without changing panel GPIOs.
+pub fn prepare_ebc(bus: &mut impl Bus) -> EbookClock {
     let clock = program_ebook_clock(bus);
-    for op in bring_up_ops() {
+    let [gate, mux, ..] = bring_up_ops();
+    gate.apply(bus);
+    mux.apply(bus);
+    clock
+}
+
+/// Applies the three panel power GPIO operations after the rail comes up.
+pub fn power_up_panel(bus: &mut impl Bus) {
+    let [_, _, power, cabc, vcom] = bring_up_ops();
+    for op in [power, cabc, vcom] {
         op.apply(bus);
     }
-    clock
 }
 
 /// Performs the tear-down sequence.
@@ -872,5 +887,137 @@ mod tests {
         // gate id 0x66 (hclk_ebook) -> bit 0x66 & 0x1F = 6.
         assert_eq!(HCLK_EBOOK_GATE_BIT, 0x40);
         assert_eq!(CRU_CLKGATE3_OFFSET, 0x68);
+    }
+
+    /// A host-side bus: one register file per block plus a write log.
+    ///
+    /// This is the same recorder the external test file
+    /// (`crates/platform-rk29/tests/bringup.rs`, `FakeBus`) uses; a unit
+    /// test cannot import that crate, so the three helpers are repeated here
+    /// rather than the module growing a second abstraction. The register file
+    /// is indexed by the block's discriminant, like `MmioBus`'s windows.
+    // The crate is `no_std` and `Vec` is not in scope here, so the log is a
+    // fixed array: sixteen entries is more than the whole bring-up writes.
+    const RECORDED_WRITES: usize = 16;
+
+    #[derive(Debug)]
+    struct RecordingBus {
+        regs: [[u32; 64]; 8],
+        writes: [(Block, u16, u32); RECORDED_WRITES],
+        count: usize,
+    }
+
+    impl RecordingBus {
+        fn new() -> Self {
+            RecordingBus {
+                regs: [[0; 64]; 8],
+                writes: [(Block::Cru, 0, 0); RECORDED_WRITES],
+                count: 0,
+            }
+        }
+
+        /// Puts a value into the fake register file before a step runs.
+        fn seed(&mut self, block: Block, offset: u16, value: u32) {
+            self.regs[block as usize][offset as usize / 4] = value;
+        }
+
+        /// Reads the fake register file after a step ran.
+        fn reg(&self, block: Block, offset: u16) -> u32 {
+            self.regs[block as usize][offset as usize / 4]
+        }
+
+        /// The recorded writes, as `(block, offset, value)`.
+        fn writes(&self) -> &[(Block, u16, u32)] {
+            &self.writes[..self.count]
+        }
+
+        /// Keeps only the writes made after this point.
+        fn clear_writes(&mut self) {
+            self.count = 0;
+        }
+    }
+
+    impl Bus for RecordingBus {
+        fn read32(&mut self, block: Block, offset: u16) -> u32 {
+            self.reg(block, offset)
+        }
+
+        fn write32(&mut self, block: Block, offset: u16, value: u32) {
+            self.regs[block as usize][offset as usize / 4] = value;
+            assert!(
+                self.count < RECORDED_WRITES,
+                "the recording bus is full; raise RECORDED_WRITES"
+            );
+            self.writes[self.count] = (block, offset, value);
+            self.count += 1;
+        }
+    }
+
+    /// The split of the bring-up is real: `prepare_ebc` touches **no** GPIO,
+    /// and `power_up_panel` drives exactly the three panel power pins — the
+    /// panel's power line (186, active low → 0), CABC enable (152 → 1) and
+    /// VCOM control (209 → 1) — in that order, each as direction then data.
+    ///
+    /// A split that leaked a GPIO write into the clock/mux half would power
+    /// the panel before the rail exists, and one that drove the pins in a
+    /// different order or polarity would re-create the factory's own
+    /// sequence wrongly (files `0x400DC`, `0x40104`, `0x404A8`).
+    #[test]
+    fn prepare_ebc_writes_no_gpio_and_power_up_panel_drives_the_three_pins_in_order() {
+        let mut bus = RecordingBus::new();
+        let (panel_bit, cabc_bit, vcom_bit) = (
+            1u32 << PANEL_POWER_GPIO.pin,
+            1u32 << CABC_ENABLE_GPIO.pin,
+            1u32 << VCOM_GPIO.pin,
+        );
+        // Every data bit starts set except the two lines that power-up drives
+        // **high**: 0xFEFD_FFFF. A low-drive is then a bit *cleared*, a
+        // high-drive a bit *set*, and any other bit that moves is a
+        // read-modify-write that lost its neighbours. The direction
+        // registers start empty.
+        const DR_SEED: u32 = 0xFEFD_FFFF;
+        bus.seed(Block::Gpio5, GPIO_DR_OFFSET, DR_SEED);
+        bus.seed(Block::Gpio4, GPIO_DR_OFFSET, DR_SEED);
+        bus.seed(Block::Gpio6, GPIO_DR_OFFSET, DR_SEED);
+
+        // 1. The clock/mux half writes the CRU and the GRF and nothing else.
+        prepare_ebc(&mut bus);
+        assert!(
+            !bus.writes()
+                .iter()
+                .any(|(block, _, _)| block.gpio_port().is_some()),
+            "prepare_ebc must not touch any GPIO: {:?}",
+            bus.writes()
+        );
+
+        // 2. The power half drives the three pins, direction then data each:
+        //    186 low (bit 26 cleared), 152 high (bit 24 set), 209 high
+        //    (bit 17 set) — the factory's order and polarity.
+        bus.clear_writes();
+        power_up_panel(&mut bus);
+        assert_eq!(
+            bus.writes(),
+            [
+                (Block::Gpio5, GPIO_DDR_OFFSET, panel_bit),
+                (Block::Gpio5, GPIO_DR_OFFSET, 0xFAFD_FFFF),
+                (Block::Gpio4, GPIO_DDR_OFFSET, cabc_bit),
+                (Block::Gpio4, GPIO_DR_OFFSET, 0xFFFD_FFFF),
+                (Block::Gpio6, GPIO_DDR_OFFSET, vcom_bit),
+                (Block::Gpio6, GPIO_DR_OFFSET, 0xFEFF_FFFF),
+            ],
+            "the three power pins, in the factory's order and polarity"
+        );
+
+        // 3. And only those three pins moved in the register file.
+        assert_eq!(bus.reg(Block::Gpio5, GPIO_DR_OFFSET), 0xFAFD_FFFF);
+        assert_eq!(bus.reg(Block::Gpio4, GPIO_DR_OFFSET), 0xFFFD_FFFF);
+        assert_eq!(bus.reg(Block::Gpio6, GPIO_DR_OFFSET), 0xFEFF_FFFF);
+        assert_eq!(
+            bus.reg(Block::Gpio5, GPIO_DDR_OFFSET),
+            panel_bit,
+            "GPIO 186 is the only output added on port 5"
+        );
+        assert_eq!(bus.reg(Block::Gpio4, GPIO_DDR_OFFSET), cabc_bit);
+        assert_eq!(bus.reg(Block::Gpio6, GPIO_DDR_OFFSET), vcom_bit);
     }
 }

@@ -637,6 +637,7 @@ pub fn drive_panel_with(
             temperature_c,
             phases,
             HostPreparation { temperature_c },
+            false,
         )
     }
 }
@@ -695,6 +696,7 @@ where
         temperature_c: i32,
         phases: usize,
         prepare: P,
+        scan_ctrl_preprogrammed: bool,
     ) -> Option<Self> {
         let dims = Dimensions::new(PANEL_WIDTH, PANEL_HEIGHT);
         let counts = vendor_phase_counts(temperature_c);
@@ -754,7 +756,11 @@ where
         // reads the waveform record of the band it falls into, so a driver that
         // read another band's record would stage a table the plan does not
         // describe (`E-300`).
-        let panel = Rk29Panel::new(hal, source, WinDsp::tb176fl(), image_address, temperature_c);
+        let mut panel =
+            Rk29Panel::new(hal, source, WinDsp::tb176fl(), image_address, temperature_c);
+        if scan_ctrl_preprogrammed {
+            panel.use_preprogrammed_scan_ctrl();
+        }
         let mut compositor = Compositor::new(panel, dims, PixelFormat::Gray4);
         compositor.set_phase_counts(counts);
 
@@ -1123,6 +1129,7 @@ pub(crate) fn drive_panel_experiment<H, P>(
     temperature_c: i32,
     phases: usize,
     prepare: P,
+    scan_ctrl_preprogrammed: bool,
 ) -> ExperimentProbe
 where
     H: EbcHal<Error: core::fmt::Debug> + HalView,
@@ -1142,7 +1149,14 @@ where
         stages: Vec::new(),
         patches: calibration.patches().len() as u32,
     };
-    let Some(mut run) = PanelRun::new(hal, source, temperature_c, phases, prepare) else {
+    let Some(mut run) = PanelRun::new(
+        hal,
+        source,
+        temperature_c,
+        phases,
+        prepare,
+        scan_ctrl_preprogrammed,
+    ) else {
         return empty;
     };
 
@@ -1854,6 +1868,14 @@ mod tests {
             22,
             phases,
             HostPreparation { temperature_c: 22 },
+            false,
+        );
+        assert!(
+            probe
+                .reader
+                .writes
+                .iter()
+                .any(|&(reg, _)| reg == regs::SCAN_CTRL)
         );
         let report = probe.reader.hw.expect("the hardware report is there");
         assert_eq!(

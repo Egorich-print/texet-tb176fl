@@ -2287,8 +2287,11 @@ pub trait PowerPath {
     /// What can go wrong.
     type Error;
 
-    /// The panel's own power lines come up — the bus clock, the bus mux and
-    /// the power pins, in the factory's order.
+    /// Set up the EBC and write scan timing before applying rail power.
+    /// Do not switch panel power GPIOs here.
+    fn prepare_controller(&mut self) -> Result<(), Self::Error>;
+
+    /// The panel's own power GPIOs switch after the rail comes up.
     fn power_up(&mut self) -> Result<(), Self::Error>;
 
     /// The frame is driven.
@@ -2319,6 +2322,7 @@ pub enum DriveError<R, P> {
 
 /// Drives the panel **with the rail around it**, in the one order.
 ///
+/// 0. prepare the controller and program scan timing; no panel GPIO changes;
 /// 1. the **rail** comes up — the factory's probe, then `ENABLE = 0xAF`;
 /// 2. the **VCOM voltage** is programmed and the chip's own ready bit is
 ///    waited for;
@@ -2354,69 +2358,74 @@ where
     // answered, and a chip whose supply is not up does not answer (`E-309`).
     state.establish();
 
-    // The **power edge** — the factory probe's own first move, and the one
-    // step the drive path lost when `init()` was split into `power_edge()`
-    // and `identify()` (`E-400`). Without it the chip is never powered, its
-    // I²C interface stays dead and its first transaction comes back `NACK`
-    // (`E-291`) — which is exactly what Board40's console printed.
-    rail.power_edge().map_err(DriveError::Rail)?;
-
-    // The factory's own gap between the edge and the chip's first
-    // transaction — its panel power line comes up at 0.563 s and it reads the
-    // chip at 1.105 s (`E-394`). The probe has always held it; the drive path
-    // did not, and Board44 is the run that showed the difference matters
-    // (`E-404`).
-    rail.edge_settle_ms(EDGE_SETTLE_MS)
-        .map_err(DriveError::Rail)?;
-
-    rail.power_on().map_err(DriveError::Rail)?;
-
-    // The chip's own word **immediately after power_on**, before anything else
-    // touches it. Three readings in the log are what turn "the mask is gone"
-    // into "the mask is gone after **this** step": board57 could only see the
-    // end of the sequence, where the VCOM code was intact and the mask was not.
-    panel.rail_ready(rail, "after power_on");
-
-    rail.program_vcom(vcom_level(vcom_mv))
-        .map_err(DriveError::Rail)?;
-
-    // **The chip is asked what it is doing, while its rails are up.** Every
-    // step above was reported as taken, but a taken write is a claim about the
-    // bus: an EBC can complete a frame and the glass still not move if the
-    // part's own rails never came up. This is the panel's moment to look
-    // (`E-405`: `power_good` is `0xFA` when they are up, `0x00` when down).
-    panel.rail_ready(rail, "after program");
-
-    // The panel's power lines come up. If that fails, the rail must still go
-    // back down: a failed bring-up must not leave the high voltage on.
-    if let Err(error) = panel.power_up() {
-        let _ = rail.power_off();
+    // Before the TPS65185 power edge, after the board's initial state.
+    if let Err(error) = panel.prepare_controller() {
+        let _ = panel.power_down();
         return Err(DriveError::Panel(error));
     }
 
-    // **...and once more after the panel's own power lines came up.** Those
-    // pins (the enable line among them) are driven by `power_up`, and a drive
-    // of that line is another power edge — which is what clears the part's
-    // registers (`E-291`). So the mask is asserted again, right before the
-    // frame, and the chip is asked whether the rails are up *now*.
-    // ...and then **wait**, because a frame started inside the rails' own ramp
-    // drives the glass while its bias is still moving. Board63 proved the point
-    // the hard way: `power_good` came up at 78.685 s and the frame started at
-    // 78.697 s — twelve milliseconds — and the picture came out streaked and
-    // half-erased instead of a page. The hold is the factory's own gap between
-    // powering the panel and using it.
-    panel.rail_ready(rail, "before frame");
-    let _ = rail.edge_settle_ms(EDGE_SETTLE_MS);
-    panel.rail_ready(rail, "after settle");
+    let drive = (|| {
+        // The **power edge** — the factory probe's own first move, and the one
+        // step the drive path lost when `init()` was split into `power_edge()`
+        // and `identify()` (`E-400`). Without it the chip is never powered, its
+        // I²C interface stays dead and its first transaction comes back `NACK`
+        // (`E-291`) — which is exactly what Board40's console printed.
+        rail.power_edge().map_err(DriveError::Rail)?;
 
-    let frame = panel.frame();
+        // The factory's own gap between the edge and the chip's first
+        // transaction — its panel power line comes up at 0.563 s and it reads the
+        // chip at 1.105 s (`E-394`). The probe has always held it; the drive path
+        // did not, and Board44 is the run that showed the difference matters
+        // (`E-404`).
+        rail.edge_settle_ms(EDGE_SETTLE_MS)
+            .map_err(DriveError::Rail)?;
+
+        rail.power_on().map_err(DriveError::Rail)?;
+
+        // The chip's own word **immediately after power_on**, before anything else
+        // touches it. Three readings in the log are what turn "the mask is gone"
+        // into "the mask is gone after **this** step": board57 could only see the
+        // end of the sequence, where the VCOM code was intact and the mask was not.
+        panel.rail_ready(rail, "after power_on");
+
+        rail.program_vcom(vcom_level(vcom_mv))
+            .map_err(DriveError::Rail)?;
+
+        // **The chip is asked what it is doing, while its rails are up.** Every
+        // step above was reported as taken, but a taken write is a claim about the
+        // bus: an EBC can complete a frame and the glass still not move if the
+        // part's own rails never came up. This is the panel's moment to look
+        // (`E-405`: `power_good` is `0xFA` when they are up, `0x00` when down).
+        panel.rail_ready(rail, "after program");
+
+        // The panel's power lines come up. If that fails, the rail must still go
+        // back down: a failed bring-up must not leave the high voltage on.
+        panel.power_up().map_err(DriveError::Panel)?;
+
+        // **...and once more after the panel's own power lines came up.** Those
+        // pins (the enable line among them) are driven by `power_up`, and a drive
+        // of that line is another power edge — which is what clears the part's
+        // registers (`E-291`). So the mask is asserted again, right before the
+        // frame, and the chip is asked whether the rails are up *now*.
+        // ...and then **wait**, because a frame started inside the rails' own ramp
+        // drives the glass while its bias is still moving. Board63 proved the point
+        // the hard way: `power_good` came up at 78.685 s and the frame started at
+        // 78.697 s — twelve milliseconds — and the picture came out streaked and
+        // half-erased instead of a page. The hold is the factory's own gap between
+        // powering the panel and using it.
+        panel.rail_ready(rail, "before frame");
+        let _ = rail.edge_settle_ms(EDGE_SETTLE_MS);
+        panel.rail_ready(rail, "after settle");
+
+        panel.frame().map_err(DriveError::Panel)
+    })();
 
     // The factory's way down: **the rail first**, then the panel's power
     // lines — and both of them, whatever the frame did.
     let rail_down = rail.power_off();
     let panel_down = panel.power_down();
 
-    frame.map_err(DriveError::Panel)?;
+    drive?;
     rail_down.map_err(DriveError::Rail)?;
     panel_down.map_err(DriveError::Panel)?;
     Ok(())

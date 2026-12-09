@@ -277,6 +277,31 @@ fn the_factory_register_sequence_is_pinned() {
     check_golden_text("panel-sequence", &sequence_text(writes));
 }
 
+#[test]
+fn a_preprogrammed_scan_control_is_not_written_again_during_the_frame() {
+    let plan = full_plan(Dimensions::new(PANEL_WIDTH, PANEL_HEIGHT));
+    let phases = usize::from(plan.mechanism.phases);
+    let mut board = Rk29Panel::new(
+        RecordingHal::new(),
+        SyntheticWaveform::new(phases),
+        WinDsp::tb176fl(),
+        IMAGE_ADDRESS,
+        TEMPERATURE_C,
+    );
+    board.use_preprogrammed_scan_ctrl();
+    board.drive(&plan).expect("the board frame drives");
+    let expected = include_str!("../../../tests/golden/panel-sequence.txt");
+    let actual = sequence_text(board.hal().writes());
+    assert_eq!(
+        actual,
+        expected
+            .lines()
+            .filter(|line| !line.starts_with("0x04 "))
+            .map(|line| format!("{line}\n"))
+            .collect::<String>()
+    );
+}
+
 /// The packed frame and the drive codes are pinned.
 ///
 /// The frame is the panel's **real** geometry, so the packing is exercised
