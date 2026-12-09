@@ -168,6 +168,20 @@ pub struct Rk29Panel<H, W> {
     /// `tests/golden/panel-sequence.txt` pins it. A caller that knows the
     /// runtime count states the other form with [`Self::set_frame_tail`].
     frame_tail: FrameTail,
+    /// The one-shot permission to keep the geometry a completed reset wrote.
+    ///
+    /// Set only by Self::arm_geometry_reuse, after a reset that finished every
+    /// page and a read-back that matched the board's own constants, and taken
+    /// exactly once by Self::take_geometry_reuse at the start of one Home
+    /// attempt. A permission that is taken but never spent is dropped with the
+    /// attempt: it cannot reach a second frame, a new instance or another mode.
+    geometry_reuse_armed: bool,
+    /// The permission as it reaches the **frame** that will use it.
+    ///
+    /// Armed immediately before that frame's drive and cleared after it, so the
+    /// skip is bounded by one call even if the drive fails. Consumed by
+    /// prepare_frame before its first write.
+    geometry_reuse_frame: bool,
 }
 
 impl<H, W> Rk29Panel<H, W> {
@@ -204,6 +218,8 @@ impl<H, W> Rk29Panel<H, W> {
             scan: PanelScan::tb176fl(),
             scan_ctrl_preprogrammed: false,
             frame_tail: FrameTail::ModeGroup,
+            geometry_reuse_armed: false,
+            geometry_reuse_frame: false,
         }
     }
 
@@ -221,6 +237,32 @@ impl<H, W> Rk29Panel<H, W> {
     /// Call only after programming it for this power cycle.
     pub fn use_preprogrammed_scan_ctrl(&mut self) {
         self.scan_ctrl_preprogrammed = true;
+    }
+
+    /// Grants **one** frame the right to keep the geometry already in the EBC.
+    ///
+    /// The caller may grant this only after a reset completed every page and
+    /// after it read the ten geometry words back and found them equal to
+    /// PanelScan::tb176fl and WinDsp::tb176fl. The grant is not a mode: it is
+    /// taken once, spent by one frame, and a frame that never runs leaves
+    /// nothing behind.
+    pub fn arm_geometry_reuse(&mut self) {
+        self.geometry_reuse_armed = true;
+    }
+
+    /// Takes the grant, if one is outstanding — the attempt's own copy.
+    pub fn take_geometry_reuse(&mut self) -> bool {
+        core::mem::replace(&mut self.geometry_reuse_armed, false)
+    }
+
+    /// Makes the **next** drive keep the geometry; that drive clears it.
+    pub fn arm_geometry_reuse_for_frame(&mut self) {
+        self.geometry_reuse_frame = true;
+    }
+
+    /// Drops an unspent frame grant — always safe, and always called.
+    pub fn disarm_geometry_reuse(&mut self) {
+        self.geometry_reuse_frame = false;
     }
 
     /// The hardware abstraction the driver programs.
@@ -328,7 +370,10 @@ impl<H: EbcHal<Error: core::fmt::Debug>, W: WaveformSource> Rk29Panel<H, W> {
 
         // Prepare, then update; the prepare half is shared with the reset.
         let dsp_word = mode_id.dsp_ctrl_word();
-        self.prepare_frame(dsp_word)?;
+        // **Taken before the first write.** A frame that ends early for any
+        // reason afterwards cannot leave the grant behind: it is spent here.
+        let reuse_geometry = core::mem::replace(&mut self.geometry_reuse_frame, false);
+        self.prepare_frame(dsp_word, reuse_geometry)?;
         // **Two paths, one register pair.** Mode 3 — the mode this firmware
         // selects for a full refresh — is the factory's *image* path: it points
         // `REG 0x24` at the previous 4-bpp payload and `REG 0x28` at the current
@@ -378,19 +423,27 @@ impl<H: EbcHal<Error: core::fmt::Debug>, W: WaveformSource> Rk29Panel<H, W> {
     }
 
     /// The factory's prepare half (`EBC-REFRESH-SEQUENCE.md`), shared.
-    fn prepare_frame(&mut self, dsp_word: u32) -> Result<(), BackendError> {
-        self.driver
-            .program_panel_scan(&mut self.hal, self.scan)
-            .map_err(transport_error)?;
+    fn prepare_frame(&mut self, dsp_word: u32, reuse_geometry: bool) -> Result<(), BackendError> {
+        // reuse_geometry removes exactly two calls — the ten scan and window
+        // writes — and nothing else. The line-count write between them, the
+        // pre-programmed REG 0x04 and the DSP word below stay where the factory
+        // puts them.
+        if !reuse_geometry {
+            self.driver
+                .program_panel_scan(&mut self.hal, self.scan)
+                .map_err(transport_error)?;
+        }
         self.program_line_count()?;
         if !self.scan_ctrl_preprogrammed {
             self.driver
                 .program_scan_ctrl(&mut self.hal)
                 .map_err(transport_error)?;
         }
-        self.driver
-            .program_win_dsp(&mut self.hal, self.window)
-            .map_err(transport_error)?;
+        if !reuse_geometry {
+            self.driver
+                .program_win_dsp(&mut self.hal, self.window)
+                .map_err(transport_error)?;
+        }
         self.program_line_count()?;
         self.driver
             .program_dsp_word(&mut self.hal, dsp_word)
@@ -468,7 +521,9 @@ impl<H: EbcHal<Error: core::fmt::Debug>, W: WaveformSource> Rk29Panel<H, W> {
         }
 
         let dsp_word = RESET_MODE.dsp_ctrl_word();
-        self.prepare_frame(dsp_word)?;
+        // The reset always programs the geometry: it is where the values the
+        // first Home may keep come from.
+        self.prepare_frame(dsp_word, false)?;
         self.driver
             .program_image_addr(&mut self.hal, previous, current)
             .map_err(transport_error)?;

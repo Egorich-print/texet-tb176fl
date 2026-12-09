@@ -934,6 +934,7 @@ where
             return Some(ResetProbe {
                 pages: Vec::new(),
                 driven: false,
+                geometry: None,
                 failure: Some(String::from("no reset table at this temperature")),
             });
         };
@@ -961,9 +962,32 @@ where
             .backend_mut()
             .reset_panel(previous, current, phases, &mut stage)
             .map_err(|error| format!("{error:?}"));
+        // **The premise, read back.** Only a reset that finished every page has
+        // programmed these words, and only a read can say whether they are the
+        // board's own. A block that answers with zeros was not observable.
+        let geometry = if outcome.is_ok() {
+            match read_geometry(compositor.backend_mut().hal_mut()) {
+                Ok(check) => Some(check),
+                Err(_) => Some(GeometryCheck::ReadFailed),
+            }
+        } else {
+            None
+        };
+        match geometry {
+            Some(GeometryCheck::Mismatch {
+                offset,
+                expected,
+                actual,
+            }) => say(&format!(
+                "panel: geometry after reset=mismatch offset=0x{offset:02X} expected=0x{expected:08X} actual=0x{actual:08X}"
+            )),
+            Some(check) => say(&format!("panel: geometry after reset={}", check.label())),
+            None => {}
+        }
         Some(ResetProbe {
             pages,
             driven: cfg!(feature = "panel-hw"),
+            geometry,
             failure: outcome.err(),
         })
     }
@@ -978,6 +1002,10 @@ where
     /// residual survive it. A **full** refresh ignores the history: it
     /// carries the opposite extreme of every target and moves every pixel.
     fn refresh(&mut self, intent: RefreshIntent) -> PanelProbe {
+        // **Taken before anything that can fail.** The grant belongs to this
+        // attempt: a plan that does not fit, a transform that refuses or a
+        // packer that rejects drops it with the attempt.
+        let reuse_geometry = self.compositor.backend_mut().take_geometry_reuse();
         // The frame is packed into the source window and transformed into the
         // EBC's image buffer — the factory's chain, in the factory's order — and
         // only then is the panel driven.
@@ -1146,6 +1174,71 @@ where
         // run began — so the writes of *this* refresh are the ones after the
         // mark. Without the mark the second refresh would be checked against
         // the first one's sequence.
+        // **The second half of the premise.** The reset said these words are
+        // the board's own; this says they still are, immediately before the
+        // frame that would keep them. Only an equal reading may skip the
+        // writes, and an unreadable one simply does not take the experiment.
+        let mut geometry_reused = false;
+        if reuse_geometry {
+            let check = match read_geometry(self.compositor.backend_mut().hal_mut()) {
+                Ok(check) => check,
+                Err(_) => GeometryCheck::ReadFailed,
+            };
+            match check {
+                GeometryCheck::Equal => {
+                    self.compositor.backend_mut().arm_geometry_reuse_for_frame();
+                    geometry_reused = true;
+                    say("panel: geometry=reused");
+                }
+                GeometryCheck::Mismatch {
+                    offset,
+                    expected,
+                    actual,
+                } => {
+                    say(&format!(
+                        "panel: geometry mismatch before the frame offset=0x{offset:02X} expected=0x{expected:08X} actual=0x{actual:08X}"
+                    ));
+                    say("panel: geometry: Home was not driven");
+                    return no_drive(
+                        self.drive_kind,
+                        self.real_waveform,
+                        Some(HwReport {
+                            mode_id,
+                            staged_chunks: staged,
+                            staged_bytes: staged * 64,
+                            table,
+                            frame_done: false,
+                            refresh_ns: None,
+                            message: Some(String::from(
+                                "the geometry read back wrong before the frame",
+                            )),
+                        }),
+                    );
+                }
+                GeometryCheck::ReadFailed => {
+                    say("panel: geometry=read-failed before the frame");
+                    say("panel: geometry: Home was not driven");
+                    return no_drive(
+                        self.drive_kind,
+                        self.real_waveform,
+                        Some(HwReport {
+                            mode_id,
+                            staged_chunks: staged,
+                            staged_bytes: staged * 64,
+                            table,
+                            frame_done: false,
+                            refresh_ns: None,
+                            message: Some(String::from(
+                                "the geometry could not be read before the frame",
+                            )),
+                        }),
+                    );
+                }
+                GeometryCheck::Unmeasured => {
+                    say("panel: geometry=not-measured: the ten writes stay");
+                }
+            }
+        }
         let trace_start = self.compositor.backend().hal().trace().len();
         // **What the EBC will actually read.**
         //
@@ -1157,6 +1250,9 @@ where
         // table (nz=3361, crc=0x0aac1d35), completed the frame, and still
         // moved no ink. The observation of the glass is the photograph's.
         let driven = self.compositor.refresh(intent);
+        // Always: an unspent frame grant must not survive the frame it was
+        // armed for, whatever that frame did.
+        self.compositor.backend_mut().disarm_geometry_reuse();
         // **What the EBC will read**, measured **after** the driver filled it.
         //
         // The order matters and an earlier revision of this line got it wrong:
@@ -1244,17 +1340,24 @@ where
 
         PanelProbe {
             mode: Some(plan.mode),
-            sequence_ok: is_factory_sequence(
-                &writes,
-                if plan.mode == RefreshMode::Full {
+            sequence_ok: {
+                let addresses = if plan.mode == RefreshMode::Full {
                     ImageAddresses::Pair(
                         self.previous_image.address(),
                         self.current_image.address(),
                     )
                 } else {
                     ImageAddresses::Single(self.code_buffer.address())
-                },
-            ),
+                };
+                // The shortened form is accepted **only** for the frame that
+                // actually took the grant; every other frame is judged by the
+                // factory's full 31-write sequence.
+                if geometry_reused {
+                    is_factory_sequence_reusing_geometry(&writes, addresses)
+                } else {
+                    is_factory_sequence(&writes, addresses)
+                }
+            },
             writes,
             status: irq_status,
             words: self.words as u32,
@@ -1298,6 +1401,98 @@ pub struct StageProbe {
     pub changed_pixels: u64,
 }
 
+/// The ten EBC words a completed reset leaves programmed.
+///
+/// They are the scan block (0x0C...0x1C) and the window/DSP block (0x20,
+/// 0x2C...0x38) -- exactly the two writes prepare_frame makes, so a hit here
+/// is a hit on the whole geometry and on nothing else.
+const GEOMETRY_WORDS: [u16; 10] = [
+    regs::SCAN_PARAM_1,
+    regs::SCAN_PARAM_2,
+    regs::SCAN_PARAM_3,
+    regs::SCAN_PARAM_4,
+    regs::SCAN_PARAM_5,
+    regs::WIN_DSP,
+    regs::WIN_DSP_2,
+    regs::WIN_DSP_3,
+    regs::WIN_DSP_4,
+    regs::WIN_DSP_5,
+];
+
+/// What the board's own constants say those ten words must hold.
+fn geometry_expected() -> [u32; 10] {
+    let scan = texet_platform_rk29::ebc::PanelScan::tb176fl().registers();
+    let window = texet_platform_rk29::ebc::WinDsp::tb176fl().registers();
+    [
+        scan[0].1,
+        scan[1].1,
+        scan[2].1,
+        scan[3].1,
+        scan[4].1,
+        window[0].1,
+        window[1].1,
+        window[2].1,
+        window[3].1,
+        window[4].1,
+    ]
+}
+
+/// The result of reading the geometry back -- three outcomes that must never be
+/// collapsed into two.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GeometryCheck {
+    /// All ten words equal the board's own constants.
+    Equal,
+    /// At least one word holds a value the board does not programme.
+    Mismatch {
+        offset: u16,
+        expected: u32,
+        actual: u32,
+    },
+    /// The block answered with zeros, so it was not observable. A gated block
+    /// reads as zeros rather than erroring -- measured on this board's factory
+    /// boot. This is **not** a mismatch: the observation did not happen, so the
+    /// ordinary Home runs and the ten writes stay.
+    Unmeasured,
+    /// The bus refused the read. That is a fault of its own, not a value and not
+    /// an unobservable block, so it stops Home the way a wrong word does.
+    ReadFailed,
+}
+
+impl GeometryCheck {
+    /// One word for the console.
+    pub fn label(self) -> &'static str {
+        match self {
+            GeometryCheck::Equal => "equal",
+            GeometryCheck::Mismatch { .. } => "mismatch",
+            GeometryCheck::Unmeasured => "not-measured",
+            GeometryCheck::ReadFailed => "read-failed",
+        }
+    }
+}
+
+/// Reads the ten words and classifies them.
+fn read_geometry<H: EbcHal>(hal: &mut H) -> Result<GeometryCheck, H::Error> {
+    let expected = geometry_expected();
+    let mut actual = [0u32; 10];
+    for (index, offset) in GEOMETRY_WORDS.iter().enumerate() {
+        actual[index] = hal.read_reg(*offset)?;
+    }
+    if actual.iter().all(|word| *word == 0) {
+        return Ok(GeometryCheck::Unmeasured);
+    }
+    for index in 0..GEOMETRY_WORDS.len() {
+        if actual[index] != expected[index] {
+            return Ok(GeometryCheck::Mismatch {
+                offset: GEOMETRY_WORDS[index],
+                expected: expected[index],
+                actual: actual[index],
+            });
+        }
+    }
+    Ok(GeometryCheck::Equal)
+}
+
 /// What the panel's own reset (mode 5) did, before Home was drawn.
 ///
 /// `pages` is the chunk count of each page in order — at 22 °C the proof is
@@ -1308,6 +1503,9 @@ pub struct StageProbe {
 pub struct ResetProbe {
     pub pages: Vec<u32>,
     pub driven: bool,
+    /// What the ten geometry words held right after the reset's last
+    /// acknowledge -- None when the reset did not complete.
+    pub geometry: Option<GeometryCheck>,
     /// Why the reset failed — `None` when it completed.
     pub failure: Option<String>,
 }
@@ -1437,6 +1635,71 @@ where
             // The glass is on the reset's end state — the last moment before
             // Home overwrites it.
             photo_pause("reset", "reset", drive_kind);
+            // **Which frame this will be.** An equal read-back allows the one
+            // skip; a wrong one says the premise is false and Home must not
+            // run; an unobservable block means the observation never happened,
+            // so the experimental branch is not entered at all.
+            match reset.geometry {
+                Some(GeometryCheck::Equal) => {
+                    run.compositor.backend_mut().arm_geometry_reuse();
+                    say("panel: geometry=armed for the first Home");
+                }
+                Some(GeometryCheck::ReadFailed) => {
+                    say("panel: geometry=read-failed after the reset");
+                    say("panel: geometry: Home was not driven");
+                    return ExperimentProbe {
+                        reader: no_drive(
+                            drive_kind,
+                            real_waveform,
+                            Some(HwReport {
+                                mode_id: RESET_MODE_ID,
+                                staged_chunks: reset.pages.iter().sum(),
+                                staged_bytes: reset.pages.iter().sum::<u32>() * 64,
+                                table: Default::default(),
+                                frame_done: false,
+                                refresh_ns: None,
+                                message: Some(String::from(
+                                    "the geometry could not be read after the reset",
+                                )),
+                            }),
+                        ),
+                        stages: Vec::new(),
+                        patches: calibration.patches().len() as u32,
+                        reset: Some(reset),
+                    };
+                }
+                Some(GeometryCheck::Mismatch {
+                    offset,
+                    expected,
+                    actual,
+                }) => {
+                    say(&format!(
+                        "panel: geometry mismatch before Home offset=0x{offset:02X} expected=0x{expected:08X} actual=0x{actual:08X}"
+                    ));
+                    say("panel: geometry: Home was not driven");
+                    return ExperimentProbe {
+                        reader: no_drive(
+                            drive_kind,
+                            real_waveform,
+                            Some(HwReport {
+                                mode_id: RESET_MODE_ID,
+                                staged_chunks: reset.pages.iter().sum(),
+                                staged_bytes: reset.pages.iter().sum::<u32>() * 64,
+                                table: Default::default(),
+                                frame_done: false,
+                                refresh_ns: None,
+                                message: Some(String::from(
+                                    "the geometry read back wrong after the reset",
+                                )),
+                            }),
+                        ),
+                        stages: Vec::new(),
+                        patches: calibration.patches().len() as u32,
+                        reset: Some(reset),
+                    };
+                }
+                _ => say("panel: geometry=not-measured: the ten writes stay"),
+            }
             Some(reset)
         }
         Some(reset) => {
@@ -1703,6 +1966,60 @@ enum ImageAddresses {
     Pair(u32, u32),
 }
 
+/// The factory's sequence with the ten scan/window writes left out.
+///
+/// Accepted **only** for a frame that took the one-shot geometry grant — the
+/// full form stays the judge of every other frame, so a driver that quietly
+/// stopped writing the geometry could never pass as factory-correct.
+fn is_factory_sequence_reusing_geometry(writes: &[(u16, u32)], expected: ImageAddresses) -> bool {
+    // 19, not the 31 of the full form: the ten scan/window writes are gone,
+    // and mode 3's pair is written **once** (the single-address path is the
+    // one that writes an address, a zero and then the frame start).
+    const REUSED: [u16; 19] = [
+        regs::LINE_COUNT,
+        regs::SCAN_CTRL,
+        regs::LINE_COUNT,
+        regs::DSP_CTRL,
+        regs::LINE_COUNT,
+        regs::IMAGE_ADDR,
+        regs::IMAGE_ADDR_2,
+        regs::LINE_COUNT,
+        regs::IRQ_STATUS,
+        regs::DSP_CTRL,
+        regs::TOP_CTRL,
+        regs::LINE_COUNT,
+        regs::TOP_CTRL,
+        regs::IRQ_STATUS,
+        regs::IRQ_STATUS,
+        regs::IRQ_STATUS,
+        regs::IRQ_STATUS,
+        regs::IRQ_STATUS,
+        regs::LINE_COUNT,
+    ];
+    if writes.len() < REUSED.len() {
+        return false;
+    }
+    for (index, offset) in REUSED.iter().enumerate() {
+        if writes[index].0 != *offset {
+            return false;
+        }
+    }
+    // The addresses the frame was pointed at are still the ones it got.
+    match expected {
+        ImageAddresses::Single(address) => writes
+            .iter()
+            .any(|(offset, value)| *offset == regs::IMAGE_ADDR && *value == address),
+        ImageAddresses::Pair(previous, current) => {
+            writes
+                .iter()
+                .any(|(offset, value)| *offset == regs::IMAGE_ADDR && *value == previous)
+                && writes
+                    .iter()
+                    .any(|(offset, value)| *offset == regs::IMAGE_ADDR_2 && *value == current)
+        }
+    }
+}
+
 fn is_factory_sequence(writes: &[(u16, u32)], expected: ImageAddresses) -> bool {
     const EXPECTED_OFFSETS: [u16; 31] = [
         // prepare
@@ -1954,6 +2271,101 @@ mod tests {
     /// The order is the point: the whole 64 + 64 + 29 reset first, and only
     /// then the frame Home is packed into. The probe carries both — the reset
     /// pages in order, and the reader's frame with the factory's sequence.
+    /// A bus that refuses the read is a fault of its own, not a zero: Home
+    /// must not run, and the reset's completion is still reported as it is.
+    #[cfg(feature = "ui-frame")]
+    #[test]
+    fn a_failed_geometry_read_stops_home() {
+        let Some(experiment) = run_ui_frame(HardwareHal::failing_read_on(regs::WIN_DSP_5), None)
+        else {
+            return;
+        };
+        let reset = experiment.reset.as_ref().expect("the reset was attempted");
+        assert_eq!(reset.geometry, Some(GeometryCheck::ReadFailed));
+        assert!(reset.failure.is_none(), "the reset itself completed");
+        assert!(experiment.reader.mode.is_none(), "Home must not be planned");
+        assert!(experiment.reader.writes.is_empty(), "Home must not write");
+    }
+
+    /// The first Home after a verified reset keeps the geometry the reset wrote:
+    /// the trace is the factory's, minus exactly those ten words.
+    #[cfg(feature = "ui-frame")]
+    #[test]
+    fn the_first_home_after_a_verified_reset_keeps_the_geometry() {
+        let Some(experiment) = run_ui_frame(HardwareHal::new(), None) else {
+            return;
+        };
+        let reset = experiment.reset.as_ref().expect("the reset was attempted");
+        assert_eq!(
+            reset.geometry,
+            Some(GeometryCheck::Equal),
+            "the reset's own words are the board's"
+        );
+        assert!(
+            experiment.reader.sequence_ok,
+            "the shortened trace is the factory's, minus ten"
+        );
+        for offset in GEOMETRY_WORDS {
+            assert!(
+                !experiment
+                    .reader
+                    .writes
+                    .iter()
+                    .any(|(written, _)| *written == offset),
+                "0x{offset:02X} must not be rewritten before the first Home"
+            );
+        }
+    }
+
+    /// A word the board does not programme stops Home before it is driven.
+    ///
+    /// The reset itself still completes: the refusal is about the premise, not
+    /// about the interrupt, and it must not be reported as one.
+    #[cfg(feature = "ui-frame")]
+    #[test]
+    fn a_wrong_geometry_word_stops_home() {
+        let Some(experiment) =
+            run_ui_frame(HardwareHal::with_word(regs::WIN_DSP_5, 0x0004_0015), None)
+        else {
+            return;
+        };
+        let reset = experiment.reset.as_ref().expect("the reset was attempted");
+        assert!(matches!(
+            reset.geometry,
+            Some(GeometryCheck::Mismatch { .. })
+        ));
+        assert!(reset.failure.is_none(), "the reset itself completed");
+        assert!(experiment.reader.mode.is_none(), "Home must not be planned");
+        assert!(
+            experiment.reader.writes.is_empty(),
+            "Home must not write a register"
+        );
+    }
+
+    /// A block that answers with zeros was not observed, so the ordinary Home
+    /// runs and the ten writes happen: not measuring is not a mismatch.
+    #[cfg(feature = "ui-frame")]
+    #[test]
+    fn a_gated_geometry_takes_the_ordinary_home() {
+        let Some(experiment) = run_ui_frame(HardwareHal::with_gated_geometry(), None) else {
+            return;
+        };
+        let reset = experiment.reset.as_ref().expect("the reset was attempted");
+        assert_eq!(reset.geometry, Some(GeometryCheck::Unmeasured));
+        assert!(
+            experiment.reader.sequence_ok,
+            "the ordinary sequence is still the factory's"
+        );
+        assert!(
+            experiment
+                .reader
+                .writes
+                .iter()
+                .any(|(written, _)| *written == regs::SCAN_PARAM_1),
+            "the ten writes must happen when the geometry could not be read"
+        );
+    }
+
     #[cfg(feature = "ui-frame")]
     #[test]
     fn the_reset_completes_before_home() {
@@ -2383,6 +2795,13 @@ mod tests {
         inner: RecordingHal,
         irq_calls: usize,
         fail_irq_on: Option<usize>,
+        /// A word forced onto the geometry read-back, so the comparator can be
+        /// shown to fire on a value the board does not programme.
+        override_word: Option<(u16, u32)>,
+        /// An offset whose read fails, so a failed read cannot pass as equal.
+        failing_read: Option<u16>,
+        /// Answers every geometry read with zero, the gated block's signature.
+        zero_geometry: bool,
     }
 
     impl HardwareHal {
@@ -2391,6 +2810,36 @@ mod tests {
                 inner: RecordingHal::new(),
                 irq_calls: 0,
                 fail_irq_on: None,
+                override_word: None,
+                failing_read: None,
+                zero_geometry: false,
+            }
+        }
+
+        /// A block that answers with zeros -- what a gated EBC looks like.
+        #[cfg(feature = "ui-frame")]
+        fn with_gated_geometry() -> Self {
+            HardwareHal {
+                zero_geometry: true,
+                ..HardwareHal::new()
+            }
+        }
+
+        /// Forces one geometry word to a value the board never programmes.
+        #[cfg(feature = "ui-frame")]
+        fn with_word(offset: u16, value: u32) -> Self {
+            HardwareHal {
+                override_word: Some((offset, value)),
+                ..HardwareHal::new()
+            }
+        }
+
+        /// Fails every read of one offset.
+        #[cfg(feature = "ui-frame")]
+        fn failing_read_on(offset: u16) -> Self {
+            HardwareHal {
+                failing_read: Some(offset),
+                ..HardwareHal::new()
             }
         }
 
@@ -2416,6 +2865,28 @@ mod tests {
         }
 
         fn read_reg(&mut self, offset: u16) -> Result<u32, Self::Error> {
+            if self.failing_read == Some(offset) {
+                return Err("simulated EBC read failure");
+            }
+            if let Some((forced, value)) = self.override_word
+                && forced == offset
+            {
+                return Ok(value);
+            }
+            // **Only the ten geometry words read back what was written.** The
+            // rest keep the old answer on purpose: modelling REG 0x3C the same
+            // way would make the factory's own acknowledge look like a stale
+            // frame-done bit and break the reset.
+            if self.zero_geometry && GEOMETRY_WORDS.contains(&offset) {
+                return Ok(0);
+            }
+            if GEOMETRY_WORDS.contains(&offset) {
+                for (written, value) in self.inner.writes().iter().rev() {
+                    if *written == offset {
+                        return Ok(*value);
+                    }
+                }
+            }
             self.inner.read_reg(offset).map_err(|never| match never {})
         }
 

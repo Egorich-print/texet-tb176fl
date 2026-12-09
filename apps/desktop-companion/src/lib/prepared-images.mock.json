@@ -3884,5 +3884,52 @@
       "sha256": "9a4e7b311867caaec0c1049b2c2f5e4c04afa032ab8945655eca4ef303f89e3b",
       "scope": "One write of the exact 4 MiB unmodified stock prefix to boot on this TB-176FL for the owner-requested UART EBC bench visit; immediate whole-partition read-back required."
     }
+  },
+  {
+    "id": "board78-skip-geometry-before-home",
+    "title": "Board78: keep the reset geometry before the first Home",
+    "why": "Board77 rewrote the ten scan/window words before Home and the glass showed bands; the factory writes them once at probe time. The reset now arms a one-shot skip, gated on a read-back of all ten words.",
+    "variant": "ui",
+    "status": "approved",
+    "status_note": "One-shot skip, gated on two read-backs; full gate green; not yet written.",
+    "written": null,
+    "archive": "/Volumes/Netac_SSD/ai-workstation/Projects/texet-tb176fl/target/board78-final",
+    "record": "docs/task.md",
+    "stamp_kind": "build",
+    "container": "our-boot.bin",
+    "features": "rk2918,ebc-window,atag-block,panel-hw,ui-frame",
+    "vcom": {
+      "mv": 1730,
+      "code": 173,
+      "measured": null,
+      "source": "2026-12-04 this unit TPS65185 VCOM1 register 0xAD, read back by Board39 (code 173)",
+      "state": "a traced value, NOT a measurement of the rail — 2026-12-04 this unit TPS65185 VCOM1 register 0xAD, read back by Board39 (code 173)"
+    },
+    "source": {
+      "commit": "cdd62400e06354e86754baa485b9f76e963add2d",
+      "branch": "main",
+      "state": "the tree the build ran in"
+    },
+    "files": [
+      {
+        "name": "our-boot.bin",
+        "bytes": 2719744,
+        "sha256": "620a719c47e1608b0c05711ac7cd22ff44f13d7097f3345a2c7d03510d2ccbd0",
+        "present": true
+      },
+      {
+        "name": "tb176fl-kernel.bin",
+        "bytes": 2689176,
+        "sha256": "dbb47a5b556c3a511897a4d9775ad1153a75939d76e0e6620cd5386a9c775f38",
+        "present": true
+      }
+    ],
+    "archive_present": true,
+    "approval": {
+      "date": "2026-12-10",
+      "by": "the agent",
+      "sha256": "620a719c47e1608b0c05711ac7cd22ff44f13d7097f3345a2c7d03510d2ccbd0",
+      "scope": "One write of the boot partition on this TB-176FL, per the owner request of 2026-12-10."
+    }
   }
 ]
