@@ -10,6 +10,9 @@
 //!    `CLKGATE3_CON` bits **6** and **7** (and the six gates the factory
 //!    opens beside them);
 //! 3. **the bus mux** — the GRF register `+0xC0`, bits `0x00C0_0000`;
+//!    and, beside it, **the pads' own function fields** — the twenty-eight
+//!    pads the panel's bus runs on, each put on its EBC function
+//!    ([`EBC_PIN_MUX`], [`apply_ebc_pin_mux`]);
 //! 4. **the panel's power pins** — GPIO 186 (panel power, active low),
 //!    GPIO 152 (CABC enable) and GPIO 209 (VCOM control).
 //!
@@ -88,6 +91,8 @@
 //! ([`Op`]) and performs it through the [`Bus`] seam, whose MMIO
 //! implementation ([`crate::backend::MmioBus`]) is the crate's only path to
 //! device memory.
+
+use crate::iomux;
 
 /// The peripheral blocks the EBC bring-up touches.
 ///
@@ -460,6 +465,124 @@ pub trait Bus {
     fn write32(&mut self, block: Block, offset: u16, value: u32);
 }
 
+/// The function every one of the panel's pads takes: the **EBC's**.
+///
+/// The factory's mux table (file `0x4DF3D0`, 178 records of `0x1C` bytes)
+/// lists a pad's functions **in order**, and the *second* name of every EBC
+/// pad is the EBC signal — record 0 is `gpio0b7_ebcgdoe_smcoen`, record 18
+/// is `gpio0d0_ebcsdoe_smcadvn`, record 177 is
+/// `gpio5c0_ebcsddo0_smcdata0`. So function **1** is the panel's bus.
+/// `VERIFIED` (the table's own strings; the field encoding is
+/// [`crate::iomux`]'s).
+pub const EBC_PIN_MUX_FUNCTION: u32 = 1;
+
+/// The **twenty-eight** pads the panel's bus runs on, as `(port, pin)`.
+///
+/// `research/kernel/BOARD-CONFIG.md` §5 counts them out of the factory's own
+/// name table — *"twenty-eight pins carry an `ebc` function"* — and the
+/// groups below are that table's. The **record numbers** are the mux
+/// table's: it walks a register from its **high** pin down to its low one,
+/// so port 0's eleven `GPIO0L` records (0–10) are pins 15…5 and its sixteen
+/// `GPIO0H` records (11–26) are pins 31…16. Record 0 (`gpio0b7`, shift 30)
+/// and record 18 (`gpio0d0`, shift 16) are the two records whose contents
+/// are known from the binary, and they sit exactly there.
+///
+/// ⚠ **Every pad here must own a function field.** The three port-5 pads
+/// `GPIO5_A0`…`A2` and the flash pads have none ([crate::iomux]'s gaps),
+/// and [`apply_ebc_pin_mux`] counts a fieldless pad out instead of writing
+/// it; the host test walks the table and asserts every entry has one.
+pub const EBC_PIN_MUX: [(u8, u8); 28] = [
+    // Port 0, bank B — `GPIO0L_CON` (`GRF+0x48`), records 0–7, shifts 30…16:
+    // `gpio0b7_ebcgdoe_smcoen`, `gpio0b6_ebcsdshr_smcblsn1`,
+    // `gpio0b5_ebcvcom_smcblsn0`, `gpio0b4_ebcborder1_smcwen`,
+    // `gpio0b3_ebcborder0_smcaddr3`, `gpio0b2..b0_ebcsdce2..0_smcaddr2..0`.
+    (0, 8),
+    (0, 9),
+    (0, 10),
+    (0, 11),
+    (0, 12),
+    (0, 13),
+    (0, 14),
+    (0, 15),
+    // Port 0, bank C — `GPIO0H_CON` (`GRF+0x4C`), records 26–19, shifts 0…14:
+    // `gpio0c0_ebcgdsp_smcdata8`, `gpio0c1_ebcgdr1_smcdata9`, then
+    // `gpio0c2..c7_ebcsdce0..5_smcdata10..15`.
+    (0, 16),
+    (0, 17),
+    (0, 18),
+    (0, 19),
+    (0, 20),
+    (0, 21),
+    (0, 22),
+    (0, 23),
+    // Port 0, bank D — the same register, records 18 and 17, shifts 16 and 18:
+    // `gpio0d0_ebcsdoe_smcadvn` and `gpio0d1_ebcgdclk_smcaddr4`.
+    (0, 24),
+    (0, 25),
+    // Port 5, bank C — `GPIO5H_CON` (`GRF+0x74`), records 177–170, shifts
+    // 0…14: `gpio5c0..c7_ebcsddo0..7_smcdata0..7`, the data bus's low half.
+    (5, 16),
+    (5, 17),
+    (5, 18),
+    (5, 19),
+    (5, 20),
+    (5, 21),
+    (5, 22),
+    (5, 23),
+    // Port 5, bank D — the same register, records 169 and 168, shifts 16 and
+    // 18: `gpio5d0_ebcsdle_smcaddr5` and `gpio5d1_ebcsdclk_smcaddr6`.
+    (5, 24),
+    (5, 25),
+];
+
+/// The [`Bus`] seam seen as the GRF's own offset-addressed [`iomux::GrfBus`].
+///
+/// [`iomux::set_function`] is the factory's `rk29_mux_set` and takes the
+/// GRF's seam, whose address is an offset only; the bring-up writes through
+/// [`Bus`], whose address carries the block. This adapter is the one-line
+/// bridge between the two, so the mux write stays the iomux module's code —
+/// the code its own tests check — rather than a second copy of the mask
+/// arithmetic here.
+struct GrfThroughBus<'a, B: Bus>(&'a mut B);
+
+impl<B: Bus> iomux::GrfBus for GrfThroughBus<'_, B> {
+    fn read32(&mut self, offset: u16) -> u32 {
+        self.0.read32(Block::Grf, offset)
+    }
+
+    fn write32(&mut self, offset: u16, value: u32) {
+        self.0.write32(Block::Grf, offset, value);
+    }
+}
+
+/// Puts every pad of [`EBC_PIN_MUX`] on its **EBC** function.
+///
+/// Returns how many pads the write landed on. A pad with no function field
+/// is refused by [`iomux::set_function`] and counted out, so a table that
+/// drifted onto a flash pad or into a bank's gap shows up as a number below
+/// [`EBC_PIN_MUX::len`] instead of as a silent no-op.
+///
+/// # Why this is a step at all
+///
+/// The GRF's fields come out of reset as `0` = GPIO, and the loader that
+/// hands us the board never writes one ([crate::iomux]'s module docs), so the
+/// pads are GPIOs unless someone says otherwise. The factory's table says
+/// the second function of these twenty-eight pads is the panel's bus; our
+/// kernel reads `GDOE` and `SDOE` as `0` and has never driven a frame the
+/// glass answered. This step is the one variable: nothing else in the
+/// bring-up moves (the `0xC0` bus mux, the clocks, the rails and the frame
+/// are untouched).
+pub fn apply_ebc_pin_mux(bus: &mut impl Bus) -> usize {
+    let mut applied = 0usize;
+    for &(port, pin) in EBC_PIN_MUX.iter() {
+        let mut grf = GrfThroughBus(&mut *bus);
+        if iomux::set_function(&mut grf, port, pin, EBC_PIN_MUX_FUNCTION) {
+            applied += 1;
+        }
+    }
+    applied
+}
+
 /// The factory's bring-up sequence: **clocks → mux → panel power**.
 ///
 /// Step 1 opens the EBC's bus clock (`hclk_ebook`), step 2 muxes the EBC's
@@ -787,6 +910,10 @@ pub fn prepare_ebc(bus: &mut impl Bus) -> EbookClock {
     let [gate, mux, ..] = bring_up_ops();
     gate.apply(bus);
     mux.apply(bus);
+    // The pads themselves: the EBC's bus mux at `GRF+0xC0` says the
+    // *controller's* bus, and this says which pads the bus leaves on. Both
+    // belong to the same step — before a rail, before a register.
+    apply_ebc_pin_mux(bus);
     clock
 }
 
@@ -904,6 +1031,103 @@ mod tests {
         }
     }
 
+    /// The pads the panel's bus runs on are put on their **EBC** function,
+    /// and only those pads.
+    ///
+    /// The table is checked against the register map it names — every mux
+    /// register is walked whole, so a write that leaked onto a neighbour
+    /// pad, or a pad the table missed, cannot pass. The two records whose
+    /// contents are known from the factory's binary anchor the layout:
+    /// `gpio0b7` (`GPIO0L_CON`, shift 30) and `gpio0d0` (`GPIO0H_CON`,
+    /// shift 16) must be on function 1 (`E-253`, `research/kernel/BOARD-CONFIG.md` §5).
+    #[test]
+    fn prepare_ebc_puts_the_ebc_pads_on_function_one_and_no_other_pin() {
+        let mut bus = RecordingBus::new();
+        prepare_ebc(&mut bus);
+
+        // The factory's own count: "twenty-eight pins carry an `ebc`
+        // function". A pad with no function field is refused by
+        // `set_function`, so every entry must have one or the step would
+        // apply fewer pads than its table names.
+        assert_eq!(EBC_PIN_MUX.len(), 28, "the factory's twenty-eight EBC pads");
+        for &(port, pin) in EBC_PIN_MUX.iter() {
+            assert!(
+                iomux::mux_offset(port, pin).is_some(),
+                "gpio{port}/{pin} has no function field and cannot be muxed"
+            );
+        }
+
+        // 1. Every mux register holds `1` in exactly the fields of the pads
+        //    the table names in that half of the port, and `0` everywhere
+        //    else. Walking all twelve registers is what makes "no other pin
+        //    touched" an assertion rather than a hope.
+        let mut written_registers = 0usize;
+        for bank in iomux::MUX_BANKS.iter() {
+            let mut expected = 0u32;
+            for &(port, pin) in EBC_PIN_MUX.iter() {
+                if iomux::mux_offset(port, pin) == Some(bank.offset) {
+                    expected |= EBC_PIN_MUX_FUNCTION << iomux::field_shift(pin);
+                }
+            }
+            assert_eq!(
+                bus.reg(Block::Grf, bank.offset),
+                expected,
+                "{:?} does not hold the EBC pads' fields and nothing else",
+                bank.name
+            );
+            if expected != 0 {
+                written_registers += 1;
+            }
+        }
+        // Three registers carry the pads: `GPIO0L_CON`, `GPIO0H_CON` and
+        // `GPIO5H_CON`. No other mux register may be written at all.
+        assert_eq!(
+            written_registers, 3,
+            "the pads live in GPIO0L, GPIO0H and GPIO5H, and nowhere else"
+        );
+        // The three words themselves, spelled out so the shifts are visible:
+        // port 0 pins 8…15 are the **odd** fields of `GPIO0L_CON` (bits
+        // 16…30), and pins 16…25 the **even** fields of `GPIO0H_CON` and
+        // `GPIO5H_CON` (bits 0…18). Everything else in those registers — and
+        // every other register — stays `0`.
+        assert_eq!(bus.reg(Block::Grf, 0x48), 0x5555_0000);
+        assert_eq!(bus.reg(Block::Grf, 0x4C), 0x0005_5555);
+        assert_eq!(bus.reg(Block::Grf, 0x74), 0x0005_5555);
+
+        // 2. The two anchors, spelled out, so a table typo cannot agree with
+        //    itself: `GPIO0_B7` at `GRF+0x48` shift 30, `GPIO0_D0` at
+        //    `GRF+0x4C` shift 16.
+        assert_eq!(
+            (bus.reg(Block::Grf, 0x48) >> 30) & iomux::FIELD_MASK,
+            EBC_PIN_MUX_FUNCTION,
+            "gpio0b7 (record 0, GDOE) must be on function 1"
+        );
+        assert_eq!(
+            (bus.reg(Block::Grf, 0x4C) >> 16) & iomux::FIELD_MASK,
+            EBC_PIN_MUX_FUNCTION,
+            "gpio0d0 (record 18, SDOE) must be on function 1"
+        );
+
+        // 3. One write per pad and no more — the step writes each field
+        //    once. The only other GRF write in the bring-up half is the
+        //    `0xC0` bus mux, which this step leaves exactly as it was.
+        let mux_writes = bus
+            .writes()
+            .iter()
+            .filter(|(block, offset, _)| *block == Block::Grf && *offset != GRF_EBC_MUX_OFFSET)
+            .count();
+        assert_eq!(
+            mux_writes,
+            EBC_PIN_MUX.len(),
+            "exactly one field write per pad in the table"
+        );
+        assert_eq!(
+            bus.reg(Block::Grf, GRF_EBC_MUX_OFFSET) & EBC_MUX_MASK,
+            EBC_MUX_MASK,
+            "the 0xC0 bus mux is not this step's business"
+        );
+    }
+
     #[test]
     fn the_gate_bit_is_bit_six_of_clkgate3() {
         // gate id 0x66 (hclk_ebook) -> bit 0x66 & 0x1F = 6.
@@ -919,8 +1143,10 @@ mod tests {
     /// rather than the module growing a second abstraction. The register file
     /// is indexed by the block's discriminant, like `MmioBus`'s windows.
     // The crate is `no_std` and `Vec` is not in scope here, so the log is a
-    // fixed array: sixteen entries is more than the whole bring-up writes.
-    const RECORDED_WRITES: usize = 16;
+    // fixed array. The clock/mux half now writes **thirty** words — the PLL
+    // mode, the pixel clock's selector, the clock gates, the bus mux and one
+    // field write per EBC pad (28) — so the log has to hold that many.
+    const RECORDED_WRITES: usize = 64;
 
     #[derive(Debug)]
     struct RecordingBus {

@@ -39,6 +39,7 @@
 //! |---|---|
 //! | `0x20000068` | the CRU's clock gate for the EBC's bus (`hclk_ebook`, **active low**) |
 //! | `0x200080C0` | the GRF's bus mux for the panel |
+//! | `0x20008048`..`0x20008074` | the GRF's pin-mux fields — the panel's twenty-eight pads on their EBC function |
 //! | `0x2003C000` / `0x2008C000` / `0x2003E000` | GPIO 4 / 5 / 6 — the panel's power, CABC and VCOM lines |
 //! | `0x10114000` | the EBC's register block, and at `+0x1000` its DSP RAM aperture |
 //! | `0x20054000` | the I²C controller behind `i2c-1` — the rail's bus |
@@ -358,6 +359,15 @@ impl PowerPath for BoardPreparation<'_> {
     /// line did not exist yet and the source was the codec PLL.
     fn prepare_controller(&mut self) -> Result<(), Self::Error> {
         let clock = bringup::prepare_ebc(self.bus);
+        // One line for the step that is the session's only variable: the
+        // pads the panel's bus runs on are now on their EBC function, not
+        // GPIO. The number is the table's length — every pad in it owns a
+        // function field, so the count is what was applied, and a step that
+        // wrote fewer would need a table entry naming a fieldless pad.
+        mark(&format!(
+            "panel: ebc pin mux={} applied",
+            bringup::EBC_PIN_MUX.len()
+        ));
         // The general PLL just left bypass (`MODE_CON` field 0 → 1). A PLL
         // needs a settle window after the switch before its output is
         // trustworthy; the factory's own clock code waits between the mode

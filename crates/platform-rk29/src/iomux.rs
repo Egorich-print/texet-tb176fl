@@ -439,6 +439,18 @@ pub fn set_function(bus: &mut impl GrfBus, port: u8, pin: u8, function: u32) -> 
     let Some(bank) = mux_bank(port, pin) else {
         return false;
     };
+
+    // **One deliberate exception to the paragraph above.**
+    //
+    // `bringup::apply_ebc_pin_mux` calls this function for the panel's own pads
+    // (the twenty-eight whose second factory-table name is an `ebc` signal) and
+    // sets them to function **1**. The rule above is about the *reset* default —
+    // the factory's table records mode 0 for all 178 pins and its own init skips
+    // them — and it is right for every other pad. It is not right for these: the
+    // board measured them as function 0 with `DDR = 0`, i.e. plain inputs, while
+    // the EBC completed frames whose signals never left the SoC along them
+    // (report §19). The value is the table's own name order, and this is the
+    // only place the boot path may select a function.
     if function > FIELD_MASK {
         return false;
     }

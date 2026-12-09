@@ -15,10 +15,11 @@
 
 use texet_platform_rk29::bringup::{
     Block, Bus, CABC_ENABLE_GPIO, CRU_CLKGATE3_OFFSET, DCLK_EBOOK_GATE_BIT, EBC_MUX_MASK,
-    GPIO_DDR_OFFSET, GPIO_DR_OFFSET, GRF_EBC_MUX_OFFSET, HCLK_EBOOK_GATE_BIT, PANEL_POWER_GPIO,
-    VCOM_GPIO, boot_state_ops, bring_up, tear_down,
+    EBC_PIN_MUX, GPIO_DDR_OFFSET, GPIO_DR_OFFSET, GRF_EBC_MUX_OFFSET, HCLK_EBOOK_GATE_BIT,
+    PANEL_POWER_GPIO, VCOM_GPIO, boot_state_ops, bring_up, tear_down,
 };
 use texet_platform_rk29::clock;
+use texet_platform_rk29::iomux;
 
 /// A host-side bus: a register file per block plus a write log.
 #[derive(Debug)]
@@ -70,45 +71,53 @@ fn the_bring_up_opens_the_clock_then_the_mux_then_the_power() {
     bring_up(&mut bus);
 
     // The blocks, in the order they are touched: CRU (the PLL's mode field,
-    // then the pixel clock's selector, then the gates), GRF (mux), then the
-    // three GPIO ports of the power pins.
-    let blocks: Vec<Block> = bus.writes().iter().map(|(b, _, _)| *b).collect();
-    assert_eq!(
-        blocks,
-        vec![
-            Block::Cru, // MODE_CON — the general PLL leaves bypass
-            Block::Cru, // CLKSEL16_CON — source and divider
-            Block::Cru, // CLKGATE3_CON — the gates
+    // then the pixel clock's selector, then the gates), the GRF (the bus mux
+    // and then one field write per EBC pad), then the three GPIO ports of
+    // the power pins.
+    let mut expected_blocks = vec![
+        Block::Cru, // MODE_CON — the general PLL leaves bypass
+        Block::Cru, // CLKSEL16_CON — source and divider
+        Block::Cru, // CLKGATE3_CON — the gates
+        Block::Grf, // GRF[0xC0] — the bus mux
+    ];
+    let mut expected_registers = vec![
+        (Block::Cru, clock::CRU_MODE_CON_OFFSET),
+        (Block::Cru, clock::EBOOK_CLKSEL_OFFSET),
+        (Block::Cru, CRU_CLKGATE3_OFFSET),
+        (Block::Grf, GRF_EBC_MUX_OFFSET),
+    ];
+    // The pads' own function fields ride with the bus mux: one GRF write per
+    // EBC pad, at the pad's register — the table is the expectation, so the
+    // test cannot drift from `bringup::EBC_PIN_MUX` without failing.
+    for &(port, pin) in EBC_PIN_MUX.iter() {
+        expected_blocks.push(Block::Grf);
+        expected_registers.push((
             Block::Grf,
-            Block::Gpio5, // GPIO 186 — the panel's power line
-            Block::Gpio5,
-            Block::Gpio4, // GPIO 152 — CABC enable
-            Block::Gpio4,
-            Block::Gpio6, // GPIO 209 — VCOM control
-            Block::Gpio6,
-        ]
-    );
+            iomux::mux_offset(port, pin).expect("every EBC pad owns a function field"),
+        ));
+    }
+    expected_blocks.extend_from_slice(&[
+        Block::Gpio5, // GPIO 186 — the panel's power line
+        Block::Gpio5,
+        Block::Gpio4, // GPIO 152 — CABC enable
+        Block::Gpio4,
+        Block::Gpio6, // GPIO 209 — VCOM control
+        Block::Gpio6,
+    ]);
+    // ...and each pin's direction register followed by its data register.
+    expected_registers.extend_from_slice(&[
+        (Block::Gpio5, GPIO_DDR_OFFSET),
+        (Block::Gpio5, GPIO_DR_OFFSET),
+        (Block::Gpio4, GPIO_DDR_OFFSET),
+        (Block::Gpio4, GPIO_DR_OFFSET),
+        (Block::Gpio6, GPIO_DDR_OFFSET),
+        (Block::Gpio6, GPIO_DR_OFFSET),
+    ]);
 
-    // The registers themselves: MODE_CON (the fresh register file is zero, so
-    // the field 0 → NORMAL is a write), CLKSEL16_CON (the clock's source and
-    // divider), CLKGATE3_CON, GRF[0xC0], and each pin's direction register
-    // followed by its data register.
+    let blocks: Vec<Block> = bus.writes().iter().map(|(b, _, _)| *b).collect();
     let registers: Vec<(Block, u16)> = bus.writes().iter().map(|(b, o, _)| (*b, *o)).collect();
-    assert_eq!(
-        registers,
-        vec![
-            (Block::Cru, clock::CRU_MODE_CON_OFFSET),
-            (Block::Cru, clock::EBOOK_CLKSEL_OFFSET),
-            (Block::Cru, CRU_CLKGATE3_OFFSET),
-            (Block::Grf, GRF_EBC_MUX_OFFSET),
-            (Block::Gpio5, GPIO_DDR_OFFSET),
-            (Block::Gpio5, GPIO_DR_OFFSET),
-            (Block::Gpio4, GPIO_DDR_OFFSET),
-            (Block::Gpio4, GPIO_DR_OFFSET),
-            (Block::Gpio6, GPIO_DDR_OFFSET),
-            (Block::Gpio6, GPIO_DR_OFFSET),
-        ]
-    );
+    assert_eq!(blocks, expected_blocks);
+    assert_eq!(registers, expected_registers);
 }
 
 #[test]
