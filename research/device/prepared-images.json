@@ -4595,6 +4595,58 @@
           "date": "2026-11-12"
         }
       }
+    },
+    {
+      "id": "board80-straight-payload",
+      "title": "Board80: the page packed straight into the EBC window",
+      "why": "REG 0x2C is lines<<16 | pixels_per_line, so 0x0258_0380 is 896 lines of 600 px; the packer transposed it.",
+      "variant": "ui",
+      "status": "written",
+      "status_note": "One write; read-back 660 pages, digest 01ed3bb3..., all applicable rules. On the glass: vertical streaks, unchanged from Board79 -- the packing is not what the artefact tracks.",
+      "written": "2026-12-10",
+      "archive": "/Volumes/Netac_SSD/ai-workstation/Projects/texet-tb176fl/target/board80-final",
+      "record": "docs/MISSION-STATE.md §139.9",
+      "stamp": {
+        "schema": 1,
+        "kind": "build",
+        "variant": "ui",
+        "features": "rk2918,ebc-window,atag-block,panel-hw,ui-frame",
+        "vcom": {
+          "mv": 1730,
+          "code": 173,
+          "measured": null,
+          "source": "2026-12-04 this unit TPS65185 VCOM1 register 0xAD, read back by Board39 (code 173)",
+          "state": "a traced value, NOT a measurement of the rail — 2026-12-04 this unit TPS65185 VCOM1 register 0xAD, read back by Board39 (code 173)"
+        },
+        "source": {
+          "commit": "0379ae0d95fcb25556f1f6f6404569d31faf109d",
+          "branch": "main",
+          "state": "the tree the build ran in"
+        },
+        "files": [
+          {
+            "name": "our-boot.bin",
+            "bytes": 2703360,
+            "sha256": "a46609795859dcb357f4978aa400386ba0686016a594b9a0297a0ab0910e1b63"
+          },
+          {
+            "name": "tb176fl-kernel.bin",
+            "bytes": 2683048,
+            "sha256": "b8a41b1f139abf4fef921d5a04e3cf939bb872ac258c76463aa7227e19865cb9"
+          }
+        ],
+        "built_at": "2026-12-09T23:39:01Z"
+      },
+      "approval": {
+        "date": "2026-12-10",
+        "by": "the agent",
+        "sha256": "a46609795859dcb357f4978aa400386ba0686016a594b9a0297a0ab0910e1b63",
+        "scope": "One write of the boot partition on this TB-176FL, per the owner request of 2026-12-10.",
+        "standing_authorisation": {
+          "id": "write-authorisation-2026-11-12",
+          "date": "2026-11-12"
+        }
+      }
     }
   ]
 }

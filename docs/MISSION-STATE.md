@@ -9451,3 +9451,29 @@ treat it as unverified.
 * **Capture discipline held throughout:** every console statement above was
   rebuilt into lines with `scripts/capture_lines.py` before it was read; no raw
   capture was grepped for a number.
+
+### 139.9 Board80: the straight payload, and what it rules out (2026-12-10)
+
+Image `a4660979...1b63`, 5280 sectors, written once after a fresh full backup
+(`967381d0...`); read-back 660 pages, loader digest `01ed3bb3...`, all eight
+applicable rules. Markers: reset 80.206 s, `geometry after reset=equal` 82.163 s,
+`home mode=1 phases=54` 101.513 s, `frame done` 117.145 s with the same factory
+table (`crc=0x0aac1d35`, 637 ms), `TB176FL_BOOT_OK` 117.333 s.
+
+**The glass still shows vertical streaks, and the payload change did not alter
+them.** Board79 (transposed packer) and Board80 (straight packer) differ only in
+how the page is laid into the payload, and they look the same on the glass. Read
+together with the earlier runs, that leaves one conclusion:
+
+* **Board78 (mode 3) -> horizontal dashes. Board79/80 (mode 1) -> vertical
+  streaks. The payload packing changed nothing.** The *character* of the artefact
+  tracks the **mode / DSP word**, not the image content and not the packing.
+
+So the image may not be reaching the glass at all, and what is being seen is the
+panel's response to the drive itself. The next suspect is therefore the **staged
+waveform**: which LUT row is put into the aperture and what the DSP does with it,
+not the payload geometry. That is a different question from the three now
+excluded (geometry, geometry rewrite, payload packing).
+
+Nothing here is a claim about the cause; it is a statement about which variables
+have been varied and what changed when they were.
