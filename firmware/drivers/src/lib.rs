@@ -459,9 +459,16 @@ impl<H: EbcHal<Error: core::fmt::Debug>, W: WaveformSource> Rk29Panel<H, W> {
             Some(table) => table,
             None => return false,
         };
-        let dims = frame.dims();
-        let words = (dims.width as usize * dims.height as usize) / PixelWord::PIXELS;
-        let source = &source_window.window()[..words];
+        // The **window** decides how many words this refresh covers, not the
+        // frame: the EBC scans the geometry it was programmed with — 896 rows
+        // here, against the panel's 800 — so a window sized for the frame alone
+        // would leave the controller reading past the codes it was given. The
+        // frame fills the rows it has; the rest keep what the caller wrote.
+        let words = source_window.window().len();
+        if words == 0 || lanes.len() < words {
+            return false;
+        }
+        let source = source_window.window();
         let phases = usize::from(plan.mechanism.phases);
         // **The table must be the one the plan describes.**
         //
@@ -496,7 +503,7 @@ impl<H: EbcHal<Error: core::fmt::Debug>, W: WaveformSource> Rk29Panel<H, W> {
         if buffer.len() < words * phases {
             return false;
         }
-        waveform::apply_phase_table(source, lanes, table, phases, buffer)
+        waveform::apply_phase_table(source, &lanes[..words], table, phases, buffer)
     }
 
     pub fn publish<Sink: FrameSink>(&self, frame: &Frame, sink: &mut Sink) -> bool {

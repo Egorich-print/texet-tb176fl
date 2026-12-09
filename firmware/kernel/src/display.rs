@@ -491,6 +491,22 @@ impl PreFrame for HostPreparation {
 const PANEL_WIDTH: u32 = crate::board::TB176FL.panel.width;
 const PANEL_HEIGHT: u32 = crate::board::TB176FL.panel.height;
 
+/// The rows the **EBC's window** covers — more than the panel has.
+///
+/// The window register `0x2C` is `0x02580380`: 896 rows of 600 pixels, while
+/// the panel's own scan block says 800 lines. The factory sizes its buffers
+/// from the window (`600 × 896`), and the controller walks the window, so a
+/// buffer sized for the panel alone leaves the EBC reading past the codes it
+/// was given — into the next phase's slice. Kept equal to the register by a
+/// test, so the two cannot drift.
+const SCAN_ROWS: u32 = 896;
+
+/// The word the rows outside the panel carry: four `0xF` greys, white.
+///
+/// The factory fills its pool with `0xFF` before the first frame
+/// (`0x19C188`–`0x19C190`); the rows the panel never scans keep that value.
+const PAD_WORD: u16 = 0xFFFF;
+
 /// The panel's geometry, as a [`Dimensions`].
 ///
 /// The kernel's display milestones run at the panel's **real** size: a
@@ -700,7 +716,7 @@ where
     ) -> Option<Self> {
         let dims = Dimensions::new(PANEL_WIDTH, PANEL_HEIGHT);
         let counts = vendor_phase_counts(temperature_c);
-        let words = source_words(PANEL_WIDTH, PANEL_HEIGHT) as usize;
+        let words = source_words(PANEL_WIDTH, SCAN_ROWS) as usize;
 
         // Whether this HAL writes to the chip or only records what would be
         // written to it.
@@ -734,14 +750,19 @@ where
         // taken **before** the refresh — a refusal has to happen before any
         // of the memory is gone.
         let history_bytes = (PANEL_WIDTH as usize * PANEL_HEIGHT as usize) / 2;
-        let needed = refresh_footprint_bytes(PANEL_WIDTH, PANEL_HEIGHT, phases as u32) as usize
-            + history_bytes;
+        let needed =
+            refresh_footprint_bytes(PANEL_WIDTH, SCAN_ROWS, phases as u32) as usize + history_bytes;
         let free = crate::heap::HEAP_SIZE.saturating_sub(crate::heap::heap_used());
         if needed > free {
             return None;
         }
 
-        let source_window = Window::new(words);
+        let mut source_window = Window::new(words);
+        // The rows **outside the panel** are the window's, not the frame's:
+        // give them the factory's own white rather than whatever the bump
+        // allocator handed back.
+        let panel_words = source_words(PANEL_WIDTH, PANEL_HEIGHT) as usize;
+        source_window.words_mut()[panel_words..].fill(PAD_WORD);
         let code_buffer = CodeBuffer::new(words * phases);
         let image_address = code_buffer.address();
         let previous_frame = Frame::new(dims, PixelFormat::Gray4);
@@ -892,9 +913,16 @@ where
         // glass (§135): board70 printed 480000/480000 and moved no ink at
         // all. What the glass did is the photograph's answer, and the byte
         // report below is what the EBC was actually handed.
+        // The prediction is about the **picture**, so it counts the panel's
+        // own rows: the window is taller (896 rows against 800), and the extra
+        // rows carry no picture at all.
         let source = self.source_window.window();
-        let moved_pixels =
-            waveform::moved_pixels(&source[..self.words], &self.lane_buffer, mode_id);
+        let panel_words = source_words(PANEL_WIDTH, PANEL_HEIGHT) as usize;
+        let moved_pixels = waveform::moved_pixels(
+            &source[..panel_words],
+            &self.lane_buffer[..panel_words],
+            mode_id,
+        );
 
         let staged = match self.prepare.prepare(mode_id) {
             Ok(count) => count,
@@ -1454,6 +1482,20 @@ fn is_factory_sequence(writes: &[(u16, u32)], expected_image_address: u32) -> bo
 mod tests {
     use super::*;
     use crate::reader;
+
+    /// The scan height is the register's, not a number of its own.
+    ///
+    /// The buffers are sized for the window the EBC scans, and the window's
+    /// row count lives in `0x2C`. If that register and `SCAN_ROWS` ever drift,
+    /// every phase slice is short again — silently, because the frame still
+    /// completes. This is the check that keeps them one number.
+    #[test]
+    fn the_scan_height_is_the_window_register() {
+        assert_eq!(SCAN_ROWS, WinDsp::tb176fl().win2_low);
+        assert_eq!(source_words(PANEL_WIDTH, SCAN_ROWS), 134_400);
+        assert_eq!(source_words(PANEL_WIDTH, PANEL_HEIGHT), 120_000);
+        assert_eq!(PAD_WORD, 0xFFFF);
+    }
     use texet_platform_rk29::waveform::NOMINAL_PANEL_TEMPERATURE_C;
 
     /// The panel driver writes the expected register sequence.
@@ -1523,7 +1565,8 @@ mod tests {
         );
         // The full refresh reads the `0xD1` GC16 row: 54 phases at 22 °C.
         assert_eq!(probe.phases, 54);
-        assert_eq!(probe.code_bytes, (600 * 800 / 4) as u32 * 54);
+        // The codes are the **window's**: 896 rows, not the panel's 800.
+        assert_eq!(probe.code_bytes, source_words(600, SCAN_ROWS) * 54);
     }
 
     /// **The full refresh's prediction covers the whole picture.** A pixel
@@ -1566,9 +1609,10 @@ mod tests {
         let probe = &experiment.base().expect("the base stage ran").probe;
         assert_eq!(probe.width, 600);
         assert_eq!(probe.height, 800);
-        // The frame is 4 bpp, so 600×800 pixels are 600×800/4 16-bit
-        // words.
-        assert_eq!(probe.words, 600 * 800 / 4);
+        // The frame is 4 bpp, so the window's 600×896 pixels are 600×896/4
+        // 16-bit words — the window is taller than the panel on purpose.
+        assert_eq!(probe.words, source_words(600, SCAN_ROWS));
+        assert_eq!(probe.words, 134_400);
         // The image address is **not** checked here: it is the driver's
         // buffer in the heap, and the factory's constraint on it ("the buffer
         // must lie in RAM, because the EBC reads it by DMA") is a property of

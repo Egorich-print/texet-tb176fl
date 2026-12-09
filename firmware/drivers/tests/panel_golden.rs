@@ -302,6 +302,55 @@ fn a_preprogrammed_scan_control_is_not_written_again_during_the_frame() {
     );
 }
 
+/// The **window** sizes the codes, not the frame.
+///
+/// The EBC scans the geometry it was programmed with — 896 rows here, against
+/// the panel's 800 — so a window longer than the frame must produce a full
+/// `window × phases` code buffer, with the rows the frame does not cover taken
+/// from the window itself. Sizing the codes from the frame instead leaves the
+/// controller reading the next phase's slice.
+#[test]
+fn a_window_taller_than_the_frame_sizes_the_codes() {
+    const SCAN_ROWS: u32 = 896;
+    let dims = Dimensions::new(PANEL_WIDTH, PANEL_HEIGHT);
+    let plan = full_plan(dims);
+    let phases = usize::from(plan.mechanism.phases);
+    let frame = pattern_frame(dims);
+
+    let window_words = (PANEL_WIDTH as usize * SCAN_ROWS as usize) / 4;
+    let frame_words = (PANEL_WIDTH as usize * PANEL_HEIGHT as usize) / 4;
+    let mut window = Window::new(window_words);
+    window.words_mut()[frame_words..].fill(0xFFFF);
+    let mut codes = CodeBuffer::new(window_words * phases);
+    let lanes = vec![0xFFu16; window_words];
+
+    let panel = Rk29Panel::new(
+        RecordingHal::new(),
+        SyntheticWaveform::new(phases),
+        WinDsp::tb176fl(),
+        IMAGE_ADDRESS,
+        TEMPERATURE_C,
+    );
+    assert!(
+        panel.transform(&frame, &lanes, &mut window, &mut codes, &plan),
+        "the taller window transforms"
+    );
+    assert_eq!(window_words, 134_400);
+    assert_eq!(
+        codes.len(),
+        window_words * phases,
+        "the code buffer is the window's, not the frame's"
+    );
+    // The rows outside the panel keep what the caller wrote: the packing
+    // covers the frame's rows only.
+    assert!(
+        window.words()[frame_words..]
+            .iter()
+            .all(|word| *word == 0xFFFF),
+        "the rows beyond the frame are left as the caller wrote them"
+    );
+}
+
 /// The packed frame and the drive codes are pinned.
 ///
 /// The frame is the panel's **real** geometry, so the packing is exercised

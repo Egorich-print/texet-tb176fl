@@ -93,6 +93,11 @@ impl Window {
     pub fn words(&self) -> &[u16] {
         &self.words
     }
+
+    /// The window's words, mutably — what fills the rows a frame does not cover.
+    pub fn words_mut(&mut self) -> &mut [u16] {
+        &mut self.words
+    }
 }
 
 impl FrameSink for Window {
