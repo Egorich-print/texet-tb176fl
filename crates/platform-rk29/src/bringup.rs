@@ -122,6 +122,19 @@ pub enum Block {
     ///
     /// iomap row: file `0x1EA28` (`0xFED3E000` / `0x2003E000`, 8 KiB).
     Gpio6,
+    /// **GPIO port 0** — the EBC's own control lines: `GDOE` (`GPIO0_B7`),
+    /// `SDOE` (`GPIO0_D0`), `GDCLK`, `GDSP`, `GDR1`, `BORDER0`/`BORDER1`,
+    /// `VCOM`, `SDSHR` and `SDCE0`–`SDCE2`.
+    ///
+    /// It also carries the NAND's chip selects and data strobe, so its
+    /// `DR`/`DDR` show flash traffic as well as the panel's lines.
+    ///
+    /// `VERIFIED` twice: the loader's own port→base table at file
+    /// `0x940`–`0x9bc` (`0 → 0x20034000`, `1 → 0x20080000`,
+    /// `4 → 0x2003C000`, `5 → 0x2008C000`, `6 → 0x2003E000`; `E-250`), and
+    /// `research/rk29-reference/RK2918-PERIPHERAL-MAP.md` line 125
+    /// (`RK29_GPIO0_PHYS` `0x20034000`, virtual `0xFED34000`, 16 KiB).
+    Gpio0,
 }
 
 impl Block {
@@ -138,6 +151,7 @@ impl Block {
             Block::Gpio5 => 0x2008_C000,
             Block::Gpio6 => 0x2003_E000,
             Block::Gpio1 => 0x2008_0000,
+            Block::Gpio0 => 0x2003_4000,
         }
     }
 
@@ -151,6 +165,7 @@ impl Block {
             Block::Gpio5 => Some(5),
             Block::Gpio6 => Some(6),
             Block::Gpio1 => Some(1),
+            Block::Gpio0 => Some(0),
             Block::Cru | Block::Grf => None,
         }
     }
@@ -165,13 +180,14 @@ impl Block {
     /// read of the VCOM control line's port after the VCOM program succeeded
     /// (`E-406`). The host test `the_block_list_is_the_discriminant_order`
     /// now pins the order, so the two cannot drift again.
-    pub const ALL: [Block; 6] = [
+    pub const ALL: [Block; 7] = [
         Block::Cru,
         Block::Grf,
         Block::Gpio4,
         Block::Gpio1,
         Block::Gpio5,
         Block::Gpio6,
+        Block::Gpio0,
     ];
 
     /// The block's size in bytes, as its iomap row states it.
@@ -186,6 +202,7 @@ impl Block {
             Block::Gpio5 => 0x0000_4000,
             Block::Gpio6 => 0x0000_2000,
             Block::Gpio1 => 0x0000_4000,
+            Block::Gpio0 => 0x0000_4000,
         }
     }
 }
@@ -800,6 +817,11 @@ mod tests {
         assert_eq!(Block::Gpio5.base(), 0x2008_C000);
         assert_eq!(Block::Gpio6.base(), 0x2003_E000);
         assert_eq!(Block::Gpio1.base(), 0x2008_0000);
+        // The loader's own port→base table (`E-250`) and the public tree's
+        // `RK29_GPIO0_PHYS` both give port 0 at `0x2003_4000`.
+        assert_eq!(Block::Gpio0.base(), 0x2003_4000);
+        assert_eq!(Block::Gpio0.size(), 0x0000_4000);
+        assert_eq!(Block::Gpio0.gpio_port(), Some(0));
     }
 
     #[test]
@@ -816,7 +838,7 @@ mod tests {
         }
         assert_eq!(
             Block::ALL.len(),
-            Block::Gpio6 as usize + 1,
+            Block::Gpio0 as usize + 1,
             "a variant is missing from Block::ALL"
         );
     }

@@ -899,9 +899,25 @@ where
         // the even one low — which is the payload's own layout; the rows the
         // panel does not scan stay white, as the factory's pool is.
         {
+            // The payload is **not** the frame: it is the factory's column-major
+            // 600 × 448 frame — one row per page column, 800 pixels along the
+            // row and 96 px of pad (report §16). Copying the page straight in
+            // is what Board74 did, and it is why only a strip of it landed.
+            // No copy: the frame is borrowed, the payload written in place.
+            // A `to_vec` here would be another 240 KB on a heap that never
+            // frees, per refresh.
             let bytes = self.compositor.frame().data();
-            let take = bytes.len().min(self.current_image.len());
-            self.current_image[..take].copy_from_slice(&bytes[..take]);
+            let packed = texet_platform_rk29::ebc::pack_image_payload(
+                bytes,
+                PANEL_WIDTH as usize,
+                PANEL_HEIGHT as usize,
+                (SCAN_ROWS / 2) as usize,
+                0xFF,
+                &mut self.current_image,
+            );
+            if !packed {
+                return no_drive(self.drive_kind, self.real_waveform, None);
+            }
             let previous = self.previous_image.as_ptr() as u32;
             let current = self.current_image.as_ptr() as u32;
             self.compositor

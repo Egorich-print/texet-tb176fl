@@ -440,9 +440,17 @@ impl PowerPath for BoardPreparation<'_> {
                 }
             }
         }
+        // Port 0 is where the panel's **drive codes** leave the SoC: `GDOE`
+        // is `GPIO0_B7`, `SDOE` is `GPIO0_D0`, and `GDCLK`, `GDSP`, `GDR1`,
+        // `BORDER0`/`BORDER1`, `VCOM`, `SDSHR` and `SDCE0`–`SDCE2` are on the
+        // same port — so its `DR`/`DDR`/`EXT_PORT` say whether those lines
+        // exist at all and what they are doing during the frame. The port
+        // also carries the NAND's chip selects, so its `DR`/`DDR` show flash
+        // traffic as well. **Read only**: three reads, nothing is written.
         for (name, block) in [
             ("gpio5", bringup::Block::Gpio5),
             ("gpio6", bringup::Block::Gpio6),
+            ("gpio0", bringup::Block::Gpio0),
         ] {
             let dr = self.bus.read32(block, bringup::GPIO_DR_OFFSET);
             let ddr = self.bus.read32(block, bringup::GPIO_DDR_OFFSET);
