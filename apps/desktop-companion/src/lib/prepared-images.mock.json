@@ -3608,5 +3608,52 @@
       "sha256": "0692fffd6bb9d8b58a6e9b5de0bd77f39b7abff64bf7c10cfb36c2c338acd5bc",
       "scope": "One write of the boot partition on this unit only, under the owner instruction of 2026-12-09 to build and flash the 896-row candidate."
     }
+  },
+  {
+    "id": "board74-mode3-pair",
+    "title": "Board74: mode 3 drives its two 4-bpp payloads",
+    "why": "The factory's mode-3 branch points 0x24 at the previous 4-bpp frame and 0x28 at the current one and starts the frame with its ending; this tree pointed 0x24 at a phase-major code array that path never reads.",
+    "variant": "ui",
+    "status": "written",
+    "status_note": "One bench write on 2026-12-09. Preflight and whole-partition read-back passed; no bytes beyond the image changed. The frame completed (636 ms, 54 phases, factory crc) and the boot finished. THIS IS THE FIRST POSITIVE: two photo pairs agree that the page lost contrast and a dark vertical band appeared along one panel edge (right in the owner's photos, left in the webcam's - the two sets are 180 degrees apart), measured as -21/-42/-54/-64 grey levels down the edge quarter. The mode-3 address pair moved ink; the band's extent says the payload geometry or the source enable is still wrong.",
+    "written": "2026-12-09",
+    "archive": "target/board74",
+    "record": "reports/board50-2026-12-07/REPORT.md",
+    "stamp_kind": "build",
+    "container": "our-boot.bin",
+    "features": "rk2918,ebc-window,atag-block,panel-hw,ui-frame",
+    "vcom": {
+      "mv": 1730,
+      "code": 173,
+      "measured": null,
+      "source": "2026-12-04 this unit TPS65185 VCOM1 register 0xAD, read back by Board39 (code 173)",
+      "state": "a traced value, NOT a measurement of the rail — 2026-12-04 this unit TPS65185 VCOM1 register 0xAD, read back by Board39 (code 173)"
+    },
+    "source": {
+      "commit": "598bb08c7da7f00a9d150245a683ceb110191a30",
+      "branch": "main",
+      "state": "the tree the build ran in"
+    },
+    "files": [
+      {
+        "name": "our-boot.bin",
+        "bytes": 2703360,
+        "sha256": "a8e926bb7b400a25c04681654c5601cf2ff01dfd39e149d3db0b60ffe4a09174",
+        "present": true
+      },
+      {
+        "name": "tb176fl-kernel.bin",
+        "bytes": 2675912,
+        "sha256": "e5ee9a07c1ec552b63ebd7d4e1c3aea7a3a5adf61ad174440531950ddb1e8eae",
+        "present": true
+      }
+    ],
+    "archive_present": true,
+    "approval": {
+      "date": "2026-12-09",
+      "by": "the agent",
+      "sha256": "a8e926bb7b400a25c04681654c5601cf2ff01dfd39e149d3db0b60ffe4a09174",
+      "scope": "One write of the boot partition on this unit only, under the owner instruction of 2026-12-09 to continue with the next revision."
+    }
   }
 ]

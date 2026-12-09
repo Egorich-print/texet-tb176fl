@@ -722,3 +722,72 @@ size: two owned, aligned, non-overlapping 4-bpp payloads, the previous and
 the current, written once in the factory's order with no late zero, the LUT
 in the aperture, and everything else unchanged. That is a real change to the
 driver's contract and is not started here.
+
+## 18. Board74: the pair, and the same glass (2026-12-09)
+
+**The write.** `board74-mode3-pair`, sha256 `a8e926bb…`. Live pre-flight
+against a fresh 16 MiB backup; post-write read-back verified all 660 pages,
+the loader digest `00aae4fc…` and its eight applicable rules; the
+14 073 856 bytes beyond the image unchanged.
+
+**What changed.** Only the mode-3 addressing. The driver now writes
+`0x24`/`0x28` **once** from two owned 268 800-byte 4-bpp payloads and does
+not write the single address, the zero, or the frame-start address on that
+path. Registers, clock, LUT, pre-rail `0x04` and the GPIOs are Board73's; the
+previous payload starts white, as the factory's pool does.
+
+**The board.** The frame completed: `frame done` at 341.6 s,
+`refresh=636 ms`, `crc=0x0aac1d35`, 54 phases, `TB176FL_BOOT_OK` at
+341.8 s. The pair is written once — the host test pins it, and the console's
+29-write sequence matches the factory's mode-3 branch.
+
+**The glass DID change — the first positive in this series.** Two pairs of
+photographs agree, one from the owner's camera and one from the webcam
+(`target/board74-photo/board74-glass.jpg`), and the two sets are 180° apart
+in orientation, so the side is stated per set rather than guessed.
+
+* The **page lost contrast**: the same "USB-подключение" text is now faint,
+  and the old frame reads as partly erased rather than untouched.
+* A **dark vertical band** appeared along one edge of the panel — the right
+  edge in the owner's photographs, the left in the webcam's — and it was not
+  there before.
+* The webcam pair, measured over the panel area: the edge quarter darkened by
+  −21, −42, −54 and −64 grey levels in the four quarter-height cells, a
+  gradient that grows towards one end, while the middle columns moved by
+  3–19.
+
+That is ink, not a reflection. **After three images that completed frames and
+moved nothing, the mode-3 address pair moved the glass** — the first
+measurable disagreement with "the controller completes a frame the glass
+ignores".
+
+**What it costs to read.** A band at one edge plus a washed page is a
+*geometry* signature, not a random one: it is what a payload whose rows are
+shorter than the window's, or a source driver enabled along one edge,
+produces. The one block never read on this board is the EBC's pin state for
+the panel: the dumps cover ports 5 and 6, while GDOE, SDOE, GDCLK/GDSP/GDR1,
+BORDER0/1, VCOM, SDSHR and SDCE0-2 sit on **port 0**. The mux field reading
+`0` says the pads are GPIOs; it says nothing about their direction or level.
+Both explanations are now cheap to tell apart, and neither needs a guess:
+compare the packed payload's row length with the window's 300 bytes, and read
+port 0.
+
+**What is left.** Every digital element is now either measured or matched to
+the factory: clock and duration, LUT fingerprint, image address pair,
+buffer size and kind, rail readings, scan timing. What has **never** been
+read on this board is the EBC pin block's own GPIO state: the dump covers
+ports 5 and 6, and the panel's output enables sit on **port 0** (GDOE
+`gpio0b7`, SDOE `gpio0d0`, GDCLK/GDSP/GDR1, BORDER0/1, VCOM, SDSHR,
+SDCE0-2). The mux field reading `0` says the pins are GPIOs; it says nothing
+about their direction or level.
+
+**Next: a read-only image that prints port 0's DR/DDR/EXT beside the frame.**
+No behavioural change, no register value altered — the measurement that says
+whether the output enables are driven at all. Named, not built, in this pass.
+
+**And the band is the new measurement to explain.** A left-edge band that
+grows downwards is a *geometry* signature: it is what a payload whose rows
+are shorter than the window's, or a source driver enabled on one edge,
+produces. Both are now cheap to tell apart — the first by comparing the
+packed payload's row length with the 300-byte row the window implies, the
+second by the port-0 reading above.

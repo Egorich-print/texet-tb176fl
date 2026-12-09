@@ -4114,6 +4114,77 @@
           "date": "2026-11-12"
         }
       }
+    },
+    {
+      "id": "board74-mode3-pair",
+      "title": "Board74: mode 3 drives its two 4-bpp payloads",
+      "why": "The factory's mode-3 branch points 0x24 at the previous 4-bpp frame and 0x28 at the current one and starts the frame with its ending; this tree pointed 0x24 at a phase-major code array that path never reads.",
+      "variant": "ui",
+      "status": "written",
+      "status_note": "One bench write on 2026-12-09. Preflight and whole-partition read-back passed; no bytes beyond the image changed. The frame completed (636 ms, 54 phases, factory crc) and the boot finished. THIS IS THE FIRST POSITIVE: two photo pairs agree that the page lost contrast and a dark vertical band appeared along one panel edge (right in the owner's photos, left in the webcam's - the two sets are 180 degrees apart), measured as -21/-42/-54/-64 grey levels down the edge quarter. The mode-3 address pair moved ink; the band's extent says the payload geometry or the source enable is still wrong.",
+      "written": "2026-12-09",
+      "archive": "target/board74",
+      "record": "reports/board50-2026-12-07/REPORT.md",
+      "stamp": {
+        "schema": 1,
+        "kind": "build",
+        "variant": "ui",
+        "features": "rk2918,ebc-window,atag-block,panel-hw,ui-frame",
+        "vcom": {
+          "mv": 1730,
+          "code": 173,
+          "measured": null,
+          "source": "2026-12-04 this unit TPS65185 VCOM1 register 0xAD, read back by Board39 (code 173)",
+          "state": "a traced value, NOT a measurement of the rail — 2026-12-04 this unit TPS65185 VCOM1 register 0xAD, read back by Board39 (code 173)"
+        },
+        "source": {
+          "commit": "598bb08c7da7f00a9d150245a683ceb110191a30",
+          "branch": "main",
+          "state": "the tree the build ran in"
+        },
+        "files": [
+          {
+            "name": "our-boot.bin",
+            "bytes": 2703360,
+            "sha256": "a8e926bb7b400a25c04681654c5601cf2ff01dfd39e149d3db0b60ffe4a09174"
+          },
+          {
+            "name": "tb176fl-kernel.bin",
+            "bytes": 2675912,
+            "sha256": "e5ee9a07c1ec552b63ebd7d4e1c3aea7a3a5adf61ad174440531950ddb1e8eae"
+          }
+        ],
+        "built_at": "2026-12-09T12:35:50Z",
+        "write": {
+          "backup": {
+            "path": "target/board74-session/backup/boot-part.bin",
+            "bytes": 16777216,
+            "sha256": "cd2e9cd9bf623b4c2c529034549e31803e4cd4963fdbd13dae60a53d50bc8638"
+          },
+          "preflight": {
+            "script": "scripts/board-write-preflight.py",
+            "result": "PASS with live whole-partition backup, exact image SHA-256, approved scope, stamp, board layout and loader rules."
+          },
+          "readback": {
+            "path": "target/board74-session/boot-readback.bin",
+            "bytes": 16777216,
+            "sha256": "cd2e9cd9bf623b4c2c529034549e31803e4cd4963fdbd13dae60a53d50bc8638",
+            "result": "PASS: 660 pages checked, loader digest matches, all 8 applicable loader rules pass (no ramdisk), 14073856 bytes beyond the image unchanged."
+          },
+          "loader_digest": "00aae4fc1048a37adf1b09a71f008557a0435b3d",
+          "glass": "FIRST POSITIVE: page contrast dropped and a dark vertical band appeared along one panel edge; the edge quarter darkened by -21/-42/-54/-64 grey levels (webcam pair, panel area)."
+        }
+      },
+      "approval": {
+        "date": "2026-12-09",
+        "by": "the agent",
+        "sha256": "a8e926bb7b400a25c04681654c5601cf2ff01dfd39e149d3db0b60ffe4a09174",
+        "scope": "One write of the boot partition on this unit only, under the owner instruction of 2026-12-09 to continue with the next revision.",
+        "standing_authorisation": {
+          "id": "write-authorisation-2026-11-12",
+          "date": "2026-11-12"
+        }
+      }
     }
   ]
 }
