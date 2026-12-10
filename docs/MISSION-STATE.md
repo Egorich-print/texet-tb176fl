@@ -9610,6 +9610,7 @@ spent on the LUT.
   the front-light read-back. A second write is the morning's decision — the
   night's authorisation was one.
 * Host evidence: kernel 177 tests and every clippy configuration; platform 168
-  tests (nine front-light); the full gate on the Board81 tree passed, and the
-  Board82 tree's gate is `target/board81-analysis/gate-final3.log` (a stale
-  browser mock was the only failure; it was regenerated).
+  tests (nine front-light); the full gate passed on both the Board81 tree
+  (`gate-final2.log`) and the committed Board82 tree
+  (`gate-final4.log`: ALL CHECKS PASSED). An earlier Board82 run failed only on
+  a stale browser mock of the prepared images, which was regenerated.
