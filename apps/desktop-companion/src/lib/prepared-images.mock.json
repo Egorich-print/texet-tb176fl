@@ -4113,5 +4113,47 @@
       "sha256": "78774586bb04b1a8906a7d089d397ddf9b9e45979440bfd8db54a24c7f766d7a",
       "scope": "One write of the boot partition of the teXet TB-176FL with exactly this image, after a fresh full backup and a live preflight, with the read-back verified against its sha256. This is the night-run write of 2026-12-10; it does not authorise a second one."
     }
+  },
+  {
+    "id": "board82-vbar-readback",
+    "title": "Board82 — VBAR restored before the jump, and the PWM read back",
+    "why": "The loader starts (the BootROM transcription was the abort) but its first IRQ lands in our VBAR; this image writes the reset value 0 immediately before the jump. It also reads the PWM gate and its four registers back after the front-light sequence, so the next boot can say whether the block received the writes or the LED rail (GPIO 186) is the missing piece.",
+    "variant": "ui",
+    "status": "prepared",
+    "status_note": "Prepared 2026-12-11 from 41ff050, NOT written: the night authorisation was one write and Board81 spent it. The board is halted; the morning needs a power cycle and a decision.",
+    "written": null,
+    "archive": "/Volumes/Netac_SSD/ai-workstation/Projects/texet-tb176fl/target/board82-final",
+    "record": "docs/MISSION-STATE.md §141.4",
+    "stamp_kind": "build",
+    "container": "our-boot.bin",
+    "features": "rk2918,ebc-window,atag-block,panel-hw,ui-frame",
+    "vcom": {
+      "mv": 1730,
+      "code": 173,
+      "measured": null,
+      "source": "2026-12-04 this unit TPS65185 VCOM1 register 0xAD, read back by Board39 (code 173)",
+      "state": "a traced value, NOT a measurement of the rail — 2026-12-04 this unit TPS65185 VCOM1 register 0xAD, read back by Board39 (code 173)"
+    },
+    "source": {
+      "commit": "41ff050eb2c4d668a850deceea69e50f954d7f3a",
+      "branch": "main",
+      "state": "the tree the build ran in"
+    },
+    "files": [
+      {
+        "name": "our-boot.bin",
+        "bytes": 2703360,
+        "sha256": "bceb19447303aec90c92629b2fac7fce885c772acaa7afd76cdadd0ac0b7e526",
+        "present": true
+      },
+      {
+        "name": "tb176fl-kernel.bin",
+        "bytes": 2684504,
+        "sha256": "093b9e3a47047b2f89471057cb64c068193861933ee7dc415b84d7e485af27b1",
+        "present": true
+      }
+    ],
+    "archive_present": true,
+    "approval": null
   }
 ]
