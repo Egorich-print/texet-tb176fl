@@ -138,6 +138,12 @@ failed premise means "try something else on the board".
 * Registers to write, already measured live: `period = 18000` (`0x4650`),
   `duty = brightness * period / 255`, control `0x9`; block at `0x20050000`.
 
-### W0.2 — the loader-reboot fault: **still running**
+### W0.2 — the loader-reboot fault: **answered, and the recorded cause was wrong**
+
+The fault is inside our own clock_gating, not in the factory stub: the two
+unconditional prints that must follow the gating are absent from the capture while
+the console was alive. The ambiguous exception branch discards sp and dfar, so the
+instruction cannot be named yet. Four fixes, none touching the trampoline, are in
+docs/MISSION-STATE.md section 140.
 
 ### W0.3 — which LUT row the EBC applies: **not started**

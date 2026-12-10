@@ -30,7 +30,7 @@ Markdown document under `docs/`, with its first heading and its size.
 | `KNOWN-LIMITATIONS.md` | Known Limitations | 65.2 KB |
 | `LICENSE-DECISION.md` | Licence Decision | 6.2 KB |
 | `MISSION-002-BRIEF.md` | MISSION-002 — RK2918 Hardware Reconstruction & EPD Driver Foundation | 17.1 KB |
-| `MISSION-STATE.md` | Mission State — teXet TB-176FL | 515.8 KB |
+| `MISSION-STATE.md` | Mission State — teXet TB-176FL | 519.1 KB |
 | `PERFORMANCE.md` | Performance — budgets and measurements | 4.5 KB |
 | `PRODUCT-ROADMAP.md` | Product roadmap — from a proven slice to a daily reader (2026–2030) | 7.6 KB |
 | `PROJECT-GRAPH.md` | Project graph — what connects to what | 6.5 KB |
@@ -38,7 +38,7 @@ Markdown document under `docs/`, with its first heading and its size.
 | `ROADMAP.md` | Roadmap | 37.1 KB |
 | `THIRD-PARTY-LICENSES.md` | Third-Party Licenses | 19.1 KB |
 | `UI-GUIDE.md` | UI guide — the screens, the touch zones and the keys | 9.6 KB |
-| `night-run-plan.md` | Night run plan — 2026-12-10/11 (autonomous, YOLO) | 7.1 KB |
+| `night-run-plan.md` | Night run plan — 2026-12-10/11 (autonomous, YOLO) | 7.5 KB |
 | `plan.md` | Plan — factory reset before Home | 5.2 KB |
 | `review.md` | Review — Board77 pre-write | 3.0 KB |
 | `task.md` | Task — Board78: skip the ten repeated geometry writes before the first Home | 17.0 KB |

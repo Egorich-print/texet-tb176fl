@@ -9477,3 +9477,60 @@ excluded (geometry, geometry rewrite, payload packing).
 
 Nothing here is a claim about the cause; it is a statement about which variables
 have been varied and what changed when they were.
+
+---
+
+## 140. Why `reboot loader` crashes — the recorded cause is wrong (2026-12-10)
+
+**The crash.** On 2026-12-10 the kernel UART command `reboot loader` printed
+`loader-reboot: sram: entering the factory's reset routine at 0x10131760` and then
+`EXCEPTION slot=4 ... EXCEPTION_HALT`. The board had to be power-cycled; the flash
+was untouched.
+
+**What the exception line decodes to.** `slot=4` is a **data abort**
+(`firmware/kernel/src/vectors.rs:60-70`, `main.rs:349`). `frame=ambiguous` is the
+decoder's own verdict (`frame.rs:96-114`): both candidate CPSRs fail
+`is_a_cpsr`, so the four printed words are raw frame words, not a frame. Neither
+pair is a frame: `0x971f9712` is 2 mod 4 (not an ARM instruction address) and
+`0xf1bcc000` lies outside every window `is_readable` accepts. Both "CPSRs" carry
+mode `0x17` = **ABT**, which `is_a_cpsr` (`frame.rs:65-67`) does not accept — a
+genuine decoder gap.
+
+**The recorded root cause is contradicted by the tree's own log.** `E-355` and
+`MISSION-STATE.md:7595-7600` say the fault is inside the factory's routine. It is
+not: `prepare_loader_entry` prints the "entering ..." line at
+`loader_reboot.rs:1890`, **then** runs `disable_interrupts()` and
+`clock_gating(bus)` (`:1900-1902`, body `:1761-1815`), **then** jumps
+(`:1948-1955`). Two unconditional prints must follow the gating — "N clock-gate
+poll(s) timed out" and "the stub's gate: bit ... (control 0x...)" (`:1899-1916`) —
+and **neither is in the capture** (`research/boot/live/our-kernel-loader-reboot-20261112.txt:11-13`).
+The console was alive when the abort printed, so it was alive during the gating.
+⇒ the abort is raised **inside our own `clock_gating`**, among the CRU/GRF writes
+of its step table (`:1139-1300`). The exact instruction stays `UNKNOWN` — the
+ambiguous branch discards the two measurements that would name it.
+
+**Four defects worth fixing, none of them the trampoline.**
+1. `frame=ambiguous` prints neither `sp` nor `dfar` (`main.rs:314-330`), so every
+   hand-over fault is unlocalisable by construction.
+2. `is_a_cpsr` omits ABT/UND/HYP (`frame.rs:65-67`): a fault taken in abort mode
+   can never decode.
+3. No abort-mode stack is initialised anywhere in `firmware/kernel/src`, so an
+   abort frame lands on an inherited `sp_abt` — the reason the frame is junk.
+4. The "I-cache invalidate" at `loader_reboot.rs:2059-2070` and stub `0x1794` is
+   `c7,c5,6` = BPIALL/BTAC, **not** ICIALLU (`c7,c5,0`); the I-cache is on
+   (`sctlr=0x00c50078`, bit 12) and the comment claiming "the fetch cannot be a
+   stale line" is false.
+
+Minor: `r1` is overwritten at block `0x1768` by the boot-reason word
+`0x1888aaff`, so `gate_state` never reaches the helper, contrary to `:1908-1915`.
+And `EXCEPTION-FRAME.md`'s `vbar=0x00000000` is the QEMU value; the board's is
+`0x60408000` (`linker/board.ld:126-140`).
+
+**What would localise it, in one run.** Print each gating step's label *before*
+its write; print `sp` and `dfar` in the ambiguous branch; give abort mode its own
+stack; and correct the CP15 opcode. None of these touches the panel or the flash —
+the worst case is the same halt that already happens.
+
+**Why this matters for autonomy.** A working `reboot loader` is the difference
+between a night run that can iterate on its own and one that stops at the first
+write because only a human can bring the loader back.
