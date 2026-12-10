@@ -152,8 +152,13 @@ pub fn drive(
     // contested (`research/unknown-aspects/FRONTLIGHT-DEEP.md` §6).
     if let Some(brightness) = FRONTLIGHT_BRIGHTNESS {
         let duty = frontlight::enable(&mut bus, brightness);
+        // The read-back is the line that says whether the block received the
+        // writes at all: a gated block reads as zeros. If these words are the
+        // sequence's, the PWM is clocked and a dark panel is the LED rail's
+        // business (GPIO 186); if they are zero, the gate or the pad is wrong.
+        let (gate, ctrl, duty_back, period_back, mask_back) = frontlight::read_back(&mut bus);
         mark(&format!(
-            "panel: frontlight brightness={brightness} duty={duty}"
+            "panel: frontlight brightness={brightness} duty={duty} regs gate=0x{gate:08X} ctl=0x{ctrl:08X} duty=0x{duty_back:08X} period=0x{period_back:08X} mask=0x{mask_back:08X}"
         ));
     } else {
         mark("panel: frontlight=off");

@@ -2126,6 +2126,33 @@ pub fn jump_to_sram_reset_routine(gate_bit: u32, gate_state: u32) -> ! {
             core::arch::asm!("isb sy", options(nostack, preserves_flags));
         }
 
+        // **The vector base goes back to the reset value.**
+        //
+        // `install_vectors` (main.rs) points VBAR at this kernel's table.
+        // The factory kernel **never writes VBAR at all** — its own 5.3 MB
+        // image contains no VBAR instruction — so the loader that starts
+        // after the reset has always seen the architectural reset value,
+        // **0**.
+        //
+        // On 2026-12-10 it saw ours instead: the gating ran clean, the SoC
+        // reset, the loader printed `Loader DDR Init` and `Start RockUsb`,
+        // and then its first interrupt landed in **this** kernel's IRQ
+        // vector and halted the board (`EXCEPTION slot=6`). Writing 0 here
+        // restores the factory's state exactly, and the loader gets its own
+        // vectors back.
+        //
+        // SAFETY: `mcr` only writes CP15; it touches no memory and cannot
+        // fault. `dsb`/`isb` are barriers.
+        unsafe {
+            core::arch::asm!(
+                "mcr p15, 0, {0}, c12, c0, 0",
+                in(reg) 0u32,
+                options(nostack, preserves_flags),
+            );
+            core::arch::asm!("dsb sy", options(nostack, preserves_flags));
+            core::arch::asm!("isb sy", options(nostack, preserves_flags));
+        }
+
         // The stub's entry function reads `r0` (a clock-gate **bit index**)
         // and `r1` (the **wanted state**) — see [`choose_gate_control`].
         // They are set here, deterministically, because the compiler leaves

@@ -218,6 +218,27 @@ pub fn enable(bus: &mut impl Bus, brightness: u8) -> u32 {
     duty
 }
 
+/// Reads back the PWM's gate and its four registers after [`enable`].
+///
+/// **Why a read-back and not a belief.** A block whose clock is gated reads
+/// as **zeros**, not as an error — the EBC experiment of 2026-12-10
+/// (`docs/task.md`). So this line separates "the sequence was written" from
+/// "the block received it": if these words are the ones [`enable`] wrote,
+/// the PWM is clocked and programmed, and a panel that stays dark is the LED
+/// rail's business (GPIO 186), not this block's. If they read zero, the gate
+/// or the pad is wrong and GPIO 186 cannot be the explanation.
+///
+/// Returns `(gate, ctrl, duty, period, control_mask)`.
+pub fn read_back(bus: &mut impl Bus) -> (u32, u32, u32, u32, u32) {
+    (
+        bus.read32(Block::Cru, CRU_CLKGATE2_OFFSET),
+        bus.read32(Block::Pwm, PWM_CTRL),
+        bus.read32(Block::Pwm, PWM_DUTY),
+        bus.read32(Block::Pwm, PWM_PERIOD),
+        bus.read32(Block::Pwm, PWM_CONTROL_MASK),
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -300,6 +321,50 @@ mod tests {
         assert_eq!(PWM_MUX_SHIFT, 26);
         assert_eq!(PWM_MUX_MASK, 0b11 << 26);
         assert_eq!(PWM_MUX_FUNCTION, 1 << 26);
+    }
+
+    /// The read-back hands back the words the sequence wrote — the line a
+    /// dark panel needs, because a gated block reads as zeros.
+    #[test]
+    fn the_read_back_returns_the_words_the_sequence_wrote() {
+        use crate::bringup::{Block, Bus};
+
+        struct Mem {
+            entries: [(Block, u16, u32); 16],
+            len: usize,
+        }
+        impl Bus for Mem {
+            fn read32(&mut self, block: Block, offset: u16) -> u32 {
+                let mut index = self.len;
+                while index > 0 {
+                    index -= 1;
+                    let (b, o, v) = self.entries[index];
+                    if b == block && o == offset {
+                        return v;
+                    }
+                }
+                0
+            }
+            fn write32(&mut self, block: Block, offset: u16, value: u32) {
+                if self.len < self.entries.len() {
+                    self.entries[self.len] = (block, offset, value);
+                    self.len += 1;
+                }
+            }
+        }
+
+        let mut bus = Mem {
+            entries: [(Block::Cru, 0, 0); 16],
+            len: 0,
+        };
+        let written = enable(&mut bus, 130);
+        let (gate, ctrl, duty, period, mask) = read_back(&mut bus);
+        assert_eq!(written, 9176, "the enable says what it wrote");
+        assert_eq!(duty, written);
+        assert_eq!(period, 18_000);
+        assert_eq!(ctrl, 0, "the factory's last control write is 0");
+        assert_eq!(mask, 0x09, "the control word the factory runs with");
+        assert_eq!(gate & PWM_GATE_BIT, 0, "bit 21 clear = the clock runs");
     }
 
     /// The whole sequence, in the factory's order and with its values.

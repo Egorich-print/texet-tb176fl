@@ -9534,3 +9534,82 @@ the worst case is the same halt that already happens.
 **Why this matters for autonomy.** A working `reboot loader` is the difference
 between a night run that can iterate on its own and one that stops at the first
 write because only a human can bring the loader back.
+
+---
+
+## 141. The night run of 2026-12-10: the loader starts, the light does not (2026-12-11)
+
+One approved write (Board81, image `78774586…f6d7a`, 5280 sectors, built from
+`1603c89`, registered and approved by exact SHA), a fresh full backup
+(`f6cb1fc1…e565d`), a passing live preflight, a complete read-back (660 pages,
+loader digest `102af452…baff9`, all eight rules) and one boot with paired
+photographs. The detailed report is `target/night-2026-12-10/REPORT.md`; this
+section is what a cold session starts from.
+
+### 141.1 The front light: the sequence is right, the glass stayed dark
+
+The image carried the factory's own PWM sequence and the console proves it ran:
+`panel: frontlight brightness=130 duty=9176` at 82.194 s. The emitted code was
+checked instruction by instruction: CRU `CLKGATE2` bit 21 cleared (active low),
+`GPIO1B5` field 27:26 set to function 1, PWM `0x0C=0x80`, `0x0C=0x09`,
+`0x08=18000`, `0x04=9176`, `0x00=0` — the live factory values.
+
+**Both photographs are black.** The room light was off, so the honest reading is
+"the light did not light", not "the Home is still broken". The pair-order change
+therefore has **no optical result** yet.
+
+What is not known is whether the block received the writes. A gated block reads
+as zeros (the 2026-12-10 EBC experiment), and nothing read the PWM back. Board82
+adds that read-back (`regs gate=… ctl=… duty=… period=… mask=…`).
+
+The leading remaining variable is **GPIO 186**: the factory's backlight probe
+drives it **high** after the PWM program (`FRONTLIGHT-DEEP.md` §4), while this
+kernel's panel path holds it **low** as the panel's power line. Do not drive it
+high mid-refresh: by the other reading it is the panel's power.
+
+### 141.2 The loader entry: the gating is fixed, the loader starts — and our VBAR kills it
+
+The BootROM defect was the crash. The factory's own instructions, decoded at
+file `0x03A25C`–`0x03A280`, write `0x10000000` (the 32-bit wrap
+`0x15000000 + 0xFB000000`) and `0x1021C00C/C018/C01C` (eMMC); our table wrote
+`0x10100000` (the read-only BootROM) and `0x1012_1C0C` (GPU). With those four
+addresses corrected and the windows moved, the gating ran through **every** step
+(its label printed before each, up to the first power-down request) and then:
+
+```
+161.540 s Loader DDR Init Version 2.06
+162.124 s Start RockUsb...
+162.776 s EXCEPTION slot=6 frame=ambiguous ...
+162.782 s EXCEPTION_HALT
+```
+
+The SoC reset worked and the **loader started**. The IRQ is the loader's own,
+and its vector still pointed at this kernel: `install_vectors` sets VBAR, the
+soft reset does not clear it, and the factory kernel's own 5.3 MB image contains
+**no VBAR instruction at all** — so the loader has always seen the architectural
+reset value `0`. Board82 writes VBAR=0 immediately before the jump.
+
+Also in this session: ICIALLU (`c7,c5,0`) replaces the factory's BPIALL, the gate
+choice is read and printed before the gating, and the step labels stop before
+the first power-down request because the console may be gone after it.
+
+### 141.3 The LUT question is answered: there is no row mismatch
+
+`docs/night-run-plan.md` W0.3: mode 1 and mode 3 both resolve to the **same**
+`0xD1` row, slot 2, the 54-phase band-7 table — structurally, through
+`ModePath::for_mode_id` and `LutSlot::for_mode_id` — and the board proves it:
+both modes stage `crc=0x0aac1d35`, `nz=3361`, 3456 bytes. The DSP word is the
+only mode-level difference. The staged table is the factory's; no experiment was
+spent on the LUT.
+
+### 141.4 State at the end of the night
+
+* **The board is halted** at `EXCEPTION_HALT` after the loader's IRQ. It needs a
+  power cycle; the flash holds the approved Board81 image.
+* **Board82 is prepared, not written**: `target/board82-final`, the VBAR fix and
+  the front-light read-back. A second write is the morning's decision — the
+  night's authorisation was one.
+* Host evidence: kernel 177 tests and every clippy configuration; platform 168
+  tests (nine front-light); the full gate on the Board81 tree passed, and the
+  Board82 tree's gate is `target/board81-analysis/gate-final3.log` (a stale
+  browser mock was the only failure; it was regenerated).

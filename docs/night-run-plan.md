@@ -146,4 +146,32 @@ the console was alive. The ambiguous exception branch discards sp and dfar, so t
 instruction cannot be named yet. Four fixes, none touching the trampoline, are in
 docs/MISSION-STATE.md section 140.
 
-### W0.3 — which LUT row the EBC applies: **not started**
+### W0.3 — which LUT row the EBC applies: **answered after the run**
+
+Mode 1 and mode 3 both resolve to the **same** `0xD1` row, slot 2, the 54-phase
+band-7 table (structurally, through `ModePath::for_mode_id` and
+`LutSlot::for_mode_id`), and the board proves it: both stage
+`crc=0x0aac1d35`, `nz=3361`, 3456 bytes. The DSP word is the only mode-level
+difference. **No LUT experiment is warranted.**
+
+## Night outcome (2026-12-11, after the board run)
+
+* **W1 (light)** — implemented, and **the sequence ran** (`brightness=130
+  duty=9176`, 82.194 s). The glass stayed dark: both photographs are black. The
+  next variable is the LED rail (GPIO 186); Board82 adds the PWM read-back that
+  separates "the block never received the writes" from "the rail is off".
+* **W2 (loader)** — the real defect was not the trampoline: the gating table
+  carried two transcribed addresses. `0x10100000` is the read-only **BootROM**
+  (the factory writes `0x10000000`, the 32-bit wrap); `0x1012_1C0C` is the GPU
+  (the factory writes `0x1021C00C`, eMMC). Corrected, the gating completes and
+  the **loader starts** (`Loader DDR Init`, `Start RockUsb`) — then the loader's
+  first IRQ lands in this kernel's **VBAR** and halts it. The factory kernel
+  never writes VBAR; Board82 restores the reset value `0` before the jump.
+* **W3 (panel)** — the one experiment was the image-address pair (`0x24` = the
+  Home buffer, `0x28` = 0, the form `ebc_frame_start` uses). It ran, but with
+  the room dark and the light off there is **no optical result**; repeat it with
+  a working light.
+* **W4 (report)** — `target/night-2026-12-10/REPORT.md` and
+  `docs/MISSION-STATE.md` §141.
+* **Stop condition** — the board is halted at `EXCEPTION_HALT` and needs a power
+  cycle. The night's one write was spent; **Board82 is prepared, not written.**

@@ -898,16 +898,16 @@
         "name": "our-boot.bin",
         "bytes": 2621440,
         "sha256": "f30caf7078d6eac132c700ff602273bee68a38d3c3506c37c8d5d510eac156e0",
-        "present": true
+        "present": false
       },
       {
         "name": "tb176fl-kernel.bin",
         "bytes": 2603336,
         "sha256": "7356472c14da3a30c08c2c2061943ad27b21ef3cc3ab955072bae487c6f27a87",
-        "present": true
+        "present": false
       }
     ],
-    "archive_present": true,
+    "archive_present": false,
     "approval": {
       "date": "2026-12-02",
       "by": "the agent",
@@ -945,16 +945,16 @@
         "name": "our-boot.bin",
         "bytes": 2621440,
         "sha256": "dc676edb4a08519f189255b1184e8bbb2648a5635e55dd36ed29bbf3661a9ed5",
-        "present": true
+        "present": false
       },
       {
         "name": "tb176fl-kernel.bin",
         "bytes": 2599864,
         "sha256": "27340483056a49ef6d50facd64b121e414b05ad26f3c7c464f6069a63705bede",
-        "present": true
+        "present": false
       }
     ],
-    "archive_present": true,
+    "archive_present": false,
     "approval": {
       "date": "2026-12-02",
       "by": "the agent",
@@ -3545,16 +3545,16 @@
         "name": "our-boot.bin",
         "bytes": 2703360,
         "sha256": "dc63447730243ad347c7eb7287b2fc2d74918ac4e20a5fc16e1f8b1d851b2cb9",
-        "present": true
+        "present": false
       },
       {
         "name": "tb176fl-kernel.bin",
         "bytes": 2671608,
         "sha256": "200ddc0455e1161d4fd33020d10bd93020a2a489e758bc3cc00c964658f306ec",
-        "present": true
+        "present": false
       }
     ],
-    "archive_present": true,
+    "archive_present": false,
     "approval": {
       "date": "2026-12-09",
       "by": "the agent",
@@ -3592,16 +3592,16 @@
         "name": "our-boot.bin",
         "bytes": 2703360,
         "sha256": "0692fffd6bb9d8b58a6e9b5de0bd77f39b7abff64bf7c10cfb36c2c338acd5bc",
-        "present": true
+        "present": false
       },
       {
         "name": "tb176fl-kernel.bin",
         "bytes": 2674968,
         "sha256": "db58b2aca03f0eab163c2ad4cf4358fb1f55f7c2c271127db0fa71490e2538e3",
-        "present": true
+        "present": false
       }
     ],
-    "archive_present": true,
+    "archive_present": false,
     "approval": {
       "date": "2026-12-09",
       "by": "the agent",
@@ -3639,16 +3639,16 @@
         "name": "our-boot.bin",
         "bytes": 2703360,
         "sha256": "a8e926bb7b400a25c04681654c5601cf2ff01dfd39e149d3db0b60ffe4a09174",
-        "present": true
+        "present": false
       },
       {
         "name": "tb176fl-kernel.bin",
         "bytes": 2675912,
         "sha256": "e5ee9a07c1ec552b63ebd7d4e1c3aea7a3a5adf61ad174440531950ddb1e8eae",
-        "present": true
+        "present": false
       }
     ],
-    "archive_present": true,
+    "archive_present": false,
     "approval": {
       "date": "2026-12-09",
       "by": "the agent",
@@ -3686,16 +3686,16 @@
         "name": "our-boot.bin",
         "bytes": 2703360,
         "sha256": "b0fd9be1490c1967f28169ca8ba4dfcf5fc12ab27f08767ad71fec3c97f7497b",
-        "present": true
+        "present": false
       },
       {
         "name": "tb176fl-kernel.bin",
         "bytes": 2677336,
         "sha256": "ee69921edaa392c59b776ca7c47f98cab5e1ccc85cd2683b936767329c21e5f9",
-        "present": true
+        "present": false
       }
     ],
-    "archive_present": true,
+    "archive_present": false,
     "approval": {
       "date": "2026-12-09",
       "by": "the agent",
@@ -4065,6 +4065,53 @@
       "by": "the agent",
       "sha256": "a46609795859dcb357f4978aa400386ba0686016a594b9a0297a0ab0910e1b63",
       "scope": "One write of the boot partition on this TB-176FL, per the owner request of 2026-12-10."
+    }
+  },
+  {
+    "id": "board81-frontlight-loader",
+    "title": "Board81 — the front light, the loader entry, and Home on the buffer it is packed into",
+    "why": "One image that answers three questions in one boot: does the factory PWM sequence light the panel from our kernel; does the corrected gating reach RockUsb hands-free (the BootROM typo was the data abort); and does pointing REG 0x24 at the buffer Home is packed into, with 0x28 zero as ebc_frame_start does, put the page on the glass.",
+    "variant": "ui",
+    "status": "written",
+    "status_note": "Written once 2026-12-10 after a fresh full backup f6cb1fc1…e565d and a live preflight; read-back 660 pages, loader digest 102af452…baff9, all eight rules. Boot: the front-light sequence ran (brightness=130 duty=9176), the reset and the Home frame completed, and both photographs are black (room dark, light did not light). reboot loader: the gating completed and the loader started, then the loader IRQ hit our VBAR and halted the board. Board82 (VBAR + PWM read-back) is prepared, not written.",
+    "written": "2026-12-10",
+    "archive": "/Volumes/Netac_SSD/ai-workstation/Projects/texet-tb176fl/target/board81-final",
+    "record": "docs/MISSION-STATE.md §141",
+    "stamp_kind": "build",
+    "container": "our-boot.bin",
+    "features": "rk2918,ebc-window,atag-block,panel-hw,ui-frame",
+    "vcom": {
+      "mv": 1730,
+      "code": 173,
+      "measured": null,
+      "source": "2026-12-04 this unit TPS65185 VCOM1 register 0xAD, read back by Board39 (code 173)",
+      "state": "a traced value, NOT a measurement of the rail — 2026-12-04 this unit TPS65185 VCOM1 register 0xAD, read back by Board39 (code 173)"
+    },
+    "source": {
+      "commit": "1603c89ce99692125551ec99b266d96bb1866377",
+      "branch": "main",
+      "state": "the tree the build ran in"
+    },
+    "files": [
+      {
+        "name": "our-boot.bin",
+        "bytes": 2703360,
+        "sha256": "78774586bb04b1a8906a7d089d397ddf9b9e45979440bfd8db54a24c7f766d7a",
+        "present": true
+      },
+      {
+        "name": "tb176fl-kernel.bin",
+        "bytes": 2684024,
+        "sha256": "447da4127d9c1ce4500cee3e7eca035d24f39f7fd8f2b1fe698f8d00a9a4b264",
+        "present": true
+      }
+    ],
+    "archive_present": true,
+    "approval": {
+      "date": "2026-12-10",
+      "by": "the agent",
+      "sha256": "78774586bb04b1a8906a7d089d397ddf9b9e45979440bfd8db54a24c7f766d7a",
+      "scope": "One write of the boot partition of the teXet TB-176FL with exactly this image, after a fresh full backup and a live preflight, with the read-back verified against its sha256. This is the night-run write of 2026-12-10; it does not authorise a second one."
     }
   }
 ]
