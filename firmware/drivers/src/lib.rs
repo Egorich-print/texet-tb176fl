@@ -552,8 +552,31 @@ impl<H: EbcHal<Error: core::fmt::Debug>, W: WaveformSource> Rk29Panel<H, W> {
         // The reset always programs the geometry: it is where the values the
         // first Home may keep come from.
         self.prepare_frame(dsp_word, false)?;
+        // **Two forms, and the mode decides which.**
+        //
+        // The factory has two image-address paths:
+        //
+        // * `ebc_frame_start` (file `0x19A82C`/`0x19A83C`) writes the
+        //   **image** to `REG 0x24` and **zero** to `REG 0x28` — the form
+        //   every image frame uses;
+        // * `ebc_image_addr_set` (file `0x199E7C`/`0x199E8C`) writes a
+        //   **pair**, and it is the shape the reset's op-table entry uses.
+        //
+        // Board79/80 proved the difference matters: the Home payload was
+        // packed into `current`, but the pair form pointed `0x24` at
+        // `previous` — a buffer Home was never written into. If the DSP
+        // scans `0x24`, it scanned the wrong buffer, which is exactly why
+        // changing the packing changed nothing on the glass (§139.9).
+        //
+        // The reset keeps the pair: its frame is the waveform's, and it is
+        // the one path on the board that has worked since Board77.
+        let (addr_a, addr_b) = if mode.get() == RESET_MODE.get() {
+            (previous, current)
+        } else {
+            (current, 0)
+        };
         self.driver
-            .program_image_addr(&mut self.hal, previous, current)
+            .program_image_addr(&mut self.hal, addr_a, addr_b)
             .map_err(transport_error)?;
         self.program_line_count()?;
 

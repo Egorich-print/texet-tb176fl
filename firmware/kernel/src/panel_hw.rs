@@ -70,6 +70,7 @@ use texet_platform_rk29::backend::{MmioBackend, MmioBus};
 use texet_platform_rk29::bringup;
 use texet_platform_rk29::dspram;
 use texet_platform_rk29::ebc::{EbcDriver, EbcHal};
+use texet_platform_rk29::frontlight;
 use texet_platform_rk29::iomux;
 use texet_platform_rk29::mmio::MmioWindow;
 use texet_platform_rk29::regs;
@@ -80,6 +81,46 @@ use crate::display::{
     self, ExperimentProbe, HwReport, PanelDrive, PanelProbe, PreFrame, Source, TimedHal,
 };
 use crate::vcom_hw::{self, DriveError, PowerPath, VcomHw};
+
+/// The front light's brightness for **this image**, from
+/// `TEXET_FRONTLIGHT` at compile time — `0..=255`, absent meaning **off**.
+///
+/// The value is checked while the crate compiles: a non-numeric or
+/// out-of-range word fails the build, so an image can never carry a
+/// brightness nobody chose. Off by default, because an image must not light
+/// the panel unexpectedly (`docs/night-run-plan.md`, W1).
+const FRONTLIGHT_INPUT: Option<&str> = option_env!("TEXET_FRONTLIGHT");
+/// `None` = **off** — either the knob is absent, or it says `0`. A `Some`
+/// is a brightness the sequence will really be programmed with.
+const FRONTLIGHT_BRIGHTNESS: Option<u8> = match FRONTLIGHT_INPUT {
+    None => None,
+    Some(text) => match parse_brightness(text) {
+        0 => None,
+        brightness => Some(brightness),
+    },
+};
+
+/// Parses `TEXET_FRONTLIGHT` in a const context.
+const fn parse_brightness(text: &str) -> u8 {
+    let bytes = text.as_bytes();
+    if bytes.is_empty() {
+        panic!("TEXET_FRONTLIGHT is empty: it must hold a brightness in 0..=255");
+    }
+    let mut value: u32 = 0;
+    let mut index = 0;
+    while index < bytes.len() {
+        let byte = bytes[index];
+        if byte < b'0' || byte > b'9' {
+            panic!("TEXET_FRONTLIGHT must be a whole number in 0..=255");
+        }
+        value = value * 10 + (byte - b'0') as u32;
+        if value > 255 {
+            panic!("TEXET_FRONTLIGHT is above 255");
+        }
+        index += 1;
+    }
+    value as u8
+}
 
 /// Drives one frame on the real hardware.
 ///
@@ -101,6 +142,22 @@ pub fn drive(
     // mapped in this firmware's address space (no MMU), and the panel's
     // bring-up is what makes the EBC's own block reachable.
     let mut bus = unsafe { MmioBus::new() };
+    // The front light: an **additive** step, and the first one, so the lamp
+    // is already running when the panel's rails come up. It is off unless
+    // the image was built with `TEXET_FRONTLIGHT` (0…255): an image must
+    // never light the panel unexpectedly (`docs/night-run-plan.md`, W1).
+    //
+    // It touches the PWM block, its CRU gate and the `GPIO1B5` pad only —
+    // never GPIO 186, the panel's own power line, whose polarity is
+    // contested (`research/unknown-aspects/FRONTLIGHT-DEEP.md` §6).
+    if let Some(brightness) = FRONTLIGHT_BRIGHTNESS {
+        let duty = frontlight::enable(&mut bus, brightness);
+        mark(&format!(
+            "panel: frontlight brightness={brightness} duty={duty}"
+        ));
+    } else {
+        mark("panel: frontlight=off");
+    }
     // SAFETY: as above — the EBC's register block, 16 KiB at `0x10114000`,
     // whose offset `0x1000` is the DSP RAM aperture.
     let mut window = unsafe { MmioWindow::new(regs::EBC_BASE) };

@@ -436,14 +436,22 @@ const WINDOWS: [Window; 12] = [
         base: CPU_SRAM_LOW_BASE,
         size: CPU_SRAM_SIZE,
     },
-    // The always-on region the factory clears (`0x10100000`).
+    // The AXI-1 register the factory clears (`0x1000_0000`). The factory
+    // reaches it by the 32-bit wrap `0x1500_0000 + 0xFB00_0000`; the
+    // addresses here are the wrapped result, as the CPU computes them.
+    //
+    // ⚠ It is **not** `0x1010_0000`: that is this SoC's **BootROM**
+    // window, read-only, and a write there is a precise data abort — the
+    // defect that made `reboot loader` crash (`E-406`, §140).
     Window {
-        base: 0x1010_0000,
+        base: 0x1000_0000,
         size: 0x0000_1000,
     },
-    // The always-on region the factory writes (`0x10121C0C`).
+    // The **eMMC** controller the factory shuts down (`0x1021C00C`, reached
+    // with `+ 0x0021_C000` after the wrap). ⚠ It is **not**
+    // `0x1012_1C00`: that is the GPU window.
     Window {
-        base: 0x1012_1C00,
+        base: 0x1021_C000,
         size: 0x0000_1000,
     },
     // The CPU SRAM's high alias — where the reset routine is entered.
@@ -519,8 +527,8 @@ impl MmioBus {
                 // SAFETY: the caller upholds the mapping precondition above;
                 // the bases are the factory's own physical addresses.
                 unsafe { MmioWindow::with_size(CPU_SRAM_LOW_BASE, CPU_SRAM_SIZE) },
-                unsafe { MmioWindow::with_size(0x1010_0000, 0x0000_1000) },
-                unsafe { MmioWindow::with_size(0x1012_1C00, 0x0000_1000) },
+                unsafe { MmioWindow::with_size(0x1000_0000, 0x0000_1000) },
+                unsafe { MmioWindow::with_size(0x1021_C000, 0x0000_1000) },
                 unsafe { MmioWindow::with_size(CPU_SRAM_HIGH_BASE, CPU_SRAM_SIZE) },
                 unsafe { MmioWindow::with_size(0x1500_0000, 0x0000_1000) },
                 unsafe { MmioWindow::with_size(CRU_BASE, 0x0000_1000) },
@@ -1108,6 +1116,24 @@ pub enum Step {
     },
 }
 
+impl Step {
+    /// The **physical address** this step reads or writes.
+    ///
+    /// One place to answer "which block does this step touch", so the
+    /// console's own print can stop before the first power-down request
+    /// and the host tests can guard the BootROM window without repeating
+    /// the match.
+    pub fn address(&self) -> u32 {
+        match *self {
+            Step::Write { address, .. }
+            | Step::Clear { address, .. }
+            | Step::Modify { address, .. }
+            | Step::Poll { address, .. }
+            | Step::Zero { address, .. } => address,
+        }
+    }
+}
+
 /// One entry of the factory's hand-over: **what** it does, **where**, and
 /// **where the value came from**.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1358,34 +1384,34 @@ pub fn phase1_steps() -> &'static [StepRecord] {
             },
         },
         StepRecord {
-            label: "0x10100000: zero",
-            evidence: "factory file 0x03A268 (str r3, [r2])",
+            label: "0x10000000: zero",
+            evidence: "factory file 0x03A268: 0x15000000 + 0xFB000000 = 0x10000000 (32-bit wrap), str r3, [r2]",
             step: Step::Write {
-                address: 0x1010_0000,
+                address: 0x1000_0000,
                 value: 0,
             },
         },
         StepRecord {
-            label: "0x10121C0C: zero",
-            evidence: "factory file 0x03A274 (str r3, [r2, #0xc])",
+            label: "0x1021C00C: zero",
+            evidence: "factory file 0x03A274: 0x10000000 + 0x0021C000 = 0x1021C000 (eMMC), str r3, [r2, #0xc]",
             step: Step::Write {
-                address: 0x1012_1C0C,
+                address: 0x1021_C00C,
                 value: 0,
             },
         },
         StepRecord {
-            label: "0x10121C18: zero",
+            label: "0x1021C018: zero",
             evidence: "factory file 0x03A278 (str r3, [r2, #0x18])",
             step: Step::Write {
-                address: 0x1012_1C18,
+                address: 0x1021_C018,
                 value: 0,
             },
         },
         StepRecord {
-            label: "0x10121C1C: 0x200",
+            label: "0x1021C01C: 0x200",
             evidence: "factory file 0x03A280 (str r3, [r2, #0x1c])",
             step: Step::Write {
-                address: 0x1012_1C1C,
+                address: 0x1021_C01C,
                 value: 0x200,
             },
         },
@@ -1783,7 +1809,21 @@ pub fn write_boot_mode(bus: &mut impl Bus) {
 /// maintenance itself (`flush_data_cache()`).
 pub fn clock_gating(bus: &mut impl Bus) -> u32 {
     let mut timed_out = 0;
+    // The console is trusted only until the **first power-down request**.
+    // `0x20004010`'s bits 4–6 ask three domains to go down, and
+    // `Rk2918Uart::write_byte` waits without a bound for its status bit: a
+    // print after that request does not fail, it hangs. So the label of that
+    // first request prints (the console is still up when it starts), and
+    // every later label is suppressed. On the host none of this prints.
+    let mut console_alive = true;
     for record in phase1_steps() {
+        // **The step's name, before it runs.** If one of these accesses
+        // faults, the last label on the console is the faulting step — the
+        // one thing the 2026-12-10 crash could not say. On the host this is
+        // a no-op.
+        if console_alive {
+            print_on_console(format_args!("loader-reboot: step: {}", record.label));
+        }
         match record.step {
             Step::Write { address, value } => {
                 bus.write32(address, value);
@@ -1823,6 +1863,11 @@ pub fn clock_gating(bus: &mut impl Bus) -> u32 {
                 data_sync_barrier();
                 delay(DELAY_SHORT);
             }
+        }
+        // **The first power-down request.** From here on the UART may be
+        // gated, and its write waits without a bound; no label may print.
+        if record.step.address() == CRU_CLOCK_GATE_BASE + 0x10 {
+            console_alive = false;
         }
     }
     timed_out
@@ -1886,37 +1931,40 @@ pub fn prepare_loader_entry(bus: &mut impl Bus) -> Handover {
         return Handover::Refused;
     }
 
-    print_on_console(format_args!(
-        "loader-reboot: sram: entering the factory's reset routine at 0x{SRAM_RESET_ROUTINE_ADDRESS:08x}"
-    ));
-
-    // 7. Nothing of ours may run while the SoC goes down.
-    disable_interrupts();
-
-    // 8. The factory's clock gating — after every diagnostic, so that the
-    //    console is still alive when the owner needs it.
-    let timed_out = clock_gating(bus);
-    if timed_out != 0 {
-        print_on_console(format_args!(
-            "loader-reboot: {timed_out} clock-gate poll(s) timed out"
-        ));
-    }
-
-    // 9. The registers the stub's **entry function** reads when the reset
-    //    routine reaches its `mov pc, #0`.
+    // 7. The stub's own gate choice — read and printed **before** the
+    //    gating.
     //
     //    The entry function (block offset `0x0000`) sets or clears one bit of
     //    the clock-gate control register and then **polls** the status
     //    register until that bit reads the wanted state. The bit index is
-    //    `r0` and the state is `r1` — and the factory's own values are
-    //    `UNKNOWN` (`E-293`), so this module chooses them: a bit that is
-    //    already in the wanted state, which changes nothing and lets the
-    //    poll end at once.
+    //    `r0` and the state is `r1` — the factory's own values are
+    //    `UNKNOWN` (`E-293`), so this module chooses them: a bit already in
+    //    the wanted state, which changes nothing.
+    //
+    //    **Why before the gating.** The factory's last three gating steps
+    //    request power domains down (`0x20004010` bits 4–6). After them the
+    //    UART may be gone, and `Rk2918Uart::write_byte` waits **without a
+    //    bound** for a status bit — a print then would not fail, it would
+    //    hang. So nothing prints after the first of those requests: not the
+    //    gate line, not the banner, not a poll warning.
     let control = bus.read32(CLOCK_GATE_CONTROL_ADDRESS);
     let (gate_bit, gate_state) = choose_gate_control(control);
     print_on_console(format_args!(
         "loader-reboot: the stub's gate: bit {gate_bit} -> state {gate_state} (control 0x{control:08x})"
     ));
+
+    print_on_console(format_args!(
+        "loader-reboot: sram: entering the factory's reset routine at 0x{SRAM_RESET_ROUTINE_ADDRESS:08x}"
+    ));
+
+    // 8. Nothing of ours may run while the SoC goes down.
+    disable_interrupts();
+
+    // 9. The factory's clock gating, and then **no console write at all**:
+    //    its last three steps take the power domains down, and the UART's
+    //    wait is unbounded. The poll timeouts are still counted, but they
+    //    cannot be reported after the fact.
+    let _timed_out = clock_gating(bus);
 
     Handover::Ready {
         gate_bit,
@@ -2056,17 +2104,21 @@ pub fn jump_to_sram_reset_routine(gate_bit: u32, gate_state: u32) -> ! {
         // (`pc=0xc025c106` — misaligned, above the SRAM, in no instruction
         // of the factory's block).
         //
-        // The stub invalidates the I-cache itself (`mcr p15, 0, r3, c7, c5,
-        // 6` at block offset `0x1794`) — but only **if it runs**, and the
-        // question of whether it ran is exactly what is open. Invalidating
-        // here removes the possibility: four instructions, and the fetch
-        // that follows cannot be a stale line.
+        // The opcode is **ICIALLU** (`c7, c5, 0`), not the factory's
+        // `c7, c5, 6` (`BPIALL`, the branch predictor). The factory's stub
+        // can use `BPIALL` because it has already cleared `SCTLR.I`, so
+        // there is no I-cache left to invalidate; ours still has the cache
+        // on and needs the I-cache invalidated before the fetch.
+        //
+        // ⚠ This was `c7, c5, 6` until 2026-12-10: the instruction looked
+        // like the factory's, but in this kernel's state it invalidated the
+        // wrong unit.
         //
         // SAFETY: `mcr` only writes CP15; it touches no memory and cannot
         // fault. `dsb`/`isb` are barriers.
         unsafe {
             core::arch::asm!(
-                "mcr p15, 0, {0}, c7, c5, 6",
+                "mcr p15, 0, {0}, c7, c5, 0",
                 in(reg) 0u32,
                 options(nostack, preserves_flags),
             );

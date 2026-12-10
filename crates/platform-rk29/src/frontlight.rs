@@ -76,6 +76,148 @@ impl Frontlight {
     }
 }
 
+// ---------------------------------------------------------------------------
+// The hardware seam: the factory's own PWM sequence
+// ---------------------------------------------------------------------------
+//
+// The factory's `rk29_backlight` probe programs the PWM in one order and the
+// board's live registers were read back on the factory boot
+// (`research/unknown-aspects/FRONTLIGHT-DEEP.md` §4;
+// `docs/MISSION-STATE.md` §139.8). This module reproduces **that order and
+// those values** and nothing else: it never touches GPIO 186, the panel's
+// own power line, whose polarity is contested (`FRONTLIGHT-DEEP.md`
+// §6.1–6.4) and which this kernel's panel path already drives.
+//
+// Clock gate: the factory's `pwm` clock object carries gate id **85** at
+// `+0x44`; `gate_mode` decodes it as `(85 >> 5) * 4 + 0x5C = 0x64` and
+// `85 & 0x1F = 21`, and the gate is **active low** (clear to run). On the
+// live factory boot `CLKGATE2_CON` read `0x07CC300E` with bit 21 clear
+// while the light was on. `VERIFIED`.
+//
+// Pin mux: `GPIO1B5` (port 1, pin 13) on PWM0 — the factory's own record
+// `gpio1b5_pwm0_name` (file `0x4DF6FC`) and its call site (file
+// `0x4046C`); `GPIO1L_CON` is `GRF + 0x50`, the field is bits **27:26**
+// and function **1** is the PWM. `VERIFIED`.
+
+use crate::bringup::{Block, Bus, Op};
+
+/// The PWM block's physical base — the factory's `pwm` device at virtual
+/// `0xFED50000`, the reference tree's `RK29_PWM_PHYS`. `VERIFIED`.
+pub const PWM_BASE: u32 = 0x2005_0000;
+
+/// PWM channel 0's **control** register.
+pub const PWM_CTRL: u16 = 0x00;
+/// PWM channel 0's **duty** register.
+pub const PWM_DUTY: u16 = 0x04;
+/// PWM channel 0's **period** register, in counts.
+pub const PWM_PERIOD: u16 = 0x08;
+/// PWM channel 0's **control mask** register.
+pub const PWM_CONTROL_MASK: u16 = 0x0C;
+
+/// The factory's first control write: the mask word it puts in before the
+/// control word itself (`0x80`, then `0x09`).
+pub const PWM_CTRL_MASK_VALUE: u32 = 0x80;
+/// The factory's control word when the channel runs — measured live as
+/// `ctl=0x9` on this board. `VERIFIED`.
+pub const PWM_CTRL_ON: u32 = 0x09;
+/// The factory's period on this board: **18 000** counts (`0x4650`),
+/// measured live. `VERIFIED`.
+pub const PWM_PERIOD_COUNTS: u32 = 18_000;
+
+/// Offset of `CLKGATE2_CON` inside the CRU — the PWM's gate register.
+pub const CRU_CLKGATE2_OFFSET: u16 = 0x64;
+/// The PWM's gate bit in [`CRU_CLKGATE2_OFFSET`] — bit **21**, active low.
+pub const PWM_GATE_BIT: u32 = 1 << 21;
+
+/// Offset of `GPIO1L_CON` inside the GRF — where `GPIO1B5`'s function
+/// field lives.
+pub const GRF_GPIO1L_CON: u16 = 0x50;
+/// The PWM's pad: `GPIO1B5` — port 1, pin 13, GPIO number 45.
+pub const PWM_PIN: (u8, u8) = (1, 13);
+/// The pad's field shift inside [`GRF_GPIO1L_CON`] — bits 27:26.
+pub const PWM_MUX_SHIFT: u32 = 2 * (PWM_PIN.1 as u32 % 16);
+/// The field's mask.
+pub const PWM_MUX_MASK: u32 = 0b11 << PWM_MUX_SHIFT;
+/// The field's value for **PWM0** (function 1).
+pub const PWM_MUX_FUNCTION: u32 = 1 << PWM_MUX_SHIFT;
+
+/// The duty count for a brightness in `0..=255`.
+///
+/// The factory's own ratio, read back live: brightness **130** gives
+/// **9176** = `130 x 18000 / 255` (`0x23D8`), exactly linear in the
+/// 0…255 sysfs scale. `VERIFIED` for the one measured point; the linearity
+/// is the factory driver's own arithmetic.
+pub const fn duty_count(brightness: u8) -> u32 {
+    brightness as u32 * PWM_PERIOD_COUNTS / 255
+}
+
+/// The factory's enable sequence, as data.
+///
+/// The order is the factory probe's (`FRONTLIGHT-DEEP.md` §4): the clock
+/// gate first (a gated block cannot be programmed), then the pad's function,
+/// then the control mask, the control word, the period, the duty and the
+/// final `0x00` write to the control register. Every word is recorded, so a
+/// host test can check the sequence without hardware.
+pub fn enable_ops(brightness: u8) -> [Op; 8] {
+    [
+        // 1. The PWM's clock gate: active low, so clear bit 21.
+        Op::ClearBits {
+            block: Block::Cru,
+            offset: CRU_CLKGATE2_OFFSET,
+            bits: PWM_GATE_BIT,
+        },
+        // 2. The pad: clear the field, then select function 1 (PWM0).
+        Op::ClearBits {
+            block: Block::Grf,
+            offset: GRF_GPIO1L_CON,
+            bits: PWM_MUX_MASK,
+        },
+        Op::SetBits {
+            block: Block::Grf,
+            offset: GRF_GPIO1L_CON,
+            bits: PWM_MUX_FUNCTION,
+        },
+        // 3. The factory's control sequence, then the period and the duty.
+        Op::Write32 {
+            block: Block::Pwm,
+            offset: PWM_CONTROL_MASK,
+            value: PWM_CTRL_MASK_VALUE,
+        },
+        Op::Write32 {
+            block: Block::Pwm,
+            offset: PWM_CONTROL_MASK,
+            value: PWM_CTRL_ON,
+        },
+        Op::Write32 {
+            block: Block::Pwm,
+            offset: PWM_PERIOD,
+            value: PWM_PERIOD_COUNTS,
+        },
+        Op::Write32 {
+            block: Block::Pwm,
+            offset: PWM_DUTY,
+            value: duty_count(brightness),
+        },
+        Op::Write32 {
+            block: Block::Pwm,
+            offset: PWM_CTRL,
+            value: 0x00,
+        },
+    ]
+}
+
+/// Turns the front light on at a brightness in `0..=255`.
+///
+/// Returns the duty count it wrote — the number the console reports, so a
+/// dark panel can say whether the light was told to run at all.
+pub fn enable(bus: &mut impl Bus, brightness: u8) -> u32 {
+    let duty = duty_count(brightness);
+    for op in enable_ops(brightness) {
+        op.apply(bus);
+    }
+    duty
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -123,5 +265,121 @@ mod tests {
         assert_eq!(PWM_CHANNEL, 0);
         assert_eq!(CONTROL_GPIO, 186);
         assert_eq!(POLL_MS, 100);
+    }
+
+    /// The duty is the factory's own ratio, anchored on the one point that
+    /// was read back live: brightness 130 → 9176 on an 18 000-count period.
+    #[test]
+    fn the_duty_is_linear_in_the_brightness() {
+        assert_eq!(duty_count(0), 0);
+        assert_eq!(duty_count(130), 9176);
+        assert_eq!(duty_count(255), 18_000);
+        // Monotonic: a brighter level never dims the lamp.
+        let mut previous = 0;
+        for level in 0..=255u8 {
+            let duty = duty_count(level);
+            assert!(duty >= previous, "duty fell at level {level}");
+            previous = duty;
+        }
+    }
+
+    /// The gate and the pad land on the fields the factory's live read
+    /// proved: CRU+0x64 bit 21, GRF+0x50 bits 27:26 function 1.
+    #[test]
+    fn the_pwm_gate_and_the_pad_land_on_the_measured_fields() {
+        assert_eq!(Block::Pwm.base(), 0x2005_0000);
+        assert_eq!(Block::Pwm.size(), 0x0000_1000);
+        assert_eq!(Block::Cru.base() + CRU_CLKGATE2_OFFSET as u32, 0x2000_0064);
+        assert_eq!(Block::Grf.base() + GRF_GPIO1L_CON as u32, 0x2000_8050);
+        assert_eq!(PWM_PIN, (1, 13));
+        assert_eq!(
+            PWM_PIN.0 as u32 * 32 + PWM_PIN.1 as u32,
+            45,
+            "GPIO1B5 is GPIO 45"
+        );
+        assert_eq!(PWM_MUX_SHIFT, 26);
+        assert_eq!(PWM_MUX_MASK, 0b11 << 26);
+        assert_eq!(PWM_MUX_FUNCTION, 1 << 26);
+    }
+
+    /// The whole sequence, in the factory's order and with its values.
+    #[test]
+    fn the_enable_sequence_is_the_factory_s_and_nothing_else() {
+        let ops = enable_ops(130);
+        assert_eq!(
+            ops[0],
+            Op::ClearBits {
+                block: Block::Cru,
+                offset: CRU_CLKGATE2_OFFSET,
+                bits: PWM_GATE_BIT,
+            }
+        );
+        assert_eq!(
+            ops[1],
+            Op::ClearBits {
+                block: Block::Grf,
+                offset: GRF_GPIO1L_CON,
+                bits: PWM_MUX_MASK,
+            }
+        );
+        assert_eq!(
+            ops[2],
+            Op::SetBits {
+                block: Block::Grf,
+                offset: GRF_GPIO1L_CON,
+                bits: PWM_MUX_FUNCTION,
+            }
+        );
+        assert_eq!(
+            ops[3],
+            Op::Write32 {
+                block: Block::Pwm,
+                offset: PWM_CONTROL_MASK,
+                value: 0x80,
+            }
+        );
+        assert_eq!(
+            ops[4],
+            Op::Write32 {
+                block: Block::Pwm,
+                offset: PWM_CONTROL_MASK,
+                value: 0x09,
+            }
+        );
+        assert_eq!(
+            ops[5],
+            Op::Write32 {
+                block: Block::Pwm,
+                offset: PWM_PERIOD,
+                value: 18_000,
+            }
+        );
+        assert_eq!(
+            ops[6],
+            Op::Write32 {
+                block: Block::Pwm,
+                offset: PWM_DUTY,
+                value: 9176,
+            }
+        );
+        assert_eq!(
+            ops[7],
+            Op::Write32 {
+                block: Block::Pwm,
+                offset: PWM_CTRL,
+                value: 0,
+            }
+        );
+        // Nothing in the sequence touches GPIO 186, the panel's own power
+        // line: its polarity is contested and the panel path already drives
+        // it. This is the guard that keeps the light additive.
+        for op in ops {
+            if let Op::DriveGpio { pin, .. } = op {
+                panic!(
+                    "the front light must not drive GPIO {}: the panel path owns it",
+                    pin.number
+                );
+            }
+        }
     }
 }

@@ -517,10 +517,10 @@ fn expected_gating_writes() -> Vec<(u32, u32)> {
         (GRF_BASE + 0xC0, 0xFFDFFFFF),
         (GRF_BASE + 0xBC, 0xFFFF_FDFF),
         (0x1500_0000, 0),
-        (0x1010_0000, 0),
-        (0x1012_1C0C, 0),
-        (0x1012_1C18, 0),
-        (0x1012_1C1C, 0x200),
+        (0x1000_0000, 0),
+        (0x1021_C00C, 0),
+        (0x1021_C018, 0),
+        (0x1021_C01C, 0x200),
     ]
 }
 
@@ -542,6 +542,32 @@ fn seeded_bus() -> RecordingBus {
         bus.seed(address, 0xFFFF_FFFF);
     }
     bus
+}
+
+/// **No gating step may write the BootROM.**
+///
+/// `0x1010_0000` is this SoC's **read-only** BootROM window
+/// (`research/rk29-reference/RK2918-PERIPHERAL-MAP.md:72`). A write there is
+/// a precise data abort, and on 2026-12-10 that is exactly what stopped
+/// `reboot loader`: the factory's own instruction writes `0x1000_0000` (the
+/// 32-bit wrap `0x1500_0000 + 0xFB00_0000`), and the table had gained a `1`
+/// nibble. This test is the guard against that transcription returning.
+#[test]
+fn no_gating_step_lies_in_the_bootrom_window() {
+    for record in phase1_steps() {
+        let address = match record.step {
+            Step::Write { address, .. } => address,
+            Step::Clear { address, .. } => address,
+            Step::Modify { address, .. } => address,
+            Step::Poll { address, .. } => address,
+            Step::Zero { address, .. } => address,
+        };
+        assert!(
+            !(0x1010_0000..0x1010_4000).contains(&address),
+            "step `{}` touches the read-only BootROM at 0x{address:08X}",
+            record.label
+        );
+    }
 }
 
 #[test]
@@ -585,7 +611,7 @@ fn every_gating_step_carries_its_evidence() {
         Step::Write {
             address,
             value: 0x200
-        } if address == 0x1012_1C1C
+        } if address == 0x1021_C01C
     ));
 }
 

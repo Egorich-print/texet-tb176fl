@@ -1082,7 +1082,7 @@ where
         };
         let trace_start = compositor.backend().hal().trace().len();
         say(&format!(
-            "panel: home mode={MODE_ONE} phases={phases} prev=0x{previous:08X} cur=0x{current:08X}"
+            "panel: home mode={MODE_ONE} phases={phases} prev=0x{previous:08X} cur=0x{current:08X} reg24=cur reg28=0"
         ));
         let outcome = compositor.backend_mut().drive_paged(
             texet_platform_rk29::mode::ModeId::new(MODE_ONE).expect("mode 1 is a valid id"),

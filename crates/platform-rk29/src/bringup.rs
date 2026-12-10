@@ -140,6 +140,14 @@ pub enum Block {
     /// `research/rk29-reference/RK2918-PERIPHERAL-MAP.md` line 125
     /// (`RK29_GPIO0_PHYS` `0x20034000`, virtual `0xFED34000`, 16 KiB).
     Gpio0,
+    /// The **PWM** block — the front light's dimmer, channel 0.
+    ///
+    /// iomap row: the factory's `pwm` device at virtual `0xFED50000`
+    /// (physical `0x20050000`), the same base the reference tree's
+    /// `RK29_PWM_PHYS` names. The factory's own live registers were read
+    /// on this board: `ctl=0x9`, `duty=0x23D8`, `period=0x4650`
+    /// (`docs/MISSION-STATE.md` §139.8). `VERIFIED`.
+    Pwm,
 }
 
 impl Block {
@@ -157,6 +165,7 @@ impl Block {
             Block::Gpio6 => 0x2003_E000,
             Block::Gpio1 => 0x2008_0000,
             Block::Gpio0 => 0x2003_4000,
+            Block::Pwm => 0x2005_0000,
         }
     }
 
@@ -171,7 +180,7 @@ impl Block {
             Block::Gpio6 => Some(6),
             Block::Gpio1 => Some(1),
             Block::Gpio0 => Some(0),
-            Block::Cru | Block::Grf => None,
+            Block::Cru | Block::Grf | Block::Pwm => None,
         }
     }
 
@@ -185,7 +194,7 @@ impl Block {
     /// read of the VCOM control line's port after the VCOM program succeeded
     /// (`E-406`). The host test `the_block_list_is_the_discriminant_order`
     /// now pins the order, so the two cannot drift again.
-    pub const ALL: [Block; 7] = [
+    pub const ALL: [Block; 8] = [
         Block::Cru,
         Block::Grf,
         Block::Gpio4,
@@ -193,6 +202,7 @@ impl Block {
         Block::Gpio5,
         Block::Gpio6,
         Block::Gpio0,
+        Block::Pwm,
     ];
 
     /// The block's size in bytes, as its iomap row states it.
@@ -208,6 +218,7 @@ impl Block {
             Block::Gpio6 => 0x0000_2000,
             Block::Gpio1 => 0x0000_4000,
             Block::Gpio0 => 0x0000_4000,
+            Block::Pwm => 0x0000_1000,
         }
     }
 }
@@ -416,6 +427,21 @@ pub enum Op {
         /// The level to drive it to (`true` = high).
         level: bool,
     },
+    /// Write a whole 32-bit value to a register.
+    ///
+    /// A read-modify-write cannot express a register whose whole word is
+    /// the value: the PWM's control, period and duty registers are written
+    /// as words, and the factory writes them exactly so
+    /// (`research/unknown-aspects/FRONTLIGHT-DEEP.md` §4). The op records
+    /// the write, so the host can check every word the sequence sends.
+    Write32 {
+        /// The register's block.
+        block: Block,
+        /// The register's offset inside the block.
+        offset: u16,
+        /// The word to write.
+        value: u32,
+    },
 }
 
 impl Op {
@@ -447,6 +473,13 @@ impl Op {
                 let dr = bus.read32(pin.block, GPIO_DR_OFFSET);
                 let dr = if level { dr | mask } else { dr & !mask };
                 bus.write32(pin.block, GPIO_DR_OFFSET, dr);
+            }
+            Op::Write32 {
+                block,
+                offset,
+                value,
+            } => {
+                bus.write32(block, offset, value);
             }
         }
     }
@@ -965,7 +998,7 @@ mod tests {
         }
         assert_eq!(
             Block::ALL.len(),
-            Block::Gpio0 as usize + 1,
+            Block::Pwm as usize + 1,
             "a variant is missing from Block::ALL"
         );
     }
