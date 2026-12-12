@@ -457,8 +457,12 @@ impl List {
 
     /// Draws one row's label and value.
     fn draw_row_text(&self, frame: &mut Frame, row_rect: Rect, row: &Row, tone: Gray) {
-        let scale = 1;
-        let glyph_height = font::GLYPH_HEIGHT;
+        let scale = if row_rect.height >= 48 && row_rect.width >= 300 {
+            2
+        } else {
+            1
+        };
+        let glyph_height = font::GLYPH_HEIGHT * scale;
         if row_rect.height < glyph_height + 4 {
             return;
         }
@@ -475,6 +479,15 @@ impl List {
             .saturating_sub(value_width)
             .saturating_sub(if value.is_empty() { 0 } else { 8 });
         let label = fit_text(&row.label, label_max, scale);
+        let clipped;
+        let label = if label.len() < row.label.len() && label_max >= font::text_width("...", scale)
+        {
+            let prefix = fit_text(label, label_max - font::text_width("...", scale), scale);
+            clipped = alloc::format!("{}...", prefix.trim_end());
+            clipped.as_str()
+        } else {
+            label
+        };
         let _ = draw_text_in(frame, frame.dims(), label, left, y, scale, tone);
         if !value.is_empty() {
             let x = right.saturating_sub(value_width);

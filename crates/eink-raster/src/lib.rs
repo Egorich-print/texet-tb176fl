@@ -89,63 +89,81 @@ fn draw_spans(
 ) -> Vec<GlyphBox> {
     let mut glyphs = Vec::new();
     let mut x = x;
+    let frame_dims = frame.dims();
+    let right = dims.width.min(frame_dims.width);
+    let cell_height = font::GLYPH_HEIGHT.saturating_mul(scale);
+    let height = dims
+        .height
+        .min(frame_dims.height)
+        .saturating_sub(y)
+        .min(cell_height);
     for span in spans {
         let bold = span.style.bold;
         for ch in span.text.chars() {
-            // A bold run is **fake bold** — the way the factory reader makes
-            // a face bold: the *same* glyph with its strokes thickened by
-            // one pixel. (It used to be a knock-out — white letters inside a
-            // filled black cell — and a Russian word came out as a black
-            // blob; E-334.)
-            if let Some(g) = font::aa_glyph(ch, scale) {
-                for row in 0..u32::from(g.height) {
-                    for col in 0..u32::from(g.width) {
+            let advance = font::advance(ch);
+            let adv = advance.saturating_mul(scale);
+            let width = right.saturating_sub(x).min(adv);
+            // The shipped AA atlas crops from the canvas edge, counting white
+            // pixels as ink. In narrow dotted marks the side bearing takes up
+            // most of the cell and the actual stroke is cut off. Use the intact
+            // bitmap mask at this scale instead of stretching the AA remnant.
+            let aa = font::aa_glyph(ch, scale);
+            let repair = aa.is_some() && matches!(ch, '.' | ',' | ':' | ';' | '!' | '·' | '•');
+            if let Some(g) = aa.filter(|_| !repair) {
+                for row in 0..height.min(u32::from(g.height)) {
+                    for col in 0..width.min(u32::from(g.width)) {
                         let mut cov = g.coverage(col, row);
+                        // Fake bold thickens the same glyph by one atlas pixel.
                         if bold && col > 0 {
                             cov = cov.max(g.coverage(col - 1, row));
                         }
-                        if cov == 0 {
-                            continue;
+                        if cov != 0 {
+                            let p = Point::new(x + col, y + row);
+                            let background = frame.get(p).unwrap_or(Gray::WHITE);
+                            frame.set(p, blend(background, tone, cov));
                         }
-                        let p = Point::new(x + col, y + row);
-                        if p.x >= dims.width || p.y >= dims.height {
-                            continue;
-                        }
-                        let background = frame.get(p).unwrap_or(Gray::WHITE);
-                        frame.set(p, blend(background, tone, cov));
                     }
                 }
-            } else {
+            } else if scale != 0 {
                 let g = font::glyph(ch);
-                for col in 0..g.width {
+                let inset = if repair {
+                    // Centre the actual ink in the unchanged advance, even
+                    // when the bitmap stores a blank trailing column.
+                    let ink_width =
+                        g.cols.iter().rposition(|bits| *bits != 0).unwrap_or(0) as u32 + 1;
+                    (advance - ink_width) * scale / 2
+                } else {
+                    0
+                };
+                for col in 0..g.width.min(width.saturating_sub(inset).div_ceil(scale)) {
                     let extra = if bold && col > 0 {
                         g.cols[col as usize - 1]
                     } else {
                         0
                     };
                     let bits = g.cols[col as usize] | extra;
-                    for row in 0..font::GLYPH_HEIGHT {
+                    for row in 0..font::GLYPH_HEIGHT.min(height.div_ceil(scale)) {
                         if bits & (1 << row) != 0 {
-                            let px = x + col * scale;
-                            let py = y + row * scale;
-                            for sy in 0..scale {
-                                for sx in 0..scale {
-                                    let p = Point::new(px + sx, py + sy);
-                                    if p.x < dims.width && p.y < dims.height {
-                                        frame.set(p, tone);
-                                    }
-                                }
-                            }
+                            let px = inset + col * scale;
+                            let py = row * scale;
+                            frame.fill_rect(
+                                Rect::new(
+                                    x + px,
+                                    y + py,
+                                    scale.min(width - px),
+                                    scale.min(height - py),
+                                ),
+                                tone,
+                            );
                         }
                     }
                 }
             }
-            let adv = font::advance(ch) * scale;
             glyphs.push(GlyphBox {
-                rect: Rect::new(x, y, adv, font::GLYPH_HEIGHT * scale),
+                rect: Rect::new(x, y, adv, cell_height),
                 ch,
             });
-            x += adv;
+            x = x.saturating_add(adv);
         }
     }
     glyphs
@@ -522,6 +540,89 @@ mod tests {
             }
         }
         assert!(partial > 10, "the label has {partial} partial pixels");
+    }
+
+    #[test]
+    fn the_clock_colon_keeps_two_solid_dots_and_its_advance() {
+        let text = "12:30";
+        for scale in [2, 6] {
+            let dims = Dimensions::new(font::text_width(text, scale) + 4, 15 * scale + 4);
+            let mut frame = Frame::new(dims, PixelFormat::Gray4);
+            frame.fill(Gray::WHITE);
+            let boxes = draw_text(&mut frame, dims, text, 2, 2, scale);
+            let colon = boxes[2].rect;
+            assert_eq!(
+                colon,
+                Rect::new(2 + font::text_width("12", scale), 2, 3 * scale, 15 * scale)
+            );
+            assert_eq!(boxes[3].rect.x, colon.right());
+            for row in 0..colon.height {
+                for col in 0..colon.width {
+                    let ink = (scale..2 * scale).contains(&col)
+                        && ((6 * scale..8 * scale).contains(&row)
+                            || (10 * scale..12 * scale).contains(&row));
+                    let want = if ink { Gray::BLACK } else { Gray::WHITE };
+                    assert_eq!(
+                        frame.get(Point::new(colon.x + col, colon.y + row)),
+                        Some(want)
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn the_search_dot_has_full_contrast_at_small_scales() {
+        for scale in [1, 2] {
+            let dims = Dimensions::new(3 * scale, 15 * scale);
+            let mut frame = Frame::new(dims, PixelFormat::Gray4);
+            frame.fill(Gray::BLACK);
+            let boxes = draw_text_in(&mut frame, dims, ".", 0, 0, scale, Gray::WHITE);
+            assert_eq!(boxes[0].rect.width, dims.width);
+            for y in 0..dims.height {
+                for x in 0..dims.width {
+                    let ink =
+                        (scale..2 * scale).contains(&x) && (10 * scale..12 * scale).contains(&y);
+                    let want = if ink { Gray::WHITE } else { Gray::BLACK };
+                    assert_eq!(frame.get(Point::new(x, y)), Some(want));
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn clipped_text_matches_the_visible_crop_without_repositioning() {
+        // Scale 2 exercises both AA and repaired coverage; 5 uses the ordinary
+        // bitmap fallback for the same characters.
+        for scale in [2, 5] {
+            let dims = Dimensions::new(18 * scale, 16 * scale);
+            let mut full = Frame::new(dims, PixelFormat::Gray4);
+            full.fill(Gray::WHITE);
+            let mut clipped = full.clone();
+            let colon_ink_x = 1 + font::text_width("Ж", scale) + if scale == 2 { scale } else { 0 };
+            let bounds = Dimensions::new(colon_ink_x + 1, 2 + 11 * scale);
+            let boxes = draw_text(&mut full, dims, "Ж:А", 1, 1, scale);
+            assert_eq!(draw_text(&mut clipped, bounds, "Ж:А", 1, 1, scale), boxes);
+            assert_eq!(
+                clipped.get(Point::new(bounds.width - 1, bounds.height - 1)),
+                Some(Gray::BLACK)
+            );
+            for y in 0..dims.height {
+                for x in 0..dims.width {
+                    let p = Point::new(x, y);
+                    let want = if x < bounds.width && y < bounds.height {
+                        full.get(p)
+                    } else {
+                        Some(Gray::WHITE)
+                    };
+                    assert_eq!(clipped.get(p), want, "scale {scale}, pixel ({x}, {y})");
+                }
+            }
+            let before = clipped.clone();
+            draw_text(&mut clipped, dims, ":Ж", u32::MAX, 1, scale);
+            draw_text(&mut clipped, dims, "Ж:", 1, u32::MAX, scale);
+            assert_eq!(clipped, before);
+        }
     }
 
     #[test]

@@ -333,53 +333,38 @@ pub fn layout(screen: Screen, dims: Dimensions) -> Layout {
 
     match screen {
         Screen::Home => {
-            // The mission's home screen: a compact system header (time,
-            // battery, Wi-Fi), the clock, the device's state, the system
-            // functions — the library, the browser, the terminal — and the
-            // most recent documents.
-            //
-            // A left column of state, a right column of shortcuts, and the
-            // recent documents across the bottom.
-            // Three rows of equal height, each split into two columns, with
-            // the same gutter between them as the page has at its edge. The
-            // old form let the columns keep different rhythms and put panels
-            // edge to edge, which doubled the borders and made the labels sit
-            // at uneven heights.
-            let col = (body_w - GUTTER) / 2;
-            let right = MARGIN + col + GUTTER;
-            let third = (body_h - 2 * GUTTER) / 3;
-            let row = |index: u32| top + index * (third + GUTTER);
-            panels.push(Placement {
-                panel: Panel::Clock,
-                rect: Rect::new(MARGIN, row(0), col, third),
-                zone: Zone::Partial,
-                touchable: true,
-            });
-            panels.push(Placement {
-                panel: Panel::SystemFunctions,
-                rect: Rect::new(right, row(0), col, third),
-                zone: Zone::Partial,
-                touchable: true,
-            });
-            panels.push(Placement {
-                panel: Panel::DeviceState,
-                rect: Rect::new(MARGIN, row(1), col, third),
-                zone: Zone::Partial,
-                touchable: true,
-            });
-            panels.push(Placement {
-                panel: Panel::LibraryShortcut,
-                rect: Rect::new(right, row(1), col, third),
-                zone: Zone::Partial,
-                touchable: true,
-            });
-            panels.push(Placement {
-                panel: Panel::RecentDocuments,
-                // Across the bottom, as the screen's own description says.
-                rect: Rect::new(MARGIN, row(2), body_w, third),
-                zone: Zone::Partial,
-                touchable: true,
-            });
+            let half = body_w.saturating_sub(GUTTER) / 2;
+            let right = MARGIN + half + GUTTER;
+            let head = body_h / 4;
+            let foot = body_h / 6;
+            let shelf = top + head + GUTTER;
+            let bottom = top + body_h - foot;
+            for (panel, rect, touchable) in [
+                (Panel::Clock, Rect::new(MARGIN, top, half, head), false),
+                (Panel::DeviceState, Rect::new(right, top, half, head), false),
+                (
+                    Panel::RecentDocuments,
+                    Rect::new(MARGIN, shelf, body_w, bottom.saturating_sub(shelf + GUTTER)),
+                    true,
+                ),
+                (
+                    Panel::LibraryShortcut,
+                    Rect::new(MARGIN, bottom, half, foot),
+                    true,
+                ),
+                (
+                    Panel::SystemFunctions,
+                    Rect::new(right, bottom, half, foot),
+                    true,
+                ),
+            ] {
+                panels.push(Placement {
+                    panel,
+                    rect,
+                    zone: Zone::Partial,
+                    touchable,
+                });
+            }
         }
         Screen::Library | Screen::Files => {
             panels.push(Placement {
