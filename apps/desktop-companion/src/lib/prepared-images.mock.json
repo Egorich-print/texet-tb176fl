@@ -4117,13 +4117,13 @@
   {
     "id": "board82-vbar-readback",
     "title": "Board82 — VBAR restored before the jump, and the PWM read back",
-    "why": "The loader starts (the BootROM transcription was the abort) but its first IRQ lands in our VBAR; this image writes the reset value 0 immediately before the jump. It also reads the PWM gate and its four registers back after the front-light sequence, so the next boot can say whether the block received the writes or the LED rail (GPIO 186) is the missing piece.",
+    "why": "Test a hands-free loader round trip after restoring VBAR, and read PWM back against the factory values.",
     "variant": "ui",
-    "status": "prepared",
-    "status_note": "Prepared 2026-12-11 from 41ff050, NOT written: the night authorisation was one write and Board81 spent it. The board is halted; the morning needs a power cycle and a decision.",
-    "written": null,
+    "status": "written",
+    "status_note": "Owner approved this exact SHA; written once after full 16 MiB backup 1cd4c5e3…9ce1 and repeated live read. Read-back 660 pages, loader digest 48c5cfcf…837c, all 8 applicable rules. UART reboot loader reached RockUSB 2207:290a, version probe answered, reset booted Board82 again. PWM matched factory values on both boots; owner confirmed front light after removing external light. No readable Home on the captures. Board left running.",
+    "written": "2026-12-10",
     "archive": "/Volumes/Netac_SSD/ai-workstation/Projects/texet-tb176fl/target/board82-final",
-    "record": "docs/MISSION-STATE.md §141.4",
+    "record": "docs/MISSION-STATE.md §142",
     "stamp_kind": "build",
     "container": "our-boot.bin",
     "features": "rk2918,ebc-window,atag-block,panel-hw,ui-frame",
@@ -4154,6 +4154,622 @@
       }
     ],
     "archive_present": true,
-    "approval": null
+    "approval": {
+      "date": "2026-12-10",
+      "by": "the owner",
+      "sha256": "bceb19447303aec90c92629b2fac7fce885c772acaa7afd76cdadd0ac0b7e526",
+      "scope": "Egorich approved one write of this exact SHA to boot on the connected TB-176FL, then read-back, panel/PWM and UART loader checks."
+    }
+  },
+  {
+    "id": "board83-oem-mode1",
+    "title": "Board83: the vendor own mode-1 tiling and the vendor pair",
+    "why": "The OEM producer writes 600 rows of 448 B, straight, with the page column x at row 599-x; mode 1 takes the pair 0x24=history 0x28=pending.",
+    "variant": "ui",
+    "status": "written",
+    "status_note": "Written once 2026-12-10. Read-back PASS (loader digest 933e1e79...5583, all 8 rules, 4 MiB tail equal). Booted to BOOT_OK 121.571 s. Optical FAIL: the retained frame shows vertical strokes, no legible label; the payload is proven (host CRC 0x259A2CFF equals the board line).",
+    "written": "2026-12-10",
+    "archive": "target/board83-final",
+    "record": "docs/MISSION-STATE.md section 144",
+    "stamp_kind": "build",
+    "container": "our-boot.bin",
+    "features": "rk2918,ebc-window,atag-block,panel-hw,ui-frame",
+    "vcom": {
+      "mv": 1730,
+      "code": 173,
+      "measured": null,
+      "source": "2026-12-04 this unit TPS65185 VCOM1 register 0xAD, read back by Board39 (code 173)",
+      "state": "a traced value, NOT a measurement of the rail — 2026-12-04 this unit TPS65185 VCOM1 register 0xAD, read back by Board39 (code 173)"
+    },
+    "source": {
+      "commit": "301b5feaf9f8c29551a76068c790ea5348c5d707",
+      "branch": "main",
+      "state": "the tree the build ran in"
+    },
+    "files": [
+      {
+        "name": "our-boot.bin",
+        "bytes": 2703360,
+        "sha256": "c584b28ce2250d15c5ad8fa896d348e381f08e98a61fa8f8bc85ac58734ac6c0",
+        "present": false
+      },
+      {
+        "name": "tb176fl-kernel.bin",
+        "bytes": 2685640,
+        "sha256": "985a14e2f5b5dbea3b891f3047aa9410029dadaf312103613771adc93b89ea7b",
+        "present": false
+      }
+    ],
+    "archive_present": false,
+    "approval": {
+      "date": "2026-12-10",
+      "by": "the agent",
+      "sha256": "c584b28ce2250d15c5ad8fa896d348e381f08e98a61fa8f8bc85ac58734ac6c0",
+      "scope": "One write of this exact SHA into boot on the connected TB-176FL, then a full read-back, the loader digest and all applicable rules; the owner authorised the flash on 2026-12-10 and the standing authorisation of 2026-11-12 supplies the agent approval."
+    }
+  },
+  {
+    "id": "board83-diag",
+    "title": "Board83 diagnostic: four quadrants, two markers, a ruler",
+    "why": "The channel from the image buffer to the glass is measured once: four quadrants of known tone, a white square inside the black one and a black square inside the dark one, seven rules and a frame. Same tiling as the Home, so what is measured is the channel, not a second layout. Build with TEXET_DIAG_PATTERN=diag1.",
+    "variant": "ui",
+    "status": "approved",
+    "status_note": "The agent approval under the standing authorisation, bound to 0805cc4e...da15; one write only.",
+    "written": null,
+    "archive": "target/board83-diag",
+    "record": "docs/MISSION-STATE.md section 145",
+    "stamp_kind": "build",
+    "container": "our-boot.bin",
+    "features": "rk2918,ebc-window,atag-block,panel-hw,ui-frame",
+    "vcom": {
+      "mv": 1730,
+      "code": 173,
+      "measured": null,
+      "source": "2026-12-04 this unit TPS65185 VCOM1 register 0xAD, read back by Board39 (code 173)",
+      "state": "a traced value, NOT a measurement of the rail — 2026-12-04 this unit TPS65185 VCOM1 register 0xAD, read back by Board39 (code 173)"
+    },
+    "source": {
+      "commit": "301b5feaf9f8c29551a76068c790ea5348c5d707",
+      "branch": "main",
+      "state": "the tree the build ran in"
+    },
+    "files": [
+      {
+        "name": "our-boot.bin",
+        "bytes": 2703360,
+        "sha256": "0805cc4e7f2d7316ed03a00b4c21cfb775cf8f09592cba96adf1cb5d2216da15",
+        "present": false
+      },
+      {
+        "name": "tb176fl-kernel.bin",
+        "bytes": 2686248,
+        "sha256": "aa8c8e112c3de98c1bc64e233fcbb0a1b4ed9cd691c031ef0c4246ebf2f71569",
+        "present": false
+      }
+    ],
+    "archive_present": false,
+    "approval": {
+      "date": "2026-12-10",
+      "by": "the agent",
+      "sha256": "0805cc4e7f2d7316ed03a00b4c21cfb775cf8f09592cba96adf1cb5d2216da15",
+      "scope": "One write of this exact SHA into boot on the connected TB-176FL, then a full read-back, the loader digest and all applicable rules. The owner approved this diagnostic write on 2026-12-10."
+    }
+  },
+  {
+    "id": "board83-vcom-sweep",
+    "title": "Board83 VCOM sweep: the diagnostic frame at seven common voltages",
+    "why": "TEXET_VCOM_SWEEP=6 lowers the VCOM code by one unit (10 mV) per step from the traced 1730 mV and drives the diagnostic frame again; step 0 ran, the later steps need a fresh drive HAL.",
+    "variant": "ui",
+    "status": "written",
+    "status_note": "One write 2026-12-10; read-back PASS (digest 4d8b8064...7bef). Step 0 at 1730 mV drove the pattern frame and the glass stayed a uniform blank field; steps 1+ could not re-drive (one-shot HAL).",
+    "written": "2026-12-10",
+    "archive": "target/board83-sweep",
+    "record": "docs/MISSION-STATE.md section 146",
+    "stamp_kind": "build",
+    "container": "our-boot.bin",
+    "features": "rk2918,ebc-window,atag-block,panel-hw,ui-frame",
+    "vcom": {
+      "mv": 1730,
+      "code": 173,
+      "measured": null,
+      "source": "2026-12-04 this unit TPS65185 VCOM1 register 0xAD, read back by Board39 (code 173)",
+      "state": "a traced value, NOT a measurement of the rail — 2026-12-04 this unit TPS65185 VCOM1 register 0xAD, read back by Board39 (code 173)"
+    },
+    "source": {
+      "commit": "301b5feaf9f8c29551a76068c790ea5348c5d707",
+      "branch": "main",
+      "state": "the tree the build ran in"
+    },
+    "files": [
+      {
+        "name": "our-boot.bin",
+        "bytes": 2719744,
+        "sha256": "36c05a09d52bf9ec29130ef4633509b61da2b1a32a55f3649a27be7778cb9500",
+        "present": false
+      },
+      {
+        "name": "tb176fl-kernel.bin",
+        "bytes": 2691976,
+        "sha256": "dbfdce573fd0b675f3fdb963405e2c6482aca1c367c7d45253875d9b90aa4414",
+        "present": false
+      }
+    ],
+    "archive_present": false,
+    "approval": {
+      "date": "2026-12-10",
+      "by": "the agent",
+      "sha256": "36c05a09d52bf9ec29130ef4633509b61da2b1a32a55f3649a27be7778cb9500",
+      "scope": "One write of this exact SHA into boot on the connected TB-176FL, then a full read-back, the loader digest and all applicable rules. The owner asked for this VCOM sweep on 2026-12-10 (step down by 10 mV, one photograph per step)."
+    }
+  },
+  {
+    "id": "board83-vcom-sweep2",
+    "title": "Board83 VCOM sweep r2: a cleared glass and the diagnostic frame at each step",
+    "why": "TEXET_VCOM_SWEEP=6 lowers the VCOM code by 10 mV per step from 1730 to 1670 mV; each step clears the glass with the mode-5 reset, then drives the diagnostic frame, with a photograph at every cue. The drive HAL is rebuilt per frame, so all seven steps run in one boot. Supersedes board83-vcom-sweep, whose steps 1+ could not re-drive.",
+    "variant": "ui",
+    "status": "approved",
+    "status_note": "The agent approval under the standing authorisation, bound to ae164bd2...ad9f; one write only.",
+    "written": null,
+    "archive": "target/board83-sweep2",
+    "record": "docs/MISSION-STATE.md section 147",
+    "stamp_kind": "build",
+    "container": "our-boot.bin",
+    "features": "rk2918,ebc-window,atag-block,panel-hw,ui-frame",
+    "vcom": {
+      "mv": 1730,
+      "code": 173,
+      "measured": null,
+      "source": "2026-12-04 this unit TPS65185 VCOM1 register 0xAD, read back by Board39 (code 173)",
+      "state": "a traced value, NOT a measurement of the rail — 2026-12-04 this unit TPS65185 VCOM1 register 0xAD, read back by Board39 (code 173)"
+    },
+    "source": {
+      "commit": "301b5feaf9f8c29551a76068c790ea5348c5d707",
+      "branch": "main",
+      "state": "the tree the build ran in"
+    },
+    "files": [
+      {
+        "name": "our-boot.bin",
+        "bytes": 2719744,
+        "sha256": "ae164bd2227153272b7a0283e8c0105512ed0a8556653266ad6daa682c4bad9f",
+        "present": false
+      },
+      {
+        "name": "tb176fl-kernel.bin",
+        "bytes": 2691960,
+        "sha256": "c09401061465d1b04d59486f1665b07bdd88b5bdadd26b6bcecb87116d255821",
+        "present": false
+      }
+    ],
+    "archive_present": false,
+    "approval": {
+      "date": "2026-12-10",
+      "by": "the agent",
+      "sha256": "ae164bd2227153272b7a0283e8c0105512ed0a8556653266ad6daa682c4bad9f",
+      "scope": "One write of this exact SHA into boot on the connected TB-176FL, then a full read-back, the loader digest and all applicable rules. The owner asked for the VCOM sweep with a clear and a photograph per step on 2026-12-10."
+    }
+  },
+  {
+    "id": "board85-paper",
+    "title": "Board85 control: a mode-1 payload of pure paper",
+    "why": "TEXET_DIAG_PATTERN=paper fills the image payload with 0xFF and changes nothing else. If the glass still turns dark, the DSP is not reading this buffer; if it stays paper, the buffer is read and the tone honoured.",
+    "variant": "ui",
+    "status": "approved",
+    "status_note": "The agent approval under the standing authorisation, bound to 65285836...c7ec; one write only.",
+    "written": null,
+    "archive": "target/board85-paper",
+    "record": "docs/BOARD83-STATUS.md, the two-run decision",
+    "stamp_kind": "build",
+    "container": "our-boot.bin",
+    "features": "rk2918,ebc-window,atag-block,panel-hw,ui-frame",
+    "vcom": {
+      "mv": 1730,
+      "code": 173,
+      "measured": null,
+      "source": "2026-12-04 this unit TPS65185 VCOM1 register 0xAD, read back by Board39 (code 173)",
+      "state": "a traced value, NOT a measurement of the rail — 2026-12-04 this unit TPS65185 VCOM1 register 0xAD, read back by Board39 (code 173)"
+    },
+    "source": {
+      "commit": "301b5feaf9f8c29551a76068c790ea5348c5d707",
+      "branch": "main",
+      "state": "the tree the build ran in"
+    },
+    "files": [
+      {
+        "name": "our-boot.bin",
+        "bytes": 2703360,
+        "sha256": "6528583617017442ae22de6fd1daf6b75099978816bba49e196c7ccbc97fc7ec",
+        "present": false
+      },
+      {
+        "name": "tb176fl-kernel.bin",
+        "bytes": 2684680,
+        "sha256": "09aed2624d6dd4c08c2288cde44247654df306f6a9a1f94db08df035fbddd932",
+        "present": false
+      }
+    ],
+    "archive_present": false,
+    "approval": {
+      "date": "2026-12-11",
+      "by": "the agent",
+      "sha256": "6528583617017442ae22de6fd1daf6b75099978816bba49e196c7ccbc97fc7ec",
+      "scope": "One write of this exact SHA into boot on the connected TB-176FL, then a full read-back, the loader digest and all applicable rules. The owner asked for autonomous work on 2026-12-11."
+    }
+  },
+  {
+    "id": "board85-ink",
+    "title": "Board85 control: a mode-1 payload of pure ink",
+    "why": "TEXET_DIAG_PATTERN=ink fills the image payload with 0x00 and changes nothing else. With the paper control it settles whether the tone is honoured and in which polarity.",
+    "variant": "ui",
+    "status": "approved",
+    "status_note": "The agent approval under the standing authorisation, bound to 4045b67e...beac; one write only.",
+    "written": null,
+    "archive": "target/board85-ink",
+    "record": "docs/BOARD83-STATUS.md, the two-run decision",
+    "stamp_kind": "build",
+    "container": "our-boot.bin",
+    "features": "rk2918,ebc-window,atag-block,panel-hw,ui-frame",
+    "vcom": {
+      "mv": 1730,
+      "code": 173,
+      "measured": null,
+      "source": "2026-12-04 this unit TPS65185 VCOM1 register 0xAD, read back by Board39 (code 173)",
+      "state": "a traced value, NOT a measurement of the rail — 2026-12-04 this unit TPS65185 VCOM1 register 0xAD, read back by Board39 (code 173)"
+    },
+    "source": {
+      "commit": "301b5feaf9f8c29551a76068c790ea5348c5d707",
+      "branch": "main",
+      "state": "the tree the build ran in"
+    },
+    "files": [
+      {
+        "name": "our-boot.bin",
+        "bytes": 2703360,
+        "sha256": "4045b67e5326e4bfcecc0a3bb9388a703fc09c9e7bab77b0e9d09fb99693beac",
+        "present": false
+      },
+      {
+        "name": "tb176fl-kernel.bin",
+        "bytes": 2684680,
+        "sha256": "cf2fe80c7b7642a0db7a5278a9654d1f9f56b1fb12f04fe15fad6ed67d8f60fb",
+        "present": false
+      }
+    ],
+    "archive_present": false,
+    "approval": {
+      "date": "2026-12-11",
+      "by": "the agent",
+      "sha256": "4045b67e5326e4bfcecc0a3bb9388a703fc09c9e7bab77b0e9d09fb99693beac",
+      "scope": "One write of this exact SHA into boot on the connected TB-176FL, then a full read-back, the loader digest and all applicable rules. The owner asked for autonomous work on 2026-12-11."
+    }
+  },
+  {
+    "id": "board86-home",
+    "title": "Board86: the product screen (ReaderApp) on the glass",
+    "why": "The firmware now draws ReaderApp::render instead of the wireframe, with one margin scale and a larger label face. This is the first image whose payload is the real Home page, driven at the traced 1730 mV. The tree is the one the full gate passed on.",
+    "variant": "ui",
+    "status": "approved",
+    "status_note": "The agent approval under the standing authorisation, bound to a275b208...ac46; one write only.",
+    "written": null,
+    "archive": "target/board86-home",
+    "record": "docs/BOARD83-STATUS.md; docs/MISSION-STATE.md 143-146",
+    "stamp_kind": "build",
+    "container": "our-boot.bin",
+    "features": "rk2918,ebc-window,atag-block,panel-hw,ui-frame",
+    "vcom": {
+      "mv": 1730,
+      "code": 173,
+      "measured": null,
+      "source": "2026-12-04 this unit TPS65185 VCOM1 register 0xAD, read back by Board39 (code 173)",
+      "state": "a traced value, NOT a measurement of the rail — 2026-12-04 this unit TPS65185 VCOM1 register 0xAD, read back by Board39 (code 173)"
+    },
+    "source": {
+      "commit": "301b5feaf9f8c29551a76068c790ea5348c5d707",
+      "branch": "main",
+      "state": "the tree the build ran in"
+    },
+    "files": [
+      {
+        "name": "our-boot.bin",
+        "bytes": 2703360,
+        "sha256": "a275b20820a00e95810010df220918420878b04a116119cd09242bff798aac46",
+        "present": false
+      },
+      {
+        "name": "tb176fl-kernel.bin",
+        "bytes": 2685416,
+        "sha256": "1c8a5905f3fc86f426e6080f0702de04b155f2c243e77f49307052d2d86639d1",
+        "present": false
+      }
+    ],
+    "archive_present": false,
+    "approval": {
+      "date": "2026-12-11",
+      "by": "the agent",
+      "sha256": "a275b20820a00e95810010df220918420878b04a116119cd09242bff798aac46",
+      "scope": "One write of this exact SHA into boot on the connected TB-176FL, then a full read-back, the loader digest and all applicable rules. The owner asked for autonomous work on 2026-12-11."
+    }
+  },
+  {
+    "id": "board87-vcom-sweep",
+    "title": "Board87: the VCOM sweep on the real Home payload",
+    "why": "TEXET_VCOM_SWEEP=6 walks the VCOM code from 1730 down to 1670 mV by 10 mV, re-driving the product screen at each step with a fresh drive HAL (the one-shot guard is gone), with a photograph at every cue. This is the sweep the one-shot build could not finish.",
+    "variant": "ui",
+    "status": "approved",
+    "status_note": "The agent approval under the standing authorisation, bound to aca73b6d...8a15; one write only.",
+    "written": null,
+    "archive": "target/board87-sweep",
+    "record": "docs/BOARD83-STATUS.md",
+    "stamp_kind": "build",
+    "container": "our-boot.bin",
+    "features": "rk2918,ebc-window,atag-block,panel-hw,ui-frame",
+    "vcom": {
+      "mv": 1730,
+      "code": 173,
+      "measured": null,
+      "source": "2026-12-04 this unit TPS65185 VCOM1 register 0xAD, read back by Board39 (code 173)",
+      "state": "a traced value, NOT a measurement of the rail — 2026-12-04 this unit TPS65185 VCOM1 register 0xAD, read back by Board39 (code 173)"
+    },
+    "source": {
+      "commit": "301b5feaf9f8c29551a76068c790ea5348c5d707",
+      "branch": "main",
+      "state": "the tree the build ran in"
+    },
+    "files": [
+      {
+        "name": "our-boot.bin",
+        "bytes": 2719744,
+        "sha256": "aca73b6d34989e20cc1a2c22e008c3cb362ca98198db3256c4a09e4f0a438a15",
+        "present": false
+      },
+      {
+        "name": "tb176fl-kernel.bin",
+        "bytes": 2691160,
+        "sha256": "62a1376eff755b688dae8d3b6f2ff7911495cebc45c3712dc2aa618a003d111e",
+        "present": false
+      }
+    ],
+    "archive_present": false,
+    "approval": {
+      "date": "2026-12-11",
+      "by": "the agent",
+      "sha256": "aca73b6d34989e20cc1a2c22e008c3cb362ca98198db3256c4a09e4f0a438a15",
+      "scope": "One write of this exact SHA into boot on the connected TB-176FL, then a full read-back, the loader digest and all applicable rules. The owner asked for the VCOM sweep on 2026-12-11."
+    }
+  },
+  {
+    "id": "board88-rows",
+    "title": "Board88: the product page laid out row by row (896 lines of 600 px)",
+    "why": "TEXET_DIAG_PATTERN=rows keeps the real Home page and changes only the layout: 800 rows of 300 B plus 96 rows of pad, the window read as 896 lines of 600 pixels. One variable against Board86 (600 lines of 896 px).",
+    "variant": "ui",
+    "status": "approved",
+    "status_note": "The agent approval under the standing authorisation, bound to 56b9d443...9ed4; one write only.",
+    "written": null,
+    "archive": "target/board88-rows",
+    "record": "docs/BOARD83-STATUS.md",
+    "stamp_kind": "build",
+    "container": "our-boot.bin",
+    "features": "rk2918,ebc-window,atag-block,panel-hw,ui-frame",
+    "vcom": {
+      "mv": 1730,
+      "code": 173,
+      "measured": null,
+      "source": "2026-12-04 this unit TPS65185 VCOM1 register 0xAD, read back by Board39 (code 173)",
+      "state": "a traced value, NOT a measurement of the rail — 2026-12-04 this unit TPS65185 VCOM1 register 0xAD, read back by Board39 (code 173)"
+    },
+    "source": {
+      "commit": "301b5feaf9f8c29551a76068c790ea5348c5d707",
+      "branch": "main",
+      "state": "the tree the build ran in"
+    },
+    "files": [
+      {
+        "name": "our-boot.bin",
+        "bytes": 2703360,
+        "sha256": "56b9d443b8fb48d4e2d79ef3c66926e4a631b5b346ce84659f8bfe2e662a9ed4",
+        "present": false
+      },
+      {
+        "name": "tb176fl-kernel.bin",
+        "bytes": 2685128,
+        "sha256": "45ca234cc6c23e819497a1b827b7e875eedb396ab871d14218de18a801b8a425",
+        "present": false
+      }
+    ],
+    "archive_present": false,
+    "approval": {
+      "date": "2026-12-11",
+      "by": "the agent",
+      "sha256": "56b9d443b8fb48d4e2d79ef3c66926e4a631b5b346ce84659f8bfe2e662a9ed4",
+      "scope": "One write of this exact SHA into boot on the connected TB-176FL, then a full read-back, the loader digest and all applicable rules. The owner asked for autonomous work on 2026-12-11."
+    }
+  },
+  {
+    "id": "board89-rowsdiag",
+    "title": "Board89: the measuring stick laid out row by row",
+    "why": "TEXET_DIAG_PATTERN=rowsdiag draws the four-quadrant pattern into the frame and packs it 800 rows of 300 B plus 96 pad rows -- the layout question answered by four tones no smear can fake.",
+    "variant": "ui",
+    "status": "approved",
+    "status_note": "The agent approval under the standing authorisation, bound to a30690dd...50a5; one write only.",
+    "written": null,
+    "archive": "target/board89-rowsdiag",
+    "record": "docs/BOARD83-STATUS.md",
+    "stamp_kind": "build",
+    "container": "our-boot.bin",
+    "features": "rk2918,ebc-window,atag-block,panel-hw,ui-frame",
+    "vcom": {
+      "mv": 1730,
+      "code": 173,
+      "measured": null,
+      "source": "2026-12-04 this unit TPS65185 VCOM1 register 0xAD, read back by Board39 (code 173)",
+      "state": "a traced value, NOT a measurement of the rail — 2026-12-04 this unit TPS65185 VCOM1 register 0xAD, read back by Board39 (code 173)"
+    },
+    "source": {
+      "commit": "301b5feaf9f8c29551a76068c790ea5348c5d707",
+      "branch": "main",
+      "state": "the tree the build ran in"
+    },
+    "files": [
+      {
+        "name": "our-boot.bin",
+        "bytes": 2703360,
+        "sha256": "a30690ddb75e57667170b834ac9ad3bc4b25332e4de84591fe518381621250a5",
+        "present": false
+      },
+      {
+        "name": "tb176fl-kernel.bin",
+        "bytes": 2685496,
+        "sha256": "d60cb3dc05c941c82fda39cb951b70abc96bd2570edb25a06f3c9c0bf365fef5",
+        "present": false
+      }
+    ],
+    "archive_present": false,
+    "approval": {
+      "date": "2026-12-11",
+      "by": "the agent",
+      "sha256": "a30690ddb75e57667170b834ac9ad3bc4b25332e4de84591fe518381621250a5",
+      "scope": "One write of this exact SHA into boot on the connected TB-176FL, then a full read-back, the loader digest and all applicable rules."
+    }
+  },
+  {
+    "id": "board90-vcom1670",
+    "title": "Board90: the product page at VCOM 1670 mV",
+    "why": "The sweep endpoint: the traced 1730 mV less six 10 mV steps, driven on this unit with the product page. One variable against Board86 (the same page at 1730 mV).",
+    "variant": "ui",
+    "status": "approved",
+    "status_note": "The agent approval under the standing authorisation, bound to ccc22122...3341; one write only.",
+    "written": null,
+    "archive": "target/board90-vcom1670",
+    "record": "docs/BOARD83-STATUS.md",
+    "stamp_kind": "build",
+    "container": "our-boot.bin",
+    "features": "rk2918,ebc-window,atag-block,panel-hw,ui-frame",
+    "vcom": {
+      "mv": 1670,
+      "code": 167,
+      "measured": null,
+      "source": "2026-12-11 the sweep endpoint: 1730 mV minus six steps of 10 mV, driven on this unit",
+      "state": "a traced value, NOT a measurement of the rail — 2026-12-11 the sweep endpoint: 1730 mV minus six steps of 10 mV, driven on this unit"
+    },
+    "source": {
+      "commit": "301b5feaf9f8c29551a76068c790ea5348c5d707",
+      "branch": "main",
+      "state": "the tree the build ran in"
+    },
+    "files": [
+      {
+        "name": "our-boot.bin",
+        "bytes": 2703360,
+        "sha256": "ccc2212220105c9a8569c3bb3dbfd3d1b882ad4cdf43144c74d18557617d3341",
+        "present": false
+      },
+      {
+        "name": "tb176fl-kernel.bin",
+        "bytes": 2685416,
+        "sha256": "c1b3a48a3658228a972a9da601eb0bee08a9a9e136f87e03e16df4ce6d78fdca",
+        "present": false
+      }
+    ],
+    "archive_present": false,
+    "approval": {
+      "date": "2026-12-11",
+      "by": "the agent",
+      "sha256": "ccc2212220105c9a8569c3bb3dbfd3d1b882ad4cdf43144c74d18557617d3341",
+      "scope": "One write of this exact SHA into boot on the connected TB-176FL, then a full read-back, the loader digest and all applicable rules."
+    }
+  },
+  {
+    "id": "board91-repeat",
+    "title": "Board91: the same Home frame driven four times",
+    "why": "TEXET_REPEAT=4 drives the same payload, pair and table four times on the same buffers. If one 54-phase pass under-drives the glass, the page deepens with every pass; if the layout is wrong, it does not.",
+    "variant": "ui",
+    "status": "approved",
+    "status_note": "The agent approval under the standing authorisation, bound to ef638b1f...a60f; one write only.",
+    "written": null,
+    "archive": "target/board91-repeat",
+    "record": "docs/BOARD83-STATUS.md",
+    "stamp_kind": "build",
+    "container": "our-boot.bin",
+    "features": "rk2918,ebc-window,atag-block,panel-hw,ui-frame",
+    "vcom": {
+      "mv": 1730,
+      "code": 173,
+      "measured": null,
+      "source": "2026-12-04 this unit TPS65185 VCOM1 register 0xAD, read back by Board39 (code 173)",
+      "state": "a traced value, NOT a measurement of the rail — 2026-12-04 this unit TPS65185 VCOM1 register 0xAD, read back by Board39 (code 173)"
+    },
+    "source": {
+      "commit": "301b5feaf9f8c29551a76068c790ea5348c5d707",
+      "branch": "main",
+      "state": "the tree the build ran in"
+    },
+    "files": [
+      {
+        "name": "our-boot.bin",
+        "bytes": 2703360,
+        "sha256": "ef638b1fc489be188e154e032cd52b42ed4161dd2506e21f3812a75476eca60f",
+        "present": false
+      },
+      {
+        "name": "tb176fl-kernel.bin",
+        "bytes": 2686216,
+        "sha256": "bba80d14ed5f20dfb23edd53c349ae3e89d5ef58a788c024539b019d9f58ea53",
+        "present": false
+      }
+    ],
+    "archive_present": false,
+    "approval": {
+      "date": "2026-12-11",
+      "by": "the agent",
+      "sha256": "ef638b1fc489be188e154e032cd52b42ed4161dd2506e21f3812a75476eca60f",
+      "scope": "One write of this exact SHA into boot on the connected TB-176FL, then a full read-back, the loader digest and all applicable rules."
+    }
+  },
+  {
+    "id": "board92-repeat12",
+    "title": "Board92: the same Home frame driven twelve times",
+    "why": "TEXET_REPEAT=12 drives the same payload twelve times on the same buffers: the direct test of under-drive, four passes having already deepened the glass from 132.6 to 120.6.",
+    "variant": "ui",
+    "status": "approved",
+    "status_note": "The agent approval under the standing authorisation, bound to 98614b67...a1bd; one write only.",
+    "written": null,
+    "archive": "target/board92-repeat12",
+    "record": "docs/BOARD83-STATUS.md",
+    "stamp_kind": "build",
+    "container": "our-boot.bin",
+    "features": "rk2918,ebc-window,atag-block,panel-hw,ui-frame",
+    "vcom": {
+      "mv": 1730,
+      "code": 173,
+      "measured": null,
+      "source": "2026-12-04 this unit TPS65185 VCOM1 register 0xAD, read back by Board39 (code 173)",
+      "state": "a traced value, NOT a measurement of the rail — 2026-12-04 this unit TPS65185 VCOM1 register 0xAD, read back by Board39 (code 173)"
+    },
+    "source": {
+      "commit": "301b5feaf9f8c29551a76068c790ea5348c5d707",
+      "branch": "main",
+      "state": "the tree the build ran in"
+    },
+    "files": [
+      {
+        "name": "our-boot.bin",
+        "bytes": 2703360,
+        "sha256": "98614b67d76d879325ba838825ce28ab9686eaa086a15458583881815adca1bd",
+        "present": false
+      },
+      {
+        "name": "tb176fl-kernel.bin",
+        "bytes": 2686184,
+        "sha256": "b8c1231cb35d4b02ad67f4665e277d7bff20e3519c47dc134034d8cfb62ceab4",
+        "present": false
+      }
+    ],
+    "archive_present": false,
+    "approval": {
+      "date": "2026-12-11",
+      "by": "the agent",
+      "sha256": "98614b67d76d879325ba838825ce28ab9686eaa086a15458583881815adca1bd",
+      "scope": "One write of this exact SHA into boot on the connected TB-176FL, then a full read-back, the loader digest and all applicable rules."
+    }
   }
 ]

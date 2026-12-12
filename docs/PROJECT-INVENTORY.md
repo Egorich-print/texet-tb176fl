@@ -14,7 +14,7 @@ python3 scripts/project-inventory.py
 python3 scripts/project-inventory.py --check
 ```
 
-**Total: 862 tracked files in 87 sorted groups.**
+**Total: 873 tracked files in 90 sorted groups.**
 
 ## Top-level totals
 
@@ -25,16 +25,16 @@ python3 scripts/project-inventory.py --check
 | `apps` | 55 |
 | `assets` | 4 |
 | `crates` | 159 |
-| `docs` | 86 |
+| `docs` | 89 |
 | `firmware` | 36 |
 | `goose` | 6 |
-| `reports` | 10 |
-| `research` | 257 |
+| `reports` | 11 |
+| `research` | 262 |
 | `scripts` | 101 |
 | `tests` | 86 |
-| `tools` | 42 |
+| `tools` | 44 |
 
-## Analysis and extraction tools (42)
+## Analysis and extraction tools (44)
 
 | Path | File role |
 |---|---|
@@ -46,6 +46,7 @@ python3 scripts/project-inventory.py --check
 | [`tools/gen-font.py`](../tools/gen-font.py) | Python tool or test |
 | [`tools/kernel-recover/act8931_rails.py`](../tools/kernel-recover/act8931_rails.py) | Python tool or test |
 | [`tools/kernel-recover/analyze_sram_stub.py`](../tools/kernel-recover/analyze_sram_stub.py) | Python tool or test |
+| [`tools/kernel-recover/ddr_model.py`](../tools/kernel-recover/ddr_model.py) | Python tool or test |
 | [`tools/kernel-recover/decode_waveform.py`](../tools/kernel-recover/decode_waveform.py) | Python tool or test |
 | [`tools/kernel-recover/derive_ebc_registers.py`](../tools/kernel-recover/derive_ebc_registers.py) | Python tool or test |
 | [`tools/kernel-recover/derive_lut_checksum.py`](../tools/kernel-recover/derive_lut_checksum.py) | Python tool or test |
@@ -59,6 +60,7 @@ python3 scripts/project-inventory.py --check
 | [`tools/kernel-recover/recover_factory_kernel.py`](../tools/kernel-recover/recover_factory_kernel.py) | Python tool or test |
 | [`tools/kernel-recover/recover_kernel.py`](../tools/kernel-recover/recover_kernel.py) | Python tool or test |
 | [`tools/kernel-recover/recover_loader.py`](../tools/kernel-recover/recover_loader.py) | Python tool or test |
+| [`tools/kernel-recover/trace_ebc_contract.py`](../tools/kernel-recover/trace_ebc_contract.py) | Python tool or test |
 | [`tools/kernel-recover/validate_lut_blob.py`](../tools/kernel-recover/validate_lut_blob.py) | Python tool or test |
 | [`tools/kernel-recover/verify_crc_emulation.py`](../tools/kernel-recover/verify_crc_emulation.py) | Python tool or test |
 | [`tools/kernel-recover/verify_lut_paths.py`](../tools/kernel-recover/verify_lut_paths.py) | Python tool or test |
@@ -249,7 +251,7 @@ python3 scripts/project-inventory.py --check
 | [`goose/experiments/runtime.c`](../goose/experiments/runtime.c) | C source |
 | [`goose/ffi/lib.rs`](../goose/ffi/lib.rs) | Rust source or test |
 
-## Root and project policy (29)
+## Root and project policy (30)
 
 | Path | File role |
 |---|---|
@@ -281,6 +283,7 @@ python3 scripts/project-inventory.py --check
 | [`reports/board50-2026-12-07/console-lines-board68.txt`](../reports/board50-2026-12-07/console-lines-board68.txt) | text evidence, fixture or record |
 | [`reports/board50-2026-12-07/console-lines-board71.txt`](../reports/board50-2026-12-07/console-lines-board71.txt) | text evidence, fixture or record |
 | [`reports/board50-2026-12-07/console-lines.txt`](../reports/board50-2026-12-07/console-lines.txt) | text evidence, fixture or record |
+| [`reports/home-2026-12-12/REPORT.md`](../reports/home-2026-12-12/REPORT.md) | Markdown documentation |
 | [`rust-toolchain.toml`](../rust-toolchain.toml) | pinned Rust toolchain and ARM targets |
 
 ## Shared fixtures and golden outputs (86)
@@ -734,6 +737,12 @@ python3 scripts/project-inventory.py --check
 |---|---|
 | [`docs/BOARD-PORT.md`](../docs/BOARD-PORT.md) | Markdown documentation |
 
+## docs / BOARD83-STATUS.md (1)
+
+| Path | File role |
+|---|---|
+| [`docs/BOARD83-STATUS.md`](../docs/BOARD83-STATUS.md) | Markdown documentation |
+
 ## docs / BOOT-ARCHITECTURE-DECISION.md (1)
 
 | Path | File role |
@@ -751,6 +760,12 @@ python3 scripts/project-inventory.py --check
 | Path | File role |
 |---|---|
 | [`docs/DECISIONS-REQUIRED.md`](../docs/DECISIONS-REQUIRED.md) | Markdown documentation |
+
+## docs / EMULATOR-PLAN.md (1)
+
+| Path | File role |
+|---|---|
+| [`docs/EMULATOR-PLAN.md`](../docs/EMULATOR-PLAN.md) | Markdown documentation |
 
 ## docs / FEATURES.md (1)
 
@@ -886,6 +901,12 @@ python3 scripts/project-inventory.py --check
 | Path | File role |
 |---|---|
 | [`docs/board/HANDOVER-TABLE.md`](../docs/board/HANDOVER-TABLE.md) | Markdown documentation |
+
+## docs / board83-handoff.md (1)
+
+| Path | File role |
+|---|---|
+| [`docs/board83-handoff.md`](../docs/board83-handoff.md) | Markdown documentation |
 
 ## docs / development (6)
 
@@ -1039,7 +1060,7 @@ python3 scripts/project-inventory.py --check
 | [`research/browser/KOREADER-COMPARISON.md`](../research/browser/KOREADER-COMPARISON.md) | Markdown documentation |
 | [`research/browser/REMOTE-RENDERING-PROTOCOL.md`](../research/browser/REMOTE-RENDERING-PROTOCOL.md) | Markdown documentation |
 
-## research / device (90)
+## research / device (94)
 
 | Path | File role |
 |---|---|
@@ -1054,11 +1075,15 @@ python3 scripts/project-inventory.py --check
 | [`research/device/POWER-EXPERIMENT.md`](../research/device/POWER-EXPERIMENT.md) | Markdown documentation |
 | [`research/device/RK2906-SOFTWARE-RECON.md`](../research/device/RK2906-SOFTWARE-RECON.md) | Markdown documentation |
 | [`research/device/TEARDOWN-EVIDENCE.md`](../research/device/TEARDOWN-EVIDENCE.md) | Markdown documentation |
+| [`research/device/TPS65185-ENABLE-VECTOR.md`](../research/device/TPS65185-ENABLE-VECTOR.md) | Markdown documentation |
 | [`research/device/UART-ADAPTER-SELECTION.md`](../research/device/UART-ADAPTER-SELECTION.md) | Markdown documentation |
 | [`research/device/adb/SUMMARY.md`](../research/device/adb/SUMMARY.md) | Markdown documentation |
 | [`research/device/adb/cmdline.txt`](../research/device/adb/cmdline.txt) | text evidence, fixture or record |
 | [`research/device/adb/raw-session-A.txt`](../research/device/adb/raw-session-A.txt) | text evidence, fixture or record |
 | [`research/device/adb/raw-session-plain.txt`](../research/device/adb/raw-session-plain.txt) | text evidence, fixture or record |
+| [`research/device/board83-evidence/diag-payload.bin`](../research/device/board83-evidence/diag-payload.bin) | binary fixture or committed extracted artefact |
+| [`research/device/board83-evidence/frame-gray4.bin`](../research/device/board83-evidence/frame-gray4.bin) | binary fixture or committed extracted artefact |
+| [`research/device/board83-evidence/payload.bin`](../research/device/board83-evidence/payload.bin) | binary fixture or committed extracted artefact |
 | [`research/device/detectors.log`](../research/device/detectors.log) | project configuration or source file |
 | [`research/device/hardware-tests.json`](../research/device/hardware-tests.json) | structured data or manifest |
 | [`research/device/lan-dhcp.log`](../research/device/lan-dhcp.log) | project configuration or source file |
@@ -1134,13 +1159,14 @@ python3 scripts/project-inventory.py --check
 | [`research/device/uart/board27-observe-20261203.log.bin`](../research/device/uart/board27-observe-20261203.log.bin) | binary fixture or committed extracted artefact |
 | [`research/device/write-authorisation.json`](../research/device/write-authorisation.json) | structured data or manifest |
 
-## research / eink (33)
+## research / eink (34)
 
 | Path | File role |
 |---|---|
 | [`research/eink/ALREADER-EINK-STACK.md`](../research/eink/ALREADER-EINK-STACK.md) | Markdown documentation |
 | [`research/eink/ALREADER-EIOCTL.md`](../research/eink/ALREADER-EIOCTL.md) | Markdown documentation |
 | [`research/eink/ALREADER-FACTORY-EPD-CHAIN.md`](../research/eink/ALREADER-FACTORY-EPD-CHAIN.md) | Markdown documentation |
+| [`research/eink/DSP-CONSUMES-WHAT.md`](../research/eink/DSP-CONSUMES-WHAT.md) | Markdown documentation |
 | [`research/eink/EBC-FACTORY-DRIVER.md`](../research/eink/EBC-FACTORY-DRIVER.md) | Markdown documentation |
 | [`research/eink/EBC-FRAME-ENDING.md`](../research/eink/EBC-FRAME-ENDING.md) | Markdown documentation |
 | [`research/eink/EBC-PANEL-INTERFACE.md`](../research/eink/EBC-PANEL-INTERFACE.md) | Markdown documentation |

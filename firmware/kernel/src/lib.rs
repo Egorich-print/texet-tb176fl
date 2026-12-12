@@ -76,6 +76,35 @@ compile_error!(
      bare-metal target the board and the QEMU smoke test use."
 );
 
+#[cfg(all(
+    feature = "vcom-held",
+    any(
+        feature = "qemu",
+        feature = "vcom-probe",
+        feature = "vcom-sweep",
+        feature = "i2c-scan",
+        feature = "bus-observe-early",
+        all(target_os = "none", not(all(feature = "rk2918", feature = "panel-hw"))),
+    )
+))]
+compile_error!(
+    "vcom-held requires the RK2918 panel on bare metal and excludes diagnostics and QEMU"
+);
+
+#[cfg(feature = "vcom-held")]
+const _: () = {
+    assert!(option_env!("TEXET_VCOM_SWEEP").is_none());
+    if let Some(repeat) = option_env!("TEXET_REPEAT") {
+        assert!(matches!(repeat.as_bytes(), b"1"));
+    }
+};
+
+#[cfg(all(feature = "vcom-held", target_os = "none"))]
+const _: () = {
+    assert!(matches!(env!("TEXET_VCOM_MV").as_bytes(), b"1730"));
+    assert!(!env!("TEXET_VCOM_SOURCE").is_empty());
+};
+
 extern crate alloc;
 
 #[cfg(test)]

@@ -9,7 +9,12 @@
 > `research/device/TEARDOWN-EVIDENCE.md`; index rows `E-002b`, `E-008b`, `E-029b`,
 > `E-090`–`E-095`.
 
-_Last updated: 2026-12-09 — §138: board77 ran the factory's own full-screen reset (mode 5, 157 phases over pages 64/64/29) before Home; the image is a byte-exact write (sha256 `40ca74f9…`, 660 pages and all 8 applicable loader rules PASS, the 14 073 856 B tail unchanged). Cue-timed photographs in the same boot: at 80.717 s the glass is a near-uniform white field with the factory USB page visibly gone; at 231.466 s the Home frame (factory table, `refresh=636 ms`, `TB176FL_BOOT_OK` 246.635 s) left dark dashed bands and a vertical line but **no legible Home page**. Current hardware state: §138._
+> **2026-12-12 — [Current status: Board92 and the first readable Home](../reports/home-2026-12-12/REPORT.md).**
+> The panel responds to drive, but Home was not legible. The sweep in §146
+> only drove its first point; it did not rule out VCOM. Hardware work is on hold:
+> the normal boot path requests EEPROM programming. Earlier sections are historical.
+
+_2026-12-09 — §138: board77 ran the factory's own full-screen reset (mode 5, 157 phases over pages 64/64/29) before Home; the image is a byte-exact write (sha256 `40ca74f9…`, 660 pages and all 8 applicable loader rules PASS, the 14 073 856 B tail unchanged). Cue-timed photographs in the same boot: at 80.717 s the glass is a near-uniform white field with the factory USB page visibly gone; at 231.466 s the Home frame (factory table, `refresh=636 ms`, `TB176FL_BOOT_OK` 246.635 s) left dark dashed bands and a vertical line but **no legible Home page**. Current hardware state: §138._
 
 _2026-12-07 — the board49–50 write and the 2026-12-07 bring-up (§130–135): the clock chain is settled (72 MHz pixel clock, a full frame in 637 ms, `frame=done waveform=container` over the factory's own table); the remaining fault is the panel's analogue path — the photograph in light shows the factory USB screen, no ink moved (`board71-glass-20261207.png`). State as of 2026-12-07: §135. The wave notes below keep their own dates._
 
@@ -9614,3 +9619,243 @@ spent on the LUT.
   (`gate-final2.log`) and the committed Board82 tree
   (`gate-final4.log`: ALL CHECKS PASSED). An earlier Board82 run failed only on
   a stale browser mock of the prepared images, which was regenerated.
+
+## 142. Board82: hands-free loader round trip on the board (2026-12-10, morning)
+
+**Flash:** one owner-approved write of `bceb1944…e526` (Board82, source
+`41ff050`). The new full 16 MiB backup (SHA-256 `1cd4c5e3…9ce1`) matched
+both a separate live read and the prior Board81 post-write read-back. Another
+live comparison preceded the passing preflight. The full post-write read has
+SHA-256 `6e6db805…974b`; 660 image pages, loader digest `48c5cfcf…837c`
+and all eight applicable loader rules passed. The full digest is in
+`readback-verify.log` in the session directory below. Bytes at and beyond the 4 MiB
+erase boundary match the backup.
+
+**Loader: pass.** USB was absent while Board82 ran. One UART `reboot loader`
+produced `Start RockUsb` at 144.440 s, then `UsbConnected`, with no recorded
+exception. The host saw `2207:290a` and `rkflashtool v` returned
+`290X-2010.10.01-V100`. `scripts/loader-reset.sh` then returned to the same
+Board82 (`TB176FL_BOOT_OK` at 117.414 s in the second capture), no button press
+and no further flash write. The Board82 hand-over works on this unit; the old
+IRQ source was not identified.
+
+**Front light: works after boot, confirmed by the owner with external light removed.**
+Two boots at brightness 130 read gate register `0x00000000` (bit 21 clear),
+PWM +0x04 = `0x23D8`, +0x08 = `0x4650`, +0x0C = `0x09`, matching the
+factory. The word at +0x00 varied (`0xF2` / `0xF1`); the log labels +0x00
+`ctl` and +0x0C `mask`, but the factory's live control word is at +0x0C.
+At 11:43 local time the owner removed the external light and reported that
+the front light works. The paired follow-up `roundtrip/frontlight-dark-room.jpg`
+shows a dim blue-lit field without the earlier reflection. No pad/LED-current
+measurement was made. No new writes to GPIO 186 were introduced.
+
+**Home: not accepted optically.** Both mode-1 frames completed with 54 phases,
+CRC `0x0aac1d35` and `0x24=current` / `0x28=0`. The paired photographs show
+a light reset field and a dark Home; neither Home photograph nor the retained
+frame after the second boot shows legible labels. A large reflection obscures
+the bottom on those photographs; the later photograph without external light
+also shows no legible labels. This revision does not demonstrate a readable
+Home. Board82 was left running after the second boot.
+
+Evidence: `target/board82-check.r0VnPb/` (full backup and read-back, preflight,
+first UART and photographs, RockUSB probe, `roundtrip/` with second UART,
+photographs and retained frame).
+
+## 143. Board83: the vendor's own mode-1 tiling and pair (2026-12-10, afternoon)
+
+**The evidence that decides the revision.** The board's own producer
+`/lib/hw/gralloc.rk29board.so` (SHA-256 `523f0e89…eded2445`, read out of the
+factory `system.img`) fills the EBC slot through the NEON kernel at file
+`0x1D30` (reached from `0x4DD4`), advancing the destination row by
+`[ebc_info+0x14] / 2` at `0x1EDC` with `[ebc_info+0x10]` rows and
+`[ebc_info+0x0C]` source pixels per row. Those fields come from the kernel's
+own `set_epd_info` (`0x19D470`): the descriptor carries 896 and 600
+(`0x19CD74`–`0x19CD80`), so the slot is **600 rows of 448 B** — 800 px of
+content and 48 B of pad per row — and it is written **straight**:
+destination row `v` is source raster row `v`, destination pixel `u` is source
+pixel `u`, first pixel in the low nibble. The producer never transposes and
+never rotates; the quarter turn lives upstream, in the surface itself, which
+`E-353` measured off the live board: the 800x600 fb0 carries the 600x800
+portrait page turned a quarter.
+
+⇒ For a portrait page, the vendor's payload puts page **column `x` at row
+`599 - x`** and page row `y` at pixel `y` of that row. Board79 wrote
+`x * 448 + y / 2` — the right rows in the opposite order, a mirror; Board80
+wrote 896 rows of 300 B (`y * 300 + x / 2`), which the 600×448 window reads
+as a shear. **Neither is the vendor's tiling**, and Board80's diagonal
+stripes are explained by the shear alone.
+
+**The pair.** `ebc_register_update` (`0x19A130`) writes the image-address
+**pair** before its per-mode switch — `0x19A1A8`–`0x19A1C4` reads `+0x170`
+(history) and `+0x174` (pending), takes each descriptor's physical address
+at `+4`, and calls the board hook `+0x14` (`ebc_image_addr_set`,
+`0x199E7C`/`0x199E8C`): `REG 0x24` = history, `REG 0x28` = the frame being
+handed over. The `(buffer, 0)` form is `ebc_frame_start`'s, which the
+factory's **mode-0** branch uses. Board80 sent the pair (and failed on the
+tiling); Board82 sent `(current, 0)` (and failed on both).
+
+**The revision's single step.** Mode 1 takes the vendor's pair *and* the
+vendor's tiling: `pack_mode1_payload` in `crates/platform-rk29/src/ebc.rs`,
+used only by the Home path, with the history left white exactly as the
+factory's pool is (`0x19C188`). Mode 3 and every other paged branch keep the
+tiling and the single form they had; the reset keeps its own pair. A new
+UART line before GO records the mode, both roles and addresses, the payload
+size and stride, a CRC-32 of **each DDR buffer** (the vendor's CRC, not the
+LUT's) and three fixed samples, one inside the per-row pad, so a capture can
+tell the two buffers apart without the glass.
+
+**Tests.** `the_mode_one_payload_is_the_factories_own_tiling` pins the map
+(row 0 is the page's last column, 48 B of pad behind 400 B of content, and
+the Board79 order fails it);
+`mode_one_carries_the_vendor_pair_and_other_modes_keep_the_single_form`
+pins the pair and the untouched single form. The kernel's ui-frame host run
+fails the same nine tests with and without this change (compared against
+`HEAD` with the same waveform artifact present), so the change adds no
+regression there.
+
+Evidence: `crates/platform-rk29/src/ebc.rs`,
+`firmware/drivers/src/lib.rs`, `firmware/kernel/src/display.rs`;
+`target/board83-session/w0.md`.
+## 144. Board83 on the glass: the payload is proven, the readout is not (2026-12-10, 13:00)
+
+**The write.** One owner-authorised write of `c584b28c…c6c0` (Board83, the
+agent's approval under the standing authorisation of 2026-11-12, bound to that
+hash). A fresh 16 MiB backup read `6e6db805…974b` — the same bytes as the
+Board82 post-write read-back, so the board had not changed — a separate live
+read compared equal by `cmp`, and `board-write-preflight.py` passed on every
+line (prepared/approved, VCOM 1730 mV from its own record, sectors
+`0x8000..0x949F`, rollback present, loader mode present). The verb `w` was
+typed by hand, once, never from a script (rule 19.1).
+
+**The read-back.** 604 pages with content, 3 empty and erased, 53 empty and
+zero, 0 partially written; the loader's own digest over the board's bytes is
+`933e1e79…5583` and all eight applicable rules accept the container; the full
+16 MiB read (`b0c99fa2…d7d2`) equals the backup from 4 MiB on. Nothing
+outside the image's range moved.
+
+**The boot.** Reset mode 5, 157 phases, 64/64/29 chunks, `geometry
+after reset=equal`; Home mode 1, 54 phases, `rows=600 stride=448 bytes=268800`,
+`prev=0x6137C4E8 cur=0x613BDEE8`, `crc_prev=0x43649559 crc_cur=0x259A2CFF`,
+samples `00/FF/FF`; `ui: frame=home`; `TB176FL_BOOT_OK` at 121.571 s; the clock
+read 74 846 160 Hz.
+
+**A new, decisive cross-check.** The same Home is rendered on the host,
+packed by the same `pack_mode1_payload`, and its CRC is **0x259A2CFF** — the
+number the board printed. So the payload on the board is byte-identical to the
+host's: the tiling is exactly the vendor producer's, and the next question is
+not the bytes. `crc_prev` is the CRC of 268 800 bytes of `0xFF`, as the
+factory's pool fill says it should be.
+
+**The optics — FAIL for readability.** The two cue photographs (`reset`,
+`home`) were taken while the front light was still off in a dark room: their
+means are 4.7 and 4.0 with maxima 6 and 5, so they carry no optical verdict.
+The retained frame after `BOOT_OK`, with the front light on (mean 62), shows a
+dark band at the top, a light field with vertical strokes and **no legible
+label**; averaging 24 frames keeps the strokes, so they are on the glass and
+not camera flicker. This revision does not demonstrate a readable Home, and
+the visible pattern is not any orientation of the page: a dihedral search
+(eight orientations, each with and without inversion) against the rendered
+frame peaks at a correlation of 0.17.
+
+**What is still unproven.** The DSP's consumption of the pair: which of
+`0x24`/`0x28` it displays, and whether the 96-pixel tail of each 896-pixel
+line is clocked out or skipped. `REG 0x2C` is `896 | (600 << 16)` from
+`info[0xB0]`/`info[0xB4]` (`0x199D58`), and the vendor's producer writes 600
+rows of 448 B — the payload agrees with the register, so the mismatch is on
+the panel side of the same contract, not in the tiling.
+
+Evidence: `target/board83-session/run1/` (backup, live read, preflight, write
+and read-back logs, `uart.log`, `reset.jpg`, `home.jpg`, `after-boot.jpg`,
+`scene.jpg`, `avg.png`); `target/board83-session/frame-gray4.bin` and
+`payload.bin` (the host's own bytes, CRC 0x259A2CFF).
+## 145. Board83 diagnostic: the image does not reach the glass (2026-12-10, 13:30)
+
+**The measuring stick.** A diagnostic build (`TEXET_DIAG_PATTERN=diag1`) draws,
+through the *same* tiling as the Home, four quadrants of known tone (top-left 0,
+top-right 8, bottom-left 15, bottom-right 3), a 100x100 white square inside the
+black quadrant, a 100x100 black square inside the dark one, seven 2-pixel rules
+and a 4-pixel frame of grey 9. If the image reaches the glass, the quadrants
+cannot be missed under any orientation.
+
+**The write.** `0805cc4e…da15`, one hand-typed `w boot`, read-back PASS (605
+content pages, 3 erased, 52 zero, loader digest `012e0098…f534`, all eight
+rules). A backup of the board's then-current bytes (`b0c99fa2…d7d2`, the
+Board83 image) was taken first; a separate live read compared equal.
+
+**The payload is exact.** The UART line printed `pattern=diag1`,
+`crc_prev=0x43649559` and `crc_cur=0x85240654` — the CRC the host computes for
+the same pattern, byte for byte. So the board carried the intended measuring
+stick.
+
+**The glass does not show it.** With the front light on, the panel is a nearly
+uniform field: a band of vertical streaks along the top edge and no quadrants,
+no markers, no rules. A four-quadrant pattern of 0/8/15/3 would be unmistakable;
+its absence is not an exposure or a focus problem, it is the absence of the
+image.
+
+**What this changes.** The whole layout thread is closed: Board79, Board80 and
+Board83 between them exercised every tiling the 600 x 448 slot can hold, and the
+diagnostic now shows that *none* of them could have been judged on the glass —
+what the earlier photographs recorded as "streaks" or "darkening" was the
+front light and the panel's rest state, not a page. The defect is upstream of
+the payload, in what turns the image buffer into panel drive.
+
+**The first suspect, recorded but not yet proven.** The rail's own log reads
+`enable=0xAF` after `power_on`, then `enable=0x3F` after the VCOM program and
+stays `0x3F` through the frame, while `power_good` stays `0xFA`. The factory
+keeps `0xAF` during frames: `0xAF` is what `papyrus_hw_power_req` writes, its
+VCOM program touches only VCOM1/VCOM2 and `INT_STATUS1`, and its power-off
+sets `0x40` (`0xAF ^ 0x6F = 0xC0`: bit 7 cleared, bit 6 **set**) and then
+clears `0x20` (`0x6F ^ 0x4F = 0x20`); our pre-frame `0x3F` differs by `0x90`
+(bit 7 cleared, bit 4 **set**) — a different vector, not the factory's value
+minus two bits (`docs/EMULATOR-PLAN.md` §2). Two bits of `0xAF`
+are not in our pre-frame state. Our `finish_vcom_program` toggles GPIO 217,
+a power edge that clears the part's registers (`E-291`), and nothing rewrites
+the mask before the frame. Whether those two bits gate a rail that the glass
+needs is the next question, and it is answerable without guessing: the chip can
+be asked.
+
+**Provenance note.** The archive holds the **flashed** `0805cc4e`; a rebuild of
+the current tree gives `04083982`, the two differing only by a clippy style
+edit in the diagnostic helper. The approval was bound to the flashed bytes.
+
+Evidence: `target/board83-session/run2/` (backup, live read, preflight, write
+and read-back logs, `uart.log`, `after-boot.jpg`, `scene-lit.jpg`);
+`target/board83-session/diag-expected.png` and `diag-payload.bin` (the host's
+own pattern and its CRC).
+## 146. Board83 VCOM sweep: the voltage is not the blocker (2026-12-10, 14:00)
+
+**What was built.** `TEXET_VCOM_SWEEP=<steps>` in a diagnostic build lowers the
+VCOM code by one unit — ten millivolts — per step, rewrites the chip's mask and
+drives the same diagnostic frame again, printing `vcom sweep step=… code=… mv=…`
+and a `PHOTO vcom-<mv>` line per step; a watcher photographs every cue.
+`TEXET_VCOM_SWEEP=6` walks 1730 → 1670 mV, seven frames.
+
+**What ran.** The image `36c05a09…9500` was written once (`w boot`, read-back
+PASS: 607 content pages, loader digest `4d8b8064…7bef`, all eight rules) after a
+backup of the previous state (`fc9b7513…7e67`) and a passing preflight. Step 0
+drove the full frame at 1730 mV: reset 157 phases, Home 54 phases,
+`crc_cur=0x85240654` (the pattern, byte-exact), `ui: frame=home`.
+
+**What the glass showed.** A **uniform light field**, photographed in good light:
+no quadrants, no markers, no rules. A pattern of 0/8/15/3 cannot be mistaken for
+a blank panel, so the diagnostic frame does not reach the glass even at the
+traced voltage.
+
+**Why the later steps did not run.** The second frame stopped at
+`panel_hw.rs:588`–`591`: the drive HAL is `take()`n, and a second drive in the
+same boot answers "the EBC's registers were already driven once". The sweep
+therefore needs a fresh HAL per step (or a re-entrant drive), which is a
+contained change and the next thing to make.
+
+**What this settles.** The VCOM level is **not** what keeps the image off the
+glass: the panel is blank at the value the factory's own register carried. The
+defect is upstream of both the payload and the bias — the EBC reports the frame
+done while the glass never moves — and the standing discrepancy remains the
+chip's mask: `enable=0x3F` after our VCOM program and through the frame, where
+the factory keeps `0xAF` (`0xAF` is what `papyrus_hw_power_req` writes, and its
+program touches only VCOM1/VCOM2 and `INT_STATUS1`).
+
+Evidence: `target/board83-session/run3/` (backup, preflight, write and read-back
+logs, `uart.log`, `photos/00-reset.jpg`, `01-home.jpg`, `02-vcom-1730.jpg`);
+`target/board83-session/photo-all.py` (the per-cue watcher).

@@ -1,3 +1,18 @@
+# Fixed held VCOM — Codex Sol High via MCode, 2026-12-12
+
+ отдельный opt-in `vcom-held` для Board92 reset→Home. Архивный `VCOM1=0xAD`, `VCOM2=0x00`, `PGOOD=0xFA` до программирования обосновывает ожидаемый код 173, но не подтверждает нынешнее состояние платы или физическое напряжение. Обычный путь поднимает EEPROM `PROG` даже без свипа (`target/night-repeat-audit/REPORT.md:16–18`).
+
+1. **Флаги и совместимость.** В `firmware/kernel/Cargo.toml`, `src/lib.rs` и `scripts/build-board-image.sh` разрешить режим только явным флагом для board `ui`; записывать его в stamp. Требовать 1730 мВ с датированным `TEXET_VCOM_SOURCE`, не выдавая код за замер. Отклонять `vcom-probe`, `vcom-sweep`, `TEXET_VCOM_SWEEP`, I²C scan/early observe и QEMU. Первый контроль — один reset→Home, `TEXET_REPEAT=1`; обычные сборки не менять. В `main.rs:1011` отключить для этого режима UART-команду `vcom hold`: она тоже программирует PMIC.
+
+2. **Питание и проверка.** В `firmware/kernel/src/vcom_hw.rs:2433` сохранить штатные PMIC power edge, паузу и `ENABLE 0x00→0x20→0xAF`, но исключить `program_vcom` и его повторный GPIO-цикл. Не использовать диагностический `rail_ready` как допуск: он может переписать ENABLE и не возвращает ошибку. Проверять чтением все 9 бит кода и `(PGOOD & 0xFA)==0xFA` до `panel.power_up`, затем после обязательной выдержки непосредственно перед первым GO reset и Home (после staging в `display.rs`/`firmware/drivers/src/lib.rs:604`). Важно: `boot_state_ops` уже опускает активный-низкий GPIO186, а PMIC `power_edge` поднимает GPIO209. Это не «все GPIO выключены до проверки». Если требуется именно это, допуск блокируется до подтверждения отдельной последовательности, сохраняющей доступ к PMIC.
+
+3. **Аварийный выход.** Любая ошибка чтения, кода, PGOOD, выдержки или кадра останавливает дальнейший GO без перепрограммирования. После частичного запуска — попытка штатного `0x6F→выдержка→0x4F`; если I²C отказал или PMIC ещё `NotReady`, предусмотреть аварийный GPIO217 low без повторного включения. Затем обязательно `tear_down` панели. Сохранить первичную ошибку, отдельно сообщить ошибки выключения; не полагаться на unwind.
+
+**Приёмка на хосте:** записывающие I²C/GPIO/EBC тесты доказывают ноль записей VCOM1/2 и правильный порядок проверок и GO. Инъекции отказов на обеих проверках, при частичном старте, выключении, нехватке памяти, ошибке геометрии и IRQ timeout подтверждают отсутствие дальнейшего GO и попытки обоих выключений. Успешная трасса сохраняет Board92 waveform, DMA-пару, геометрию и CRC; запрещённые сочетания флагов отвергаются, обычные трассы не меняются. Тесты, сборки и устройства не запускались; оптический результат остаётся неизвестным.
+
+
+## Previous plan
+
 # Plan — factory reset before Home
 
 Use one board UI revision to run **OEM mode 5 over the full panel, then mode 3 for Home**. Make Home conditional on completion of the entire reset waveform. Use a white DMA image as the starting reference and use the same-cycle camera capture to establish whether the glass actually cleared.

@@ -70,8 +70,10 @@ def script_refuses(env: dict[str, str], needle: str, name: str) -> None:
     environment = dict(os.environ)
     for key in ("TEXET_VCOM_MV", "TEXET_VCOM_MEASURED", "TEXET_VCOM_SOURCE"):
         environment.pop(key, None)
-    environment.update(env)
+    for key in ("TEXET_VCOM_HELD", "TEXET_VCOM_SWEEP", "TEXET_REPEAT"):
+        environment.pop(key, None)
     environment["BOARD_VARIANT"] = "panel"
+    environment.update(env)
     result = subprocess.run(
         ["bash", str(BUILD)],
         capture_output=True,
@@ -132,7 +134,22 @@ def kernel_refuses(millivolts: str | None, measured: str | None, needle: str, na
     check(name, needle.lower() in output.lower(), f"the reason was: {output.strip()[:300]}")
 
 
+def held_refusals() -> None:
+    held = {"BOARD_VARIANT": "ui", "TEXET_VCOM_HELD": "1",
+            "TEXET_VCOM_MV": "1730", "TEXET_VCOM_SOURCE": "2026-11-30 test fixture"}
+    for key, value in (
+        ("TEXET_VCOM_HELD", "0"), ("BOARD_VARIANT", "probe"),
+        ("BOARD_VARIANT", "panel"), ("BOARD_VARIANT", "scan"),
+        ("TEXET_REPEAT", "2"), ("TEXET_VCOM_SWEEP", ""),
+        ("TEXET_VCOM_MV", "1700"), ("TEXET_VCOM_SOURCE", ""),
+    ):
+        script_refuses({**held, key: value}, "held VCOM requires", f"held rejects {key}={value!r}")
+    script_refuses({**held, "TEXET_VCOM_SOURCE": "undated"},
+                   "SOURCE must begin", "held rejects an undated source")
+
+
 def main() -> int:
+    held_refusals()
     print("the build script refuses a panel image it must refuse")
     script_refuses({}, "needs a VCOM voltage that can be **traced**", "no voltage at all")
     script_refuses(

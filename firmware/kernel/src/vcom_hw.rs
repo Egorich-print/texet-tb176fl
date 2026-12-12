@@ -572,6 +572,9 @@ pub enum VcomHwError {
     /// CRU to write** (the host, the QEMU model) reports it instead of
     /// touching a controller whose clock is not running.
     I2cClockNotRunning,
+    /// A mandatory held-VCOM dwell could not be verified against the counter.
+    #[cfg(feature = "vcom-held")]
+    HeldSettleUnverified,
 }
 
 /// The I²C bus, wrapped so that the rail's errors can say **what** failed.
@@ -2223,7 +2226,16 @@ impl VcomRail for VcomHw {
     /// The factory's gap between its power edge and its first transaction
     /// (`E-394`, `E-404`).
     fn edge_settle_ms(&mut self, ms: u32) -> Result<(), Self::Error> {
-        self.rail.edge_settle_ms(ms).map_err(flatten)
+        #[cfg(not(feature = "vcom-held"))]
+        return self.rail.edge_settle_ms(ms).map_err(flatten);
+        #[cfg(feature = "vcom-held")]
+        if crate::clock::self_check(u64::from(ms))
+            .is_some_and(|check| check.elapsed_ns >= check.requested_ns)
+        {
+            Ok(())
+        } else {
+            Err(VcomHwError::HeldSettleUnverified)
+        }
     }
 
     /// What the strict wait saw on its last run (`E-404`).
@@ -2319,6 +2331,137 @@ pub enum DriveError<R, P> {
     Rail(R),
     /// The panel's own path failed.
     Panel(P),
+    /// The **sweep's own guard** stopped the series: a level outside the
+    /// panel's band, a read-back that does not hold the code, a rail that is
+    /// not good or a settle that failed. The rail and the panel's lines are
+    /// still taken down by the caller — this is a stop, not a panic.
+    Sweep(&'static str),
+    /// A read-only admission check refused the held code or the rails.
+    #[cfg(feature = "vcom-held")]
+    Held(&'static str, HeldError<R>),
+}
+
+/// The TPS65185 DAC code expected from the archived register read, not a voltage measurement.
+#[cfg(feature = "vcom-held")]
+const HELD_CODE: u16 = 173;
+
+#[cfg(feature = "vcom-held")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HeldError<E> {
+    Read { register: u8, error: E },
+    Code(u16),
+    PowerGood(u8),
+}
+
+#[cfg(feature = "vcom-held")]
+pub(crate) trait HeldRail: VcomRail {
+    fn read_held(&mut self, register: u8) -> Result<u8, Self::Error>;
+    fn emergency_power_off(&mut self) -> Result<(), Self::Error>;
+}
+
+#[cfg(feature = "vcom-held")]
+impl HeldRail for VcomHw {
+    fn read_held(&mut self, register: u8) -> Result<u8, Self::Error> {
+        self.rail.read_reg(register).map_err(flatten)
+    }
+
+    fn emergency_power_off(&mut self) -> Result<(), Self::Error> {
+        self.probed = false;
+        self.rail.emergency_power_off().map_err(flatten)
+    }
+}
+
+#[cfg(feature = "vcom-held")]
+fn check_held<R: HeldRail>(rail: &mut R) -> Result<(), HeldError<R::Error>> {
+    let mut read = |register| {
+        rail.read_held(register)
+            .map_err(|error| HeldError::Read { register, error })
+    };
+    let low = read(vcom::REG_VCOM1)?;
+    let high = read(vcom::REG_VCOM2)?;
+    let power = read(vcom::REG_POWER_GOOD)?;
+    let code = u16::from(low) | (u16::from(high & 1) << 8);
+    if code != HELD_CODE {
+        return Err(HeldError::Code(code));
+    }
+    if power & 0xFA != 0xFA {
+        return Err(HeldError::PowerGood(power));
+    }
+    Ok(())
+}
+
+/// The borrow is valid only for the current powered panel drive.
+#[cfg(all(feature = "vcom-held", not(feature = "vcom-probe")))]
+pub(crate) type HeldGo<'a> = dyn FnMut(&'static str) -> Result<(), &'static str> + 'a;
+
+/// The held path deliberately cannot reach program_vcom or the diagnostic ENABLE rewrite.
+#[cfg(all(feature = "vcom-held", not(feature = "vcom-probe")))]
+pub(crate) fn drive_with_held_rail<R, S, P>(
+    rail: &mut R,
+    state: &mut S,
+    panel: &mut P,
+    frame: impl FnOnce(&mut P, &mut HeldGo<'_>) -> Result<(), P::Error>,
+) -> Result<(), DriveError<R::Error, P::Error>>
+where
+    R: HeldRail<Error: core::fmt::Debug>,
+    S: BoardState,
+    P: PowerPath<Error: core::fmt::Debug>,
+{
+    // As on the ordinary path, establish includes the active-low GPIO186,
+    // and power_edge raises GPIO209. The check is before panel.power_up,
+    // not before all GPIO activity.
+    state.establish();
+    if let Err(error) = panel.prepare_controller() {
+        if let Err(shutdown) = panel.power_down() {
+            note(&shutdown_failure_line("panel", &shutdown));
+        }
+        return Err(DriveError::Panel(error));
+    }
+
+    let drive = (|| {
+        rail.power_edge().map_err(DriveError::Rail)?;
+        rail.edge_settle_ms(EDGE_SETTLE_MS)
+            .map_err(DriveError::Rail)?;
+        rail.power_on().map_err(DriveError::Rail)?;
+        check_held(rail).map_err(|error| DriveError::Held("before panel power-up", error))?;
+        panel.power_up().map_err(DriveError::Panel)?;
+        rail.edge_settle_ms(EDGE_SETTLE_MS)
+            .map_err(DriveError::Rail)?;
+
+        let mut refusal = None;
+        let result = frame(panel, &mut |stage| {
+            if refusal.is_none()
+                && let Err(error) = check_held(rail)
+            {
+                refusal = Some(DriveError::Held(stage, error));
+            }
+            if refusal.is_some() {
+                return Err("held VCOM check refused GO");
+            }
+            Ok(())
+        });
+        match refusal {
+            Some(error) => Err(error),
+            None => result.map_err(DriveError::Panel),
+        }
+    })();
+
+    // Attempt both shutdowns before reporting anything, even for a partial edge.
+    let rail_down = rail.power_off();
+    let emergency = rail_down.is_err().then(|| rail.emergency_power_off());
+    let panel_down = panel.power_down();
+    if let Err(error) = &rail_down {
+        note(&shutdown_failure_line("rail", error));
+    }
+    if let Some(Err(error)) = &emergency {
+        note(&shutdown_failure_line("gpio217 fallback", error));
+    }
+    if let Err(error) = &panel_down {
+        note(&shutdown_failure_line("panel", error));
+    }
+    drive?;
+    rail_down.map_err(DriveError::Rail)?;
+    panel_down.map_err(DriveError::Panel)
 }
 
 /// The **frame's own verdict**: did the refresh actually complete?
@@ -2355,6 +2498,48 @@ fn note(line: &str) {
 #[cfg(not(feature = "vcom-probe"))]
 fn shutdown_failure_line(step: &str, error: &dyn core::fmt::Debug) -> alloc::string::String {
     alloc::format!("panel: shutdown failed step={step} error={error:?}")
+}
+
+/// The VCOM sweep a diagnostic build runs: `TEXET_VCOM_SWEEP=<steps>`.
+///
+/// Nothing at all when the variable is unset — the ui build keeps its single
+/// frame — and a value that does not parse is treated as unset rather than as
+/// a sweep of no steps.
+#[allow(dead_code)] // used on the board; the host build compiles it out
+fn vcom_sweep_steps() -> u16 {
+    match option_env!("TEXET_VCOM_SWEEP") {
+        Some(value) => value.trim().parse::<u16>().unwrap_or(0),
+        None => 0,
+    }
+}
+
+/// The validated ladder a sweep may drive — step 0 plus at most 16 one-unit
+/// steps, every level inside the panel's own band.
+///
+/// The ladder is checked **before the first frame**, so a malformed sweep
+/// cannot program a level the glass cannot take halfway through a series.
+/// A bare `u16` step count used to be accepted as-is, and `base - 10·step`
+/// could cross zero and wrap when cast — the ladder is finite and checked
+/// now. Compiled only when the series is admitted (`vcom-sweep`).
+#[cfg(feature = "vcom-sweep")]
+fn vcom_sweep_ladder() -> Result<([i32; 17], usize), &'static str> {
+    const MAX_STEPS: u16 = 16;
+    let steps = vcom_sweep_steps();
+    if steps > MAX_STEPS {
+        return Err("the sweep is longer than the validated maximum of 16 steps");
+    }
+    let base = VCOM_MV as i32;
+    let mut levels = [0i32; 17];
+    let mut count = 0;
+    for step in 0..=steps {
+        let level = base - 10 * i32::from(step);
+        if level < i32::from(PANEL_VCOM_MV_MIN) || level > i32::from(PANEL_VCOM_MV_MAX) {
+            return Err("a sweep level leaves the panel's VCOM band");
+        }
+        levels[count] = level;
+        count += 1;
+    }
+    Ok((levels, count))
 }
 
 /// Drives the panel **with the rail around it**, in the one order.
@@ -2462,7 +2647,95 @@ where
         let _ = rail.edge_settle_ms(EDGE_SETTLE_MS);
         panel.rail_ready(rail, "after settle");
 
-        panel.frame().map_err(DriveError::Panel)
+        // **The VCOM sweep** (`TEXET_VCOM_SWEEP=<steps>`, diagnostic builds
+        // only). Each step lowers the VCOM code by one unit — ten millivolts —
+        // and drives *the same frame* again, so the only thing that changes
+        // between the photographs is the panel's common voltage.
+        //
+        // The chip's own mask is written again before every frame: our program
+        // path produces a power edge, and the part clears its registers on one
+        // (`E-291`). Without that, the sweep would change the voltage and the
+        // mask at once, and a change in the glass could belong to either.
+        // **The multi-point series is prepared, not admitted.**
+        //
+        // The plan admits it only when both preconditions are established:
+        // the PMIC programming is not an irreversible operation, and a lost
+        // observation can stop the next point (a bounded wait for the
+        // capture's acknowledgement). The second is not implemented — the
+        // watcher only tails the log — so no board image carries the
+        // `vcom-sweep` feature, and `TEXET_VCOM_SWEEP` alone drives exactly
+        // the one frame it always drove. The validated code below is kept
+        // compiled for review behind that feature, never for a night run.
+        #[cfg(not(feature = "vcom-sweep"))]
+        {
+            if vcom_sweep_steps() > 0 {
+                note(
+                    "vcom sweep: prepared but not admitted (PMIC and capture-ack preconditions unmet); driving one frame",
+                );
+            }
+            panel.frame().map_err(DriveError::Panel)
+        }
+        #[cfg(feature = "vcom-sweep")]
+        {
+            let (levels, count) = match vcom_sweep_ladder() {
+                Ok(ladder) => ladder,
+                Err(reason) => {
+                    // **Before the first frame.** A ladder that leaves the
+                    // panel's band or overflows the step count is refused as
+                    // a whole: no point of it is driven.
+                    note(&alloc::format!("vcom sweep refused: {reason}"));
+                    return Err(DriveError::Sweep(reason));
+                }
+            };
+            for (step, &level) in levels[..count].iter().enumerate() {
+                let code = vcom_code(level as u16);
+                if step > 0 {
+                    // `program_vcom` speaks the rail's own convention: the level
+                    // is **negative** millivolts (`vcom_level`), and the code is
+                    // `(-level) / 10` (`vcom_code`). Passing a positive number
+                    // here would program a different voltage altogether.
+                    rail.program_vcom(-level).map_err(DriveError::Rail)?;
+                    rail.power_on().map_err(DriveError::Rail)?;
+                    // The settle is a **step of the series**: a failed delay
+                    // ends it instead of driving the next frame at an unknown
+                    // bias.
+                    rail.edge_settle_ms(EDGE_SETTLE_MS)
+                        .map_err(DriveError::Rail)?;
+                    panel.rail_ready(rail, "sweep");
+                }
+                // **What the chip holds, not what was written.** A photograph
+                // of a point whose code did not land is evidence of neither
+                // this voltage nor the last one.
+                match rail.registers() {
+                    Some(r) if r.vcom_code() == code && r.power_is_good() => {}
+                    Some(r) => {
+                        note(&alloc::format!(
+                            "vcom sweep stop step={step}: chip holds code={} enable=0x{:02X} power_good=0x{:02X}",
+                            r.vcom_code(),
+                            r.enable,
+                            r.power_good
+                        ));
+                        return Err(DriveError::Sweep(
+                            "the chip does not hold the code that was written",
+                        ));
+                    }
+                    None => {
+                        note(&alloc::format!(
+                            "vcom sweep stop step={step}: the chip did not answer a read-back"
+                        ));
+                        return Err(DriveError::Sweep("the chip did not answer a read-back"));
+                    }
+                }
+                note(&alloc::format!(
+                    "vcom sweep step={step} code={code} mv={level} held"
+                ));
+                panel.frame().map_err(DriveError::Panel)?;
+                note(&alloc::format!("PHOTO vcom-{level}"));
+                rail.edge_settle_ms(crate::display::photo_pause_ms() as u32)
+                    .map_err(DriveError::Rail)?;
+            }
+            Ok(())
+        }
     })();
 
     // The factory's way down: **the rail first**, then the panel's power

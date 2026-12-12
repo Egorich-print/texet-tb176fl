@@ -1,5 +1,14 @@
 # AGENTS.md
 
+<!-- netac-cargo:begin -->
+## Локальная сборка на Netac
+
+На этом Mac для локальных команд Rust с Cargo ≥ 1.91 используй `netac-cargo` вместо `cargo` (например, `netac-cargo check`, `netac-cargo test`). Сохраняй закреплённый toolchain, флаги, профиль и рабочий каталог. Промежуточные файлы идут в `~/Library/Caches/netac-cargo`, результаты остаются в штатном target. Если команды нет в PATH, проверь `~/.local/bin/netac-cargo`. При её отсутствии, со старым Cargo или при зависимости от внутренней структуры target используй обычный Cargo. Штатные скрипты, CI и сборку других стеков не меняй.
+
+[План проверки и следующие шаги](../../Workplans/2026-12-12/texet-tb176fl.md) · 12.12.2026. Сверяй с текущим состоянием проекта.
+<!-- netac-cargo:end -->
+
+
 Root guide for AI agents working in this repository. Keep changes small and
 reviewable. Do not expose secrets, credentials, or private keys in commits,
 logs, or documentation.
@@ -112,3 +121,21 @@ The first of these is also a git hook, so that it cannot be forgotten:
 which refuses a commit while rule 19.1 does not hold. The hook does not
 replace the full gate (`bash scripts/gate.sh`), which must pass before
 anything is pushed.
+
+## Orchestrator workflow
+
+Planner and reviewer is Codex (`codex` on PATH, ChatGPT subscription). Small edits do not need it.
+
+Before a large task, write it to `docs/task.md` and get a plan:
+
+```bash
+codex exec -m gpt-6.2-sol -c model_reasoning_effort="high" -s read-only "Read docs/task.md and the code. Give a plan and acceptance criteria. Do not write code." > docs/plan.md
+```
+
+Implement the plan and run `scripts/gate.sh`. Then get the review:
+
+```bash
+codex exec -m gpt-6.2-sol -c model_reasoning_effort="high" -s read-only "Review the uncommitted diff and new files against docs/plan.md. List real problems only." > docs/review.md
+```
+
+Fix the findings. At most two review rounds, then ask me.

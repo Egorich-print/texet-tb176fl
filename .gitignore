@@ -96,6 +96,9 @@ research/device/uart/
 tools/macos-tpl-listener/tpl-listener
 research/device/tpl-watchdog.out
 research/eink/artifacts/*.rkf
+# Board83: keep OEM waveform containers local, alongside raw UART logs.
+/research/device/board83-evidence/*.rkf
+/apps/desktop-companion/vite.config.ts.timestamp-*.mjs
 
 # The PNGs of the golden frames are **committed**: a person who looks at a
 # picture has to be looking at the frame the tests compare against, and a

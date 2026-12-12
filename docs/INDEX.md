@@ -22,26 +22,29 @@ Markdown document under `docs/`, with its first heading and its size.
 | Document | Title | Size |
 |---|---|---|
 | `BOARD-PORT.md` | Porting the firmware to another book | 4.4 KB |
+| `BOARD83-STATUS.md` | Board83: where the work stands, and how to continue without the book | 13.6 KB |
 | `BOOT-ARCHITECTURE-DECISION.md` | Boot architecture — the advice, and the decision | 23.3 KB |
 | `CLAIMS.md` | Claims — what this project asserts, and how it is known | 12.7 KB |
 | `DECISIONS-REQUIRED.md` | Decisions Required from the Owner | 10.7 KB |
+| `EMULATOR-PLAN.md` | Emulator plan — settling the EBC and panel questions without the device | 11.7 KB |
 | `FEATURES.md` | Feature matrix — current state | 9.4 KB |
-| `HANDOFF.md` | Handoff — current project briefing | 12.8 KB |
+| `HANDOFF.md` | Handoff — Board19 archive | 13.4 KB |
 | `KNOWN-LIMITATIONS.md` | Known Limitations | 65.2 KB |
 | `LICENSE-DECISION.md` | Licence Decision | 6.2 KB |
 | `MISSION-002-BRIEF.md` | MISSION-002 — RK2918 Hardware Reconstruction & EPD Driver Foundation | 17.1 KB |
-| `MISSION-STATE.md` | Mission State — teXet TB-176FL | 523.2 KB |
+| `MISSION-STATE.md` | Mission State — teXet TB-176FL | 537.8 KB |
 | `PERFORMANCE.md` | Performance — budgets and measurements | 4.5 KB |
 | `PRODUCT-ROADMAP.md` | Product roadmap — from a proven slice to a daily reader (2026–2030) | 7.6 KB |
 | `PROJECT-GRAPH.md` | Project graph — what connects to what | 6.5 KB |
-| `PROJECT-INVENTORY.md` | Complete project inventory | 103.2 KB |
+| `PROJECT-INVENTORY.md` | Complete project inventory | 104.6 KB |
 | `ROADMAP.md` | Roadmap | 37.1 KB |
 | `THIRD-PARTY-LICENSES.md` | Third-Party Licenses | 19.1 KB |
 | `UI-GUIDE.md` | UI guide — the screens, the touch zones and the keys | 9.6 KB |
-| `night-run-plan.md` | Night run plan — 2026-12-10/11 (autonomous, YOLO) | 9.2 KB |
-| `plan.md` | Plan — factory reset before Home | 5.2 KB |
+| `board83-handoff.md` | Board83 — передача работы | 11.0 KB |
+| `night-run-plan.md` | Night run plan — 2026-12-10/11 (autonomous, YOLO) | 9.6 KB |
+| `plan.md` | Fixed held VCOM — Codex Sol High via MCode, 2026-12-12 | 9.3 KB |
 | `review.md` | Review — Board77 pre-write | 3.0 KB |
-| `task.md` | Task — Board78: skip the ten repeated geometry writes before the first Home | 17.0 KB |
+| `task.md` | Fixed held VCOM — offline control, 2026-12-12 | 6.4 KB |
 
 ## adr/
 

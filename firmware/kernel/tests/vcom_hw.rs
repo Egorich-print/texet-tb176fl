@@ -382,6 +382,11 @@ fn run(frame_fails: bool, power_up_fails: bool) -> (Vec<Step>, Result<(), &'stat
             match error {
                 crate::vcom_hw::DriveError::Rail(message) => message,
                 crate::vcom_hw::DriveError::Panel(message) => message,
+                // The series is refused before its first frame; the rail and
+                // the panel's lines still come down through the same path.
+                crate::vcom_hw::DriveError::Sweep(reason) => reason,
+                #[cfg(feature = "vcom-held")]
+                crate::vcom_hw::DriveError::Held(_, _) => "held VCOM check refused",
             }
         });
 
@@ -1527,4 +1532,259 @@ fn the_hold_never_drives_the_panel() {
     assert!(!steps.contains(&Step::PanelPowerUp));
     assert!(!steps.contains(&Step::Frame));
     assert!(!steps.contains(&Step::PanelPowerDown));
+}
+
+// The held-path seam records the actual operations requested by the drive
+// sequence. It is intentionally not an I2C controller: VcomHw is MMIO-bound.
+#[cfg(feature = "vcom-held")]
+mod held_drive_tests {
+    use super::*;
+    use crate::vcom_hw::{DriveError, HeldError, HeldRail, PowerPath, drive_with_held_rail};
+
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    enum Op {
+        Edge,
+        Settle,
+        On,
+        Read(u8),
+        Program,
+        Off,
+        Emergency,
+        PanelUp,
+        PanelDown,
+        Go(&'static str),
+    }
+
+    #[derive(Debug)]
+    struct Rail {
+        ops: Rc<RefCell<Vec<Op>>>,
+        read_values: [u8; 3],
+        reads: usize,
+        fail_read: Option<usize>,
+        settle_calls: usize,
+        fail_settle: Option<usize>,
+        fail_start: Option<Op>,
+        fail_off: bool,
+    }
+
+    impl Rail {
+        fn new(ops: Rc<RefCell<Vec<Op>>>) -> Self {
+            Self {
+                ops,
+                read_values: [0xAD, 0, 0xFA],
+                reads: 0,
+                fail_read: None,
+                settle_calls: 0,
+                fail_settle: None,
+                fail_start: None,
+                fail_off: false,
+            }
+        }
+        fn record(&self, op: Op) {
+            self.ops.borrow_mut().push(op);
+        }
+    }
+
+    impl VcomRail for Rail {
+        type Error = &'static str;
+        fn power_edge(&mut self) -> Result<(), Self::Error> {
+            self.record(Op::Edge);
+            if self.fail_start == Some(Op::Edge) {
+                return Err("edge");
+            }
+            Ok(())
+        }
+        fn edge_settle_ms(&mut self, _: u32) -> Result<(), Self::Error> {
+            self.settle_calls += 1;
+            self.record(Op::Settle);
+            if self.fail_settle == Some(self.settle_calls) {
+                Err("settle")
+            } else {
+                Ok(())
+            }
+        }
+        fn power_on(&mut self) -> Result<(), Self::Error> {
+            self.record(Op::On);
+            if self.fail_start == Some(Op::On) {
+                return Err("on");
+            }
+            Ok(())
+        }
+        fn power_off(&mut self) -> Result<(), Self::Error> {
+            self.record(Op::Off);
+            if self.fail_off { Err("off") } else { Ok(()) }
+        }
+        fn program_vcom(&mut self, _: i32) -> Result<(), Self::Error> {
+            self.record(Op::Program);
+            Ok(())
+        }
+    }
+
+    impl HeldRail for Rail {
+        fn read_held(&mut self, register: u8) -> Result<u8, Self::Error> {
+            self.reads += 1;
+            self.record(Op::Read(register));
+            if self.fail_read == Some(self.reads) {
+                return Err("read");
+            }
+            Ok(self.read_values[(self.reads - 1) % 3])
+        }
+        fn emergency_power_off(&mut self) -> Result<(), Self::Error> {
+            self.record(Op::Emergency);
+            Ok(())
+        }
+    }
+
+    #[derive(Debug)]
+    struct Panel {
+        ops: Rc<RefCell<Vec<Op>>>,
+    }
+    impl PowerPath for Panel {
+        type Error = &'static str;
+        fn prepare_controller(&mut self) -> Result<(), Self::Error> {
+            Ok(())
+        }
+        fn power_up(&mut self) -> Result<(), Self::Error> {
+            self.ops.borrow_mut().push(Op::PanelUp);
+            Ok(())
+        }
+        fn frame(&mut self) -> Result<(), Self::Error> {
+            Ok(())
+        }
+        fn power_down(&mut self) -> Result<(), Self::Error> {
+            self.ops.borrow_mut().push(Op::PanelDown);
+            Ok(())
+        }
+    }
+
+    fn setup() -> (Rc<RefCell<Vec<Op>>>, Rail, RecordingState, Panel) {
+        let ops = Rc::new(RefCell::new(Vec::new()));
+        (
+            ops.clone(),
+            Rail::new(ops.clone()),
+            RecordingState {
+                log: Rc::new(RefCell::new(Vec::new())),
+            },
+            Panel { ops },
+        )
+    }
+    fn drive(
+        ops: &Rc<RefCell<Vec<Op>>>,
+        rail: &mut Rail,
+        state: &mut RecordingState,
+        panel: &mut Panel,
+    ) -> Result<(), DriveError<&'static str, &'static str>> {
+        drive_with_held_rail(rail, state, panel, |_, check| {
+            for stage in ["reset GO", "Home GO"] {
+                check(stage)?;
+                ops.borrow_mut().push(Op::Go(stage));
+            }
+            Ok(())
+        })
+    }
+
+    #[test]
+    fn held_drive_checks_before_power_and_each_go_without_programming() {
+        use Op::*;
+        let (ops, mut rail, mut state, mut panel) = setup();
+        drive(&ops, &mut rail, &mut state, &mut panel).unwrap();
+        assert_eq!(
+            ops.borrow().as_slice(),
+            &[
+                Edge,
+                Settle,
+                On,
+                Read(3),
+                Read(4),
+                Read(15),
+                PanelUp,
+                Settle,
+                Read(3),
+                Read(4),
+                Read(15),
+                Go("reset GO"),
+                Read(3),
+                Read(4),
+                Read(15),
+                Go("Home GO"),
+                Off,
+                PanelDown,
+            ]
+        );
+    }
+
+    #[test]
+    fn each_read_failure_stops_the_next_go_and_shuts_down() {
+        for i in 0..9 {
+            let (ops, mut rail, mut state, mut panel) = setup();
+            rail.fail_read = Some(i + 1);
+            let stage = ["before panel power-up", "reset GO", "Home GO"][i / 3];
+            assert_eq!(
+                drive(&ops, &mut rail, &mut state, &mut panel),
+                Err(DriveError::Held(
+                    stage,
+                    HeldError::Read {
+                        register: [3, 4, 15][i % 3],
+                        error: "read"
+                    }
+                ))
+            );
+            let ops = ops.borrow();
+            assert_eq!(
+                ops.iter().filter(|x| matches!(x, Op::Go(_))).count(),
+                usize::from(i >= 6)
+            );
+            assert_eq!(ops.contains(&Op::PanelUp), i >= 3);
+            assert!(ops.ends_with(&[Op::Off, Op::PanelDown]));
+            assert!(!ops.contains(&Op::Program));
+        }
+    }
+
+    #[test]
+    fn invalid_code_pgood_and_settle_each_prevent_go() {
+        for kind in 0..5 {
+            let (ops, mut rail, mut state, mut panel) = setup();
+            match kind {
+                0 => rail.read_values[0] = 0xAC,
+                1 => rail.read_values[1] = 1,
+                2 => rail.read_values[2] = 0xF8,
+                _ => rail.fail_settle = Some(kind - 2),
+            }
+            assert!(drive(&ops, &mut rail, &mut state, &mut panel).is_err());
+            let ops = ops.borrow();
+            assert!(!ops.iter().any(|x| matches!(x, Op::Go(_) | Op::Program)));
+            assert!(ops.ends_with(&[Op::Off, Op::PanelDown]));
+        }
+    }
+
+    #[test]
+    fn partial_start_preserves_error_and_cuts_power_before_panel_teardown() {
+        use Op::*;
+        for (start, cause) in [(Edge, "edge"), (On, "on")] {
+            let (ops, mut rail, mut state, mut panel) = setup();
+            rail.fail_start = Some(start);
+            rail.fail_off = true;
+            assert_eq!(
+                drive(&ops, &mut rail, &mut state, &mut panel),
+                Err(DriveError::Rail(cause))
+            );
+            let ops = ops.borrow();
+            assert!(ops.ends_with(&[Off, Emergency, PanelDown]));
+            assert!(!ops.iter().any(|op| matches!(op, PanelUp | Go(_) | Program)));
+        }
+    }
+
+    #[test]
+    fn failed_rail_shutdown_uses_emergency_and_keeps_primary_frame_error() {
+        let (ops, mut rail, mut state, mut panel) = setup();
+        rail.fail_off = true;
+        let result = drive_with_held_rail(&mut rail, &mut state, &mut panel, |_, check| {
+            check("reset GO")?;
+            Err("frame failed")
+        });
+        assert_eq!(result, Err(DriveError::Panel("frame failed")));
+        let ops = ops.borrow();
+        assert!(ops.contains(&Op::Emergency));
+        assert!(ops.contains(&Op::PanelDown));
+    }
 }

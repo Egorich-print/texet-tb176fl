@@ -154,7 +154,12 @@ band-7 table (structurally, through `ModePath::for_mode_id` and
 `crc=0x0aac1d35`, `nz=3361`, 3456 bytes. The DSP word is the only mode-level
 difference. **No LUT experiment is warranted.**
 
-## Night outcome (2026-12-11, after the board run)
+## Night outcome (at the end of the autonomous run)
+
+> **Morning follow-up:** the owner approved one additional write, outside the
+> night run. Board82 completed the hands-free RockUSB round trip and its front
+> light worked with external light removed. Home was still not readable. The
+> book was left running Board82. See [MISSION-STATE §142](MISSION-STATE.md#142-board82-hands-free-loader-round-trip-on-the-board-2026-12-10-morning).
 
 * **W1 (light)** — implemented, and **the sequence ran** (`brightness=130
   duty=9176`, 82.194 s). The glass stayed dark: both photographs are black. The

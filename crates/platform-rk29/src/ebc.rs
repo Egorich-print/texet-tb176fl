@@ -249,6 +249,163 @@ pub fn pack_image_payload(
     true
 }
 
+/// Packs a portrait page into the **factory's own mode-1 image payload**.
+///
+/// This is a different tiling from [`pack_image_payload`], and the difference
+/// is not cosmetic: it is the layout the vendor's own producer writes.
+///
+/// **The vendor's producer.** `/lib/hw/gralloc.rk29board.so` copies the posted
+/// surface through the NEON kernel at file `0x1D30` (reached from `0x4DD4`),
+/// advancing the destination row by `[ebc_info+0x14] / 2` = **448 B** at
+/// `0x1EDC`, with `[ebc_info+0x10]` = **600 rows** and
+/// `[ebc_info+0x0C]` = **800 source pixels per row**. It never transposes and
+/// never rotates: destination row `v` is source row `v`, destination pixel
+/// `u` is source pixel `u`, and the 96 px the 896-pixel row has beyond the
+/// 800 are **not written at all** (`0x4A50` mallocs 268 800 B with no
+/// `memset`; `0xFF` is only the dirty-rect painter at `0x3568`).
+///
+/// **What the source raster is.** The surface is the board's own
+/// `/dev/graphics/fb0`: 800x600 RGBA8888, pitch 3200 B, measured off the live
+/// board (`E-353`) -- and it carries the 600x800 portrait page **turned a
+/// quarter** (turning it clockwise gives the readable page). So portrait
+/// pixel `(x, y)` sits at surface `(u, v) = (y, width - 1 - x)`, and the
+/// payload byte is
+///
+/// ```text
+/// row    = width - 1 - x      // one row per page column
+/// byte   = row * 448 + y / 2  // 800 px of content, 48 B of pad behind it
+/// nibble = low when y is even // the first pixel of a source word is the low one
+/// ```
+///
+/// Board79 wrote `row = x` -- the same row set, in the opposite order, which
+/// mirrors the page; Board80 wrote 896 rows of 300 B, which shears it. This
+/// function is neither.
+///
+/// Returns false when the destination is not exactly `width * row_bytes`, or
+/// when the page cannot fit one payload row.
+pub fn pack_mode1_payload(
+    src: &[u8],
+    width: usize,
+    height: usize,
+    row_bytes: usize,
+    pad: u8,
+    dst: &mut [u8],
+) -> bool {
+    let content = height.div_ceil(2);
+    if width == 0 || height == 0 || content > row_bytes || row_bytes == 0 {
+        return false;
+    }
+    // One payload row per page **column**: the window is 600 lines of 896 px.
+    if dst.len() != width * row_bytes {
+        return false;
+    }
+    let src_row = width.div_ceil(2);
+    if src.len() < src_row * height {
+        return false;
+    }
+    dst.fill(pad);
+    for row in 0..width {
+        let column = width - 1 - row;
+        let dst_row = &mut dst[row * row_bytes..(row + 1) * row_bytes];
+        for y in 0..height {
+            let byte = src[y * src_row + column / 2];
+            let grey = if column & 1 == 0 {
+                byte & 0x0F
+            } else {
+                byte >> 4
+            };
+            let slot = &mut dst_row[y / 2];
+            if y & 1 == 0 {
+                *slot = (*slot & 0xF0) | grey;
+            } else {
+                *slot = (*slot & 0x0F) | (grey << 4);
+            }
+        }
+    }
+    true
+}
+
+/// Fills the payload with the **diagnostic pattern** the channel is measured by.
+///
+/// This is the same tiling as [`pack_mode1_payload`] -- one row per page
+/// column, page row `y` at pixel `y` of that row, low nibble for an even `y` --
+/// so a photograph of the glass measures the *channel* and not a second
+/// unknown layout. The page it draws (600 x 800, greys 0..=15) is:
+///
+/// * four quadrants, one tone each: top-left 0, top-right 8, bottom-left 15,
+///   bottom-right 3 -- a quadrant that lands in the wrong corner names the
+///   orientation, one that is missing names the line the channel drops;
+/// * a 100 x 100 white square at (40, 40) *inside* the black quadrant and a
+///   100 x 100 black square at (460, 660) *inside* the dark grey one -- two
+///   markers that cannot be confused under a mirror;
+/// * seven 2-pixel rules at `y = 450, 500, ... 750` in the white quadrant and
+///   a 4-pixel frame of grey 9 around the page, so a one-pixel nibble shift
+///   shows as a dotted rule rather than a solid one.
+///
+/// Nothing here is a picture of the product: it is a measuring stick, and it
+/// is only drawn when the build is asked for it.
+pub fn pack_mode1_pattern(
+    width: usize,
+    height: usize,
+    row_bytes: usize,
+    pad: u8,
+    dst: &mut [u8],
+) -> bool {
+    let content = height.div_ceil(2);
+    if width == 0 || height == 0 || content > row_bytes || row_bytes == 0 {
+        return false;
+    }
+    if dst.len() != width * row_bytes {
+        return false;
+    }
+    dst.fill(pad);
+    for row in 0..width {
+        let x = width - 1 - row;
+        let dst_row = &mut dst[row * row_bytes..(row + 1) * row_bytes];
+        for y in 0..height {
+            let grey = diagnostic_grey(x, y, width, height);
+            let slot = &mut dst_row[y / 2];
+            if y & 1 == 0 {
+                *slot = (*slot & 0xF0) | grey;
+            } else {
+                *slot = (*slot & 0x0F) | (grey << 4);
+            }
+        }
+    }
+    true
+}
+
+/// One pixel of the diagnostic page, in page coordinates (`x` across, `y` down).
+///
+/// Public because the row-by-row layout needs the same page drawn into a
+/// frame before it is packed: one pattern, two layouts, so a photograph can
+/// say which layout the glass is showing.
+pub fn diagnostic_grey(x: usize, y: usize, width: usize, height: usize) -> u8 {
+    let half_w = width / 2;
+    let half_h = height / 2;
+    // The frame, four pixels wide, grey 9 -- the page's own edge.
+    if x < 4 || y < 4 || x + 4 >= width || y + 4 >= height {
+        return 9;
+    }
+    // The two squares, each inside a different quadrant.
+    if (40..140).contains(&x) && (40..140).contains(&y) {
+        return 15;
+    }
+    if (460..560).contains(&x) && (660..760).contains(&y) {
+        return 0;
+    }
+    // The rules: two pixels tall, every 50 rows in the white quadrant.
+    if x < half_w && y >= half_h && (450..=750).contains(&y) && (y - 450) % 50 < 2 {
+        return 6;
+    }
+    match (x < half_w, y < half_h) {
+        (true, true) => 0,
+        (false, true) => 8,
+        (true, false) => 15,
+        (false, false) => 3,
+    }
+}
+
 /// Converts a 4 bpp greyscale frame into the EBC's word format.
 ///
 /// **Source layout** — the compositor's `PixelFormat::Gray4`: two pixels per
@@ -1271,6 +1428,121 @@ mod tests {
                 (0x0014 + 0x0100 + 1) | ((0x0020 + 4) << 16)
             )
         );
+    }
+
+    /// The measuring stick: same tiling, four known quadrants, two markers.
+    #[test]
+    fn the_diagnostic_pattern_keeps_the_tiling_and_the_known_corners() {
+        const WIDTH: usize = 600;
+        const HEIGHT: usize = 800;
+        const ROW_BYTES: usize = 448;
+        let mut payload = vec![0x00u8; WIDTH * ROW_BYTES];
+        assert!(super::pack_mode1_pattern(
+            WIDTH,
+            HEIGHT,
+            ROW_BYTES,
+            0xFF,
+            &mut payload
+        ));
+        // Row v is page column 599 - v, so row 0 is the page's right edge.
+        // Its first four rows are the frame, grey 9, and page row 0 is the
+        // low nibble -- so the frame is what a one-pixel nibble shift would
+        // turn into a dotted line.
+        assert_eq!(payload[0] & 0x0F, 9);
+        // Row 99 is page column 500 -- clear of the frame: top-right is 8.
+        assert_eq!(payload[99 * ROW_BYTES + 50] & 0x0F, 8);
+        // Row 589 is page column 10: top-left is 0.
+        assert_eq!(payload[589 * ROW_BYTES + 50] & 0x0F, 0);
+        // The edge rows are the frame from end to end, grey 9.
+        let last = (WIDTH - 1) * ROW_BYTES;
+        assert_eq!(payload[last] & 0x0F, 9);
+        assert_eq!(payload[last + 200] >> 4, 9);
+        // The white marker sits at page (40, 40): column 40 -> row 559.
+        let marker = (WIDTH - 1 - 40) * ROW_BYTES;
+        assert_eq!(payload[marker + 20] & 0x0F, 15);
+        // The black marker at page (460, 660): column 460 -> row 139, row 660.
+        let black = (WIDTH - 1 - 460) * ROW_BYTES;
+        assert_eq!(payload[black + 330] >> 4, 0);
+        // The per-row pad stays the caller's.
+        assert!(payload[400..ROW_BYTES].iter().all(|byte| *byte == 0xFF));
+        // And the page is not uniform: every tone of the four is present.
+        let mut seen = [false; 16];
+        for byte in payload.iter() {
+            seen[(byte & 0x0F) as usize] = true;
+            seen[(byte >> 4) as usize] = true;
+        }
+        for tone in [0usize, 3, 6, 8, 9, 15] {
+            assert!(seen[tone], "tone {tone} is missing from the pattern");
+        }
+    }
+
+    /// The factory's own mode-1 tiling, byte for byte.
+    ///
+    /// The producer (`gralloc.rk29board.so`, `0x4DD4` -> `0x1D30`, stride at
+    /// `0x1EDC`) writes the posted 800x600 surface straight in: 600 rows of
+    /// 448 B, the page's column `x` at row `599 - x`, portrait row `y` at
+    /// pixel `y` of that row, low nibble for an even `y`, and 48 B of pad the
+    /// vendor never writes. Board79's map is the same rows in the other order.
+    #[test]
+    fn the_mode_one_payload_is_the_factories_own_tiling() {
+        const WIDTH: usize = 600;
+        const HEIGHT: usize = 800;
+        const ROW_BYTES: usize = 448;
+        const SRC_ROW: usize = WIDTH / 2;
+        let grey = |x: usize, y: usize| ((x + 3 * y) & 0x0F) as u8;
+        let mut page = vec![0u8; SRC_ROW * HEIGHT];
+        for y in 0..HEIGHT {
+            for x in 0..WIDTH {
+                let byte = &mut page[y * SRC_ROW + x / 2];
+                if x & 1 == 0 {
+                    *byte = (*byte & 0xF0) | grey(x, y);
+                } else {
+                    *byte = (*byte & 0x0F) | (grey(x, y) << 4);
+                }
+            }
+        }
+        let mut payload = vec![0x00u8; WIDTH * ROW_BYTES];
+        assert!(super::pack_mode1_payload(
+            &page,
+            WIDTH,
+            HEIGHT,
+            ROW_BYTES,
+            0xFF,
+            &mut payload
+        ));
+        assert_eq!(payload.len(), 268_800);
+
+        // Row 0 is the page's **last** column, not its first.
+        assert_eq!(payload[0] & 0x0F, grey(WIDTH - 1, 0));
+        assert_eq!(payload[0] >> 4, grey(WIDTH - 1, 1));
+        // The last content byte of that row carries page rows 798 and 799.
+        assert_eq!(payload[399] & 0x0F, grey(WIDTH - 1, 798));
+        assert_eq!(payload[399] >> 4, grey(WIDTH - 1, 799));
+        // The 48 B behind it are the vendor's unwritten pad; ours is white.
+        assert!(payload[400..ROW_BYTES].iter().all(|byte| *byte == 0xFF));
+        // The last row is the page's first column.
+        let last = (WIDTH - 1) * ROW_BYTES;
+        assert_eq!(payload[last] & 0x0F, grey(0, 0));
+        assert_eq!(payload[last] >> 4, grey(0, 1));
+
+        // Board79's order would put the page's first column in row 0, which is
+        // a different byte -- so flipping the order back fails here.
+        assert_ne!(grey(0, 0), grey(WIDTH - 1, 0));
+        assert_ne!(payload[0] & 0x0F, grey(0, 0));
+
+        // A destination of the wrong size, and a page too tall for one row.
+        assert!(!super::pack_mode1_payload(
+            &page,
+            WIDTH,
+            HEIGHT,
+            ROW_BYTES,
+            0xFF,
+            &mut payload[1..]
+        ));
+        let mut short = payload.clone();
+        assert!(!super::pack_mode1_payload(
+            &page, WIDTH, 900, ROW_BYTES, 0xFF, &mut short
+        ));
     }
 
     /// The payload is the page **straight**, and the window's extra lines are the

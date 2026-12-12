@@ -1,48 +1,108 @@
-# Task — Board78: skip the ten repeated geometry writes before the first Home
+# Fixed held VCOM — offline control, 2026-12-12
 
-Board77 completed the factory's own mode-5 reset (157 phases, pages 64/64/29) and then drove Home, but the glass showed bands and a vertical line instead of a page. This revision tests exactly one difference from the factory's update path: after a completed reset, the first paired mode-3 Home must not rewrite the ten scan/window registers that the reset has just programmed. Nothing else changes.
+Plan an opt-in reset → Home control on the Board92 baseline without programming
+VCOM. No VCOM1/2 writes or PROG, including on failure. Verify held code and
+power-good before drive. Fail closed with cleanup on mismatch, read or settle
+error. Keep sweep and probe out. Prove with host tests. No device access.
+See target/night-repeat-audit/REPORT.md for the newer stop conditions.
 
-- Skip only two calls of the shared prepare half: `program_panel_scan` (0x0C, 0x10, 0x14, 0x18, 0x1C) and `program_win_dsp` (0x20, 0x2C, 0x30, 0x34, 0x38). Keep the pre-rail 0x04 write, every 0x50 write, 0x08, the 0x24/0x28 pair, the DSPRAM staging, TOP/GO, the frame-done wait and the acknowledge exactly where they are.
-- The permission is one-shot inside the current driver instance and is bound to one Home attempt. It is taken before any step that can fail (plan, lane array, transform, packing, mode selection, LUT staging), never inherited by a new instance, another frame, another mode or a retry, and released whatever the outcome.
-- Prove the premise before using it. Take a read-only snapshot of those ten registers twice: once after the reset's last fresh IRQ and acknowledge, once immediately before the Home prepare while the clocks are open. Both must equal `PanelScan::tb176fl().registers()` and `WinDsp::tb176fl().registers()`.
-- **A gated block reads as zeros.** That was measured on this board's factory boot: with only `hclk_ebook`/`dclk_ebook` held, all ten words and 0x04 read 0x00000000 while the gate bits were already clear. The snapshot must therefore establish that the clocks are open and treat a zero or otherwise unmeasurable snapshot as "not measured" — never as a mismatch, and never as permission to skip. A false mismatch would abort a correct Home.
-- The three snapshot outcomes are different and must not be collapsed. `Measured and equal` allows the one skip. `Measured and wrong`, or a read error, stops Home before GO: no Home frame, no Home photograph, the usual safe shutdown, no automatic retry or recovery — the premise is false and the experiment must not run. `Not measurable` (a gated block reading as zeros, or no time base) is neither: it means the observation was not taken, so the experimental branch is **not** entered and Home runs the ordinary Board77 path with all ten writes, marked as not measured. The reset's own completion fact is reported as it is; none of these is an IRQ failure.
-- Do not touch the packer, axis directions, rendering, buffers, LUT, modes, GO shadow, PLL, pin mux, power, VCOM, delays or calibration. No geometry literals in the working code: the comparator uses the typed constants.
+# Task — Board83: turn the proven payload into panel drive
+
+The payload is settled; the glass is not. Board83 packs Home with the vendor's
+own tiling read out of `gralloc.rk29board.so` — 600 rows of 448 B, 800 px of
+content and 48 B of pad per row, page column `x` at row `599 - x`, low nibble
+for an even `y` — and hands it over through the vendor's `0x24` (history) /
+`0x28` (pending) pair before the per-mode switch. The host renders the same
+frame, packs it with `pack_mode1_payload` and its CRC equals the number the
+board prints (`0x259A2CFF` for Home, `0x85240654` for the diagnostic pattern).
+A four-quadrant 0/8/15/3 pattern under that same tiling is still a blank field
+on the glass in good light, so every tiling the 600 x 448 slot can hold is
+spent and VCOM is not the blocker (`docs/MISSION-STATE.md` sections 143–146,
+`docs/BOARD83-STATUS.md`). This revision asks exactly one question: **what turns
+the image buffer into a panel drive?**
+
+- The three open questions, in the order the evidence supports them. Which of the
+  pair the DSP actually displays. How `REG 0x2C = 896 | (600 << 16)` divides lines
+  from pixels per line — `info[0xB0]` 896, `info[0xB4]` 600 at `0x199D58` — and
+  whether the 96-pixel tail of each 896-pixel line is clocked out or skipped.
+  Whether the TPS65185 `ENABLE` word gates a rail the glass needs: our frames run
+  at `0x3F` where `power_on` wrote `0xAF`, the factory keeps `0xAF` through its
+  frames, and our `finish_vcom_program` toggles GPIO 217 — a power edge that
+  clears the part's registers (`E-291`) — with nothing rewriting the mask before
+  the frame.
+- Answer them from the archive before the board is touched. The binary, the
+  userland and the waveform are in `docs/BOARD83-STATUS.md`'s evidence table;
+  `docs/EMULATOR-PLAN.md` is the host-only route, and the next board revision is
+  chosen by that answer rather than by another tiling.
+- When a revision is chosen, change one thing. The delivery chain is not in
+  question and stays as it is: one image from `scripts/build-board-image.sh`,
+  registration with its exact SHA-256, approval bound to those bytes, a fresh
+  full backup, a live read compared equal, a passing `board-write-preflight.py`,
+  one hand-typed `w boot` (never a script's unattended action), a full read-back
+  with the loader's own digest and all applicable rules, one boot.
+- Keep the diagnostic pattern and the UART line that prints the mode, both roles
+  and addresses, the stride, and a CRC-32 of each DDR buffer. They are how a
+  capture tells two buffers apart without the glass.
+- Do not re-open the tiling, the packer, the geometry table, the LUT row or the
+  VCOM level: each is measured and closed (sections 139.2, 139.5, 141.3, 146).
+  Do not force CRU bits, do not repack OEM, do not use `M`/`B`, `l`/`L`, or
+  `e`/`j`/`P`.
+
+## What success is not
+
+- **A frame-done IRQ is not evidence of pixels.** `frame done`, `irq=0x02`,
+  `ui: frame=home` and `TB176FL_BOOT_OK` say the EBC finished its schedule. They
+  have been green through every revision whose glass never moved. A boot marker
+  is not a pass; it is the precondition for looking.
+- **A payload CRC proves bytes, not glass.** `crc_cur=0x85240654` matching the
+  host byte for byte is exactly why the diagnostic is believed — and that frame
+  showed nothing. A matching CRC moves the question further downstream; it never
+  answers it.
+- **A blank panel in good light is a refutation of the frame path as built, not
+  of the pattern.** Say which photograph was exposed well enough to be read, and
+  call the rest undetermined.
 
 ## Acceptance criteria
 
-- A recording HAL shows that the Home trace with the permission held is the Board77 trace minus exactly those ten register writes, with 0x04, 0x08, 0x50, 0x24/0x28, the DSP staging, TOP, IRQ and acknowledge unchanged in value and order.
-- The same HAL shows the ten writes still happen on every other path: no reset, an incomplete reset, a consumed permission, a second Home, a new driver instance, and every non-paired mode.
-- Negative tests: a wrong word or a read error at either snapshot prevents Home and reaches safe-off; a zero/gated snapshot is classified as unmeasured rather than wrong; a Home timeout is not reported as done.
-- The four existing regressions stay green: `the_reset_schedule_is_exact`, `the_reset_table_is_157_phases_in_three_pages`, `the_reset_completes_before_home`, `a_reset_irq_timeout_drives_no_home`.
-- `bash scripts/gate.sh` passes into its own log. The full `--features ui-frame` run reports **ten** known failures by name (`target/board77-analysis/ui-host-test.log`) and no new ones. The earlier note of "nine" was wrong: that baseline log holds ten, and all ten are pre-existing.
-- One board image built by `scripts/build-board-image.sh`, registered and approved by exact SHA-256, written once after a fresh full backup, a live preflight and a complete read-back with the loader digest and all nine rules.
-- One boot: baseline, the reset photograph and the Home photograph from the same run. Home counts as shown only if the layout is right, two different labels are legible with one at the bottom, and no band covers the interface. A glare or focus defect is "undetermined", not success and not refutation.
+- One boot with paired photographs: the reset field, the Home frame, and the
+  retained state after `TB176FL_BOOT_OK` — the marker, spelled exactly like
+  that — with the front light on and the room's light under control.
+- In that retained photograph, **two different labels are legible**, and **one of
+  them is at the bottom** of the page.
+- The layout and the **orientation** are the page's own: header where the page
+  puts it, no quarter turn and no mirror.
+- **No band crosses the interface.** A band over the page is a failure even when
+  the labels can be guessed.
+- The **picture is retained** after `TB176FL_BOOT_OK` — not only painted and lost
+  with the frame. The retained state is the one that counts.
+- A glare, a reflection or a focus defect that hides the lower half is
+  "undetermined": neither success nor refutation, and the photograph is retaken.
+- The capture is read as lines (`scripts/capture_lines.py`, then
+  `scripts/session-report.py`), never `grep`ped as a raw log: a number lost at a
+  chunk boundary reads as absent (`E-314`).
+- `bash scripts/gate.sh` passes into its own log, and the host tests of every
+  touched crate stay green.
+- One board image built by `scripts/build-board-image.sh`, registered and
+  approved by exact SHA-256, backed up, preflighted on a live read, written once
+  by a hand-typed `w boot`, read back whole with the loader digest and all
+  applicable rules.
 
-## Board78 checkpoint — 2026-12-10, EBC diagnostic side track
+## Historical — Board78 (superseded)
 
-- **Board78 W0 BLOCKED; W1–W5 not started.** HEAD/base is 5bd067aa511f0cc8afeadb0c2d6853fcfbc120ad. Do not edit/stage AGENTS.md. Board77 was backed up before the OEM visit; its image SHA-256 is 40ca74f923cbbcf2e714c98a70701a8fda30e8ec60d390580e4f5b63354d797a. The board now runs the unchanged factory Linux, not Board77. A return to Board77 would be a separate verified write; no automatic recovery or repeat writes.
-- The owner authorized the stock boot + volatile UART diagnostic. No vendor artifact was modified. Logs/data are local in target/board78-mmio/oem-session/. The fresh 16 MiB Board77 backup SHA-256 is 2c3c17065897e20e9590d502d20647cb1503a1b962f86dd1a32087cd135cc3a3; a second live read matched. The unchanged historical 2 MiB candidate failed live coverage and loader digest; DO NOT USE it for this restore. The unchanged 4 MiB prefix (factory-restore-boot-4mib-ebc-20261210, SHA-256 9a4e7b311867caaec0c1049b2c2f5e4c04afa032ab8945655eca4ef303f89e3b) covered all 8192 differing sectors and passed all nine loader rules before the write; the live recovery partition independently passed loader verification. The one authorized write succeeded. Complete 16 MiB read-back SHA-256: a36f4f989556845b65c41fc8d800187d8feeb1f6623ff8ccdbbc96ff96b7084f. Checked 1024 payload pages, OEM loader digest and all nine rules; the remaining 12 MiB matched the backup exactly. Full evidence: preflight-4mib.log and readback-verify.log.
-- OEM Linux 2.6.32.27 #1870 booted after the approved reset. UART /dev/cu.wchusbserial1120 answered as root; /dev is tmpfs. The checked ARM Linux clock-only probe ebc-clock-check.elf (SHA-256 3144f1133c42a8e07feff6050e52bb0b45d13e511513338fea6f8718dd61ca18, board MD5 fa76c981e4b2606d537c3b1e29783fa3) was uploaded only to /dev/texet-ebc-clock-3144f113 and executed. Both idle samples returned CLKGATE3=0x000fffff: hclk_ebook and dclk_ebook closed (active-low bits 6/7). The live kernel maps EBC registers to 0x10114000–0x10117fff and the separate EBC buffer to 0x6be00000–0x6befffff. Evidence: factory-clock-probe.log and factory-ebc-interfaces.log. No EBC configuration word was read, and no MMIO write was performed by the probe. The stock OS did its usual startup and replayed the userdata and cache journals.
-- **EBC geometry READ on the live OEM kernel, twice, identical.** A minimal loadable module (abi/ebc-geometry.c, built for ARMv5TE so its relocations are exactly R_ARM_ABS32/CALL/PREL31 like the stock rk29xxnand_ko.ko) took the same eight clocks ebc_clocks_enable takes through the stock refcounted clk_get/clk_enable, took one 32-bit read of each word, then released every reference via clk_disable/clk_put. Evidence: factory-ebc-read-2.log and factory-ebc-read-3.log.
-  - Words read, identical in both runs: 0x0c=0x01510014, 0x10=0x014F0023, 0x14=0x02750004, 0x18=0x02610008, 0x1c=0x02580320, 0x20=0x000107C0, 0x2c=0x02580380, 0x30=0x02580320, 0x34=0x02580320, 0x38=0x00080024; plus 0x04=0x00E16403 and 0x3c=0x00006628.
-  - **All ten equal PanelScan::tb176fl().registers() and WinDsp::tb176fl().registers() exactly** — an independent confirmation of the OEM table and a refutation of the old 0x00040015 for 0x38. 0x04 also equals our own kernel's pre-rail read-back, so the same register agrees across two independent stacks.
-  - **A gated block reads as zeros, not as an error.** Holding only hclk_ebook and dclk_ebook made every word and 0x04/0x3c read 0x00000000 while CLKGATE3 already showed bits 6/7 clear; real values appeared only once aclk_lcdc, aclk_ddr_lcdc, hclk_lcdc, aclk_disp_matrix, hclk_disp_matrix and hclk_cpu_display were held too. **This is the load-bearing correction for Board78: the snapshot comparator must establish that the clocks are open and treat a zero or gated read as "not measurable", never as a wrong value** — otherwise a correct board would abort Home on a false mismatch.
-  - The module was removed (rmmod plus rm of the /dev copy); /proc/modules lists no texet entry and dmesg has zero oops/bug lines. The board stayed responsive throughout. The ABI was copied from this build rather than assumed: sizeof(struct module)=0x144, name at 0x0c, init at 0xbc, exit at 0x134, vermagic "2.6.32.27 preempt mod_unload ARMv7 ", CONFIG_MODVERSIONS off.
-  - **What this does and does not settle.** It settles the W0 question in substance for these ten offsets on this exact EBC: they are readable, they hold the documented configuration, and reading them twice left the board running with no observed malfunction. It is still not a datasheet read contract, so the comparator keeps the gate check. The module exists only under target/, is not firmware, and is not committed.
-- ebc-read-0c.elf (SHA-256 c8cf7bbe71ae53a96482ee3248ec0d79b230af1df291f925610573d599dcd500) stays local and unused: the module route superseded it because userspace cannot hold the clocks. Do not force CRU bits via /dev/mem, do not repack OEM, and do not use M/B, l/L, e/j/P. Board78's own behaviour change (skipping the ten writes before the first Home) is still unimplemented and still needs W1-W3. DeepSeek V4.1 Flash Max: resume here — the read evidence is done; the next unit of work is W1.
-- **Touchscreen and backlight captured on the same factory boot (read-only).** Touch: one controller, `cytts_touch`, on i2c-2 address 0x71; input1/event1 reports EV=9 (ABS only) with abs bitmask 0x2650000; IRQ 102 on a GPIO carries it and shows 0 while suspended; `/sys/class/input/input1` has no phys and no uniq. Backlight: `/sys/class/backlight/rk28_bl`, max_brightness 255, brightness 130, actual_brightness 129, bl_power 0 (on). Its PWM block sits at physical 0x20050000 (virtual 0xFED50000, the CRU-relative rule the OEM gate code uses); live registers ctl=0x00000009, duty=0x000023D8 (9176), period=0x00004650 (18000), +0x00=0x00000178, and +0x10..+0x1c all zero. **The duty model is exact, not fitted: 130 × 18000 / 255 = 9176**, so brightness is a linear 0..255 scale over that period. CLKGATE0/1/2 read 0x26E3C000 / 0xE1E6FB00 / 0x07CC300E. Both blocks suspend and resume together in the driver's own messages. Evidence: factory-touch-backlight-1..3.log, factory-pwm-read.log. No touch event was generated: a real event trace needs a physical touch, so none is claimed.
-- **Board78 ran on the board (2026-12-10, one write, one boot).** Image `620a719c…cbd0` (5312 sectors) was registered, approved by exact SHA, written once after a full 16 MiB backup (`a36f4f98…084f`, re-read and compared first) and a live preflight. Read-back passed every page, the loader digest `8ecf504f…` and all applicable loader rules. **One side effect is recorded, not hidden:** the loader also erased the rest of the first 4 MiB (sectors 5312…8191), so the tail agrees with the backup only from 4 MiB on — the rollback is the full 16 MiB backup, not a prefix.
-- **The change did what it was written to do.** UART, read as lines: `reset start` 83.545 s, pages 64/64/29, **`geometry after reset=equal`** 85.502 s, `reset done` 85.504 s, `geometry=armed` 100.488 s, **`geometry=reused` 202.619 s** — the skip was actually taken, not merely available — then `ui: frame=home` 239.004 s, `frame done` 253.985 s with the factory table (54 chunks, `crc=0x0aac1d35`), `refresh=637 ms`, `img=ok`, and `TB176FL_BOOT_OK` 254.090 s. Both read-backs equalled `PanelScan::tb176fl()` and `WinDsp::tb176fl()` on the real board.
-- **Optically the result is NOT a readable Home.** `reset.jpg` is a near-uniform bright field; `home.jpg` shows faint dashed marks across the upper third and heavy glare across the lower half, with no legible header, label or list. Because the lower half is glare-dominated the photograph is not a clean refutation either: the honest classification is **no readable interface, observation partly blocked**. The skip of the ten writes is therefore not sufficient on its own in this configuration, and the next step is a properly exposed photograph of the retained state before any further hypothesis.
-- **Owner observation, 2026-12-10, recorded verbatim in substance:** on the restart the screen *first cleared completely*, and only then showed the same broken Home. That is stronger than the photograph: the reset reaches the glass, and the Home frame itself is what produces the dashes.
-- **What the captured data does and does not settle.** The ten words, the window and the packer agree with one another: `0x2C = 0x02580380` is the **window** (600 rows of 896 pixels) and `0x30 = 0x02580320` is the **panel geometry** (600 lines of 800), so the 600 × 896 payload is the window's own form and is not transposed. The earlier "contradiction" between them was already resolved in report §16 and must not be reopened. Geometry is therefore **excluded as a variable**: it was read live, it matched, and skipping its rewrite changed nothing on the glass.
-- **One measured difference is now on the table.** The factory's idle `REG 0x3C` read `0x00006628`, i.e. its last frame ended with **count 51**; our Home frame stages and ends with **54**. That is the only frame-ending number we have from the factory side, and it has not been explained. It is a lead, not a conclusion: it may be a partial update at idle rather than the frame that draws its Home.
-- **The factory's frame registers, read on the factory boot (2026-12-10, read-only).** After restoring the unmodified 16 MiB factory image (write verified: 4096 pages, loader digest `1c58b3d5…`, all nine rules, partition `a36f4f98…084f`) and booting it, the module held the eight clock and read — geometry equal to the board's constants again, and additionally:
-  `0x00 = 0x000000C9`, **`0x08 = 0xD0030000`**, `0x24 = 0x6B041A00`, `0x28 = 0x6B000000`, `0x3C = 0x00006628`, `0x04 = 0x00E16403`.
-- **`0x08` is the divergence.** Our Home writes `0xF8030000` — the `op10_b` group, modes 2, 3, 6, 7 (`crates/platform-rk29/src/mode.rs:111-128`). The factory's held word `0xD0030000` is the `op10_a` group (`0xD8030000`, modes 1, 5, 8, 10) **with bit 27 cleared** — and bit 27 is exactly what the count ending clears (`crates/platform-rk29/src/regs.rs`, DSP_CTRL). So the factory's last frame was an `op10_a` frame ended by a count. That is consistent with the earlier note that modes 1 and 3 share the `0xD1` LUT row but not the DSP word: the factory drives that row through **mode 1**, we drive it through **mode 3**.
-- The `0x3C = 0x6628` from the earlier capture decodes as count 51, which does not match mode 1's own counts at this temperature (143/157) — so that frame was most likely a short partial update, not the frame that draws its Home. It stays a lead for the **next** revision, not this one.
-- **Board79 ran on the board (2026-12-10): mode 1, one page, and a different artefact.** Image `8c320009…e611` (5280 sectors) registered, approved by exact SHA, one write after a fresh full backup (`a36f4f98…084f`) and a passing preflight; read-back passed 660 pages, loader digest `4f8657bc…` and all eight applicable rules. Boot markers: reset 80.018 s, `geometry after reset=equal` 81.975 s, `geometry=armed` 96.961 s, **`geometry grant spent unused: mode 1 writes it` 101.223 s**, `home mode=1 phases=54` 102.875 s, `mode1 page=0 chunks=54`, `frame done` 118.511 s with the factory table (`crc=0x0aac1d35`, `refresh=637 ms`), `TB176FL_BOOT_OK` 118.699 s. So the frame really went out as mode 1, not mode 3.
-- **The glass changed character and is still not a page.** Board78 showed dark horizontal dashes in the upper third; Board79 shows a dense field of **vertical** streaks over a gradient, with the same glare at the bottom. The artefact tracks the mode, which is new information: the mode is a live variable, and mode 1 is also wrong. No header, label or list is legible in either.
-- **Mode 1 is not 157 phases on this board.** The container's mode-1 record holds the same 54-phase table as mode 3 (they share the `0xD1` row), which is why the frame is one page. The 157-phase figure belongs to the reset (mode 5) alone; the earlier note in this file that said otherwise was wrong and is corrected here.
-- **State at the end of 2026-12-10, for a session that starts cold.** Everything measured is in `docs/MISSION-STATE.md` section 139; this note only says where the work stands. Board79 (mode 1) is on the board and its record is in section 139. The payload packer has been rewritten to the **straight** 896 x 300 form in `crates/platform-rk29/src/ebc.rs` and both call sites in `firmware/kernel/src/display.rs`; the platform's 24 tests and the kernel's 176 pass, the `ui-frame` set has no new failures, and the change is **not yet built into an image, not written, and not photographed**. Next physical step: gate, build via `scripts/build-board-image.sh`, exact-SHA registration, fresh full backup, live preflight, one write, full read-back, one boot with the paired capture. Open after that, in order: the pair order `0x24/0x28`, then the temperature band. `reboot loader` still crashes and must not be used.
+Board78 tested whether the first paired mode-3 Home should skip the ten
+scan/window register rewrites the reset had just programmed. Its criteria —
+a recording HAL showing the Home trace minus exactly those ten writes, a
+one-shot permission bound to one attempt, the three-way snapshot outcome
+(`measured and equal` / `measured and wrong` / `not measurable`), and the four
+named reset regressions — are **superseded and were answered**: the skip was
+actually taken on the board (`geometry=reused` 202.619 s) and the glass still
+showed no page. Geometry is excluded as a variable (section 139.2), so the
+experiment is not repeated.
+
+The stride claim in the earlier revision of this file — that the packer had been
+moved to "the straight 896 x 300 form" — is also **superseded**: section 143
+reads the vendor's producer as 600 rows of 448 B, and an 896 x 300 payload is a
+shear in that window, which is what Board80's diagonal stripes were.
+
+The measurements of Board78, Board79, Board80 and Board82 stay where they were
+written: `docs/MISSION-STATE.md` sections 138–142.

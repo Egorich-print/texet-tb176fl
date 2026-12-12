@@ -1042,7 +1042,7 @@ fn watch_for_loader_command(console: &mut Console) -> ! {
 ///
 /// The **panel is never touched** — the rail is a measurement surface, and
 /// the glass is not excited (`E-252`).
-#[cfg(all(feature = "rk2918", not(feature = "qemu")))]
+#[cfg(all(feature = "rk2918", not(feature = "qemu"), not(feature = "vcom-held")))]
 fn hold_the_rail(console: &mut Console) {
     // SAFETY: the board build. The I²C1 controller (`0x2005_4000`), GPIO
     // port 6 (`0x2003_E000`), GPIO port 1 (`0x2008_0000`) and the GRF
@@ -1067,8 +1067,17 @@ fn hold_the_rail(console: &mut Console) {
     let _ = vcom_hw::vcom_hold(&mut rail, &mut state, &mut delay, console, vcom_hw::VCOM_MV);
 }
 
+#[cfg(feature = "vcom-held")]
+fn hold_the_rail(console: &mut Console) {
+    let mut w = UartWriter::new(&mut *console);
+    let _ = w.write_str("vcom: hold disabled in vcom-held mode\n");
+}
+
 /// The rail's command, in a build that has no rail.
-#[cfg(not(all(feature = "rk2918", not(feature = "qemu"))))]
+#[cfg(all(
+    not(feature = "vcom-held"),
+    not(all(feature = "rk2918", not(feature = "qemu")))
+))]
 fn hold_the_rail(console: &mut Console) {
     let mut w = UartWriter::new(&mut *console);
     let _ = w.write_str("vcom: this build has no rail — the board build only\n");

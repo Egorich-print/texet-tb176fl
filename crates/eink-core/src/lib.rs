@@ -308,6 +308,16 @@ impl DirtyRegions {
         self.rects.is_empty()
     }
 
+    /// Empties the set **in place**, keeping the vector's storage.
+    ///
+    /// A compositor that is reused for a second experiment must not carry
+    /// the first one's dirty rectangles into the second plan. Dropping the
+    /// whole set would give the storage back to an allocator that never
+    /// frees it; clearing keeps the memory and forgets the regions.
+    pub fn clear(&mut self) {
+        self.rects.clear();
+    }
+
     pub fn len(&self) -> usize {
         self.rects.len()
     }
@@ -738,6 +748,24 @@ impl PanelState {
 
     pub fn dims(&self) -> Dimensions {
         self.dims
+    }
+
+    /// Returns the panel state to a **fresh boot's**: white, no history, no
+    /// fault.
+    ///
+    /// The pixels are filled in place — the buffer is a whole frame and the
+    /// kernel's heap never frees it. The counters are cleared with it: a
+    /// second experiment that inherited `safe_state` or
+    /// `consecutive_failures` from the first would refuse its frame for a
+    /// reason that no longer exists, and one that inherited the previous
+    /// picture would plan against a glass it is not looking at.
+    pub fn reset_for_new_experiment(&mut self) {
+        self.pixels.fill(Gray::WHITE);
+        self.last_full_refresh_ms = 0;
+        self.partial_refreshes_since_full = 0;
+        self.refresh_counter = 0;
+        self.consecutive_failures = 0;
+        self.safe_state = false;
     }
 
     /// The device's memory of what it last asked the glass to show.

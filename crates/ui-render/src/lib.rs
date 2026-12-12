@@ -30,7 +30,7 @@ use alloc::vec::Vec;
 use texet_common::Gray;
 use texet_common::{Dimensions, Point, Rect};
 use texet_eink_core::Frame;
-use texet_eink_raster::{draw_text, draw_text_in};
+use texet_eink_raster::draw_text;
 use texet_ui_model::{Layout, Panel, Zone};
 
 /// The ink: everything the interface draws in this colour.
@@ -42,10 +42,18 @@ pub const PAPER: Gray = Gray::WHITE;
 pub const BORDER: u32 = 2;
 
 /// How far the label sits from the panel's top-left corner.
-const LABEL_INSET: u32 = 8;
+///
+/// Twice the border, plus air: a label that starts one pixel inside a
+/// two-pixel rule reads as if it were drawn on top of it.
+const LABEL_INSET: u32 = 12;
 
-/// The scale of the built-in bitmap font.
-const LABEL_SCALE: u32 = 1;
+/// The scale of the built-in bitmap font for a panel's title.
+///
+/// Scale 1 gives a face about eleven pixels tall — 1.7 mm on this panel, which
+/// is finer than the smallest touch target and reads as fine print from arm's
+/// length. Titles are scale 2; the font's own scale-2 face is what the
+/// `*-scale2` golden corpus already pins.
+const LABEL_SCALE: u32 = 2;
 
 /// Draws a screen's layout into a frame.
 ///
@@ -61,16 +69,11 @@ pub fn render(layout: &Layout, frame: &mut Frame) {
         if placement.panel == Panel::SystemHeader {
             // The status line is inverted: a black bar with white text.
             fill_rect(frame, dims, rect, INK);
-            // The label is paper on the inverted bar.
-            draw_text_in(
-                frame,
-                dims,
-                placement.panel.title(),
-                rect.x + LABEL_INSET,
-                rect.y + LABEL_INSET / 2,
-                LABEL_SCALE,
-                PAPER,
-            );
+            // **No label of our own here.** The bar's text is the application's
+            // status line — the clock, the battery, the screen's name — and a
+            // placeholder drawn underneath it collided with it: the product
+            // picture read `SYSTEM` through `ГЛАВНАЯ` (2026-12-10). The
+            // wireframe owns the bar's ink, the application owns its words.
             // The text is drawn in ink on paper; on an inverted bar it has to
             // be paper on ink, so the bar is drawn, then the text is cut out
             // of it by redrawing the glyphs in paper.
@@ -249,10 +252,12 @@ mod tests {
         let header = layout.panels[0].rect;
         // The header's bar is ink...
         assert_eq!(frame.get(Point::new(header.x + 2, header.y + 2)), Some(INK));
-        // ...and the label is drawn in paper *on* it. Which exact pixel is
-        // paper depends on the glyph's shape, and the face has changed once
-        // already (a real glyph change moves the ink), so the check is that
-        // the header holds *both* tones — a paper label on an ink bar.
+        // ...and the wireframe leaves the bar's **words** to the application.
+        // It used to draw a placeholder label here, and the application's own
+        // status line landed on top of it: the product picture read `SYSTEM`
+        // through `ГЛАВНАЯ` (2026-12-10). So the bar is ink, edge to edge, and
+        // the paper pixels in it belong to `ReaderApp::render` — which the
+        // harness picture of the home screen shows.
         let mut paper = 0usize;
         let mut ink = 0usize;
         for y in header.y..header.y + header.height {
@@ -265,9 +270,9 @@ mod tests {
             }
         }
         assert!(ink > 0, "the header's bar must be ink");
-        assert!(
-            paper > 0,
-            "the header's label must be drawn in paper on the ink bar"
+        assert_eq!(
+            paper, 0,
+            "the wireframe must leave the header's words to the application"
         );
     }
 

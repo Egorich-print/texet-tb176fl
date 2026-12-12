@@ -1,9 +1,12 @@
-# Handoff — current project briefing
+# Handoff — Board19 archive
+
+> **12 December 2026:** Start with the [Board92 and Home report](../reports/home-2026-12-12/REPORT.md).
+> The briefing below predates the optical tests and EEPROM stop. Do not follow its hardware steps.
 
 **Updated:** 2026-11-30, after the verified board19 hardware run.
 **Audience:** a developer or agent joining without the earlier session context.
 
-This file is a current briefing, not a session history. The dated record is
+This file preserves the November briefing, not the current hardware state. The dated record is
 [`MISSION-STATE.md`](MISSION-STATE.md); the evidence and confidence vocabulary
 are in [`research/EVIDENCE-INDEX.md`](../research/EVIDENCE-INDEX.md). Older briefs,
 reports and roadmaps may contain claims that were true only when written.
@@ -213,6 +216,12 @@ Recovery and loader-entry procedures: [`RECOVERY-PLAN.md`](flashing/RECOVERY-PLA
 and [`DEVICE-SESSION.md`](flashing/DEVICE-SESSION.md). Those runbooks contain dated
 image references; use the **current** prepared-image registry rather than
 copying an old image name from a historical step.
+
+**Superseded (2026-12-10):** the loader does not have to be entered by hand or
+installed by hand. A UART `reboot loader` round trip works on this unit, and
+`scripts/loader-reset.sh` is the hands-free reset; see
+[`MISSION-STATE.md`](MISSION-STATE.md) section 142. The paragraph below is kept
+as it stood, including its old abort cause (`E-355`).
 
 For this reader, physical loader entry is available by holding **HOME** while
 applying USB power, with the battery disconnected. Connect directly to the Mac.

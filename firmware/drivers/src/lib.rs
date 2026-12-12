@@ -124,6 +124,13 @@ pub trait CodeSink {
     fn codes(&mut self) -> &mut [u8];
 }
 
+/// The two fallible points around the first GO in a paged frame.
+#[derive(Debug)]
+pub enum PagedStep {
+    Stage(usize),
+    BeforeFirstGo,
+}
+
 /// The panel driver.
 #[derive(Debug)]
 pub struct Rk29Panel<H, W> {
@@ -263,6 +270,22 @@ impl<H, W> Rk29Panel<H, W> {
     /// Drops an unspent frame grant — always safe, and always called.
     pub fn disarm_geometry_reuse(&mut self) {
         self.geometry_reuse_frame = false;
+    }
+
+    /// Drops everything the **previous frame** left in the driver.
+    ///
+    /// A run that serves several experiments in one boot keeps its HAL and
+    /// its waveform; the per-attempt state does not survive: the image pair,
+    /// the one-shot geometry grant and the frame tail are set by the drive
+    /// that is about to run, and a second drive that inherited them could
+    /// address the first frame's buffers or keep a geometry it never read
+    /// back. The panel's own registers are programmed afresh by every frame;
+    /// this is only the driver's memory of the last one.
+    pub fn reset_for_new_experiment(&mut self) {
+        self.image_pair = None;
+        self.geometry_reuse_armed = false;
+        self.geometry_reuse_frame = false;
+        self.frame_tail = FrameTail::ModeGroup;
     }
 
     /// The hardware abstraction the driver programs.
@@ -411,6 +434,7 @@ impl<H: EbcHal<Error: core::fmt::Debug>, W: WaveformSource> Rk29Panel<H, W> {
             dsp_word,
             self.frame_tail,
             self.frame_tail.top_control() & !1,
+            || Ok(()),
         )?;
 
         let status = self
@@ -466,6 +490,7 @@ impl<H: EbcHal<Error: core::fmt::Debug>, W: WaveformSource> Rk29Panel<H, W> {
         dsp_shadow: u32,
         tail: FrameTail,
         first_top: u32,
+        before_go: impl FnOnce() -> Result<(), BackendError>,
     ) -> Result<(), BackendError> {
         let hal = &mut self.hal;
         hal.write_reg(regs::IRQ_STATUS, tail.irq_control())
@@ -476,6 +501,7 @@ impl<H: EbcHal<Error: core::fmt::Debug>, W: WaveformSource> Rk29Panel<H, W> {
             .map_err(transport_error)?;
         hal.write_reg(regs::LINE_COUNT, regs::LINE_COUNT_ALL)
             .map_err(transport_error)?;
+        before_go()?;
         hal.write_reg(regs::TOP_CTRL, tail.top_control())
             .map_err(transport_error)
     }
@@ -523,6 +549,22 @@ impl<H: EbcHal<Error: core::fmt::Debug>, W: WaveformSource> Rk29Panel<H, W> {
         total_phases: u32,
         mut stage_page: impl FnMut(usize) -> Result<(), &'static str>,
     ) -> Result<(), BackendError> {
+        self.drive_paged_checked(mode, previous, current, total_phases, |step| match step {
+            PagedStep::Stage(page) => stage_page(page),
+            PagedStep::BeforeFirstGo => Ok(()),
+        })
+    }
+
+    /// Like drive_paged, with a fallible admission check after staging and
+    /// immediately before writing the first GO. Continuation pages still stage normally.
+    pub fn drive_paged_checked(
+        &mut self,
+        mode: ModeId,
+        previous: u32,
+        current: u32,
+        total_phases: u32,
+        mut step: impl FnMut(PagedStep) -> Result<(), &'static str>,
+    ) -> Result<(), BackendError> {
         let what = if mode.get() == RESET_MODE.get() {
             "reset"
         } else {
@@ -554,23 +596,23 @@ impl<H: EbcHal<Error: core::fmt::Debug>, W: WaveformSource> Rk29Panel<H, W> {
         self.prepare_frame(dsp_word, false)?;
         // **Two forms, and the mode decides which.**
         //
-        // The factory has two image-address paths:
+        // The factory's `ebc_register_update` writes the **pair** before its
+        // per-mode switch: `0x19A1A8`–`0x19A1C4` reads `+0x170` (the history)
+        // and `+0x174` (the frame being handed over), takes each descriptor's
+        // physical address at `+4`, and calls the board hook at `+0x14` —
+        // `ebc_image_addr_set`, `0x199E7C`/`0x199E8C`. So `REG 0x24` is the
+        // **history** and `REG 0x28` the **pending** frame for every mode that
+        // reaches that function, mode 1 included; the `(buffer, 0)` form is
+        // `ebc_frame_start`'s (`0x19A82C`/`0x19A83C`), which the factory's
+        // **mode-0** branch uses, not the paged image modes.
         //
-        // * `ebc_frame_start` (file `0x19A82C`/`0x19A83C`) writes the
-        //   **image** to `REG 0x24` and **zero** to `REG 0x28` — the form
-        //   every image frame uses;
-        // * `ebc_image_addr_set` (file `0x199E7C`/`0x199E8C`) writes a
-        //   **pair**, and it is the shape the reset's op-table entry uses.
-        //
-        // Board79/80 proved the difference matters: the Home payload was
-        // packed into `current`, but the pair form pointed `0x24` at
-        // `previous` — a buffer Home was never written into. If the DSP
-        // scans `0x24`, it scanned the wrong buffer, which is exactly why
-        // changing the packing changed nothing on the glass (§139.9).
-        //
-        // The reset keeps the pair: its frame is the waveform's, and it is
-        // the one path on the board that has worked since Board77.
-        let (addr_a, addr_b) = if mode.get() == RESET_MODE.get() {
+        // Board80 sent the pair and Board82 sent `(current, 0)`; both were
+        // wrong on the glass, and Board80's shear is now explained by the
+        // tiling alone (896 rows of 300 B read as 600 of 448). Pairing the
+        // vendor's form with the vendor's tiling is the unchanged-variable
+        // step: the reset keeps its pair, mode 1 takes the vendor's pair, and
+        // every other paged branch keeps the single form it had.
+        let (addr_a, addr_b) = if mode.get() == RESET_MODE.get() || mode.get() == HOME_MODE.get() {
             (previous, current)
         } else {
             (current, 0)
@@ -585,7 +627,7 @@ impl<H: EbcHal<Error: core::fmt::Debug>, W: WaveformSource> Rk29Panel<H, W> {
         let mut page = 0usize;
         let mut running_top_bit0 = 0u32;
         while remaining > 0 {
-            stage_page(page).map_err(|message| {
+            step(PagedStep::Stage(page)).map_err(|message| {
                 BackendError::Transport(format!("{what} page {page}: {message}"))
             })?;
             let tail = if remaining > PHASES_PER_PAGE as u32 {
@@ -594,7 +636,14 @@ impl<H: EbcHal<Error: core::fmt::Debug>, W: WaveformSource> Rk29Panel<H, W> {
                 FrameTail::Count(remaining)
             };
             let top = tail.top_control();
-            self.write_ending(dsp_word, tail, (top & !1) | running_top_bit0)?;
+            self.write_ending(dsp_word, tail, (top & !1) | running_top_bit0, || {
+                if page == 0 {
+                    step(PagedStep::BeforeFirstGo).map_err(|message| {
+                        BackendError::Transport(format!("{what} before GO: {message}"))
+                    })?;
+                }
+                Ok(())
+            })?;
             running_top_bit0 = top & 1;
             let status = self
                 .hal
@@ -796,6 +845,10 @@ pub fn mode_id_for(mode: RefreshMode) -> Option<u8> {
 /// The vendor's mode 5, `EPD_FULL_GLD16` — the only RST-form record
 /// (`E-273`), 157 phases at 22 °C.
 const RESET_MODE: ModeId = ModeId::new(5).unwrap();
+
+/// The vendor's mode 1, `EPD_FULL` — the framework's full-refresh id, and the
+/// mode the factory gives the pair form (`0x19A1A8`–`0x19A1C4`).
+const HOME_MODE: ModeId = ModeId::new(1).unwrap();
 
 /// One EBC image payload: the factory's 600 × 448 (800 px + 96 pad, two
 /// pixels per byte) 4 bpp frame (`pack_image_payload`).
@@ -1208,6 +1261,51 @@ mod tests {
                 row.name
             );
         }
+    }
+
+    /// The vendor's pair form, and only where the vendor uses it.
+    ///
+    /// `ebc_register_update` writes `0x24` = history and `0x28` = pending
+    /// before its per-mode switch (`0x19A1A8`-`0x19A1C4`); the `(buffer, 0)`
+    /// form belongs to `ebc_frame_start`, which the factory's mode-0 branch
+    /// uses. Mode 1 is the full-refresh row this revision drives, so it takes
+    /// the pair; a non-target mode keeps the single form it had.
+    #[test]
+    fn mode_one_carries_the_vendor_pair_and_other_modes_keep_the_single_form() {
+        const PREVIOUS: u32 = 0x6000_0000;
+        const CURRENT: u32 = 0x6005_0000;
+
+        let mut panel = Rk29Panel::new(FakeHal::default(), OneMode(1), window(), 0x6BF0_0000, 22);
+        panel
+            .drive_paged(ModeId::new(1).unwrap(), PREVIOUS, CURRENT, 1, |_| Ok(()))
+            .expect("mode 1 with a one-phase table");
+        let addresses: Vec<(u16, u32)> = panel
+            .hal
+            .writes
+            .iter()
+            .copied()
+            .filter(|(offset, _)| *offset == regs::IMAGE_ADDR || *offset == regs::IMAGE_ADDR_2)
+            .collect();
+        assert_eq!(
+            addresses,
+            vec![(regs::IMAGE_ADDR, PREVIOUS), (regs::IMAGE_ADDR_2, CURRENT)]
+        );
+
+        let mut panel = Rk29Panel::new(FakeHal::default(), OneMode(6), window(), 0x6BF0_0000, 22);
+        panel
+            .drive_paged(ModeId::new(6).unwrap(), PREVIOUS, CURRENT, 1, |_| Ok(()))
+            .expect("mode 6 with a one-phase table");
+        let addresses: Vec<(u16, u32)> = panel
+            .hal
+            .writes
+            .iter()
+            .copied()
+            .filter(|(offset, _)| *offset == regs::IMAGE_ADDR || *offset == regs::IMAGE_ADDR_2)
+            .collect();
+        assert_eq!(
+            addresses,
+            vec![(regs::IMAGE_ADDR, CURRENT), (regs::IMAGE_ADDR_2, 0)]
+        );
     }
 
     #[test]

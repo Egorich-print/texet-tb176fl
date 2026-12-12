@@ -100,6 +100,50 @@ const FRONTLIGHT_BRIGHTNESS: Option<u8> = match FRONTLIGHT_INPUT {
     },
 };
 
+/// How many **complete reset→Home experiments** one boot drives, from
+/// `TEXET_EXPERIMENTS` at compile time — `1..=4`, absent meaning **one**.
+///
+/// Two is the plan's first write: the same page, the same voltage, the same
+/// layout, twice, with a cue and a photograph for each. That is the control
+/// that separates a **repeat-frame defect** from a VCOM effect — a question
+/// the twelve-pass repeat (`TEXET_REPEAT`) cannot answer, because those
+/// passes never reset the pair between them.
+const EXPERIMENTS_INPUT: Option<&str> = option_env!("TEXET_EXPERIMENTS");
+const EXPERIMENTS_PER_BOOT: usize = match EXPERIMENTS_INPUT {
+    None => 1,
+    Some(text) => parse_experiments(text),
+};
+#[cfg(feature = "vcom-held")]
+const _: () = assert!(
+    EXPERIMENTS_PER_BOOT == 1,
+    "vcom-held requires one reset-to-Home experiment"
+);
+
+/// Parses `TEXET_EXPERIMENTS` in a const context: a whole number in 1..=4.
+const fn parse_experiments(text: &str) -> usize {
+    let bytes = text.as_bytes();
+    if bytes.is_empty() {
+        panic!("TEXET_EXPERIMENTS is empty: it must hold a number in 1..=4");
+    }
+    let mut value: usize = 0;
+    let mut index = 0;
+    while index < bytes.len() {
+        let byte = bytes[index];
+        if byte < b'0' || byte > b'9' {
+            panic!("TEXET_EXPERIMENTS must be a whole number in 1..=4");
+        }
+        value = value * 10 + (byte - b'0') as usize;
+        if value > 4 {
+            panic!("TEXET_EXPERIMENTS is above 4");
+        }
+        index += 1;
+    }
+    if value == 0 {
+        panic!("TEXET_EXPERIMENTS is zero: at least one experiment is required");
+    }
+    value
+}
+
 /// Parses `TEXET_FRONTLIGHT` in a const context.
 const fn parse_brightness(text: &str) -> u8 {
     let bytes = text.as_bytes();
@@ -202,6 +246,7 @@ pub fn drive(
         phases,
         fingerprint: None,
         probe: None,
+        run: None,
     };
 
     // The order, in one place: the rail up, the panel's power lines up, the
@@ -245,17 +290,29 @@ pub fn drive(
     // rail, and so before the chip — the factory's chip was in that state
     // when it answered (`E-309`).
     let mut state = vcom_hw::BoardPower;
+    #[cfg(not(feature = "vcom-held"))]
     let outcome =
         vcom_hw::drive_with_rail(&mut rail, &mut state, &mut preparation, vcom_hw::VCOM_MV);
+    #[cfg(feature = "vcom-held")]
+    let outcome =
+        vcom_hw::drive_with_held_rail(&mut rail, &mut state, &mut preparation, |panel, check| {
+            panel.drive_frame(check)
+        });
 
     match outcome {
         Ok(()) => {
+            #[cfg(not(feature = "vcom-held"))]
             report_vcom_ready(&rail);
             preparation
                 .probe
                 .take()
                 .unwrap_or_else(|| failed("the frame was never driven", waveform.is_some()))
         }
+        #[cfg(feature = "vcom-held")]
+        Err(DriveError::Held(stage, error)) => failed(
+            &format!("held VCOM check failed {stage}: {error:?}"),
+            waveform.is_some(),
+        ),
         Err(DriveError::Rail(error)) => {
             // A `VcomTimeout` on its own is a word, and Board44's word cost a
             // whole visit: it printed no sample at all (`E-404`). The wait
@@ -266,7 +323,16 @@ pub fn drive(
                 waveform.is_some(),
             )
         }
-        Err(DriveError::Panel(message)) => failed(message, waveform.is_some()),
+        Err(DriveError::Panel(message)) => {
+            #[cfg(feature = "vcom-held")]
+            if let Some(probe) = preparation.probe.take() {
+                return probe;
+            }
+            failed(message, waveform.is_some())
+        }
+        // The sweep's own guard stopped the series; the rail and the panel's
+        // lines were taken down by `drive_with_rail` on the way out.
+        Err(DriveError::Sweep(reason)) => failed(reason, waveform.is_some()),
     }
 }
 
@@ -276,6 +342,7 @@ pub fn drive(
 /// used to look like a run that never got there. This line is the success's
 /// own evidence: the moment the bit was read, and which of the two programs
 /// found it (`E-406`).
+#[cfg(not(feature = "vcom-held"))]
 fn report_vcom_ready(rail: &VcomHw) {
     use texet_platform_rk29::vcom::VcomRail;
 
@@ -340,16 +407,20 @@ fn report_registers(when: &str, registers: &texet_platform_rk29::vcom::VcomRegis
     ));
 }
 
-/// The board's preparation: the panel's power-up and its phase table.
+/// The board's preparation: the panel's power-up, its phase table and the
+/// **one** working set this boot drives from.
 struct BoardPreparation<'a> {
     /// The CRU, the GRF and the GPIO ports — the bring-up's bus.
     bus: &'a mut MmioBus,
     /// The EBC's register block, whose offset `0x1000` is the aperture.
     window: &'a mut MmioWindow,
-    /// The EBC's own registers, taken by the frame when it is driven.
+    /// The EBC's own registers, taken **once** by the run.
     ///
     /// The wrapper is what **measures** the refresh: it times the wait for
-    /// the frame-done bit with the kernel's clock.
+    /// the frame-done bit with the kernel's clock. After the first frame it
+    /// belongs to the run; a second controller bring-up in the same boot
+    /// therefore has no HAL and says so instead of resetting one the panel
+    /// may already be using.
     hal: Option<TimedHal<MmioBackend>>,
     /// The board's own container, when the loader staged one.
     blob: Option<&'a WaveformBlob>,
@@ -365,27 +436,39 @@ struct BoardPreparation<'a> {
     fingerprint: Option<texet_platform_rk29::waveform::TableFingerprint>,
     /// What the frames produced.
     probe: Option<ExperimentProbe>,
+    /// **This boot's only working set**: the code buffer, the source window,
+    /// the history, the lane array and the two 4-bpp payloads.
+    ///
+    /// It is created on the first frame and **reused** by every later frame
+    /// in the same drive (`TEXET_VCOM_SWEEP` steps, a second fixed-code
+    /// experiment). Building a second run would ask the bump heap for another
+    /// 8.8 MB it does not have — and the heap never frees, so the refusal
+    /// would arrive only after the first run had already taken its share
+    /// (`docs/MISSION-STATE.md` §146).
+    run: Option<display::PanelRun<'a, TimedHal<MmioBackend>>>,
 }
 
-impl PreFrame for &mut BoardPreparation<'_> {
-    fn prepare(&mut self, mode_id: u8) -> Result<u32, &'static str> {
-        (**self).prepare(mode_id)
-    }
-
-    fn staged_fingerprint(&self) -> Option<texet_platform_rk29::waveform::TableFingerprint> {
-        self.fingerprint
-    }
-
-    fn reset_phases(&mut self, mode_id: u8) -> Option<usize> {
-        (**self).reset_phases(mode_id)
-    }
-
-    fn stage_page(&mut self, mode_id: u8, page: usize) -> Result<u32, &'static str> {
-        (**self).stage_page(mode_id, page)
-    }
+/// The **phase-table half** of the preparation.
+///
+/// It borrows the aperture and copies the container's table into it; it owns
+/// no storage of its own. Split out from [`BoardPreparation`] so that the
+/// long-lived run and the per-frame staging can be borrowed at the same time
+/// — the report after a frame is the fingerprint this wrote.
+struct PhaseTable<'a, 'w> {
+    #[cfg(feature = "vcom-held")]
+    check: &'w mut dyn FnMut(&'static str) -> Result<(), &'static str>,
+    blob: Option<&'a WaveformBlob>,
+    window: &'w mut MmioWindow,
+    temperature_c: i32,
+    fingerprint: Option<texet_platform_rk29::waveform::TableFingerprint>,
 }
 
-impl BoardPreparation<'_> {
+impl PreFrame for PhaseTable<'_, '_> {
+    #[cfg(feature = "vcom-held")]
+    fn before_first_go(&mut self, stage: &'static str) -> Result<(), &'static str> {
+        (self.check)(stage)
+    }
+
     /// Stages the mode's phase table.
     ///
     /// Returns the number of 64-byte phase chunks that went in — the
@@ -516,9 +599,65 @@ impl PowerPath for BoardPreparation<'_> {
         Ok(())
     }
 
+    fn frame(&mut self) -> Result<(), Self::Error> {
+        #[cfg(not(feature = "vcom-held"))]
+        return self.drive_frame();
+        #[cfg(feature = "vcom-held")]
+        Err("held VCOM requires a pre-GO check")
+    }
+
+    /// The chip's own registers, read while its rails are up.
+    ///
+    /// One line: the revision (is a chip there at all), `ENABLE` (did the
+    /// rails-on mask land), the two VCOM images and `power_good` (`0xFA` is
+    /// the factory's "good", `0x00` the rails down). A rail that cannot read
+    /// prints nothing — an absent number is not a zero.
+    fn rail_ready<R: texet_platform_rk29::vcom::VcomRail>(&mut self, rail: &mut R, stage: &str) {
+        // What the chip says **before** anything else is done to it.
+        if let Some(r) = rail.registers() {
+            mark(&format!(
+                "panel: rail before[{stage}] revid=0x{:02X} enable=0x{:02X} vcom1=0x{:02X} vcom2=0x{:02X} power_good=0x{:02X}",
+                r.revid, r.enable, r.vcom1, r.vcom2, r.power_good
+            ));
+        }
+        // ...and what it says after the rail-on mask is written **again**, when
+        // it reported the rails down. The mask that `power_on` writes can be
+        // cleared by the part's own power edge (`E-291`); board57 measured
+        // `enable=0x00` with the VCOM code still intact, so the drive asks the
+        // chip once more and prints the answer instead of assuming.
+        // ...and the part's own account of the sequence it ran: a rail fault,
+        // a thermal event or a timeout is written here, and it is a different
+        // fault from a mask that never landed.
+        if let Some((one, two)) = rail.status() {
+            mark(&format!(
+                "panel: chip[{stage}] int1=0x{one:02X} int2=0x{two:02X}"
+            ));
+        }
+        if let Some(r) = rail.ensure_rails_up() {
+            mark(&format!(
+                "panel: rail after [{stage}] revid=0x{:02X} enable=0x{:02X} vcom1=0x{:02X} vcom2=0x{:02X} power_good=0x{:02X}",
+                r.revid, r.enable, r.vcom1, r.vcom2, r.power_good
+            ));
+        }
+    }
+
+    /// The panel's power lines go down — **after** the rail, which is the
+    /// factory's order (see the module's header).
+    fn power_down(&mut self) -> Result<(), Self::Error> {
+        bringup::tear_down(self.bus);
+        Ok(())
+    }
+}
+
+impl BoardPreparation<'_> {
     /// The frame itself — the same call the host path makes, with the real
     /// registers behind it.
-    fn frame(&mut self) -> Result<(), Self::Error> {
+    fn drive_frame(
+        &mut self,
+        #[cfg(feature = "vcom-held")] check: &mut dyn FnMut(
+            &'static str,
+        ) -> Result<(), &'static str>,
+    ) -> Result<(), &'static str> {
         // The frame's own **timing**. The kernel has no working timer
         // (`Milestone::TimerReady` is still pending), so the *host's* clock is
         // the one that measures: the capture tool timestamps every line it
@@ -585,111 +724,131 @@ impl PowerPath for BoardPreparation<'_> {
             "panel: iomux raw fields gdoe={gdoe:?} sdoe={sdoe:?}"
         ));
         mark("panel: frame start");
-        let hal = self
-            .hal
-            .take()
-            .ok_or("the EBC's registers were already driven once")?;
-        let source = match self.blob {
-            Some(blob) => Source::Container(blob),
-            None => Source::Synthetic(SyntheticWaveform::new(self.phases)),
-        };
-        // The power path already verified REG 0x04 before enabling the rail.
-        let scan_ctrl_preprogrammed = true;
-        let probe = display::drive_panel_experiment(
+        // **One working set per boot.** The run is built on the first frame
+        // and reused by every later one in this drive. Building a second run
+        // would ask the bump heap for another ~8.8 MB after the first had
+        // already taken its share — the heap never frees, so a multi-point
+        // experiment would be refused after its first point, which is exactly
+        // how the Board83 sweep stopped (§146).
+        let Self {
+            bus: _,
+            window,
             hal,
-            source,
-            self.reader,
-            self.temperature_c,
-            self.phases,
-            &mut *self,
-            scan_ctrl_preprogrammed,
-        );
-        // **The reset's verdict travels the drive's own path.** A reset that
-        // did not complete means Home was never driven: this is a failure of
-        // the drive — the rail and the panel's power lines come down through
-        // [`vcom_hw::drive_with_rail`] either way. The reason itself is
-        // already on the console (the reset prints it).
-        if probe
-            .reset
-            .as_ref()
-            .is_some_and(|reset| reset.failure.is_some())
-        {
-            mark("panel: frame not driven: the reset did not complete");
-            return Err("the panel reset failed: Home was not driven");
-        }
-        // The marker is the **frame's** own verdict, and the verdict is the
-        // hardware's: `mode` is set when the refresh was *planned*, so it says
-        // nothing about a Home whose frame-done bit never arrived. Reading it as
-        // done is what printed `panel: frame done` over the same run's `NO-DONE`
-        // (`docs/review.md` item 4).
-        let planned = probe.reader.mode.is_some();
-        if !vcom_hw::frame_completed(probe.reader.hw.as_ref(), probe.reader.sequence_ok) {
-            // The reason the hardware gave — the driver's own error — goes on the
-            // console. The failure itself travels the drive's own path, so the rail
-            // and the panel's power lines still come down through
-            // [`vcom_hw::drive_with_rail`], and **nothing** is marked done.
-            match (
-                planned,
-                probe
-                    .reader
-                    .hw
-                    .as_ref()
-                    .and_then(|hw| hw.message.as_deref()),
-            ) {
-                (_, Some(reason)) => mark(&format!("panel: frame not driven: {reason}")),
-                (true, None) => mark("panel: frame not driven: the frame did not complete"),
-                (false, None) => mark("panel: frame not driven: the frame was never driven"),
+            blob,
+            reader,
+            temperature_c,
+            phases,
+            fingerprint,
+            probe: probe_slot,
+            run,
+        } = self;
+        if run.is_none() {
+            let Some(hal) = hal.take() else {
+                // The panel path has one controller bring-up per boot. The
+                // alternative — a second HAL over registers the panel may
+                // still be using — is the state this error exists to refuse.
+                mark("panel: the EBC's registers were already driven once");
+                return Err("the EBC's registers were already driven once");
+            };
+            let source = match *blob {
+                Some(container) => Source::Container(container),
+                None => Source::Synthetic(SyntheticWaveform::new(*phases)),
+            };
+            // The power path already verified REG 0x04 before enabling the rail.
+            match display::PanelRun::new(hal, source, *temperature_c, *phases, true) {
+                Some(created) => *run = Some(created),
+                None => {
+                    // Refused **before** the pair is touched: the frame does
+                    // not fit, and the boot says so instead of taking the
+                    // kernel down with a failed allocation.
+                    mark("panel: the frame did not fit in the heap");
+                    return Err("the frame did not fit in the heap");
+                }
             }
-            return Err(if planned {
-                "the frame did not complete"
-            } else {
-                "the frame was never driven"
-            });
         }
-        mark("panel: frame done");
-        self.probe = Some(probe);
-        Ok(())
-    }
-
-    /// The chip's own registers, read while its rails are up.
-    ///
-    /// One line: the revision (is a chip there at all), `ENABLE` (did the
-    /// rails-on mask land), the two VCOM images and `power_good` (`0xFA` is
-    /// the factory's "good", `0x00` the rails down). A rail that cannot read
-    /// prints nothing — an absent number is not a zero.
-    fn rail_ready<R: texet_platform_rk29::vcom::VcomRail>(&mut self, rail: &mut R, stage: &str) {
-        // What the chip says **before** anything else is done to it.
-        if let Some(r) = rail.registers() {
-            mark(&format!(
-                "panel: rail before[{stage}] revid=0x{:02X} enable=0x{:02X} vcom1=0x{:02X} vcom2=0x{:02X} power_good=0x{:02X}",
-                r.revid, r.enable, r.vcom1, r.vcom2, r.power_good
-            ));
+        let Some(run) = run.as_mut() else {
+            return Err("the frame's run was not built");
+        };
+        // The staging half is rebuilt for every frame because it borrows the
+        // aperture; the run it stages into is the boot's one.
+        let mut table = PhaseTable {
+            #[cfg(feature = "vcom-held")]
+            check,
+            blob: *blob,
+            window,
+            temperature_c: *temperature_c,
+            fingerprint: *fingerprint,
+        };
+        // **One boot, N complete experiments.** Each turn of the loop is a
+        // whole reset→Home on the same run: the pair is white again, the
+        // cues carry the experiment's suffix, and a failure stops the series
+        // where it failed — the next experiment is never started over a bad
+        // one.
+        let experiments = EXPERIMENTS_PER_BOOT;
+        let mut last = None;
+        for experiment in 1..=experiments {
+            if experiments > 1 {
+                mark(&format!("panel: experiment {experiment} of {experiments}"));
+            }
+            let probe = display::run_experiment(run, &mut table, experiment, reader);
+            *fingerprint = table.fingerprint;
+            // **The reset's verdict travels the drive's own path.** A reset
+            // that did not complete means Home was never driven: this is a
+            // failure of the drive — the rail and the panel's power lines come
+            // down through [`vcom_hw::drive_with_rail`] either way. The reason
+            // itself is already on the console (the reset prints it).
+            if probe
+                .reset
+                .as_ref()
+                .is_some_and(|reset| reset.failure.is_some())
+            {
+                mark(&format!(
+                    "panel: frame not driven: the reset did not complete in experiment {experiment}"
+                ));
+                #[cfg(feature = "vcom-held")]
+                {
+                    *probe_slot = Some(probe);
+                }
+                return Err("the panel reset failed: Home was not driven");
+            }
+            // The marker is the **frame's** own verdict, and the verdict is
+            // the hardware's: `mode` is set when the refresh was *planned*, so
+            // it says nothing about a Home whose frame-done bit never arrived.
+            // Reading it as done is what printed `panel: frame done` over the
+            // same run's `NO-DONE` (`docs/review.md` item 4).
+            let planned = probe.reader.mode.is_some();
+            if !vcom_hw::frame_completed(probe.reader.hw.as_ref(), probe.reader.sequence_ok) {
+                // The reason the hardware gave — the driver's own error — goes
+                // on the console. The failure itself travels the drive's own
+                // path, so the rail and the panel's power lines still come down
+                // through [`vcom_hw::drive_with_rail`], and **nothing** is marked
+                // done.
+                match (
+                    planned,
+                    probe
+                        .reader
+                        .hw
+                        .as_ref()
+                        .and_then(|hw| hw.message.as_deref()),
+                ) {
+                    (_, Some(reason)) => mark(&format!("panel: frame not driven: {reason}")),
+                    (true, None) => mark("panel: frame not driven: the frame did not complete"),
+                    (false, None) => mark("panel: frame not driven: the frame was never driven"),
+                }
+                #[cfg(feature = "vcom-held")]
+                {
+                    *probe_slot = Some(probe);
+                }
+                return Err(if planned {
+                    "the frame did not complete"
+                } else {
+                    "the frame was never driven"
+                });
+            }
+            mark("panel: frame done");
+            last = Some(probe);
         }
-        // ...and what it says after the rail-on mask is written **again**, when
-        // it reported the rails down. The mask that `power_on` writes can be
-        // cleared by the part's own power edge (`E-291`); board57 measured
-        // `enable=0x00` with the VCOM code still intact, so the drive asks the
-        // chip once more and prints the answer instead of assuming.
-        // ...and the part's own account of the sequence it ran: a rail fault,
-        // a thermal event or a timeout is written here, and it is a different
-        // fault from a mask that never landed.
-        if let Some((one, two)) = rail.status() {
-            mark(&format!(
-                "panel: chip[{stage}] int1=0x{one:02X} int2=0x{two:02X}"
-            ));
-        }
-        if let Some(r) = rail.ensure_rails_up() {
-            mark(&format!(
-                "panel: rail after [{stage}] revid=0x{:02X} enable=0x{:02X} vcom1=0x{:02X} vcom2=0x{:02X} power_good=0x{:02X}",
-                r.revid, r.enable, r.vcom1, r.vcom2, r.power_good
-            ));
-        }
-    }
-
-    /// The panel's power lines go down — **after** the rail, which is the
-    /// factory's order (see the module's header).
-    fn power_down(&mut self) -> Result<(), Self::Error> {
-        bringup::tear_down(self.bus);
+        *probe_slot = last;
         Ok(())
     }
 }

@@ -197,7 +197,9 @@ the kernel side:
 The mode the function puts there is its **sixth argument** (`sp+4` on entry). The
 two call sites pass:
 
-* `0x4C74` — the value in `r7` at that point;
+* `0x4C74` — the value in `r7` at that point, which is the **constant 6**
+  (`mov r7,#6` at `0x4C2C`, no branch between) — *corrected 2026-12-10:* the
+  mode-1 submit is elsewhere, `0x4E5C` → `0x4EC4`, one frame in 401;
 * `0x51E4` — the **constant 2** (`mov ip, 2`).
 
 A *separate* mode-like test lives in the same function, a little later:

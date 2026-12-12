@@ -51,6 +51,18 @@ echo "==> kernel unit tests (host: with a measured VCOM voltage)"
 TEXET_VCOM_MV=1700 TEXET_VCOM_MEASURED=gate-check \
     cargo test --lib --target "$HOST"
 
+# The **ui-frame** suite is a different code path: the experiment returns
+# after Home, so the calibration-chain tests are compiled out and the
+# reset/Home and run-reuse tests are compiled in. The default run above never
+# compiles it, and the plan's host gate (`docs/night-run-plan.md`) asks for
+# it explicitly — a green default suite says nothing about the frame the board
+# actually drives.
+echo "==> kernel unit tests (host: ui-frame)"
+cargo test --lib --target "$HOST" --features ui-frame
+
+echo "==> kernel tests (host: held VCOM, including recording bus)"
+cargo test --lib --target "$HOST" --features vcom-held
+
 # The kernel is a **separate workspace**, so the repository's root
 # `cargo fmt --all --check` never sees it — and the drift that followed from
 # that was real: the kernel carried rustfmt violations for several waves
@@ -75,6 +87,13 @@ cargo clippy --lib --target "$HOST" -- -D warnings
 # suite. The test that cannot fail is worse than a missing test, because the
 # count still looks right.
 cargo clippy --lib --tests --target "$HOST" -- -D warnings
+# The same with the ui-frame feature: its tests and the run-reuse code are
+# not in the default clippy run, and a warning there would otherwise reach
+# the board build unnoticed.
+cargo clippy --lib --tests --features ui-frame --target "$HOST" -- -D warnings
+# The sweep that must not run is still compiled and linted with its feature
+# on, so the prepared code cannot rot into something that no longer builds.
+cargo clippy --lib --features vcom-sweep --target "$HOST" -- -D warnings
 cargo clippy --bin tb176fl-kernel --target armv7a-none-eabihf -- -D warnings
 cargo clippy --bin tb176fl-kernel --target armv7a-none-eabihf \
     --features ebc-window,qemu -- -D warnings

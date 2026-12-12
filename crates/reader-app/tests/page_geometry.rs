@@ -12,7 +12,9 @@
 //! the numbers below are the numbers the glass is laid out with.
 
 use texet_common::Dimensions;
-use texet_ui_model::{Panel, Screen, panel_layout};
+use texet_ui_model::{
+    GUTTER, HEADER_HEIGHT, MARGIN, PANEL_HEIGHT, PANEL_WIDTH, Panel, Screen, panel_layout,
+};
 
 /// The panel the device has.
 const PANEL: Dimensions = Dimensions::new(600, 800);
@@ -29,18 +31,21 @@ fn reader_page() -> texet_common::Rect {
 #[test]
 fn the_reader_page_is_where_the_book_is_laid_out() {
     let page = reader_page();
-    assert_eq!(page.x, 8, "the page starts 8 px from the left edge");
+    assert_eq!(page.x, MARGIN, "the page starts on the page margin");
     assert_eq!(
-        page.y, 64,
-        "the page starts below the 56 px header and its 8 px gap"
+        page.y,
+        HEADER_HEIGHT + GUTTER,
+        "the page starts below the header and its gutter"
     );
     assert_eq!(
-        page.width, 584,
-        "the page is the panel less 8 px on each side"
+        page.width,
+        PANEL_WIDTH - 2 * MARGIN,
+        "the page is the panel less one margin on each side"
     );
     assert_eq!(
-        page.height, 728,
-        "the page is the panel less the header and the gap"
+        page.height,
+        PANEL_HEIGHT - (HEADER_HEIGHT + GUTTER + MARGIN),
+        "the page is the panel less the header, its gutter and the bottom margin"
     );
 }
 
@@ -70,11 +75,29 @@ fn the_page_area_is_the_same_for_every_panel_size() {
             .find(|p| p.panel == Panel::Page)
             .map(|p| p.rect)
             .expect("the reader screen has a page panel");
-        assert_eq!(page.width, width - 16, "the page is 8 px from each side");
+        // The page keeps the **same margins as the rest of the interface**:
+        // one scale, so the reader cannot drift away from the screens around
+        // it (`texet_ui_model::{MARGIN, GUTTER, HEADER_HEIGHT}`).
+        assert_eq!(
+            page.x,
+            texet_ui_model::MARGIN,
+            "the page starts on the page margin"
+        );
+        assert_eq!(
+            page.width,
+            width - 2 * texet_ui_model::MARGIN,
+            "the page ends on the page margin"
+        );
+        assert_eq!(
+            page.y,
+            texet_ui_model::HEADER_HEIGHT + texet_ui_model::GUTTER,
+            "the page starts under the header and its gutter"
+        );
         assert_eq!(
             page.height,
-            height - 72,
-            "the header is 56 px and the gap is 8 px"
+            height
+                - (texet_ui_model::HEADER_HEIGHT + texet_ui_model::GUTTER + texet_ui_model::MARGIN),
+            "the page ends on the bottom margin"
         );
     }
 }

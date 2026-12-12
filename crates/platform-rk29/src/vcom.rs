@@ -425,6 +425,16 @@ impl VcomRegisters {
     pub fn update_bit_set(&self) -> bool {
         (self.vcom2 & 0x40) != 0
     }
+
+    /// The VCOM code the part **holds**: VCOM1's low eight bits and VCOM2's
+    /// bit 0 as bit 8.
+    ///
+    /// This is the read-back a sweep point is checked against: a programmed
+    /// voltage that the chip does not hold is a write that did not land, and
+    /// a photograph of the next point would be evidence of neither.
+    pub fn vcom_code(&self) -> u16 {
+        u16::from(self.vcom1) | (u16::from(self.vcom2 & 0x01) << 8)
+    }
 }
 
 impl ReadyWatch {
@@ -813,6 +823,15 @@ where
             .sleep_ms(PROBE_SETTLE2_MS)
             .map_err(VcomError::Bus)?;
         Ok(())
+    }
+
+    /// Emergency cut when the normal ENABLE shutdown cannot complete.
+    /// No I²C and no low-to-high edge.
+    pub fn emergency_power_off(&mut self) -> Result<(), VcomError<H::Error>> {
+        self.ready = false;
+        self.gpio
+            .set_output(PAPYRUS_PWR_GPIO, false)
+            .map_err(VcomError::Bus)
     }
 
     /// The **first transaction** — the chip id read, `ENABLE = 0` written —

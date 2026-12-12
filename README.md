@@ -10,9 +10,15 @@ bare-metal ARMv7-A reference port written in Rust.
 [![ARMv7-A](https://img.shields.io/badge/ARMv7--A-bare--metal-497959)](firmware/kernel)
 [![Licence](https://img.shields.io/badge/licence-GPL--3.0%20%2F%20Apache--2.0%20%2F%20MIT-476582)](LICENSE)
 
-[Quick start](#quick-start) · [Port your reader](PORTING.md) · [Project map](docs/PROJECT-GRAPH.md) · [Current status](docs/MISSION-STATE.md)
+[Quick start](#quick-start) · [Port your reader](PORTING.md) · [Project map](docs/PROJECT-GRAPH.md) · [Current status](#hardware-status)
 
 </div>
+
+> [!WARNING]
+> **Development firmware, not an installer.** The kernel boots on the reader,
+> but the physical display has not shown a readable Home screen. The default
+> panel path requests a PMIC EEPROM write. Do not flash or reboot Board92
+> to try the UI. Use the host simulator instead.
 
 ## A reader designed around E-Ink
 
@@ -25,7 +31,7 @@ simulator, under QEMU and in the bare-metal reference port.
   <img src="tests/golden/ui-reader.png" alt="Book reading screen" width="30%">
   <img src="tests/golden/ui-settings.png" alt="Reading settings screen" width="30%">
   <br>
-  <sub>The current library, reader and settings interfaces, rendered by the host UI.</sub>
+  <sub>Home, reader and settings rendered on the host. These are not photographs of the device.</sub>
 </div>
 
 - **Real documents:** TXT, Markdown, EPUB, FB2, DOCX, JSON, CSV, PNG and JPEG.
@@ -33,19 +39,15 @@ simulator, under QEMU and in the bare-metal reference port.
 - **Portable by construction:** hardware policy stays separate from document and UI code.
 - **Evidence-led hardware work:** emulator results are never presented as physical-device proof.
 
-> [!IMPORTANT]
-> **Development status: hardware boot.** The custom kernel boots on the reference
-> reader. Panel power and refresh still need hardware verification; this is not
-> yet a daily-use firmware release. See [current limitations](docs/KNOWN-LIMITATIONS.md).
-
 ## Quick start
 
 Rust **1.100.0** is pinned in [`rust-toolchain.toml`](rust-toolchain.toml).
 
-After cloning the repository:
+The terminal demo needs no reader, vendor firmware or desktop companion.
+The optional gallery also uses Python 3.
 
 ```bash
-cd texet-tb176fl
+# From the root of your local checkout:
 
 # Read a document in the terminal simulator
 cargo run -p simulator-cli -- tests/fixtures/sample.md --format md --ascii
@@ -53,13 +55,31 @@ cargo run -p simulator-cli -- tests/fixtures/sample.md --format md --ascii
 # Render the bundled library and open its visual page gallery
 python3 scripts/sim-play.py --all --open
 
-# Build and test the host workspace
+# Run the default host tests and the offline display model
 cargo test
+python3 tools/kernel-recover/ddr_model.py
 ```
 
 For the bare-metal emulator, board-image tooling and the complete verification
 suite, follow the [project graph](docs/PROJECT-GRAPH.md). No attached device is
 needed for the host tools, tests or simulator.
+
+## Hardware status
+
+**12 December 2026 · First readable Home**
+
+| Question | Evidence so far |
+| --- | --- |
+| Does the board boot? | Yes. The kernel reports boot completion over UART. The front light and loader round trip have worked on hardware. |
+| Does the ink move? | Yes. Illuminated photographs show different light and dark fields. Board92 still produced no legible Home labels. |
+| Are the pixels packed correctly? | The [offline model](tools/kernel-recover/ddr_model.py) reconstructs the archived Board83 frame exactly. This checks what the CPU wrote, not how the display controller read it. |
+| Can the same boot render twice? | Host tests reuse the frame buffers across reset → Home pairs. The real 16 MiB heap and the second physical refresh remain untested. |
+| Is another run safe? | Not established. The opt-in `vcom-held` path is an offline experiment, not clearance to power the panel. The voltage sweep remains on hold. |
+
+The next milestone is a lit, timed photograph showing **ЧАСЫ**, **НЕДАВНИЕ**
+and **БИБЛИОТЕКА** in their expected positions. A successful interrupt, a CRC
+or a darker screen is not a substitute. See the [experiment report](reports/home-2026-12-12/REPORT.md),
+[Board83 observations](docs/BOARD83-STATUS.md) and [emulator plan](docs/EMULATOR-PLAN.md).
 
 ## Port your reader
 
@@ -94,7 +114,7 @@ readers.
 |---|---|
 | Understand components and workflows | [Project graph](docs/PROJECT-GRAPH.md) |
 | Locate a particular source file | [Complete file inventory](docs/PROJECT-INVENTORY.md) |
-| Follow current hardware work | [Mission state](docs/MISSION-STATE.md) |
+| Follow current hardware work | [Home report](reports/home-2026-12-12/REPORT.md) · [Dated history](docs/MISSION-STATE.md) |
 | Understand the architecture | [Architecture overview](docs/architecture/OVERVIEW.md) |
 | Contribute code or a port | [Contributing guide](CONTRIBUTING.md) |
 | Report a security concern | [Security policy](SECURITY.md) |

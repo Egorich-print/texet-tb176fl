@@ -301,8 +301,16 @@ impl Layout {
     }
 }
 
+/// The screen's outer margin: one number for every edge, so the page reads as
+/// a page and not as a box drawn near the edges.
+pub const MARGIN: u32 = 16;
+
+/// The gap between two panels. Panels never share an edge: two 2-pixel borders
+/// meeting make a 4-pixel line that reads as a different weight of rule.
+pub const GUTTER: u32 = 16;
+
 /// The system's header: time, battery, Wi-Fi — one line, always on top.
-const HEADER_HEIGHT: u32 = 56;
+pub const HEADER_HEIGHT: u32 = 64;
 
 /// Computes a screen's layout for the given panel size.
 ///
@@ -319,9 +327,9 @@ pub fn layout(screen: Screen, dims: Dimensions) -> Layout {
         touchable: false,
     });
 
-    let top = HEADER_HEIGHT + 8;
-    let body_h = dims.height.saturating_sub(top + 8);
-    let body_w = dims.width.saturating_sub(16);
+    let top = HEADER_HEIGHT + GUTTER;
+    let body_h = dims.height.saturating_sub(top + MARGIN);
+    let body_w = dims.width.saturating_sub(2 * MARGIN);
 
     match screen {
         Screen::Home => {
@@ -332,37 +340,43 @@ pub fn layout(screen: Screen, dims: Dimensions) -> Layout {
             //
             // A left column of state, a right column of shortcuts, and the
             // recent documents across the bottom.
-            let gutter = 16;
-            let col = (body_w - gutter) / 2;
-            let third = body_h / 3;
-            let right = 8 + col + gutter;
+            // Three rows of equal height, each split into two columns, with
+            // the same gutter between them as the page has at its edge. The
+            // old form let the columns keep different rhythms and put panels
+            // edge to edge, which doubled the borders and made the labels sit
+            // at uneven heights.
+            let col = (body_w - GUTTER) / 2;
+            let right = MARGIN + col + GUTTER;
+            let third = (body_h - 2 * GUTTER) / 3;
+            let row = |index: u32| top + index * (third + GUTTER);
             panels.push(Placement {
                 panel: Panel::Clock,
-                rect: Rect::new(8, top, col, third),
-                zone: Zone::Partial,
-                touchable: true,
-            });
-            panels.push(Placement {
-                panel: Panel::DeviceState,
-                rect: Rect::new(8, top + third, col, third),
+                rect: Rect::new(MARGIN, row(0), col, third),
                 zone: Zone::Partial,
                 touchable: true,
             });
             panels.push(Placement {
                 panel: Panel::SystemFunctions,
-                rect: Rect::new(right, top, col, 2 * third - 64),
+                rect: Rect::new(right, row(0), col, third),
+                zone: Zone::Partial,
+                touchable: true,
+            });
+            panels.push(Placement {
+                panel: Panel::DeviceState,
+                rect: Rect::new(MARGIN, row(1), col, third),
                 zone: Zone::Partial,
                 touchable: true,
             });
             panels.push(Placement {
                 panel: Panel::LibraryShortcut,
-                rect: Rect::new(right, top + 2 * third - 64, col, 64),
+                rect: Rect::new(right, row(1), col, third),
                 zone: Zone::Partial,
                 touchable: true,
             });
             panels.push(Placement {
                 panel: Panel::RecentDocuments,
-                rect: Rect::new(8, top + 2 * third, body_w, body_h - 2 * third),
+                // Across the bottom, as the screen's own description says.
+                rect: Rect::new(MARGIN, row(2), body_w, third),
                 zone: Zone::Partial,
                 touchable: true,
             });
@@ -374,7 +388,7 @@ pub fn layout(screen: Screen, dims: Dimensions) -> Layout {
                 } else {
                     Panel::FileList
                 },
-                rect: Rect::new(8, top, body_w, body_h),
+                rect: Rect::new(MARGIN, top, body_w, body_h),
                 zone: Zone::Partial,
                 touchable: true,
             });
@@ -382,7 +396,7 @@ pub fn layout(screen: Screen, dims: Dimensions) -> Layout {
         Screen::Reader => {
             panels.push(Placement {
                 panel: Panel::Page,
-                rect: Rect::new(8, top, body_w, body_h),
+                rect: Rect::new(MARGIN, top, body_w, body_h),
                 zone: Zone::Partial,
                 touchable: true,
             });
@@ -390,7 +404,7 @@ pub fn layout(screen: Screen, dims: Dimensions) -> Layout {
         Screen::Search => {
             panels.push(Placement {
                 panel: Panel::SearchResults,
-                rect: Rect::new(8, top, body_w, body_h),
+                rect: Rect::new(MARGIN, top, body_w, body_h),
                 zone: Zone::Partial,
                 touchable: true,
             });
@@ -398,7 +412,7 @@ pub fn layout(screen: Screen, dims: Dimensions) -> Layout {
         Screen::Notes => {
             panels.push(Placement {
                 panel: Panel::NoteList,
-                rect: Rect::new(8, top, body_w, body_h),
+                rect: Rect::new(MARGIN, top, body_w, body_h),
                 zone: Zone::Partial,
                 touchable: true,
             });
@@ -410,7 +424,7 @@ pub fn layout(screen: Screen, dims: Dimensions) -> Layout {
                 } else {
                     Panel::RemoteState
                 },
-                rect: Rect::new(8, top, body_w, body_h),
+                rect: Rect::new(MARGIN, top, body_w, body_h),
                 zone: Zone::Partial,
                 touchable: true,
             });
@@ -422,7 +436,7 @@ pub fn layout(screen: Screen, dims: Dimensions) -> Layout {
                 } else {
                     Panel::DeveloperRow
                 },
-                rect: Rect::new(8, top, body_w, body_h),
+                rect: Rect::new(MARGIN, top, body_w, body_h),
                 zone: Zone::Partial,
                 touchable: true,
             });
@@ -436,7 +450,7 @@ pub fn layout(screen: Screen, dims: Dimensions) -> Layout {
                 } else {
                     Panel::FirmwareFact
                 },
-                rect: Rect::new(8, top, body_w, body_h),
+                rect: Rect::new(MARGIN, top, body_w, body_h),
                 zone: Zone::Partial,
                 touchable: true,
             });
@@ -486,9 +500,94 @@ mod tests {
                 .map(|p| p.rect.x + p.rect.width)
                 .expect("the panel is placed")
         };
-        assert_eq!(right(Panel::SystemFunctions), 592);
-        assert_eq!(right(Panel::RecentDocuments), 592);
-        assert_eq!(right(Panel::Clock), 292);
+        let page = PANEL_WIDTH - MARGIN;
+        assert_eq!(right(Panel::SystemFunctions), page);
+        assert_eq!(right(Panel::RecentDocuments), page);
+        // The columns are one gutter apart, and the seam is the same in both
+        // rows -- the two rhythms the old form had are gone.
+        let left = |panel| {
+            layout
+                .panels
+                .iter()
+                .find(|p| p.panel == panel)
+                .map(|p| p.rect.x)
+                .expect("the panel is placed")
+        };
+        assert_eq!(right(Panel::Clock) + GUTTER, left(Panel::SystemFunctions));
+        assert_eq!(
+            right(Panel::DeviceState) + GUTTER,
+            left(Panel::LibraryShortcut)
+        );
+        assert_eq!(left(Panel::SystemFunctions), left(Panel::LibraryShortcut));
+    }
+
+    /// The page has one margin on every edge, one gutter between panels, and
+    /// every panel is a touch target. The layout drifted twice before this
+    /// test existed: an 8-pixel edge against a 16-pixel gutter, and panels
+    /// set edge to edge so their borders doubled.
+    #[test]
+    fn the_page_has_one_margin_one_gutter_and_no_shared_edges() {
+        let layout = panel_layout(Screen::Home);
+        let dims = layout.dims;
+        for placement in &layout.panels {
+            let r = placement.rect;
+            if placement.panel == Panel::SystemHeader {
+                assert_eq!(
+                    (r.x, r.y, r.width, r.height),
+                    (0, 0, dims.width, HEADER_HEIGHT)
+                );
+                continue;
+            }
+            assert!(
+                r.x >= MARGIN,
+                "{} starts left of the margin",
+                placement.panel.title()
+            );
+            assert!(
+                r.y >= HEADER_HEIGHT + GUTTER,
+                "{} starts under the header",
+                placement.panel.title()
+            );
+            assert!(
+                r.x + r.width <= dims.width - MARGIN,
+                "{} runs past the right margin",
+                placement.panel.title()
+            );
+            assert!(
+                r.y + r.height <= dims.height - MARGIN,
+                "{} runs past the bottom margin",
+                placement.panel.title()
+            );
+            if placement.touchable {
+                assert!(
+                    r.width >= MIN_TOUCH && r.height >= MIN_TOUCH,
+                    "{} is smaller than a finger",
+                    placement.panel.title()
+                );
+            }
+        }
+        // No two panels touch: every pair is at least one gutter apart on the
+        // axis they are separated along.
+        let body: Vec<_> = layout
+            .panels
+            .iter()
+            .filter(|p| p.panel != Panel::SystemHeader)
+            .collect();
+        for (index, a) in body.iter().enumerate() {
+            for b in body.iter().skip(index + 1) {
+                let (a_rect, b_rect) = (a.rect, b.rect);
+                let apart_x = a_rect.x + a_rect.width + GUTTER <= b_rect.x
+                    || b_rect.x + b_rect.width + GUTTER <= a_rect.x;
+                let apart_y = a_rect.y + a_rect.height + GUTTER <= b_rect.y
+                    || b_rect.y + b_rect.height + GUTTER <= a_rect.y;
+                assert!(
+                    apart_x || apart_y,
+                    "{} and {} share an edge",
+                    a.panel.title(),
+                    b.panel.title()
+                );
+            }
+        }
     }
 
     #[test]

@@ -236,6 +236,22 @@ impl<B: PanelBackend> Compositor<B> {
         &mut self.frame
     }
 
+    /// Returns the compositor to the state a **fresh boot** starts in.
+    ///
+    /// The kernel's heap never frees, so a second experiment reuses this
+    /// compositor and its buffers; what it must not reuse is the first
+    /// experiment's **state**: the picture, the dirty regions, the statistics
+    /// and the panel's history/fault flags. The storage stays exactly where
+    /// it is — the frame is filled in place and the region set is cleared,
+    /// not replaced.
+    pub fn reset_for_new_experiment(&mut self) {
+        self.frame.fill(texet_common::Gray::WHITE);
+        self.panel.reset_for_new_experiment();
+        self.pending.clear();
+        self.stats = CompositorStats::default();
+        self.clock_ms = 0;
+    }
+
     pub fn panel(&self) -> &PanelState {
         &self.panel
     }
