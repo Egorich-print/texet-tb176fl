@@ -448,7 +448,7 @@ impl ReaderState {
                     });
                 }
                 "b" => {
-                    let (Some(path), Some(page), Some(label)) =
+                    let (Some(path), Some(page), Some(first)) =
                         (parts.next(), parts.next(), parts.next())
                     else {
                         continue;
@@ -457,7 +457,19 @@ impl ReaderState {
                         continue;
                     };
                     let path = unescape(path);
-                    let label = unescape(label);
+                    // A serialized label escapes its spaces; a hand-edited
+                    // label may still contain them, and the label is the rest
+                    // of the line (the q branch already receives it whole).
+                    let label = match parts.next() {
+                        Some(rest) => {
+                            let mut joined = String::from(first);
+                            joined.push(' ');
+                            joined.push_str(rest);
+                            joined
+                        }
+                        None => String::from(first),
+                    };
+                    let label = unescape(&label);
                     if path.is_empty() || path.len() > MAX_PATH || label.len() > MAX_LABEL {
                         continue;
                     }
@@ -687,6 +699,12 @@ mod tests {
             state.set_page(&format!("doc{index}"), 0);
         }
         assert_eq!(state.documents.len(), MAX_DOCUMENTS);
+    }
+
+    #[test]
+    fn a_hand_edited_bookmark_label_keeps_its_spaces() {
+        let state = ReaderState::from_text("d a 1 1\nb a 1 two words\n");
+        assert_eq!(state.bookmarks("a")[0].label, "two words");
     }
 
     #[test]

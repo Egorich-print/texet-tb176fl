@@ -559,6 +559,8 @@ pub enum VcomHwError {
     Bus(I2cError),
     /// The rail asked for a pin that is not one of its own.
     Gpio(BusGpioError),
+    /// A rail GPIO did not latch its output direction or data bit.
+    GpioReadback(u8),
     /// The rail was not brought up first.
     NotReady,
     /// The VCOM-ready bit did not arrive within the poll budget.
@@ -575,6 +577,9 @@ pub enum VcomHwError {
     /// A mandatory held-VCOM dwell could not be verified against the counter.
     #[cfg(feature = "vcom-held")]
     HeldSettleUnverified,
+    /// A held build tried to send a non-power transaction to the PMIC.
+    #[cfg(feature = "vcom-held")]
+    HeldWriteRefused,
 }
 
 /// The I²C bus, wrapped so that the rail's errors can say **what** failed.
@@ -644,10 +649,25 @@ impl RailI2c {
     }
 }
 
+/// Held reads select one register with a one-byte pointer. Only ENABLE may
+/// carry data, including on the error and shutdown paths.
+#[cfg(feature = "vcom-held")]
+fn held_write_allowed(addr: u8, bytes: &[u8]) -> bool {
+    addr == vcom::TPS65185_I2C_ADDR
+        && matches!(
+            bytes,
+            [_] | [vcom::REG_ENABLE, 0 | 0x20 | 0xAF | 0x6F | 0x4F]
+        )
+}
+
 impl I2cHal for RailI2c {
     type Error = VcomHwError;
 
     fn write(&mut self, addr: u8, bytes: &[u8]) -> Result<(), Self::Error> {
+        #[cfg(feature = "vcom-held")]
+        if !held_write_allowed(addr, bytes) {
+            return Err(VcomHwError::HeldWriteRefused);
+        }
         self.controller.write(addr, bytes).map_err(VcomHwError::Bus)
     }
 
@@ -666,6 +686,11 @@ impl I2cHal for RailI2c {
         writes: &[&[u8]],
         reads: &mut [u8],
     ) -> Result<(), Self::Error> {
+        // A combined transfer may only select one register, never append data.
+        #[cfg(feature = "vcom-held")]
+        if addr != vcom::TPS65185_I2C_ADDR || !matches!(writes, [[_]]) || reads.len() != 1 {
+            return Err(VcomHwError::HeldWriteRefused);
+        }
         self.controller
             .transfer(addr, writes, reads)
             .map_err(VcomHwError::Bus)
@@ -707,20 +732,43 @@ impl RailGpio {
     }
 }
 
+struct Port6<'a>(&'a MmioWindow);
+
+impl bringup::Bus for Port6<'_> {
+    fn read32(&mut self, block: bringup::Block, offset: u16) -> u32 {
+        debug_assert_eq!(block, bringup::Block::Gpio6);
+        self.0.read32(offset)
+    }
+
+    fn write32(&mut self, block: bringup::Block, offset: u16, value: u32) {
+        debug_assert_eq!(block, bringup::Block::Gpio6);
+        self.0.write32(offset, value);
+    }
+}
+
+pub(crate) fn output_matches(
+    bus: &mut impl bringup::Bus,
+    pin: bringup::GpioPin,
+    level: bool,
+) -> bool {
+    let mask = 1 << pin.pin;
+    bus.read32(pin.block, bringup::GPIO_DDR_OFFSET) & mask != 0
+        && (bus.read32(pin.block, bringup::GPIO_DR_OFFSET) & mask != 0) == level
+}
+
+fn drive_rail_pin(bus: &mut impl bringup::Bus, number: u8, level: bool) -> Result<(), VcomHwError> {
+    let pin = vcom::rail_pin(number).ok_or(VcomHwError::Gpio(BusGpioError::UnknownPin(number)))?;
+    bringup::Op::DriveGpio { pin, level }.apply(bus);
+    output_matches(bus, pin, level)
+        .then_some(())
+        .ok_or(VcomHwError::GpioReadback(number))
+}
+
 impl Gpio for RailGpio {
     type Error = VcomHwError;
 
     fn set_output(&mut self, pin: u8, level: bool) -> Result<(), Self::Error> {
-        let pin = vcom::rail_pin(pin).ok_or(VcomHwError::Gpio(BusGpioError::UnknownPin(pin)))?;
-        let mask = 1u32 << pin.pin;
-        // The direction first: a pin must be an output before its data
-        // register bit means anything.
-        let ddr = self.window.read32(bringup::GPIO_DDR_OFFSET);
-        self.window.write32(bringup::GPIO_DDR_OFFSET, ddr | mask);
-        let dr = self.window.read32(bringup::GPIO_DR_OFFSET);
-        let dr = if level { dr | mask } else { dr & !mask };
-        self.window.write32(bringup::GPIO_DR_OFFSET, dr);
-        Ok(())
+        drive_rail_pin(&mut Port6(&self.window), pin, level)
     }
 }
 
@@ -748,7 +796,15 @@ impl Delay for BoardDelay {
     type Error = VcomHwError;
 
     fn sleep_ms(&mut self, ms: u32) -> Result<(), Self::Error> {
-        // The kernel's clock when it is up; the nominal spin when it is not.
+        // In held mode even the PMIC's internal wake and shutdown delays
+        // must be verified, not just the two waits around panel power-up.
+        #[cfg(feature = "vcom-held")]
+        if !crate::clock::self_check(u64::from(ms))
+            .is_some_and(|check| check.elapsed_ns >= check.requested_ns)
+        {
+            return Err(VcomHwError::HeldSettleUnverified);
+        }
+        #[cfg(not(feature = "vcom-held"))]
         crate::clock::sleep_ms(ms as u64);
         Ok(())
     }
@@ -1037,9 +1093,13 @@ impl BoardState for BoardPower {
         // in this firmware's address space (this kernel runs without an MMU),
         // and the three writes touch nothing but those registers.
         let mut bus = unsafe { backend::MmioBus::new() };
-        for op in bringup::boot_state_ops() {
-            op.apply(&mut bus);
-        }
+        establish_on(&mut bus);
+    }
+}
+
+fn establish_on(bus: &mut impl bringup::Bus) {
+    for op in bringup::boot_state_ops() {
+        op.apply(bus);
     }
 }
 
@@ -1828,8 +1888,8 @@ fn probe_console() -> crate::uart::Pl011Uart {
 /// controller behind `i2c-1`, the rail's two GPIOs and the delay, and it
 /// hands the platform crate's [`Tps65185`] the three of them.
 #[derive(Debug)]
-pub struct VcomHw {
-    rail: Tps65185<RailI2c, RailGpio, BoardDelay>,
+pub struct VcomHw<H = RailI2c, G = RailGpio, D = BoardDelay> {
+    rail: Tps65185<H, G, D>,
     probed: bool,
     /// The rate of the controller's `"i2c"` clock — the **source** the
     /// divider was computed from, so that the report can name the speed the
@@ -2172,7 +2232,12 @@ impl ProbeRail for VcomHw {
     }
 }
 
-impl VcomRail for VcomHw {
+impl<H, G, D> VcomRail for VcomHw<H, G, D>
+where
+    H: I2cHal<Error = VcomHwError>,
+    G: Gpio<Error = VcomHwError>,
+    D: Delay<Error = VcomHwError>,
+{
     type Error = VcomHwError;
 
     /// The chip's registers, from the part this wrapper drives.
@@ -2226,16 +2291,7 @@ impl VcomRail for VcomHw {
     /// The factory's gap between its power edge and its first transaction
     /// (`E-394`, `E-404`).
     fn edge_settle_ms(&mut self, ms: u32) -> Result<(), Self::Error> {
-        #[cfg(not(feature = "vcom-held"))]
-        return self.rail.edge_settle_ms(ms).map_err(flatten);
-        #[cfg(feature = "vcom-held")]
-        if crate::clock::self_check(u64::from(ms))
-            .is_some_and(|check| check.elapsed_ns >= check.requested_ns)
-        {
-            Ok(())
-        } else {
-            Err(VcomHwError::HeldSettleUnverified)
-        }
+        self.rail.edge_settle_ms(ms).map_err(flatten)
     }
 
     /// What the strict wait saw on its last run (`E-404`).
@@ -2254,7 +2310,7 @@ fn hw_word(error: &VcomHwError) -> &'static str {
         VcomHwError::Bus(I2cError::Timeout) => "timeout",
         VcomHwError::Bus(I2cError::Nack) => "nack",
         VcomHwError::Bus(_) => "bus",
-        VcomHwError::Gpio(_) => "gpio",
+        VcomHwError::Gpio(_) | VcomHwError::GpioReadback(_) => "gpio",
         VcomHwError::NotReady => "not-ready",
         VcomHwError::VcomTimeout => "vcom-timeout",
         _ => "rail",
@@ -2342,7 +2398,7 @@ pub enum DriveError<R, P> {
 }
 
 /// The TPS65185 DAC code expected from the archived register read, not a voltage measurement.
-#[cfg(feature = "vcom-held")]
+#[cfg(all(feature = "vcom-held", any(test, feature = "panel-hw")))]
 const HELD_CODE: u16 = 173;
 
 #[cfg(feature = "vcom-held")]
@@ -2350,17 +2406,34 @@ const HELD_CODE: u16 = 173;
 pub enum HeldError<E> {
     Read { register: u8, error: E },
     Code(u16),
+    Vcom2(u8),
     PowerGood(u8),
 }
 
-#[cfg(feature = "vcom-held")]
+#[cfg(all(feature = "vcom-held", any(test, feature = "panel-hw")))]
 pub(crate) trait HeldRail: VcomRail {
+    #[cfg(all(feature = "panel-pair", not(feature = "vcom-probe")))]
+    fn diagnostic_now_ns(&self) -> Option<u64>;
+
     fn read_held(&mut self, register: u8) -> Result<u8, Self::Error>;
     fn emergency_power_off(&mut self) -> Result<(), Self::Error>;
 }
 
-#[cfg(feature = "vcom-held")]
-impl HeldRail for VcomHw {
+#[cfg(all(feature = "vcom-held", any(test, feature = "panel-hw")))]
+impl<H, G, D> HeldRail for VcomHw<H, G, D>
+where
+    H: I2cHal<Error = VcomHwError>,
+    G: Gpio<Error = VcomHwError>,
+    D: Delay<Error = VcomHwError>,
+{
+    #[cfg(all(feature = "panel-pair", not(feature = "vcom-probe")))]
+    fn diagnostic_now_ns(&self) -> Option<u64> {
+        #[cfg(target_arch = "arm")]
+        return crate::clock::is_up().then(crate::clock::now_ns);
+        #[cfg(not(target_arch = "arm"))]
+        None
+    }
+
     fn read_held(&mut self, register: u8) -> Result<u8, Self::Error> {
         self.rail.read_reg(register).map_err(flatten)
     }
@@ -2371,8 +2444,8 @@ impl HeldRail for VcomHw {
     }
 }
 
-#[cfg(feature = "vcom-held")]
-fn check_held<R: HeldRail>(rail: &mut R) -> Result<(), HeldError<R::Error>> {
+#[cfg(all(feature = "vcom-held", any(test, feature = "panel-hw")))]
+fn check_held<R: HeldRail>(rail: &mut R) -> Result<[u8; 3], HeldError<R::Error>> {
     let mut read = |register| {
         rail.read_held(register)
             .map_err(|error| HeldError::Read { register, error })
@@ -2380,6 +2453,10 @@ fn check_held<R: HeldRail>(rail: &mut R) -> Result<(), HeldError<R::Error>> {
     let low = read(vcom::REG_VCOM1)?;
     let high = read(vcom::REG_VCOM2)?;
     let power = read(vcom::REG_POWER_GOOD)?;
+    // Reject control bits (including PROG), not just an unexpected 9-bit code.
+    if high & !1 != 0 {
+        return Err(HeldError::Vcom2(high));
+    }
     let code = u16::from(low) | (u16::from(high & 1) << 8);
     if code != HELD_CODE {
         return Err(HeldError::Code(code));
@@ -2387,20 +2464,147 @@ fn check_held<R: HeldRail>(rail: &mut R) -> Result<(), HeldError<R::Error>> {
     if power & 0xFA != 0xFA {
         return Err(HeldError::PowerGood(power));
     }
-    Ok(())
+    Ok([low, high, power])
+}
+
+#[cfg(all(
+    feature = "panel-pair",
+    any(test, feature = "panel-hw"),
+    not(feature = "vcom-probe")
+))]
+mod held_pg_diagnostics {
+    use super::{HeldRail, vcom};
+
+    const WINDOW_MS: u32 = 24;
+    const REGISTERS: [u8; 4] = [
+        vcom::REG_ENABLE,
+        vcom::REG_POWER_GOOD,
+        vcom::REG_INT_STATUS1,
+        vcom::REG_INT_STATUS2,
+    ];
+
+    struct Sample<E> {
+        start_elapsed_ns: Option<u64>,
+        bytes: [Option<u8>; 4],
+        read_error: Option<(u8, E)>,
+    }
+
+    pub(super) struct Report<E>([Option<Result<Sample<E>, E>>; 3]);
+
+    pub(super) fn sample<R: HeldRail>(rail: &mut R) -> Report<R::Error> {
+        let mut report = Report([const { None }; 3]);
+        let origin = rail.diagnostic_now_ns();
+        for (window, slot) in report.0.iter_mut().enumerate() {
+            // Held's board delay verifies the dwell against the counter; no spin fallback.
+            if window != 0
+                && let Err(error) = rail.edge_settle_ms(WINDOW_MS)
+            {
+                *slot = Some(Err(error));
+                break;
+            }
+            let started = if window == 0 {
+                origin
+            } else {
+                rail.diagnostic_now_ns()
+            };
+            let mut sample = Sample {
+                start_elapsed_ns: started
+                    .zip(origin)
+                    .and_then(|(now, then)| now.checked_sub(then)),
+                bytes: [None; 4],
+                read_error: None,
+            };
+            // INT reads can clear their latches. Keep each raw result as a
+            // separate batch of events: initial pending flags, then only what
+            // each register latched since its previous read. Never merge them.
+            for (byte, register) in sample.bytes.iter_mut().zip(REGISTERS) {
+                match rail.read_held(register) {
+                    Ok(value) => *byte = Some(value),
+                    Err(error) => {
+                        sample.read_error = Some((register, error));
+                        break;
+                    }
+                }
+            }
+            let stop = sample.read_error.is_some();
+            *slot = Some(Ok(sample));
+            if stop {
+                break;
+            }
+        }
+        report
+    }
+
+    impl<E: core::fmt::Debug> Report<E> {
+        pub(super) fn log(self, note: &mut impl FnMut(&str)) {
+            for (window, slot) in self.0.into_iter().enumerate() {
+                let Some(slot) = slot else { break };
+                // The nominal offsets count only the requested dwells. Elapsed
+                // timestamps denote the start of each sequential bus sample.
+                let nominal_ms = window as u32 * WINDOW_MS;
+                match slot {
+                    Ok(Sample {
+                        start_elapsed_ns,
+                        bytes: [enable, pg, int1, int2],
+                        read_error,
+                    }) => {
+                        note(&alloc::format!(
+                            "panel: tps after PG=0x00 nominal_ms={nominal_ms} start_elapsed_ns={start_elapsed_ns:?} ENABLE={enable:02X?} PG={pg:02X?} INT1_events={int1:02X?} INT2_events={int2:02X?}"
+                        ));
+                        if let Some((register, error)) = read_error {
+                            note(&alloc::format!(
+                                "panel: tps nominal_ms={nominal_ms} read 0x{register:02X} failed: {error:?}"
+                            ));
+                        }
+                    }
+                    Err(error) => note(&alloc::format!(
+                        "panel: tps target_nominal_ms={nominal_ms} wait {WINDOW_MS} ms failed: {error:?}"
+                    )),
+                }
+            }
+        }
+    }
 }
 
 /// The borrow is valid only for the current powered panel drive.
-#[cfg(all(feature = "vcom-held", not(feature = "vcom-probe")))]
+#[cfg(all(
+    feature = "vcom-held",
+    any(test, feature = "panel-hw"),
+    not(feature = "vcom-probe")
+))]
 pub(crate) type HeldGo<'a> = dyn FnMut(&'static str) -> Result<(), &'static str> + 'a;
 
 /// The held path deliberately cannot reach program_vcom or the diagnostic ENABLE rewrite.
-#[cfg(all(feature = "vcom-held", not(feature = "vcom-probe")))]
+#[cfg(all(
+    feature = "vcom-held",
+    any(test, feature = "panel-hw"),
+    not(feature = "vcom-probe")
+))]
 pub(crate) fn drive_with_held_rail<R, S, P>(
     rail: &mut R,
     state: &mut S,
     panel: &mut P,
     frame: impl FnOnce(&mut P, &mut HeldGo<'_>) -> Result<(), P::Error>,
+) -> Result<(), DriveError<R::Error, P::Error>>
+where
+    R: HeldRail<Error: core::fmt::Debug>,
+    S: BoardState,
+    P: PowerPath<Error: core::fmt::Debug>,
+{
+    drive_with_held_rail_report(rail, state, panel, frame, note)
+}
+
+#[cfg(all(
+    feature = "vcom-held",
+    any(test, feature = "panel-hw"),
+    not(feature = "vcom-probe")
+))]
+fn drive_with_held_rail_report<R, S, P>(
+    rail: &mut R,
+    state: &mut S,
+    panel: &mut P,
+    frame: impl FnOnce(&mut P, &mut HeldGo<'_>) -> Result<(), P::Error>,
+    mut note: impl FnMut(&str),
 ) -> Result<(), DriveError<R::Error, P::Error>>
 where
     R: HeldRail<Error: core::fmt::Debug>,
@@ -2418,12 +2622,35 @@ where
         return Err(DriveError::Panel(error));
     }
 
+    #[cfg(feature = "panel-pair")]
+    let mut diagnostics = None;
+    // Preserve the actual admitted bytes; no additional I²C transactions.
+    let mut admitted = [None; 5];
+    let mut slots = admitted.iter_mut();
+    let mut check = |rail: &mut R| {
+        let bytes = check_held(rail)?;
+        if let Some(slot) = slots.next() {
+            *slot = Some(bytes);
+        }
+        Ok(())
+    };
     let drive = (|| {
         rail.power_edge().map_err(DriveError::Rail)?;
         rail.edge_settle_ms(EDGE_SETTLE_MS)
             .map_err(DriveError::Rail)?;
         rail.power_on().map_err(DriveError::Rail)?;
-        check_held(rail).map_err(|error| DriveError::Held("before panel power-up", error))?;
+        // v6 first saw full PGOOD at ~54 ms after ENABLE.
+        // Allow three 24 ms windows, then require the original full admission.
+        rail.edge_settle_ms(72).map_err(DriveError::Rail)?;
+        if let Err(error) = check(rail) {
+            let failure = DriveError::Held("before panel power-up", error);
+            #[cfg(feature = "panel-pair")]
+            if matches!(failure, DriveError::Held(_, HeldError::PowerGood(0))) {
+                diagnostics = Some(held_pg_diagnostics::sample(rail));
+            }
+            // Observations never change the failed admission, even if PG recovers.
+            return Err(failure);
+        }
         panel.power_up().map_err(DriveError::Panel)?;
         rail.edge_settle_ms(EDGE_SETTLE_MS)
             .map_err(DriveError::Rail)?;
@@ -2431,7 +2658,7 @@ where
         let mut refusal = None;
         let result = frame(panel, &mut |stage| {
             if refusal.is_none()
-                && let Err(error) = check_held(rail)
+                && let Err(error) = check(rail)
             {
                 refusal = Some(DriveError::Held(stage, error));
             }
@@ -2450,6 +2677,15 @@ where
     let rail_down = rail.power_off();
     let emergency = rail_down.is_err().then(|| rail.emergency_power_off());
     let panel_down = panel.power_down();
+    #[cfg(feature = "panel-pair")]
+    if let Some(diagnostics) = diagnostics {
+        diagnostics.log(&mut note);
+    }
+    if admitted[0].is_some() {
+        note(&alloc::format!(
+            "panel: probe TPS VCOM1/VCOM2/PG first5={admitted:02X?}"
+        ));
+    }
     if let Err(error) = &rail_down {
         note(&shutdown_failure_line("rail", error));
     }
@@ -2590,7 +2826,9 @@ where
 
     // Before the TPS65185 power edge, after the board's initial state.
     if let Err(error) = panel.prepare_controller() {
-        let _ = panel.power_down();
+        if let Err(shutdown) = panel.power_down() {
+            note(&shutdown_failure_line("panel", &shutdown));
+        }
         return Err(DriveError::Panel(error));
     }
 

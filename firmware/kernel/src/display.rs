@@ -274,6 +274,10 @@ impl WaveformSource for Source<'_> {
 /// compared with the factory's; the real one writes to the chip and has
 /// nothing to show.
 pub trait HalView {
+    /// Drain the bounded probe only after a paged drive has returned.
+    fn report_pages(&mut self, _name: &str) {}
+    /// Scope the paced wait to one hardware Home pass.
+    fn pace_home(&mut self, _enabled: bool) {}
     /// The register writes, in order.
     fn trace(&self) -> &[(u16, u32)];
 
@@ -295,6 +299,11 @@ pub trait HalView {
     /// first frame's duration as the second one's. The default is a no-op —
     /// a HAL that does not measure has nothing to forget.
     fn reset_timing(&mut self) {}
+
+    /// Last completed wait, before the driver acknowledged the IRQ.
+    fn frame_irq(&self) -> Option<u32> {
+        None
+    }
 
     /// How many polls the last frame wait took — `None` when nothing waited.
     ///
@@ -318,6 +327,14 @@ impl HalView for RecordingHal {
 }
 
 impl HalView for MmioBackend {
+    fn pace_home(&mut self, enabled: bool) {
+        self.set_home_clock(enabled.then(|| {
+            (
+                crate::clock::installed_ticks as fn() -> u64,
+                crate::clock::measured_rate_hz().unwrap_or(0),
+            )
+        }));
+    }
     fn trace(&self) -> &[(u16, u32)] {
         &[]
     }
@@ -352,6 +369,15 @@ impl TimeSource for GlobalClock {
     }
 }
 
+// v91p: only offsets already read on the physical board. No LUT or +50.
+#[cfg(feature = "vcom-held")]
+#[derive(Clone, Copy, Debug, Default)]
+struct PageSample {
+    config: [u32; 16],
+    irq: Option<u32>,
+    ns: Option<u64>,
+}
+
 /// A HAL that **measures** the refresh.
 ///
 /// The EBC's frame is *started* by the driver — the `GO` word at `REG 0x00`
@@ -372,7 +398,10 @@ impl TimeSource for GlobalClock {
 pub struct TimedHal<H, T = GlobalClock> {
     inner: H,
     time: T,
+    last_irq: Option<u32>,
     elapsed_ns: Option<u64>,
+    #[cfg(feature = "vcom-held")]
+    samples: [Option<PageSample>; 6],
 }
 
 impl<H> TimedHal<H, GlobalClock> {
@@ -381,7 +410,10 @@ impl<H> TimedHal<H, GlobalClock> {
         TimedHal {
             inner,
             time: GlobalClock,
+            last_irq: None,
             elapsed_ns: None,
+            #[cfg(feature = "vcom-held")]
+            samples: [None; 6],
         }
     }
 }
@@ -392,7 +424,10 @@ impl<H, T: TimeSource> TimedHal<H, T> {
         TimedHal {
             inner,
             time,
+            last_irq: None,
             elapsed_ns: None,
+            #[cfg(feature = "vcom-held")]
+            samples: [None; 6],
         }
     }
 
@@ -408,6 +443,7 @@ impl<H, T: TimeSource> TimedHal<H, T> {
     /// the probe: a number belongs to the drive that produced it. Until the
     /// next wait, the honest answer is `None`.
     pub fn reset_timing(&mut self) {
+        self.last_irq = None;
         self.elapsed_ns = None;
     }
 }
@@ -423,10 +459,33 @@ impl<H: EbcHal, T: TimeSource> EbcHal for TimedHal<H, T> {
         self.inner.read_reg(offset)
     }
 
+    #[cfg(feature = "vcom-held")]
+    fn page_checkpoint(&mut self, page: usize, after: bool) {
+        if page >= 3 {
+            return;
+        }
+        let slot = &mut self.samples[2 * page + usize::from(after)];
+        *slot = None;
+        let mut sample = PageSample::default();
+        // 0..=0x3C: TOP, SCAN, DSP, geometry, pair and status, in offset order.
+        for (i, dst) in sample.config.iter_mut().enumerate() {
+            let Ok(value) = self.inner.read_reg(4 * i as u16) else {
+                return;
+            };
+            *dst = value;
+        }
+        if after {
+            sample.irq = self.last_irq;
+            sample.ns = self.elapsed_ns;
+        }
+        *slot = Some(sample);
+    }
+
     fn wait_irq(&mut self) -> Result<u32, Self::Error> {
         let before = self.time.now_ns();
         let result = self.inner.wait_irq();
         let after = self.time.now_ns();
+        self.last_irq = result.as_ref().ok().copied();
         // Both readings are zero when **no clock is installed** — that is
         // "no measurement", not "no time". A clock that is up has been
         // running since the boot, so a real reading is never zero here.
@@ -438,6 +497,25 @@ impl<H: EbcHal, T: TimeSource> EbcHal for TimedHal<H, T> {
 }
 
 impl<H: HalView, T> HalView for TimedHal<H, T> {
+    #[cfg(feature = "vcom-held")]
+    fn report_pages(&mut self, name: &str) {
+        for (index, slot) in self.samples.iter_mut().enumerate() {
+            if let Some(s) = slot.take() {
+                say(&format!(
+                    "panel: probe {name} page={} {} irq={:X?} ns={:?} regs={:08X?}",
+                    index / 2,
+                    if index % 2 == 0 { "pre" } else { "ack" },
+                    s.irq,
+                    s.ns,
+                    s.config
+                ));
+            }
+        }
+    }
+
+    fn pace_home(&mut self, enabled: bool) {
+        self.inner.pace_home(enabled);
+    }
     fn trace(&self) -> &[(u16, u32)] {
         self.inner.trace()
     }
@@ -451,7 +529,12 @@ impl<H: HalView, T> HalView for TimedHal<H, T> {
     }
 
     fn reset_timing(&mut self) {
+        self.last_irq = None;
         self.elapsed_ns = None;
+    }
+
+    fn frame_irq(&self) -> Option<u32> {
+        self.last_irq
     }
 
     fn frame_polls(&self) -> Option<u32> {
@@ -474,10 +557,15 @@ pub trait PreFrame {
     /// gets (`crates/platform-rk29/src/ebc.rs`, `FrameTail`).
     fn prepare(&mut self, mode_id: u8) -> Result<u32, &'static str>;
 
-    /// Admission after staging, directly before the first GO of reset or Home.
-    #[cfg(feature = "vcom-held")]
-    fn before_first_go(&mut self, _stage: &'static str) -> Result<(), &'static str> {
+    /// Admission after staging and before a paged GO.
+    #[cfg(feature = "ui-frame")]
+    fn before_go(&mut self, _stage: &'static str, _first: bool) -> Result<(), &'static str> {
         Ok(())
+    }
+
+    /// The board supplies a real wait; recorded drives need no elapsed time.
+    fn wait_photo_ms(&mut self, _stage: &str, _ms: u64) -> bool {
+        true
     }
 
     /// The **content** of the phase table that was staged.
@@ -569,8 +657,8 @@ pub(crate) const fn footprint_bytes(phases: usize) -> usize {
     refresh_footprint_bytes(PANEL_WIDTH, SCAN_ROWS, phases as u32) as usize
         // the history frame: one Gray4 picture
         + (PANEL_WIDTH as usize * PANEL_HEIGHT as usize) / 2
-        // the two 4-bpp payloads
-        + IMAGE_PAYLOAD_BYTES * 2
+        // the two 4-bpp payloads, with the original alignment budget
+        + IMAGE_PAIR_BUDGET_BYTES
         // the compositor's framebuffer (Gray4) and its panel state (one
         // `Gray` per pixel)
         + (PANEL_WIDTH as usize * PANEL_HEIGHT as usize) / 2
@@ -755,52 +843,62 @@ pub fn drive_panel_with(
     }
 }
 
-/// One 4-bpp payload of the image pair, backed by **`u32` words**.
-///
-/// The EBC reads the pair by DMA and the driver refuses a payload that is not
-/// 4-byte aligned (`validate_image_pair`); a `Vec<u8>` is aligned to 1, so the
-/// bump allocator could hand back a good image the driver cannot use. The
-/// words are allocated white (`0xFFFF_FFFF`), which is the factory pool's own
-/// `0xFF` bytes.
-struct ImagePayload {
-    words: Vec<u32>,
+// OEM pool order: the first white slot becomes history; Home uses the next slot.
+const DMA_PAGE: usize = 4096;
+const _: () = assert!(IMAGE_PAYLOAD_BYTES == 0x41A00);
+const IMAGE_PAIR_STORAGE_BYTES: usize = 2 * IMAGE_PAYLOAD_BYTES + DMA_PAGE - 1;
+// Keep the old allowance for two independently aligned payloads.
+const IMAGE_PAIR_BUDGET_BYTES: usize = IMAGE_PAIR_STORAGE_BYTES + DMA_PAGE - 1;
+
+struct ImagePayloadPair {
+    storage: Vec<u8>,
+    start: usize,
 }
 
-impl ImagePayload {
-    fn new(byte_len: usize) -> Self {
-        debug_assert_eq!(byte_len, IMAGE_PAYLOAD_BYTES);
-        ImagePayload {
-            words: vec![u32::MAX; byte_len / 4],
-        }
+impl ImagePayloadPair {
+    fn new() -> Self {
+        let storage = vec![0xFF; IMAGE_PAIR_STORAGE_BYTES];
+        let start = storage.as_ptr().align_offset(DMA_PAGE);
+        assert!(start < DMA_PAGE);
+        Self { storage, start }
     }
 
-    /// The payload's physical address — what the EBC's registers hold.
-    fn address(&self) -> u32 {
-        self.words.as_ptr() as u32
+    fn addresses(&self) -> (u32, u32) {
+        let (previous, current) = self.slices();
+        (previous.as_ptr() as u32, current.as_ptr() as u32)
     }
 
-    /// The payload's bytes, for the diagnostics line.
-    #[cfg(feature = "ui-frame")]
-    fn bytes(&self) -> &[u8] {
-        // SAFETY: the slice is the words' own storage, borrowed for as long as
-        // the borrow lasts; `u8` has no invalid bit patterns.
-        unsafe {
-            core::slice::from_raw_parts(self.words.as_ptr() as *const u8, self.words.len() * 4)
-        }
+    // Slot 0 = history, slot 1 = pending.
+    fn slices(&self) -> (&[u8], &[u8]) {
+        let pair = &self.storage[self.start..self.start + 2 * IMAGE_PAYLOAD_BYTES];
+        pair.split_at(IMAGE_PAYLOAD_BYTES)
     }
 
-    /// The payload's bytes, for the packer.
     fn bytes_mut(&mut self) -> &mut [u8] {
-        // SAFETY: the slice is the words' own storage, borrowed mutably for
-        // as long as the borrow lasts; `u8` has no invalid bit patterns and
-        // the length is the allocation's byte length.
-        unsafe {
-            core::slice::from_raw_parts_mut(
-                self.words.as_mut_ptr() as *mut u8,
-                self.words.len() * 4,
-            )
-        }
+        &mut self.storage[self.start..self.start + 2 * IMAGE_PAYLOAD_BYTES]
     }
+
+    fn current_mut(&mut self) -> &mut [u8] {
+        &mut self.bytes_mut()[IMAGE_PAYLOAD_BYTES..]
+    }
+}
+
+#[test]
+fn dma_payload_pair_matches_oem_layout() {
+    let mut images = ImagePayloadPair::new();
+    let (previous, current) = images.slices();
+    let (prev_addr, cur_addr) = (previous.as_ptr() as usize, current.as_ptr() as usize);
+    assert_eq!(prev_addr % 4096, 0);
+    assert_eq!(cur_addr - prev_addr, 0x41A00);
+    assert_eq!(images.addresses(), (prev_addr as u32, cur_addr as u32));
+    assert_eq!((previous.len(), current.len()), (0x41A00, 0x41A00));
+    assert!(previous.iter().chain(current).all(|&b| b == 0xFF));
+
+    let current = images.current_mut();
+    assert_eq!(current.as_ptr() as usize, cur_addr);
+    assert_eq!(current.len(), 0x41A00);
+    current[0x41A00 - 1] = 0;
+    assert_eq!(images.slices().0[0], 0xFF);
 }
 
 /// One run of the panel: the driver, the compositor, and the buffers a frame
@@ -839,8 +937,7 @@ pub(crate) struct PanelRun<'a, H: EbcHal<Error: core::fmt::Debug>> {
     /// is showing, and the page about to be driven. Both start white, the
     /// factory pool's own fill (`0x19C188`) — an approximation of a glass the
     /// device cannot read back.
-    previous_image: ImagePayload,
-    current_image: ImagePayload,
+    images: ImagePayloadPair,
     /// Whether the waveform was the panel's **own** container.
     real_waveform: bool,
     /// The phase count the code buffer is sized for — reported with the
@@ -923,8 +1020,7 @@ where
         let previous_frame = Frame::new(dims, PixelFormat::Gray4);
         let lane_buffer = vec![0u16; words];
         // The factory's own start: the pool is white before anything draws.
-        let previous_image = ImagePayload::new(IMAGE_PAYLOAD_BYTES);
-        let current_image = ImagePayload::new(IMAGE_PAYLOAD_BYTES);
+        let images = ImagePayloadPair::new();
 
         // --- the compositor's side, with the **real panel** as its backend ------
         //
@@ -954,8 +1050,7 @@ where
             code_buffer,
             previous_frame,
             lane_buffer,
-            previous_image,
-            current_image,
+            images,
             words,
             drive_kind,
             real_waveform,
@@ -985,8 +1080,7 @@ where
     /// two payloads' non-overlap are the reason this method exists, and they
     /// stay exactly as `new` left them.
     pub(crate) fn reset_for_new_experiment(&mut self) {
-        self.previous_image.bytes_mut().fill(0xFF);
-        self.current_image.bytes_mut().fill(0xFF);
+        self.images.bytes_mut().fill(0xFF);
         self.previous_frame.fill(texet_common::Gray::WHITE);
         self.lane_buffer.fill(0);
         self.source_window.words_mut().fill(PAD_WORD);
@@ -1002,7 +1096,7 @@ where
     /// addresses to every experiment, and they must not overlap.
     #[cfg(all(test, feature = "ui-frame"))]
     pub(crate) fn image_pair(&self) -> (u32, u32) {
-        (self.previous_image.address(), self.current_image.address())
+        self.images.addresses()
     }
 
     /// The payloads' byte lengths, for the same check.
@@ -1030,15 +1124,12 @@ where
     /// Home is packed into the current payload only **after** it completed.
     /// A failure comes back in [`ResetProbe::failure`] and blocks Home.
     #[cfg(feature = "ui-frame")]
-    fn reset_before_home<P: PreFrame>(&mut self, prepare: &mut P) -> Option<ResetProbe> {
+    fn reset_panel<P: PreFrame>(&mut self, prepare: &mut P) -> Option<ResetProbe> {
         if self.drive_kind != PanelDrive::Mmio {
             return None;
         }
         let PanelRun {
-            compositor,
-            previous_image,
-            current_image,
-            ..
+            compositor, images, ..
         } = self;
         // **The pair the reset is pointed at.** On the board they are the two
         // payloads' own addresses, and the driver's pair validation covers the
@@ -1047,20 +1138,18 @@ where
         // run uses the stand-in pair inside the RAM window — the loop that
         // runs between the writes is the driver's either way.
         #[cfg(feature = "panel-hw")]
-        let (previous, current) = (previous_image.address(), current_image.address());
+        let (previous, current) = images.addresses();
         #[cfg(not(feature = "panel-hw"))]
-        let (previous, current) = {
-            let _ = (&previous_image, &current_image);
-            (HOST_RESET_PREVIOUS, HOST_RESET_CURRENT)
-        };
+        let (previous, current) = (HOST_RESET_PREVIOUS, HOST_RESET_CURRENT);
         // **What the reset is about to drive.** Both payloads must be white
         // here — the factory's pool fill — because the reset runs them over
         // the glass. The CRCs go on the console so a capture can say whether
         // a second experiment started from a clean pair or carried the first
         // one's page into the reset.
+        let (previous_bytes, current_bytes) = images.slices();
         let pair = (
-            texet_platform_rk29::waveform::crc32_vendor(previous_image.bytes()),
-            texet_platform_rk29::waveform::crc32_vendor(current_image.bytes()),
+            texet_platform_rk29::waveform::crc32_vendor(previous_bytes),
+            texet_platform_rk29::waveform::crc32_vendor(current_bytes),
         );
         say(&format!(
             "panel: reset pair crc_prev=0x{:08X} crc_cur=0x{:08X}",
@@ -1085,10 +1174,8 @@ where
         let mut stage = |step| -> Result<(), &'static str> {
             let page = match step {
                 PagedStep::Stage(page) => page,
-                PagedStep::BeforeFirstGo => {
-                    #[cfg(feature = "vcom-held")]
-                    prepare.before_first_go("before reset GO")?;
-                    return Ok(());
+                PagedStep::BeforeGo { first } => {
+                    return prepare.before_go("before reset GO", first);
                 }
             };
             let chunks = prepare.stage_page(RESET_MODE_ID, page)?;
@@ -1099,6 +1186,11 @@ where
             ));
             Ok(())
         };
+        #[cfg(all(feature = "vcom-held", not(feature = "panel-pair")))]
+        if previous_bytes.iter().all(|&b| b == 0xff) {
+            compositor.backend_mut().arm_first_white_reset();
+            say("panel: OEM white reset both inputs=prev; cur reserved for Home");
+        }
         // **The driver's own page loop** — stage, GO, wait, acknowledge, per
         // page — and it is the same code in both builds. What the host lacks
         // is the chip: its HAL records the writes and answers the frame-done
@@ -1114,6 +1206,9 @@ where
                 &mut stage,
             )
             .map_err(|error| format!("{error:?}"));
+        if outcome.is_ok() {
+            compositor.backend_mut().hal_mut().report_pages("reset");
+        }
         // **The premise, read back.** Only a reset that finished every page has
         // programmed these words, and only a read can say whether they are the
         // board's own. A block that answers with zeros was not observable.
@@ -1172,20 +1267,9 @@ where
         const MODE_ONE: u8 = 1;
         let drive_kind = self.drive_kind;
         let real_waveform = self.real_waveform;
-        let words = self.words;
         let PanelRun {
-            compositor,
-            previous_image,
-            current_image,
-            ..
+            compositor, images, ..
         } = self;
-
-        // The grant belongs to the attempt; mode 1 programs the geometry in its
-        // own paged prepare, so the grant is spent and dropped rather than
-        // used. Say so, so a capture cannot read the two as the same thing.
-        if reuse_geometry {
-            say("panel: geometry grant spent unused: mode 1 writes it");
-        }
 
         let Some(phases) = prepare.reset_phases(MODE_ONE) else {
             return no_drive(
@@ -1202,8 +1286,6 @@ where
                 }),
             );
         };
-        let phases = phases as u32;
-
         // The page is the **factory's own mode-1 tiling**, not the mode-3 one.
         //
         // The vendor's producer writes the posted 800x600 surface straight into
@@ -1224,12 +1306,12 @@ where
             // One tone, the whole payload: the control for "is this buffer read".
             Some("paper") => {
                 say("panel: mode1 pattern=paper (a payload of pure paper)");
-                current_image.bytes_mut().fill(0xFF);
+                images.current_mut().fill(0xFF);
                 true
             }
             Some("ink") => {
                 say("panel: mode1 pattern=ink (a payload of pure ink)");
-                current_image.bytes_mut().fill(0x00);
+                images.current_mut().fill(0x00);
                 true
             }
             Some("diag1") => {
@@ -1239,7 +1321,7 @@ where
                     PANEL_HEIGHT as usize,
                     (SCAN_ROWS / 2) as usize,
                     0xFF,
-                    current_image.bytes_mut(),
+                    images.current_mut(),
                 )
             }
             _ => {
@@ -1278,7 +1360,7 @@ where
                         PANEL_HEIGHT as usize,
                         SCAN_ROWS as usize,
                         0xFF,
-                        current_image.bytes_mut(),
+                        images.current_mut(),
                     )
                 } else if option_env!("TEXET_DIAG_PATTERN") == Some("rows") {
                     say("panel: mode1 pack=rows (896 lines of 600 px)");
@@ -1288,7 +1370,7 @@ where
                         PANEL_HEIGHT as usize,
                         SCAN_ROWS as usize,
                         0xFF,
-                        current_image.bytes_mut(),
+                        images.current_mut(),
                     )
                 } else {
                     texet_platform_rk29::ebc::pack_mode1_payload(
@@ -1297,7 +1379,7 @@ where
                         PANEL_HEIGHT as usize,
                         (SCAN_ROWS / 2) as usize,
                         0xFF,
-                        current_image.bytes_mut(),
+                        images.current_mut(),
                     )
                 }
             }
@@ -1305,16 +1387,47 @@ where
         if !packed {
             return no_drive(drive_kind, real_waveform, None);
         }
+        // **How many passes this frame gets.** One by default. A diagnostic
+        // build can ask for more (`TEXET_REPEAT=n`): the same buffers, the same
+        // table, the same pair, driven again. If a single 54-phase pass merely
+        // under-drives the glass, the page deepens with every pass — and that
+        // is a different defect from a wrong layout, decided by one photograph.
+        let repeat = match option_env!("TEXET_REPEAT") {
+            Some(value) => value.trim().parse::<u32>().unwrap_or(1).clamp(1, 16),
+            None => 1,
+        };
+        if reuse_geometry {
+            compositor.backend_mut().arm_geometry_reuse_for_frame();
+            say("panel: mode1 reuse verified reset geometry once");
+        }
+        self.drive_mode_one(prepare, phases as u32, ("home", "before Home GO"), repeat)
+    }
+
+    #[cfg(feature = "ui-frame")]
+    fn drive_mode_one<P: PreFrame>(
+        &mut self,
+        prepare: &mut P,
+        phases: u32,
+        (name, before_go): (&str, &'static str),
+        repeat: u32,
+    ) -> PanelProbe {
+        const MODE_ONE: u8 = 1;
+        let PanelRun {
+            compositor,
+            images,
+            drive_kind,
+            real_waveform,
+            words,
+            ..
+        } = self;
+        let (drive_kind, real_waveform, words) = (*drive_kind, *real_waveform, *words);
         // On the board the pair is the payloads' own addresses; the host heap
         // is not the board's RAM, so the recorded run uses the same stand-in
         // pair the reset does -- the driver's validation is the same either way.
         #[cfg(feature = "panel-hw")]
-        let (previous, current) = (previous_image.address(), current_image.address());
+        let (previous, current) = images.addresses();
         #[cfg(not(feature = "panel-hw"))]
-        let (previous, current) = {
-            let _ = (&previous_image, &current_image);
-            (HOST_RESET_PREVIOUS, HOST_RESET_CURRENT)
-        };
+        let (previous, current) = (HOST_RESET_PREVIOUS, HOST_RESET_CURRENT);
         compositor.backend_mut().use_image_pair(previous, current);
 
         let mut pages: Vec<u32> = Vec::new();
@@ -1322,10 +1435,8 @@ where
         let mut stage = |step| -> Result<(), &'static str> {
             let page = match step {
                 PagedStep::Stage(page) => page,
-                PagedStep::BeforeFirstGo => {
-                    #[cfg(feature = "vcom-held")]
-                    prepare.before_first_go("before Home GO")?;
-                    return Ok(());
+                PagedStep::BeforeGo { first } => {
+                    return prepare.before_go(before_go, first);
                 }
             };
             let chunks = prepare.stage_page(MODE_ONE, page)?;
@@ -1340,11 +1451,10 @@ where
         // LUT's) and three fixed samples, one of them inside the per-row pad.
         // A reader that only has the UART can tell the two payloads apart.
         {
-            let previous_bytes = previous_image.bytes();
-            let current_bytes = current_image.bytes();
+            let (previous_bytes, current_bytes) = images.slices();
             let sample = |buffer: &[u8], at: usize| u32::from(buffer[at]);
             say(&format!(
-                "panel: home mode={MODE_ONE} phases={phases} rows=600 stride=448 bytes={IMAGE_PAYLOAD_BYTES} prev=0x{previous:08X} cur=0x{current:08X} crc_prev=0x{:08X} crc_cur=0x{:08X} prev[0,400,268799]={:02X}/{:02X}/{:02X} cur[0,400,268799]={:02X}/{:02X}/{:02X} reg24=prev reg28=cur",
+                "panel: {name} mode={MODE_ONE} phases={phases} rows=600 stride=448 bytes={IMAGE_PAYLOAD_BYTES} prev=0x{previous:08X} cur=0x{current:08X} crc_prev=0x{:08X} crc_cur=0x{:08X} prev[0,400,268799]={:02X}/{:02X}/{:02X} cur[0,400,268799]={:02X}/{:02X}/{:02X} reg24=prev reg28=cur",
                 texet_platform_rk29::waveform::crc32_vendor(previous_bytes),
                 texet_platform_rk29::waveform::crc32_vendor(current_bytes),
                 sample(previous_bytes, 0),
@@ -1355,20 +1465,16 @@ where
                 sample(current_bytes, 268_799),
             ));
         }
-        // **How many passes this frame gets.** One by default. A diagnostic
-        // build can ask for more (`TEXET_REPEAT=n`): the same buffers, the same
-        // table, the same pair, driven again. If a single 54-phase pass merely
-        // under-drives the glass, the page deepens with every pass — and that
-        // is a different defect from a wrong layout, decided by one photograph.
-        let repeat = match option_env!("TEXET_REPEAT") {
-            Some(value) => value.trim().parse::<u32>().unwrap_or(1).clamp(1, 16),
-            None => 1,
-        };
         let mut outcome = Ok(());
         for pass in 0..repeat {
             if pass > 0 {
-                say(&format!("panel: home pass {pass} of {repeat}"));
+                say(&format!("panel: {name} pass {pass} of {repeat}"));
             }
+            #[cfg(feature = "vcom-held")]
+            compositor
+                .backend_mut()
+                .hal_mut()
+                .pace_home(matches!(name, "home" | "pair-b") && phases == 54 && repeat == 1);
             outcome = compositor.backend_mut().drive_paged_checked(
                 texet_platform_rk29::mode::ModeId::new(MODE_ONE).expect("mode 1 is a valid id"),
                 previous,
@@ -1376,16 +1482,30 @@ where
                 phases,
                 &mut stage,
             );
+            #[cfg(feature = "vcom-held")]
+            compositor.backend_mut().hal_mut().pace_home(false);
             if outcome.is_err() {
                 break;
             }
+            compositor.backend_mut().hal_mut().report_pages(name);
         }
         let writes = compositor.backend().hal().trace()[trace_start..].to_vec();
         let refresh_ns = compositor.backend().hal().frame_duration_ns();
         let table = prepare.staged_fingerprint().unwrap_or_default();
         let done = outcome.is_ok();
         if let Err(error) = &outcome {
-            say(&format!("panel: home mode=1 failed: {error:?}"));
+            say(&format!("panel: {name} mode=1 failed: {error:?}"));
+        } else if drive_kind == PanelDrive::Mmio {
+            // Post-DONE register values, not proof of what DMA fetched during scan.
+            let hal = compositor.backend_mut().hal_mut();
+            let a = hal.read_reg(regs::IMAGE_ADDR).ok();
+            let b = hal.read_reg(regs::IMAGE_ADDR_2).ok();
+            let matched = a == Some(previous) && b == Some(current);
+            let irq = hal.frame_irq();
+            let polls = hal.frame_polls();
+            say(&format!(
+                "panel: {name} post-DONE reg24={a:X?} reg28={b:X?} pair_match={matched} pre_ack_irq={irq:X?} polls={polls:?}"
+            ));
         }
         PanelProbe {
             mode: Some(RefreshMode::Full),
@@ -1502,13 +1622,12 @@ where
                 PANEL_HEIGHT as usize,
                 SCAN_ROWS as usize,
                 0xFF,
-                self.current_image.bytes_mut(),
+                self.images.current_mut(),
             );
             if !packed {
                 return no_drive(self.drive_kind, self.real_waveform, None);
             }
-            let previous = self.previous_image.address();
-            let current = self.current_image.address();
+            let (previous, current) = self.images.addresses();
             self.compositor
                 .backend_mut()
                 .use_image_pair(previous, current);
@@ -1764,10 +1883,8 @@ where
             mode: Some(plan.mode),
             sequence_ok: {
                 let addresses = if plan.mode == RefreshMode::Full {
-                    ImageAddresses::Pair(
-                        self.previous_image.address(),
-                        self.current_image.address(),
-                    )
+                    let (previous, current) = self.images.addresses();
+                    ImageAddresses::Pair(previous, current)
                 } else {
                     ImageAddresses::Single(self.code_buffer.address())
                 };
@@ -2033,7 +2150,105 @@ where
     else {
         return empty;
     };
-    run_experiment(&mut run, &mut prepare, 1, reader)
+    run_experiment(&mut run, &mut prepare, 1, reader).unwrap_or(empty)
+}
+
+#[cfg(feature = "panel-pair")]
+fn run_panel_pair<H, P>(
+    run: &mut PanelRun<'_, H>,
+    prepare: &mut P,
+) -> Result<ExperimentProbe, &'static str>
+where
+    H: EbcHal<Error: core::fmt::Debug> + HalView,
+    P: PreFrame,
+{
+    run.reset_for_new_experiment();
+    let reset = run
+        .reset_panel(prepare)
+        .ok_or("pair requires a panel reset")?;
+    if let Some(reason) = &reset.failure {
+        say(&format!("panel: reset failed: {reason}"));
+        return Err("the panel reset failed: pair-a was not driven");
+    }
+    if matches!(
+        reset.geometry,
+        Some(GeometryCheck::Mismatch { .. } | GeometryCheck::ReadFailed)
+    ) {
+        return Err("the geometry check after the reset failed");
+    }
+    photo_pause("reset", "reset", run.drive_kind, prepare)
+        .map_err(|()| "reset photo pause: counter unavailable or stalled")?;
+
+    let phases = prepare
+        .reset_phases(1)
+        .ok_or("no mode-1 table at this temperature")?;
+    let mut drive = |run: &mut PanelRun<'_, H>, name, admission, pattern_b, pause_error| {
+        let data = run.images.current_mut();
+        data.fill(0xFF);
+        if pattern_b {
+            // The +32 copy of the first code overlaps the second code at y=200.
+            for (i, row) in data.chunks_exact_mut(448).enumerate() {
+                row[..400].fill(0x88);
+                for (start, period) in [(84, 8), (100, 20)] {
+                    let white_first = (i % period < period / 2) ^ (start == 84);
+                    row[start..start + 4].fill(if white_first { 255 } else { 0 });
+                    row[start + 4..start + 8].fill(if white_first { 0 } else { 255 });
+                }
+            }
+        }
+        run.compositor.backend_mut().hal_mut().reset_timing();
+        let probe = run.drive_mode_one(prepare, phases as u32, (name, admission), 1);
+        if !probe.sequence_ok {
+            return Err("the panel pair frame did not complete");
+        }
+        photo_pause(name, name, run.drive_kind, prepare).map_err(|()| pause_error)?;
+        Ok(probe)
+    };
+    drive(
+        run,
+        "pair-a",
+        "before pair-a GO",
+        false,
+        "pair-a photo pause: counter unavailable or stalled",
+    )?;
+    // Keep 0x24 and 0x28 tied to the same slices while repacking for B.
+    let (previous, current) = run.images.bytes_mut().split_at_mut(IMAGE_PAYLOAD_BYTES);
+    previous.copy_from_slice(current);
+    let pair_b = drive(
+        run,
+        "pair-b",
+        "before pair-b GO",
+        true,
+        "pair-b photo pause: counter unavailable or stalled",
+    )?;
+    Ok(ExperimentProbe {
+        reader: pair_b,
+        stages: Vec::new(),
+        patches: 0,
+        reset: Some(reset),
+    })
+}
+
+pub(crate) fn run_experiment<H, P>(
+    run: &mut PanelRun<'_, H>,
+    prepare: &mut P,
+    experiment: usize,
+    reader: &ReaderApp,
+) -> Result<ExperimentProbe, &'static str>
+where
+    H: EbcHal<Error: core::fmt::Debug> + HalView,
+    P: PreFrame,
+{
+    #[cfg(feature = "panel-pair")]
+    {
+        let _ = reader;
+        if experiment != 1 {
+            return Err("panel-pair allows only one experiment per boot");
+        }
+        run_panel_pair(run, prepare)
+    }
+    #[cfg(not(feature = "panel-pair"))]
+    run_home_experiment(run, prepare, experiment, reader)
 }
 
 /// Drives **one experiment** (reset, Home, and the calibration chain) on a
@@ -2046,12 +2261,13 @@ where
 /// same sequence as the first. Nothing about the previous experiment travels:
 /// the pair is white, the frame is white, and the hardware's last verdict is
 /// dropped before the first register write.
-pub(crate) fn run_experiment<H, P>(
+#[cfg(any(not(feature = "panel-pair"), test))]
+pub(crate) fn run_home_experiment<H, P>(
     run: &mut PanelRun<'_, H>,
     prepare: &mut P,
     experiment: usize,
     reader: &ReaderApp,
-) -> ExperimentProbe
+) -> Result<ExperimentProbe, &'static str>
 where
     H: EbcHal<Error: core::fmt::Debug> + HalView,
     P: PreFrame,
@@ -2092,7 +2308,7 @@ where
     // A reset that does not complete stops the experiment here: no Home GO,
     // no Home PHOTO, and the failure goes back to the caller.
     #[cfg(feature = "ui-frame")]
-    let reset: Option<ResetProbe> = match run.reset_before_home(prepare) {
+    let reset: Option<ResetProbe> = match run.reset_panel(prepare) {
         None => None,
         Some(reset) if reset.failure.is_none() => {
             say(&format!(
@@ -2105,7 +2321,8 @@ where
             // The glass is on the reset's end state — the last moment before
             // Home overwrites it. A second experiment gets its own cue name,
             // so its photograph is a file of its own and not an overwrite.
-            photo_pause(&cue_name("reset", experiment), "reset", drive_kind);
+            photo_pause(&cue_name("reset", experiment), "reset", drive_kind, prepare)
+                .map_err(|()| "reset photo pause: counter unavailable or stalled")?;
             // **Which frame this will be.** An equal read-back allows the one
             // skip; a wrong one says the premise is false and Home must not
             // run; an unobservable block means the observation never happened,
@@ -2118,7 +2335,7 @@ where
                 Some(GeometryCheck::ReadFailed) => {
                     say("panel: geometry=read-failed after the reset");
                     say("panel: geometry: Home was not driven");
-                    return ExperimentProbe {
+                    return Ok(ExperimentProbe {
                         reader: no_drive(
                             drive_kind,
                             real_waveform,
@@ -2137,7 +2354,7 @@ where
                         stages: Vec::new(),
                         patches: calibration.patches().len() as u32,
                         reset: Some(reset),
-                    };
+                    });
                 }
                 Some(GeometryCheck::Mismatch {
                     offset,
@@ -2148,7 +2365,7 @@ where
                         "panel: geometry mismatch before Home offset=0x{offset:02X} expected=0x{expected:08X} actual=0x{actual:08X}"
                     ));
                     say("panel: geometry: Home was not driven");
-                    return ExperimentProbe {
+                    return Ok(ExperimentProbe {
                         reader: no_drive(
                             drive_kind,
                             real_waveform,
@@ -2167,7 +2384,7 @@ where
                         stages: Vec::new(),
                         patches: calibration.patches().len() as u32,
                         reset: Some(reset),
-                    };
+                    });
                 }
                 _ => say("panel: geometry=not-measured: the ten writes stay"),
             }
@@ -2177,7 +2394,7 @@ where
             let reason = reset.failure.clone().unwrap_or_default();
             say(&format!("panel: reset failed: {reason}"));
             say("panel: reset: Home was not driven");
-            return ExperimentProbe {
+            return Ok(ExperimentProbe {
                 reader: no_drive(
                     drive_kind,
                     real_waveform,
@@ -2194,7 +2411,7 @@ where
                 stages: Vec::new(),
                 patches: calibration.patches().len() as u32,
                 reset: Some(reset),
-            };
+            });
         }
     };
     #[cfg(feature = "ui-frame")]
@@ -2235,7 +2452,8 @@ where
         };
         if home_drove {
             say(&format!("ui: frame=home{}", experiment_suffix(experiment)));
-            photo_pause(&cue_name("home", experiment), "home", drive_kind);
+            photo_pause(&cue_name("home", experiment), "home", drive_kind, prepare)
+                .map_err(|()| "Home photo pause: counter unavailable or stalled")?;
         } else {
             say("ui: frame=home NO-DONE: the frame did not complete");
         }
@@ -2244,12 +2462,12 @@ where
             crate::heap::heap_used(),
             crate::heap::HEAP_SIZE.saturating_sub(crate::heap::heap_used())
         ));
-        ExperimentProbe {
+        Ok(ExperimentProbe {
             reader: reader_probe,
             stages: Vec::new(),
             patches: calibration.patches().len() as u32,
             reset,
-        }
+        })
     }
 
     #[cfg(not(feature = "ui-frame"))]
@@ -2288,7 +2506,8 @@ where
             // The photograph: the glass can show **one** state at a time, so the
             // experiment waits for the camera before the next stage overwrites it.
             if let Some(photo) = stage.photo {
-                photo_pause(photo, stage.name, drive_kind);
+                photo_pause(photo, stage.name, drive_kind, prepare)
+                    .map_err(|()| "calibration photo pause: counter unavailable or stalled")?;
             }
         }
 
@@ -2297,12 +2516,12 @@ where
             crate::heap::heap_used(),
             crate::heap::HEAP_SIZE.saturating_sub(crate::heap::heap_used())
         ));
-        ExperimentProbe {
+        Ok(ExperimentProbe {
             reader: reader_probe,
             stages,
             patches: calibration.patches().len() as u32,
             reset: None,
-        }
+        })
     }
 }
 
@@ -2333,13 +2552,21 @@ pub const PHOTO_PAUSE_INPUT: Option<&str> = option_env!("TEXET_PHOTO_PAUSE_MS");
 /// A build that sets the value wrongly falls back to the default rather than
 /// to a pause of no time at all.
 pub fn photo_pause_ms() -> u64 {
-    match PHOTO_PAUSE_INPUT {
+    parse_photo_pause_ms(PHOTO_PAUSE_INPUT)
+}
+
+pub(crate) fn parse_photo_pause_ms(input: Option<&str>) -> u64 {
+    let ms = match input {
         Some(value) => match value.trim().parse::<u64>() {
             Ok(value) if value > 0 => value,
             _ => PHOTO_PAUSE_MS,
         },
         None => PHOTO_PAUSE_MS,
-    }
+    };
+    // Held rails may stay up for at most the v3 capture window per cue.
+    #[cfg(feature = "vcom-held")]
+    let ms = ms.min(10_000);
+    ms
 }
 
 /// The suffix a second experiment's cue names carry: `""` for the first,
@@ -2373,11 +2600,14 @@ fn cue_name(prefix: &str, experiment: usize) -> String {
 /// the board's: only there is the panel really driven, and a camera waiting
 /// for the picture.
 ///
-/// The wait is timed on the kernel's own clock, or on the board's timer at
-/// its **nominal** rate when the clock could not be measured against the
-/// console. The console says which: a pause that did not happen is a pause
-/// the owner has to know about.
-fn photo_pause(photo: &str, stage: &str, drive: PanelDrive) {
+/// The held path requires a measured clock; other board builds may use the
+/// nominal hardware timer. A failed wait stops the experiment.
+fn photo_pause(
+    photo: &str,
+    stage: &str,
+    drive: PanelDrive,
+    prepare: &mut impl PreFrame,
+) -> Result<(), ()> {
     say(&format!(
         "panel: residue: PHOTO {photo} — the glass shows the {stage} stage; photograph it now"
     ));
@@ -2385,14 +2615,16 @@ fn photo_pause(photo: &str, stage: &str, drive: PanelDrive) {
         // The host and the QEMU model drive nothing real: the lines are there
         // so the smoke test can read them, and the wait is for the board.
         say("panel: residue: the photograph window did not open: this build drives no real panel");
-        return;
+        return Ok(());
     }
     let mut left = photo_pause_ms();
     while left > 0 {
         let step = left.min(10_000);
-        if !crate::clock::wait_about_ms(step) {
-            say("panel: residue: no time base on this board: the photograph window did not open");
-            return;
+        if !prepare.wait_photo_ms(stage, step) {
+            say(&format!(
+                "panel: photo pause failed for {photo}: counter unavailable or stalled"
+            ));
+            return Err(());
         }
         left -= step;
         if left > 0 {
@@ -2401,6 +2633,12 @@ fn photo_pause(photo: &str, stage: &str, drive: PanelDrive) {
             ));
         }
     }
+    Ok(())
+}
+
+#[cfg(all(test, feature = "panel-pair"))]
+std::thread_local! {
+    static PAIR_LOG: core::cell::RefCell<Option<Vec<String>>> = const { core::cell::RefCell::new(None) };
 }
 
 /// Writes a line on the board's console.
@@ -2410,6 +2648,12 @@ fn photo_pause(photo: &str, stage: &str, drive: PanelDrive) {
 /// it. So the host build says nothing — the tests read the probe, not the
 /// console — while the board and the QEMU model print.
 fn say(line: &str) {
+    #[cfg(all(test, feature = "panel-pair"))]
+    PAIR_LOG.with_borrow_mut(|log| {
+        if let Some(log) = log {
+            log.push(line.into());
+        }
+    });
     #[cfg(target_arch = "arm")]
     {
         use core::fmt::Write;
@@ -2830,18 +3074,17 @@ mod tests {
         // stand-in: the reset asks the driver for its mode-5 table, and the
         // driver checks that table against the phase count — so a synthetic
         // table would fail before a single page ran.
-        Some(drive_panel_experiment(
-            hal,
-            Source::Container(&waveform),
-            &app,
-            22,
-            phases,
-            ResetPreparation {
+        let mut run = PanelRun::new(hal, Source::Container(&waveform), 22, phases, false)?;
+        run_home_experiment(
+            &mut run,
+            &mut ResetPreparation {
                 blob: &waveform,
                 fail_at,
             },
-            false,
-        ))
+            1,
+            &app,
+        )
+        .ok()
     }
 
     #[cfg(feature = "ui-frame")]
@@ -2894,6 +3137,103 @@ mod tests {
     #[cfg(feature = "ui-frame")]
     const WHITE_PAYLOAD_CRC: u32 = 0x4364_9559;
 
+    #[cfg(all(feature = "panel-pair", not(feature = "panel-hw")))]
+    #[test]
+    fn panel_pair_payloads_match_the_optical_reference() {
+        struct Table;
+        impl PreFrame for Table {
+            fn prepare(&mut self, _: u8) -> Result<u32, &'static str> {
+                panic!("expected a paged frame")
+            }
+            fn reset_phases(&mut self, _: u8) -> Option<usize> {
+                Some(54)
+            }
+            fn stage_page(&mut self, _: u8, page: usize) -> Result<u32, &'static str> {
+                assert_eq!(page, 0);
+                Ok(54)
+            }
+        }
+        let (app, _) = reader::build(panel_geometry()).unwrap();
+        let mut run = PanelRun::new(
+            HardwareHal::new(),
+            Source::Synthetic(SyntheticWaveform::new(54)),
+            22,
+            54,
+            false,
+        )
+        .unwrap();
+        let storage = run.image_pair();
+        PAIR_LOG.with_borrow_mut(|log| *log = Some(Vec::new()));
+        let probe = run_experiment(&mut run, &mut Table, 1, &app).unwrap();
+        let log = PAIR_LOG.with_borrow_mut(|log| log.take().unwrap());
+        assert_eq!(run.image_pair(), storage);
+        assert_eq!(
+            probe.reset.unwrap().pair,
+            Some((WHITE_PAYLOAD_CRC, WHITE_PAYLOAD_CRC))
+        );
+        let (a, b) = run.images.slices();
+        assert_eq!(waveform::crc32_vendor(a), WHITE_PAYLOAD_CRC);
+        assert_eq!(waveform::crc32_vendor(b), 0xCB45_28CA);
+
+        assert!(a.iter().all(|&value| value == 0xFF));
+        for (i, row) in b.chunks_exact(448).enumerate() {
+            let x = 599 - i;
+            for y in 0..800 {
+                let expected = match y {
+                    168..=183 => 15 * u8::from((x % 8 < 4) == (y < 176)),
+                    200..=215 => 15 * u8::from((x % 20 < 10) != (y < 208)),
+                    _ => 8,
+                };
+                let byte = row[y / 2];
+                let pixel = if y % 2 == 0 { byte & 0x0F } else { byte >> 4 };
+                assert_eq!(pixel, expected, "pixel ({x}, {y})");
+            }
+            assert_eq!(&row[400..], &[0xFF; 48], "tail of column {x}");
+        }
+        let writes = run.compositor.backend().hal().trace();
+        let addresses: Vec<_> = writes
+            .iter()
+            .copied()
+            .filter(|(r, _)| matches!(*r, regs::IMAGE_ADDR | regs::IMAGE_ADDR_2))
+            .collect();
+        assert_eq!(
+            addresses,
+            [
+                (regs::IMAGE_ADDR, HOST_RESET_PREVIOUS),
+                (regs::IMAGE_ADDR_2, HOST_RESET_CURRENT)
+            ]
+            .repeat(3)
+        );
+        let mut cues_and_payloads = Vec::new();
+        for line in &log {
+            let fields: Vec<_> = line.split_whitespace().collect();
+            if fields.get(2) == Some(&"PHOTO") {
+                cues_and_payloads.push(fields[3]);
+            } else if fields.get(1).is_some_and(|s| s.starts_with("pair-"))
+                && fields.get(2) == Some(&"mode=1")
+            {
+                std::println!("{line}");
+                let expected = match fields[1] {
+                    "pair-a" => ["crc_prev=0x43649559", "crc_cur=0x43649559"],
+                    "pair-b" => ["crc_prev=0x43649559", "crc_cur=0xCB4528CA"],
+                    name => panic!("unexpected pair stage: {name}"),
+                };
+                assert_eq!(&fields[9..11], &expected);
+                cues_and_payloads.push(fields[10]);
+            }
+        }
+        assert_eq!(
+            cues_and_payloads,
+            [
+                "reset",
+                "crc_cur=0x43649559",
+                "pair-a",
+                "crc_cur=0xCB4528CA",
+                "pair-b"
+            ]
+        );
+    }
+
     /// **One run, two experiments, the same storage.**
     ///
     /// The Board83 sweep stopped after its first point because every
@@ -2928,7 +3268,7 @@ mod tests {
             fail_at: None,
         };
         let before = allocations::charged();
-        let first = run_experiment(&mut run, &mut table, 1, &app);
+        let first = run_home_experiment(&mut run, &mut table, 1, &app).unwrap();
         let first_charge = allocations::charged() - before;
         let reset = first.reset.as_ref().expect("the first reset ran");
         assert!(reset.failure.is_none(), "the first reset failed: {reset:?}");
@@ -2938,7 +3278,7 @@ mod tests {
             "the first reset did not start from a white pair"
         );
         assert!(first.reader.sequence_ok, "the first Home did not complete");
-        let page = texet_platform_rk29::waveform::crc32_vendor(run.current_image.bytes());
+        let page = texet_platform_rk29::waveform::crc32_vendor(run.images.slices().1);
         assert_ne!(page, WHITE_PAYLOAD_CRC, "Home wrote nothing");
         assert_eq!(
             run.image_pair(),
@@ -2948,10 +3288,9 @@ mod tests {
 
         // A stale run would carry this page into the next reset. The reset
         // must wipe it before it drives — not the test.
-        run.previous_image.bytes_mut().fill(0x00);
-        run.current_image.bytes_mut().fill(0x00);
+        run.images.bytes_mut().fill(0x00);
         let before = allocations::charged();
-        let second = run_experiment(&mut run, &mut table, 2, &app);
+        let second = run_home_experiment(&mut run, &mut table, 2, &app).unwrap();
         let second_charge = allocations::charged() - before;
         // Historical boot cost plus both measured host charges and a reserve.
         // Includes allocations made by the RecordingHal but not board-only I/O.
@@ -2976,7 +3315,7 @@ mod tests {
             "the second experiment took new storage"
         );
         assert_eq!(
-            texet_platform_rk29::waveform::crc32_vendor(run.current_image.bytes()),
+            texet_platform_rk29::waveform::crc32_vendor(run.images.slices().1),
             page,
             "the same input packed a different page"
         );
@@ -3000,7 +3339,7 @@ mod tests {
             blob: waveform,
             fail_at: None,
         };
-        let first = run_experiment(&mut run, &mut table, 1, &app);
+        let first = run_home_experiment(&mut run, &mut table, 1, &app).unwrap();
         assert!(
             first.reader.sequence_ok,
             "the first experiment must complete"
@@ -3020,12 +3359,11 @@ mod tests {
             "the first experiment's duration survived the reset"
         );
         run.compositor.backend_mut().arm_geometry_reuse();
-        run.previous_image.bytes_mut().fill(0x00);
-        run.current_image.bytes_mut().fill(0x00);
+        run.images.bytes_mut().fill(0x00);
 
         // The next wait — the second experiment's first reset page — fails.
         run.compositor.backend_mut().hal_mut().inner.fail_irq_on = Some(waits + 1);
-        let second = run_experiment(&mut run, &mut table, 1, &app);
+        let second = run_home_experiment(&mut run, &mut table, 1, &app).unwrap();
         let reset = second
             .reset
             .as_ref()
@@ -3092,7 +3430,7 @@ mod tests {
         // 720 000 bytes here.
         let ebc_side = refresh_footprint_bytes(PANEL_WIDTH, SCAN_ROWS, phases as u32) as usize
             + (PANEL_WIDTH as usize * PANEL_HEIGHT as usize) / 2
-            + IMAGE_PAYLOAD_BYTES * 2;
+            + IMAGE_PAIR_BUDGET_BYTES;
         assert_eq!(
             run - ebc_side,
             PANEL_WIDTH as usize * PANEL_HEIGHT as usize * 3 / 2,
@@ -3233,15 +3571,21 @@ mod tests {
         let (app, _) = reader::build(panel_geometry()).expect("the reader must build");
         let counts = vendor_phase_counts(22);
         let phases = usize::from(counts.full.max(1));
-        let no_table = drive_panel_experiment(
+        let mut run = PanelRun::new(
             HardwareHal::new(),
             Source::Synthetic(SyntheticWaveform::new(phases)),
-            &app,
             22,
             phases,
-            HostPreparation { temperature_c: 22 },
             false,
-        );
+        )
+        .unwrap();
+        let no_table = run_home_experiment(
+            &mut run,
+            &mut HostPreparation { temperature_c: 22 },
+            1,
+            &app,
+        )
+        .unwrap();
         let mut cases: Vec<(&str, ExperimentProbe, Vec<u32>)> =
             vec![("no reset table", no_table, Vec::new())];
         if let Some(experiment) = run_ui_frame(HardwareHal::new(), Some(1)) {
@@ -3767,6 +4111,31 @@ mod tests {
         }
     }
 
+    #[cfg(feature = "vcom-held")]
+    #[test]
+    fn checkpoints_distinguish_missing_reads_and_changed_words_without_writes() {
+        let mut hal = TimedHal::new(HardwareHal::new());
+        hal.inner.override_word = Some((regs::IMAGE_ADDR, 0x6139_BA00));
+        hal.page_checkpoint(0, false);
+        hal.inner.override_word = Some((regs::IMAGE_ADDR, 0));
+        hal.last_irq = Some(0x802a);
+        hal.elapsed_ns = Some(754_000_000);
+        hal.page_checkpoint(0, true);
+        hal.inner.failing_read = Some(regs::SCAN_CTRL);
+        hal.page_checkpoint(1, false);
+        assert_eq!(hal.samples[0].unwrap().config[9], 0x6139_BA00);
+        assert_eq!(hal.samples[0].unwrap().irq, None);
+        let ack = hal.samples[1].unwrap();
+        assert_eq!(
+            (ack.config[9], ack.irq, ack.ns),
+            (0, Some(0x802a), Some(754_000_000))
+        );
+        assert!(hal.samples[2].is_none());
+        assert!(hal.trace().is_empty());
+        hal.report_pages("test");
+        assert!(hal.samples.iter().all(Option::is_none));
+    }
+
     /// The duration that is measured is the **wait for the frame-done bit** —
     /// the panel's own work, not the driver's.
     #[test]
@@ -3785,6 +4154,9 @@ mod tests {
         assert_eq!(status, texet_platform_rk29::regs::IRQ_FRAME_DONE);
         assert_eq!(hal.elapsed_ns(), Some(250_000));
         assert_eq!(hal.frame_duration_ns(), Some(250_000));
+        assert_eq!(hal.frame_irq(), Some(status));
+        hal.reset_timing();
+        assert_eq!(hal.frame_irq(), None);
     }
 
     /// **Without a clock there is no measurement** — and a zero would be a

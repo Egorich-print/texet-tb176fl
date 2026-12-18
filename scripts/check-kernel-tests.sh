@@ -62,6 +62,7 @@ cargo test --lib --target "$HOST" --features ui-frame
 
 echo "==> kernel tests (host: held VCOM, including recording bus)"
 cargo test --lib --target "$HOST" --features vcom-held
+cargo test --lib --target "$HOST" --features panel-pair
 
 # The kernel is a **separate workspace**, so the repository's root
 # `cargo fmt --all --check` never sees it — and the drift that followed from

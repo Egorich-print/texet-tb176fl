@@ -79,7 +79,7 @@ FEATURES = [
     ("UI", "A tap opens the row under the finger", "working", "crates/reader-app/src/lib.rs", "fn pointer_on_list"),
     ("UI", "Reader contents menu (the TOC and the way out) over the page", "working", "crates/reader-app/src/lib.rs", "fn draw_menu"),
     ("UI", "Home lists the recent books and reopens one", "working", "crates/reader-app/src/lib.rs", "fn recent_names"),
-    ("UI", "Home clock and device state from the reported status", "working", "crates/reader-app/src/lib.rs", "fn draw_home_clock"),
+    ("UI", "Home clock and device state from the reported status", "working", "crates/reader-app/src/lib.rs", "fn draw_home"),
     ("UI", "Reader menu toggles a bookmark on the current page", "working", "crates/reader-app/src/lib.rs", "fn activate_menu"),
     ("UI", "Russian search through the Cyrillic keyboard", "working", "crates/reader-app/src/lib.rs", "russian_search_uses_the_cyrillic_keyboard"),
     ("UI", "Notes screen lists bookmarks and jumps to them", "working", "crates/reader-app/src/lib.rs", "fn notes_entries"),

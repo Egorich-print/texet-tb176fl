@@ -410,23 +410,40 @@ impl<C: Counter> Clock<C> {
     /// difference in parts per million. It verifies the clock's
     /// **arithmetic**; the **rate** itself is what the calibration against
     /// the console established.
-    pub fn self_check(&mut self, ms: u64) -> Check {
-        let requested_ns = ms.saturating_mul(1_000_000);
+    ///
+    /// A stalled timer must not trap PMIC shutdown in an unchecked sleep.
+    /// Each successful iteration advances by at least one tick; a stalled
+    /// one gets only a finite number of reads, independent of the timer.
+    pub fn self_check(&mut self, ms: u64) -> Option<Check> {
+        const MAX_STALLED_READS: usize = 4096;
+        let requested_ns = ms.checked_mul(1_000_000)?;
+        let ticks = ms.checked_mul(self.rate_hz)?.div_ceil(1000);
         let before = self.ticks();
-        self.sleep_ms(ms);
-        let after = self.ticks();
-        let elapsed_ns = ticks_to_ns(after.saturating_sub(before), self.rate_hz);
+        let mut now = self.ticks();
+        let target = now.checked_add(ticks)?;
+        while now < target {
+            let next = (0..MAX_STALLED_READS).find_map(|_| {
+                core::hint::spin_loop();
+                let sample = self.ticks();
+                (sample > now).then_some(sample)
+            })?;
+            now = next;
+        }
+        let elapsed_ns = ticks_to_ns(now.checked_sub(before)?, self.rate_hz);
+        if elapsed_ns < requested_ns {
+            return None;
+        }
         let error_ppm = if requested_ns == 0 {
             0
         } else {
             (((elapsed_ns as i128) - (requested_ns as i128)) * 1_000_000 / (requested_ns as i128))
                 as i64
         };
-        Check {
+        Some(Check {
             requested_ns,
             elapsed_ns,
             error_ppm,
-        }
+        })
     }
 }
 
@@ -607,6 +624,11 @@ fn install(clock: Clock<KernelCounter>) {
     unsafe { *INSTALLED.inner.get() = Some(clock) };
 }
 
+/// Extended hardware ticks for bounded polling; zero without a clock.
+pub fn installed_ticks() -> u64 {
+    with_installed(|clock| clock.ticks()).unwrap_or(0)
+}
+
 /// The nanoseconds since the installed clock was created.
 ///
 /// **0** when no clock is installed — the honest answer, not a guess.
@@ -650,54 +672,23 @@ pub fn measured_rate_hz() -> Option<u64> {
     with_installed(|clock| clock.rate_hz())
 }
 
-/// Waits for about `ms` milliseconds.
-///
-/// The **measured** clock is used when there is one. When there is not, the
-/// board's **timer** is used at its **nominal** rate — the timer is a
-/// hardware counter that runs whether or not the console calibration
-/// succeeded, and a photograph's window does not need to be exact.
-///
-/// Returns `false` when there is no time base at all — the host and the
-/// QEMU model without a clock — and the caller must say so rather than
-/// pretend it waited.
+/// Waits for about `ms` milliseconds without polling a stalled counter forever.
+/// Uses the nominal board timer only when no measured clock is installed.
+/// A measured counter that stalls is an error, not a reason to try another.
 pub fn wait_about_ms(ms: u64) -> bool {
-    if with_installed(|clock| clock.sleep_ms(ms)).is_some() {
-        return true;
+    if let Some(result) = with_installed(|clock| clock.self_check(ms)) {
+        return result.is_some();
     }
     #[cfg(feature = "rk2918")]
     {
-        wait_on_timer_ms(ms);
-        true
+        Clock::new(timer3_block(), Source::Timer3, Source::Timer3.nominal_hz())
+            .self_check(ms)
+            .is_some()
     }
     #[cfg(not(feature = "rk2918"))]
     {
         let _ = ms;
         false
-    }
-}
-
-/// Waits on the board's **timer** at its **nominal** rate.
-///
-/// The count register is **not** reloaded: the installed clock reads the same
-/// counter, and a reload would look to it like the counter had gone
-/// backwards — and its own measurements would be nonsense afterwards.
-#[cfg(feature = "rk2918")]
-fn wait_on_timer_ms(ms: u64) {
-    let timer = timer3_block();
-    let hz = Source::Timer3.nominal_hz();
-    if hz == 0 {
-        return;
-    }
-    let ticks = (ms as u128 * hz as u128 / 1000) as u64;
-    let start = timer.ticks();
-    loop {
-        // The counter wraps; the subtraction is done in 32 bits, so it stays
-        // right across the wrap.
-        let elapsed = timer.ticks().wrapping_sub(start) as u64;
-        if elapsed >= ticks {
-            return;
-        }
-        core::hint::spin_loop();
     }
 }
 
@@ -843,9 +834,9 @@ pub fn bring_up(uart: &mut impl Uart) -> Report {
     report
 }
 
-/// The clock's own check — a `ms` sleep, verified against the counter.
+/// Returns no verification if the clock is missing, stalls or falls short.
 pub fn self_check(ms: u64) -> Option<Check> {
-    with_installed(|clock| clock.self_check(ms))
+    with_installed(|clock| clock.self_check(ms))?
 }
 
 /// Brings a counter up and measures it, trying the sources in order.

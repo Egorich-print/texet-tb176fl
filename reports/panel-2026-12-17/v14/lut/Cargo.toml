@@ -1,0 +1,7 @@
+[workspace]
+[package]
+name="home-lut-check"
+version="0.0.0"
+edition="2024"
+[dependencies]
+texet-platform-rk29={path="../../../../crates/platform-rk29"}

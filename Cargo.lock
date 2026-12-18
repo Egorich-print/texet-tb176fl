@@ -3431,7 +3431,6 @@ dependencies = [
  "texet-text-layout",
  "texet-ui-kit",
  "texet-ui-model",
- "texet-ui-render",
 ]
 
 [[package]]

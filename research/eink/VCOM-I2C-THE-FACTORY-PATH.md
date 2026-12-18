@@ -54,7 +54,7 @@ talked to, and our probe never did.**
 | 5 | `rk29_i2c_probe`: reset (17 ms) → divider → run bit; the pads muxed by `rk29_i2c1_io_init` | `0x287B80`, `0x2873AC`, `0x40518` | VERIFIED |
 | 6 | `papyrus_probe`: GPIO 217 low → 110 ms → high; GPIO 209 high; 50 ms; **read register `0x10`** (REVID) | `0x1A4130`–`0x1A41C0` | VERIFIED |
 | 7 | `papyrus_hw_setreg(dev, 1, 0)` — ENABLE = 0 | `0x1A41F8` | VERIFIED |
-| 8 | `tps65185_probe` → `papyrus_hw_power_req(priv, 0)` — the power-**down** handshake: ENABLE = `0x6F` → `0x4F` | `0x1A4570`–`0x1A463C` | VERIFIED |
+| 8 | EBC ready → first prepared frame → `papyrus_hw_power_req(priv, 1)` — ENABLE `0x20` → `0xAF` from zero cache. The alternative I²C probe also passes 1 on success; binding not established. `0x6F` → `0x4F` belongs to OFF only. | `0x19D244`, `0x1A46C8`, `0x1A4570`–`0x1A463C`, `0x1A4734` | STATIC (2026-12-18) |
 
 **And the factory's own boot log puts them in that order:**
 

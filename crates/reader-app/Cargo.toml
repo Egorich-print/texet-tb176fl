@@ -22,7 +22,6 @@ texet-ram-fs = { workspace = true }
 texet-fat32 = { workspace = true }
 texet-text-layout = { workspace = true }
 texet-ui-model = { workspace = true }
-texet-ui-render = { workspace = true }
 texet-ui-kit = { workspace = true }
 texet-platform-rk29 = { workspace = true }
 

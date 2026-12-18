@@ -94,6 +94,10 @@ compile_error!(
 #[cfg(feature = "vcom-held")]
 const _: () = {
     assert!(option_env!("TEXET_VCOM_SWEEP").is_none());
+    assert!(option_env!("TEXET_DIAG_PATTERN").is_none());
+    if let Some(count) = option_env!("TEXET_EXPERIMENTS") {
+        assert!(matches!(count.as_bytes(), b"1"));
+    }
     if let Some(repeat) = option_env!("TEXET_REPEAT") {
         assert!(matches!(repeat.as_bytes(), b"1"));
     }
@@ -118,6 +122,8 @@ pub mod frame;
 pub mod heap;
 pub mod i2c_scan;
 pub mod loader_reboot;
+#[cfg(any(feature = "panel-hw", all(test, feature = "vcom-held")))]
+mod panel_control;
 #[cfg(feature = "panel-hw")]
 pub mod panel_hw;
 pub mod reader;

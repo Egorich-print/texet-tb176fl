@@ -69,7 +69,6 @@ use texet_firmware_drivers::SyntheticWaveform;
 use texet_platform_rk29::backend::{MmioBackend, MmioBus};
 use texet_platform_rk29::bringup;
 use texet_platform_rk29::dspram;
-use texet_platform_rk29::ebc::{EbcDriver, EbcHal};
 use texet_platform_rk29::frontlight;
 use texet_platform_rk29::iomux;
 use texet_platform_rk29::mmio::MmioWindow;
@@ -186,6 +185,8 @@ pub fn drive(
     // mapped in this firmware's address space (no MMU), and the panel's
     // bring-up is what makes the EBC's own block reachable.
     let mut bus = unsafe { MmioBus::new() };
+    use bringup::Bus as _;
+    let initial_gates = bus.read32(bringup::Block::Cru, bringup::CRU_CLKGATE3_OFFSET);
     // The front light: an **additive** step, and the first one, so the lamp
     // is already running when the panel's rails come up. It is off unless
     // the image was built with `TEXET_FRONTLIGHT` (0…255): an image must
@@ -238,6 +239,8 @@ pub fn drive(
 
     let mut preparation = BoardPreparation {
         bus: &mut bus,
+        #[cfg(feature = "ui-frame")]
+        programmed_selector: 0,
         window: &mut window,
         hal: Some(hal),
         blob: waveform.as_ref(),
@@ -299,6 +302,36 @@ pub fn drive(
             panel.drive_frame(check)
         });
 
+    // Observe the shared gates again after shutdown reporting, without retrying any write.
+    let late_gates = preparation
+        .bus
+        .read32(bringup::Block::Cru, bringup::CRU_CLKGATE3_OFFSET);
+    mark(&format!(
+        "panel: CLKGATE3 initial=0x{initial_gates:08X} late=0x{late_gates:08X}"
+    ));
+
+    // A separate camera cue, not a verdict on either light or shutdown.
+    #[cfg(all(
+        feature = "ui-frame",
+        feature = "vcom-held",
+        not(feature = "panel-pair")
+    ))]
+    if preparation.probe.as_ref().is_some_and(|probe| {
+        vcom_hw::frame_completed(probe.reader.hw.as_ref(), probe.reader.sequence_ok)
+    }) {
+        mark("panel: residue: RETAINED home after shutdown attempt; inspect glass if visible");
+        if let Some(hw) = preparation
+            .probe
+            .as_ref()
+            .and_then(|p| p.reader.hw.as_ref())
+        {
+            mark(&format!(
+                "panel: completed Home sample wait_irq_ns={:?} chunks={}",
+                hw.refresh_ns, hw.staged_chunks
+            ));
+        }
+    }
+
     match outcome {
         Ok(()) => {
             #[cfg(not(feature = "vcom-held"))]
@@ -325,7 +358,11 @@ pub fn drive(
         }
         Err(DriveError::Panel(message)) => {
             #[cfg(feature = "vcom-held")]
-            if let Some(probe) = preparation.probe.take() {
+            if let Some(probe) = preparation.probe.take()
+                && !vcom_hw::frame_completed(probe.reader.hw.as_ref(), probe.reader.sequence_ok)
+            {
+                // Keep frame diagnostics, but never mask a shutdown error
+                // with a previously successful Home probe.
                 return probe;
             }
             failed(message, waveform.is_some())
@@ -412,6 +449,8 @@ fn report_registers(when: &str, registers: &texet_platform_rk29::vcom::VcomRegis
 struct BoardPreparation<'a> {
     /// The CRU, the GRF and the GPIO ports — the bring-up's bus.
     bus: &'a mut MmioBus,
+    #[cfg(feature = "ui-frame")]
+    programmed_selector: u32,
     /// The EBC's register block, whose offset `0x1000` is the aperture.
     window: &'a mut MmioWindow,
     /// The EBC's own registers, taken **once** by the run.
@@ -455,6 +494,10 @@ struct BoardPreparation<'a> {
 /// long-lived run and the per-frame staging can be borrowed at the same time
 /// — the report after a frame is the fingerprint this wrote.
 struct PhaseTable<'a, 'w> {
+    #[cfg(feature = "ui-frame")]
+    bus: &'w mut MmioBus,
+    #[cfg(feature = "ui-frame")]
+    programmed_selector: u32,
     #[cfg(feature = "vcom-held")]
     check: &'w mut dyn FnMut(&'static str) -> Result<(), &'static str>,
     blob: Option<&'a WaveformBlob>,
@@ -464,9 +507,32 @@ struct PhaseTable<'a, 'w> {
 }
 
 impl PreFrame for PhaseTable<'_, '_> {
-    #[cfg(feature = "vcom-held")]
-    fn before_first_go(&mut self, stage: &'static str) -> Result<(), &'static str> {
-        (self.check)(stage)
+    #[cfg(feature = "ui-frame")]
+    fn before_go(&mut self, stage: &'static str, first: bool) -> Result<(), &'static str> {
+        #[cfg(feature = "vcom-held")]
+        if first {
+            (self.check)(stage)?;
+        }
+        let _ = first;
+        crate::panel_control::verify_selector(self.bus, self.programmed_selector, stage, mark)?;
+        #[cfg(target_arch = "arm")]
+        {
+            let sctlr: u32;
+            // SAFETY: privileged read of the same SCTLR sampled at boot.
+            unsafe { core::arch::asm!("mrc p15, 0, {0}, c1, c0, 0", out(reg) sctlr) };
+            mark(&format!("panel: DMA {stage} sctlr=0x{sctlr:08X}"));
+            // SAFETY: order the payload and LUT stores before GO. This is
+            // not a cache clean and does not change any control register.
+            unsafe { core::arch::asm!("dsb sy", options(nostack, preserves_flags)) };
+        }
+        Ok(())
+    }
+
+    fn wait_photo_ms(&mut self, _stage: &str, ms: u64) -> bool {
+        #[cfg(feature = "vcom-held")]
+        return crate::clock::self_check(ms).is_some();
+        #[cfg(not(feature = "vcom-held"))]
+        crate::clock::wait_about_ms(ms)
     }
 
     /// Stages the mode's phase table.
@@ -548,55 +614,22 @@ impl PowerPath for BoardPreparation<'_> {
     /// divider works out to. Board68 ran a 28.7-second frame because that
     /// line did not exist yet and the source was the codec PLL.
     fn prepare_controller(&mut self) -> Result<(), Self::Error> {
-        let clock = bringup::prepare_ebc(self.bus);
-        // One line for the step that is the session's only variable: the
-        // pads the panel's bus runs on are now on their EBC function, not
-        // GPIO. The number is the table's length — every pad in it owns a
-        // function field, so the count is what was applied, and a step that
-        // wrote fewer would need a table entry naming a fieldless pad.
-        mark(&format!(
-            "panel: ebc pin mux={} applied",
-            bringup::EBC_PIN_MUX.len()
-        ));
-        // The general PLL just left bypass (`MODE_CON` field 0 → 1). A PLL
-        // needs a settle window after the switch before its output is
-        // trustworthy; the factory's own clock code waits between the mode
-        // field and the first consumer. Two milliseconds is generous for a
-        // PLL whose word was already programmed by the loader, and the wait
-        // is cheap next to the seconds the frame itself takes.
-        if clock.mode != clock.mode_after {
-            crate::clock::sleep_ms(2);
+        let clock = crate::panel_control::prepare(
+            self.bus,
+            self.hal.as_mut(),
+            crate::clock::self_check,
+            mark,
+        )?;
+        #[cfg(feature = "ui-frame")]
+        {
+            self.programmed_selector = clock.clksel_after;
         }
-        mark(&alloc::format!(
-            "panel: ebc clock mode=0x{:08X}->0x{:08X} gpll=0x{:08X} cpll=0x{:08X} parent={} div={} dclk={} sel=0x{:08X}->0x{:08X}",
-            clock.mode,
-            clock.mode_after,
-            clock.gpll_con,
-            clock.cpll_con,
-            clock.parent_hz,
-            clock.div_field + 1,
-            clock.rate_hz,
-            clock.clksel_before,
-            clock.clksel_after,
-        ));
-
-        let hal = self.hal.as_mut().ok_or("the EBC HAL was already taken")?;
-        EbcDriver::tb176fl()
-            .program_scan_ctrl(hal)
-            .map_err(|_| "EBC scan control write failed")?;
-        let scan = hal
-            .read_reg(regs::SCAN_CTRL)
-            .map_err(|_| "EBC scan control read-back failed")?;
-        mark(&format!("panel: pre-rail scan=0x{scan:08X}"));
-        if scan != EbcDriver::tb176fl().scan_ctrl().bits() {
-            return Err("EBC scan control read-back did not match");
-        }
+        let _ = clock;
         Ok(())
     }
 
     fn power_up(&mut self) -> Result<(), Self::Error> {
-        bringup::power_up_panel(self.bus);
-        Ok(())
+        crate::panel_control::power_up(self.bus)
     }
 
     fn frame(&mut self) -> Result<(), Self::Error> {
@@ -644,8 +677,7 @@ impl PowerPath for BoardPreparation<'_> {
     /// The panel's power lines go down — **after** the rail, which is the
     /// factory's order (see the module's header).
     fn power_down(&mut self) -> Result<(), Self::Error> {
-        bringup::tear_down(self.bus);
-        Ok(())
+        crate::panel_control::power_down(self.bus)
     }
 }
 
@@ -684,6 +716,9 @@ impl BoardPreparation<'_> {
         // it: nothing here is written.
         {
             use texet_platform_rk29::clock::{CRU_CLKSEL_COUNT, CRU_CLKSEL0_OFFSET};
+            // RK2918-PERIPHERAL-MAP: DPLL_CON is CRU + 0x04. Read only.
+            let dpll = self.bus.read32(bringup::Block::Cru, 0x04);
+            mark(&format!("panel: cru DPLL_CON=0x{dpll:08X}"));
             let mut line = alloc::string::String::from("panel: cru clksel");
             for index in 0..CRU_CLKSEL_COUNT {
                 let value = self
@@ -723,6 +758,16 @@ impl BoardPreparation<'_> {
         mark(&format!(
             "panel: iomux raw fields gdoe={gdoe:?} sdoe={sdoe:?}"
         ));
+        let mut mismatch = 0u32;
+        for (i, (port, pin)) in bringup::EBC_PIN_MUX.into_iter().enumerate() {
+            if iomux::read_function(&mut grf, port, pin) != Some(bringup::EBC_PIN_MUX_FUNCTION) {
+                mismatch |= 1 << i;
+            }
+        }
+        mark(&format!(
+            "panel: iomux EBC pads={} mismatch=0x{mismatch:08X}",
+            bringup::EBC_PIN_MUX.len()
+        ));
         mark("panel: frame start");
         // **One working set per boot.** The run is built on the first frame
         // and reused by every later one in this drive. Building a second run
@@ -731,7 +776,12 @@ impl BoardPreparation<'_> {
         // experiment would be refused after its first point, which is exactly
         // how the Board83 sweep stopped (§146).
         let Self {
-            bus: _,
+            #[cfg(feature = "ui-frame")]
+            bus,
+            #[cfg(not(feature = "ui-frame"))]
+                bus: _,
+            #[cfg(feature = "ui-frame")]
+            programmed_selector,
             window,
             hal,
             blob,
@@ -772,6 +822,10 @@ impl BoardPreparation<'_> {
         // The staging half is rebuilt for every frame because it borrows the
         // aperture; the run it stages into is the boot's one.
         let mut table = PhaseTable {
+            #[cfg(feature = "ui-frame")]
+            bus,
+            #[cfg(feature = "ui-frame")]
+            programmed_selector: *programmed_selector,
             #[cfg(feature = "vcom-held")]
             check,
             blob: *blob,
@@ -790,7 +844,7 @@ impl BoardPreparation<'_> {
             if experiments > 1 {
                 mark(&format!("panel: experiment {experiment} of {experiments}"));
             }
-            let probe = display::run_experiment(run, &mut table, experiment, reader);
+            let probe = display::run_experiment(run, &mut table, experiment, reader)?;
             *fingerprint = table.fingerprint;
             // **The reset's verdict travels the drive's own path.** A reset
             // that did not complete means Home was never driven: this is a

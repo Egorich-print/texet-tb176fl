@@ -14,7 +14,7 @@ python3 scripts/project-inventory.py
 python3 scripts/project-inventory.py --check
 ```
 
-**Total: 873 tracked files in 90 sorted groups.**
+**Total: 1092 tracked files in 91 sorted groups.**
 
 ## Top-level totals
 
@@ -25,11 +25,11 @@ python3 scripts/project-inventory.py --check
 | `apps` | 55 |
 | `assets` | 4 |
 | `crates` | 159 |
-| `docs` | 89 |
-| `firmware` | 36 |
+| `docs` | 90 |
+| `firmware` | 37 |
 | `goose` | 6 |
-| `reports` | 11 |
-| `research` | 262 |
+| `reports` | 225 |
+| `research` | 265 |
 | `scripts` | 101 |
 | `tests` | 86 |
 | `tools` | 44 |
@@ -199,7 +199,7 @@ python3 scripts/project-inventory.py --check
 | [`scripts/waveform-balance.py`](../scripts/waveform-balance.py) | Python tool or test |
 | [`scripts/waveform-loader-probe.py`](../scripts/waveform-loader-probe.py) | Python tool or test |
 
-## Firmware (36)
+## Firmware (37)
 
 | Path | File role |
 |---|---|
@@ -228,6 +228,7 @@ python3 scripts/project-inventory.py --check
 | [`firmware/kernel/src/lib.rs`](../firmware/kernel/src/lib.rs) | Rust source or test |
 | [`firmware/kernel/src/loader_reboot.rs`](../firmware/kernel/src/loader_reboot.rs) | Rust source or test |
 | [`firmware/kernel/src/main.rs`](../firmware/kernel/src/main.rs) | Rust source or test |
+| [`firmware/kernel/src/panel_control.rs`](../firmware/kernel/src/panel_control.rs) | Rust source or test |
 | [`firmware/kernel/src/panel_hw.rs`](../firmware/kernel/src/panel_hw.rs) | Rust source or test |
 | [`firmware/kernel/src/reader.rs`](../firmware/kernel/src/reader.rs) | Rust source or test |
 | [`firmware/kernel/src/trace.rs`](../firmware/kernel/src/trace.rs) | Rust source or test |
@@ -251,7 +252,7 @@ python3 scripts/project-inventory.py --check
 | [`goose/experiments/runtime.c`](../goose/experiments/runtime.c) | C source |
 | [`goose/ffi/lib.rs`](../goose/ffi/lib.rs) | Rust source or test |
 
-## Root and project policy (30)
+## Root and project policy (244)
 
 | Path | File role |
 |---|---|
@@ -273,6 +274,9 @@ python3 scripts/project-inventory.py --check
 | [`assets/card/Books/Книга с обложкой.epub`](../assets/card/Books/Книга с обложкой.epub) | EPUB fixture |
 | [`assets/card/Books/Повесть с обложкой.fb2`](../assets/card/Books/Повесть с обложкой.fb2) | FB2 fixture |
 | [`assets/card/Books/Что читаем.md`](../assets/card/Books/Что читаем.md) | Markdown documentation |
+| [`reports/audit-9/audit.md`](../reports/audit-9/audit.md) | Markdown documentation |
+| [`reports/audit-9/prompt.txt`](../reports/audit-9/prompt.txt) | text evidence, fixture or record |
+| [`reports/audit-9/review.txt`](../reports/audit-9/review.txt) | text evidence, fixture or record |
 | [`reports/board50-2026-12-07/REPORT.md`](../reports/board50-2026-12-07/REPORT.md) | Markdown documentation |
 | [`reports/board50-2026-12-07/console-lines-board51.txt`](../reports/board50-2026-12-07/console-lines-board51.txt) | text evidence, fixture or record |
 | [`reports/board50-2026-12-07/console-lines-board52.txt`](../reports/board50-2026-12-07/console-lines-board52.txt) | text evidence, fixture or record |
@@ -284,6 +288,217 @@ python3 scripts/project-inventory.py --check
 | [`reports/board50-2026-12-07/console-lines-board71.txt`](../reports/board50-2026-12-07/console-lines-board71.txt) | text evidence, fixture or record |
 | [`reports/board50-2026-12-07/console-lines.txt`](../reports/board50-2026-12-07/console-lines.txt) | text evidence, fixture or record |
 | [`reports/home-2026-12-12/REPORT.md`](../reports/home-2026-12-12/REPORT.md) | Markdown documentation |
+| [`reports/home-v92-2026-12-18/REPORT.md`](../reports/home-v92-2026-12-18/REPORT.md) | Markdown documentation |
+| [`reports/oem-2026-12-18/check-vcom.py`](../reports/oem-2026-12-18/check-vcom.py) | Python tool or test |
+| [`reports/panel-2026-12-16/cue.py`](../reports/panel-2026-12-16/cue.py) | Python tool or test |
+| [`reports/panel-2026-12-16/dsp/test_row_remainder.py`](../reports/panel-2026-12-16/dsp/test_row_remainder.py) | Python tool or test |
+| [`reports/panel-2026-12-16/optical/pair.py`](../reports/panel-2026-12-16/optical/pair.py) | Python tool or test |
+| [`reports/panel-2026-12-16/optical/score.py`](../reports/panel-2026-12-16/optical/score.py) | Python tool or test |
+| [`reports/panel-2026-12-16/v3/compare.py`](../reports/panel-2026-12-16/v3/compare.py) | Python tool or test |
+| [`reports/panel-2026-12-16/v4/verify.py`](../reports/panel-2026-12-16/v4/verify.py) | Python tool or test |
+| [`reports/panel-2026-12-16/v5/crc.rs`](../reports/panel-2026-12-16/v5/crc.rs) | Rust source or test |
+| [`reports/panel-2026-12-16/v5/cue.py`](../reports/panel-2026-12-16/v5/cue.py) | Python tool or test |
+| [`reports/panel-2026-12-16/v5/reference.py`](../reports/panel-2026-12-16/v5/reference.py) | Python tool or test |
+| [`reports/panel-2026-12-17/v10/marker.py`](../reports/panel-2026-12-17/v10/marker.py) | Python tool or test |
+| [`reports/panel-2026-12-17/v12/stripe.py`](../reports/panel-2026-12-17/v12/stripe.py) | Python tool or test |
+| [`reports/panel-2026-12-17/v13/moire.py`](../reports/panel-2026-12-17/v13/moire.py) | Python tool or test |
+| [`reports/panel-2026-12-17/v14/lut/Cargo.lock`](../reports/panel-2026-12-17/v14/lut/Cargo.lock) | locked dependency graph |
+| [`reports/panel-2026-12-17/v14/lut/Cargo.toml`](../reports/panel-2026-12-17/v14/lut/Cargo.toml) | build or package configuration |
+| [`reports/panel-2026-12-17/v14/lut/check.py`](../reports/panel-2026-12-17/v14/lut/check.py) | Python tool or test |
+| [`reports/panel-2026-12-17/v14/lut/src/main.rs`](../reports/panel-2026-12-17/v14/lut/src/main.rs) | Rust source or test |
+| [`reports/panel-2026-12-17/v19/aclk_model.py`](../reports/panel-2026-12-17/v19/aclk_model.py) | Python tool or test |
+| [`reports/panel-2026-12-17/v21/edges.py`](../reports/panel-2026-12-17/v21/edges.py) | Python tool or test |
+| [`reports/panel-2026-12-17/v22/check.py`](../reports/panel-2026-12-17/v22/check.py) | Python tool or test |
+| [`reports/panel-2026-12-17/v23/shift.py`](../reports/panel-2026-12-17/v23/shift.py) | Python tool or test |
+| [`reports/panel-2026-12-17/v24/bars.py`](../reports/panel-2026-12-17/v24/bars.py) | Python tool or test |
+| [`reports/panel-2026-12-17/v25/halves.py`](../reports/panel-2026-12-17/v25/halves.py) | Python tool or test |
+| [`reports/panel-2026-12-17/v26/cut.py`](../reports/panel-2026-12-17/v26/cut.py) | Python tool or test |
+| [`reports/panel-2026-12-17/v27/extract.py`](../reports/panel-2026-12-17/v27/extract.py) | Python tool or test |
+| [`reports/panel-2026-12-17/v27/four.py`](../reports/panel-2026-12-17/v27/four.py) | Python tool or test |
+| [`reports/panel-2026-12-17/v28/blocks.py`](../reports/panel-2026-12-17/v28/blocks.py) | Python tool or test |
+| [`reports/panel-2026-12-17/v28/extract.py`](../reports/panel-2026-12-17/v28/extract.py) | Python tool or test |
+| [`reports/panel-2026-12-17/v29/extract.py`](../reports/panel-2026-12-17/v29/extract.py) | Python tool or test |
+| [`reports/panel-2026-12-17/v30/compare.py`](../reports/panel-2026-12-17/v30/compare.py) | Python tool or test |
+| [`reports/panel-2026-12-17/v30/extract.py`](../reports/panel-2026-12-17/v30/extract.py) | Python tool or test |
+| [`reports/panel-2026-12-17/v31/decode.py`](../reports/panel-2026-12-17/v31/decode.py) | Python tool or test |
+| [`reports/panel-2026-12-17/v31/extract.py`](../reports/panel-2026-12-17/v31/extract.py) | Python tool or test |
+| [`reports/panel-2026-12-17/v32/extract.py`](../reports/panel-2026-12-17/v32/extract.py) | Python tool or test |
+| [`reports/panel-2026-12-17/v32/walsh.py`](../reports/panel-2026-12-17/v32/walsh.py) | Python tool or test |
+| [`reports/panel-2026-12-17/v33/extract.py`](../reports/panel-2026-12-17/v33/extract.py) | Python tool or test |
+| [`reports/panel-2026-12-17/v33/stride.py`](../reports/panel-2026-12-17/v33/stride.py) | Python tool or test |
+| [`reports/panel-2026-12-17/v34/extract.py`](../reports/panel-2026-12-17/v34/extract.py) | Python tool or test |
+| [`reports/panel-2026-12-17/v34/seventh.py`](../reports/panel-2026-12-17/v34/seventh.py) | Python tool or test |
+| [`reports/panel-2026-12-17/v34/shape.py`](../reports/panel-2026-12-17/v34/shape.py) | Python tool or test |
+| [`reports/panel-2026-12-17/v35/extract.py`](../reports/panel-2026-12-17/v35/extract.py) | Python tool or test |
+| [`reports/panel-2026-12-17/v35/padding.py`](../reports/panel-2026-12-17/v35/padding.py) | Python tool or test |
+| [`reports/panel-2026-12-17/v36/extract.py`](../reports/panel-2026-12-17/v36/extract.py) | Python tool or test |
+| [`reports/panel-2026-12-17/v36/padding.py`](../reports/panel-2026-12-17/v36/padding.py) | Python tool or test |
+| [`reports/panel-2026-12-17/v37/extract.py`](../reports/panel-2026-12-17/v37/extract.py) | Python tool or test |
+| [`reports/panel-2026-12-17/v37/padding.py`](../reports/panel-2026-12-17/v37/padding.py) | Python tool or test |
+| [`reports/panel-2026-12-17/v38/extract.py`](../reports/panel-2026-12-17/v38/extract.py) | Python tool or test |
+| [`reports/panel-2026-12-17/v38/levels.py`](../reports/panel-2026-12-17/v38/levels.py) | Python tool or test |
+| [`reports/panel-2026-12-17/v38/padding.py`](../reports/panel-2026-12-17/v38/padding.py) | Python tool or test |
+| [`reports/panel-2026-12-17/v39/extract.py`](../reports/panel-2026-12-17/v39/extract.py) | Python tool or test |
+| [`reports/panel-2026-12-17/v39/levels.py`](../reports/panel-2026-12-17/v39/levels.py) | Python tool or test |
+| [`reports/panel-2026-12-17/v39/padding.py`](../reports/panel-2026-12-17/v39/padding.py) | Python tool or test |
+| [`reports/panel-2026-12-17/v40/columns.py`](../reports/panel-2026-12-17/v40/columns.py) | Python tool or test |
+| [`reports/panel-2026-12-17/v40/extract.py`](../reports/panel-2026-12-17/v40/extract.py) | Python tool or test |
+| [`reports/panel-2026-12-17/v41/columns.py`](../reports/panel-2026-12-17/v41/columns.py) | Python tool or test |
+| [`reports/panel-2026-12-17/v41/extract.py`](../reports/panel-2026-12-17/v41/extract.py) | Python tool or test |
+| [`reports/panel-2026-12-17/v42/extract.py`](../reports/panel-2026-12-17/v42/extract.py) | Python tool or test |
+| [`reports/panel-2026-12-17/v42/tones.py`](../reports/panel-2026-12-17/v42/tones.py) | Python tool or test |
+| [`reports/panel-2026-12-17/v43/extract.py`](../reports/panel-2026-12-17/v43/extract.py) | Python tool or test |
+| [`reports/panel-2026-12-17/v43/labels.py`](../reports/panel-2026-12-17/v43/labels.py) | Python tool or test |
+| [`reports/panel-2026-12-17/v44/extract.py`](../reports/panel-2026-12-17/v44/extract.py) | Python tool or test |
+| [`reports/panel-2026-12-17/v44/labels.py`](../reports/panel-2026-12-17/v44/labels.py) | Python tool or test |
+| [`reports/panel-2026-12-17/v44/shift.py`](../reports/panel-2026-12-17/v44/shift.py) | Python tool or test |
+| [`reports/panel-2026-12-17/v45/extract.py`](../reports/panel-2026-12-17/v45/extract.py) | Python tool or test |
+| [`reports/panel-2026-12-17/v45/labels.py`](../reports/panel-2026-12-17/v45/labels.py) | Python tool or test |
+| [`reports/panel-2026-12-17/v46/extract.py`](../reports/panel-2026-12-17/v46/extract.py) | Python tool or test |
+| [`reports/panel-2026-12-17/v46/labels.py`](../reports/panel-2026-12-17/v46/labels.py) | Python tool or test |
+| [`reports/panel-2026-12-17/v47/extract.py`](../reports/panel-2026-12-17/v47/extract.py) | Python tool or test |
+| [`reports/panel-2026-12-17/v47/labels.py`](../reports/panel-2026-12-17/v47/labels.py) | Python tool or test |
+| [`reports/panel-2026-12-17/v48/compare.py`](../reports/panel-2026-12-17/v48/compare.py) | Python tool or test |
+| [`reports/panel-2026-12-17/v48/extract.py`](../reports/panel-2026-12-17/v48/extract.py) | Python tool or test |
+| [`reports/panel-2026-12-17/v48/labels.py`](../reports/panel-2026-12-17/v48/labels.py) | Python tool or test |
+| [`reports/panel-2026-12-17/v49/extract.py`](../reports/panel-2026-12-17/v49/extract.py) | Python tool or test |
+| [`reports/panel-2026-12-17/v49/matrix.py`](../reports/panel-2026-12-17/v49/matrix.py) | Python tool or test |
+| [`reports/panel-2026-12-17/v50/extract.py`](../reports/panel-2026-12-17/v50/extract.py) | Python tool or test |
+| [`reports/panel-2026-12-17/v50/matrix.py`](../reports/panel-2026-12-17/v50/matrix.py) | Python tool or test |
+| [`reports/panel-2026-12-17/v51/extract-repeat.py`](../reports/panel-2026-12-17/v51/extract-repeat.py) | Python tool or test |
+| [`reports/panel-2026-12-17/v51/extract.py`](../reports/panel-2026-12-17/v51/extract.py) | Python tool or test |
+| [`reports/panel-2026-12-17/v51/matrix.py`](../reports/panel-2026-12-17/v51/matrix.py) | Python tool or test |
+| [`reports/panel-2026-12-17/v52/extract.py`](../reports/panel-2026-12-17/v52/extract.py) | Python tool or test |
+| [`reports/panel-2026-12-17/v52/matrix.py`](../reports/panel-2026-12-17/v52/matrix.py) | Python tool or test |
+| [`reports/panel-2026-12-17/v53/extract.py`](../reports/panel-2026-12-17/v53/extract.py) | Python tool or test |
+| [`reports/panel-2026-12-17/v53/matrix.py`](../reports/panel-2026-12-17/v53/matrix.py) | Python tool or test |
+| [`reports/panel-2026-12-17/v54/extract.py`](../reports/panel-2026-12-17/v54/extract.py) | Python tool or test |
+| [`reports/panel-2026-12-17/v54/matrix.py`](../reports/panel-2026-12-17/v54/matrix.py) | Python tool or test |
+| [`reports/panel-2026-12-17/v55/extract.py`](../reports/panel-2026-12-17/v55/extract.py) | Python tool or test |
+| [`reports/panel-2026-12-17/v55/matrix.py`](../reports/panel-2026-12-17/v55/matrix.py) | Python tool or test |
+| [`reports/panel-2026-12-17/v55/profiles.py`](../reports/panel-2026-12-17/v55/profiles.py) | Python tool or test |
+| [`reports/panel-2026-12-17/v56/compare.py`](../reports/panel-2026-12-17/v56/compare.py) | Python tool or test |
+| [`reports/panel-2026-12-17/v56/extract.py`](../reports/panel-2026-12-17/v56/extract.py) | Python tool or test |
+| [`reports/panel-2026-12-17/v57/extract.py`](../reports/panel-2026-12-17/v57/extract.py) | Python tool or test |
+| [`reports/panel-2026-12-17/v58/extract.py`](../reports/panel-2026-12-17/v58/extract.py) | Python tool or test |
+| [`reports/panel-2026-12-17/v59/difference.py`](../reports/panel-2026-12-17/v59/difference.py) | Python tool or test |
+| [`reports/panel-2026-12-17/v59/extract.py`](../reports/panel-2026-12-17/v59/extract.py) | Python tool or test |
+| [`reports/panel-2026-12-17/v60/compare.py`](../reports/panel-2026-12-17/v60/compare.py) | Python tool or test |
+| [`reports/panel-2026-12-17/v60/extract.py`](../reports/panel-2026-12-17/v60/extract.py) | Python tool or test |
+| [`reports/panel-2026-12-17/v61/additivity.py`](../reports/panel-2026-12-17/v61/additivity.py) | Python tool or test |
+| [`reports/panel-2026-12-17/v61/extract-repeat.py`](../reports/panel-2026-12-17/v61/extract-repeat.py) | Python tool or test |
+| [`reports/panel-2026-12-17/v61/extract.py`](../reports/panel-2026-12-17/v61/extract.py) | Python tool or test |
+| [`reports/panel-2026-12-17/v61/repeat-check.py`](../reports/panel-2026-12-17/v61/repeat-check.py) | Python tool or test |
+| [`reports/panel-2026-12-17/v62/compare.py`](../reports/panel-2026-12-17/v62/compare.py) | Python tool or test |
+| [`reports/panel-2026-12-17/v62/extract-capture.py`](../reports/panel-2026-12-17/v62/extract-capture.py) | Python tool or test |
+| [`reports/panel-2026-12-17/v62/extract.py`](../reports/panel-2026-12-17/v62/extract.py) | Python tool or test |
+| [`reports/panel-2026-12-17/v63/compare.py`](../reports/panel-2026-12-17/v63/compare.py) | Python tool or test |
+| [`reports/panel-2026-12-17/v63/extract.py`](../reports/panel-2026-12-17/v63/extract.py) | Python tool or test |
+| [`reports/panel-2026-12-17/v64/codes.py`](../reports/panel-2026-12-17/v64/codes.py) | Python tool or test |
+| [`reports/panel-2026-12-17/v64/extract.py`](../reports/panel-2026-12-17/v64/extract.py) | Python tool or test |
+| [`reports/panel-2026-12-17/v65/codes.py`](../reports/panel-2026-12-17/v65/codes.py) | Python tool or test |
+| [`reports/panel-2026-12-17/v65/extract.py`](../reports/panel-2026-12-17/v65/extract.py) | Python tool or test |
+| [`reports/panel-2026-12-17/v65/scan.py`](../reports/panel-2026-12-17/v65/scan.py) | Python tool or test |
+| [`reports/panel-2026-12-17/v66/codes.py`](../reports/panel-2026-12-17/v66/codes.py) | Python tool or test |
+| [`reports/panel-2026-12-17/v66/extract.py`](../reports/panel-2026-12-17/v66/extract.py) | Python tool or test |
+| [`reports/panel-2026-12-17/v67/codes.py`](../reports/panel-2026-12-17/v67/codes.py) | Python tool or test |
+| [`reports/panel-2026-12-17/v67/extract.py`](../reports/panel-2026-12-17/v67/extract.py) | Python tool or test |
+| [`reports/panel-2026-12-17/v67/scan.py`](../reports/panel-2026-12-17/v67/scan.py) | Python tool or test |
+| [`reports/panel-2026-12-17/v68/codes.py`](../reports/panel-2026-12-17/v68/codes.py) | Python tool or test |
+| [`reports/panel-2026-12-17/v68/extract.py`](../reports/panel-2026-12-17/v68/extract.py) | Python tool or test |
+| [`reports/panel-2026-12-17/v68/halves.py`](../reports/panel-2026-12-17/v68/halves.py) | Python tool or test |
+| [`reports/panel-2026-12-17/v69/codes.py`](../reports/panel-2026-12-17/v69/codes.py) | Python tool or test |
+| [`reports/panel-2026-12-17/v69/extract.py`](../reports/panel-2026-12-17/v69/extract.py) | Python tool or test |
+| [`reports/panel-2026-12-17/v69/halves.py`](../reports/panel-2026-12-17/v69/halves.py) | Python tool or test |
+| [`reports/panel-2026-12-17/v70/codes.py`](../reports/panel-2026-12-17/v70/codes.py) | Python tool or test |
+| [`reports/panel-2026-12-17/v70/extract.py`](../reports/panel-2026-12-17/v70/extract.py) | Python tool or test |
+| [`reports/panel-2026-12-17/v70/halves.py`](../reports/panel-2026-12-17/v70/halves.py) | Python tool or test |
+| [`reports/panel-2026-12-17/v71/codes.py`](../reports/panel-2026-12-17/v71/codes.py) | Python tool or test |
+| [`reports/panel-2026-12-17/v71/extract.py`](../reports/panel-2026-12-17/v71/extract.py) | Python tool or test |
+| [`reports/panel-2026-12-17/v71/halves.py`](../reports/panel-2026-12-17/v71/halves.py) | Python tool or test |
+| [`reports/panel-2026-12-17/v72/codes.py`](../reports/panel-2026-12-17/v72/codes.py) | Python tool or test |
+| [`reports/panel-2026-12-17/v72/extract.py`](../reports/panel-2026-12-17/v72/extract.py) | Python tool or test |
+| [`reports/panel-2026-12-17/v72/halves.py`](../reports/panel-2026-12-17/v72/halves.py) | Python tool or test |
+| [`reports/panel-2026-12-17/v73/codes.py`](../reports/panel-2026-12-17/v73/codes.py) | Python tool or test |
+| [`reports/panel-2026-12-17/v73/edges-repeat.py`](../reports/panel-2026-12-17/v73/edges-repeat.py) | Python tool or test |
+| [`reports/panel-2026-12-17/v73/edges_pair.py`](../reports/panel-2026-12-17/v73/edges_pair.py) | Python tool or test |
+| [`reports/panel-2026-12-17/v73/extract-repeat.py`](../reports/panel-2026-12-17/v73/extract-repeat.py) | Python tool or test |
+| [`reports/panel-2026-12-17/v73/extract.py`](../reports/panel-2026-12-17/v73/extract.py) | Python tool or test |
+| [`reports/panel-2026-12-17/v73/halves-repeat.py`](../reports/panel-2026-12-17/v73/halves-repeat.py) | Python tool or test |
+| [`reports/panel-2026-12-17/v73/halves.py`](../reports/panel-2026-12-17/v73/halves.py) | Python tool or test |
+| [`reports/panel-2026-12-17/v74/codes.py`](../reports/panel-2026-12-17/v74/codes.py) | Python tool or test |
+| [`reports/panel-2026-12-17/v74/extract.py`](../reports/panel-2026-12-17/v74/extract.py) | Python tool or test |
+| [`reports/panel-2026-12-17/v74/halves.py`](../reports/panel-2026-12-17/v74/halves.py) | Python tool or test |
+| [`reports/panel-2026-12-17/v75/extract.py`](../reports/panel-2026-12-17/v75/extract.py) | Python tool or test |
+| [`reports/panel-2026-12-17/v75/ruler.py`](../reports/panel-2026-12-17/v75/ruler.py) | Python tool or test |
+| [`reports/panel-2026-12-17/v76/corrected.py`](../reports/panel-2026-12-17/v76/corrected.py) | Python tool or test |
+| [`reports/panel-2026-12-17/v76/extract.py`](../reports/panel-2026-12-17/v76/extract.py) | Python tool or test |
+| [`reports/panel-2026-12-17/v76/home_pts.py`](../reports/panel-2026-12-17/v76/home_pts.py) | Python tool or test |
+| [`reports/panel-2026-12-17/v76/light.py`](../reports/panel-2026-12-17/v76/light.py) | Python tool or test |
+| [`reports/panel-2026-12-17/v76/ruler.py`](../reports/panel-2026-12-17/v76/ruler.py) | Python tool or test |
+| [`reports/panel-2026-12-17/v76/shift.py`](../reports/panel-2026-12-17/v76/shift.py) | Python tool or test |
+| [`reports/panel-2026-12-17/v76/stride.py`](../reports/panel-2026-12-17/v76/stride.py) | Python tool or test |
+| [`reports/panel-2026-12-17/v77/extract.py`](../reports/panel-2026-12-17/v77/extract.py) | Python tool or test |
+| [`reports/panel-2026-12-17/v77/phase.py`](../reports/panel-2026-12-17/v77/phase.py) | Python tool or test |
+| [`reports/panel-2026-12-17/v78/calibrate.py`](../reports/panel-2026-12-17/v78/calibrate.py) | Python tool or test |
+| [`reports/panel-2026-12-17/v78/extract-repeat.py`](../reports/panel-2026-12-17/v78/extract-repeat.py) | Python tool or test |
+| [`reports/panel-2026-12-17/v78/extract-third.py`](../reports/panel-2026-12-17/v78/extract-third.py) | Python tool or test |
+| [`reports/panel-2026-12-17/v78/extract.py`](../reports/panel-2026-12-17/v78/extract.py) | Python tool or test |
+| [`reports/panel-2026-12-17/v78/phase-repeat.py`](../reports/panel-2026-12-17/v78/phase-repeat.py) | Python tool or test |
+| [`reports/panel-2026-12-17/v78/phase.py`](../reports/panel-2026-12-17/v78/phase.py) | Python tool or test |
+| [`reports/panel-2026-12-17/v80/boundary.py`](../reports/panel-2026-12-17/v80/boundary.py) | Python tool or test |
+| [`reports/panel-2026-12-17/v80/calibrate.py`](../reports/panel-2026-12-17/v80/calibrate.py) | Python tool or test |
+| [`reports/panel-2026-12-17/v80/dark.py`](../reports/panel-2026-12-17/v80/dark.py) | Python tool or test |
+| [`reports/panel-2026-12-17/v80/extract.py`](../reports/panel-2026-12-17/v80/extract.py) | Python tool or test |
+| [`reports/panel-2026-12-17/v80/relative.py`](../reports/panel-2026-12-17/v80/relative.py) | Python tool or test |
+| [`reports/panel-2026-12-17/v80/scan.py`](../reports/panel-2026-12-17/v80/scan.py) | Python tool or test |
+| [`reports/panel-2026-12-17/v81/calibrate.py`](../reports/panel-2026-12-17/v81/calibrate.py) | Python tool or test |
+| [`reports/panel-2026-12-17/v81/extract.py`](../reports/panel-2026-12-17/v81/extract.py) | Python tool or test |
+| [`reports/panel-2026-12-17/v82/extract.py`](../reports/panel-2026-12-17/v82/extract.py) | Python tool or test |
+| [`reports/panel-2026-12-17/v82/overlap.py`](../reports/panel-2026-12-17/v82/overlap.py) | Python tool or test |
+| [`reports/panel-2026-12-17/v82/partial.py`](../reports/panel-2026-12-17/v82/partial.py) | Python tool or test |
+| [`reports/panel-2026-12-17/v83/extract.py`](../reports/panel-2026-12-17/v83/extract.py) | Python tool or test |
+| [`reports/panel-2026-12-17/v83/invert.py`](../reports/panel-2026-12-17/v83/invert.py) | Python tool or test |
+| [`reports/panel-2026-12-17/v84/extract.py`](../reports/panel-2026-12-17/v84/extract.py) | Python tool or test |
+| [`reports/panel-2026-12-17/v84/invert.py`](../reports/panel-2026-12-17/v84/invert.py) | Python tool or test |
+| [`reports/panel-2026-12-17/v85/compare-repeat.py`](../reports/panel-2026-12-17/v85/compare-repeat.py) | Python tool or test |
+| [`reports/panel-2026-12-17/v85/compare.py`](../reports/panel-2026-12-17/v85/compare.py) | Python tool or test |
+| [`reports/panel-2026-12-17/v85/extract-lamp.py`](../reports/panel-2026-12-17/v85/extract-lamp.py) | Python tool or test |
+| [`reports/panel-2026-12-17/v85/extract-repeat.py`](../reports/panel-2026-12-17/v85/extract-repeat.py) | Python tool or test |
+| [`reports/panel-2026-12-17/v85/extract.py`](../reports/panel-2026-12-17/v85/extract.py) | Python tool or test |
+| [`reports/panel-2026-12-17/v85/lamp-scan.py`](../reports/panel-2026-12-17/v85/lamp-scan.py) | Python tool or test |
+| [`reports/panel-2026-12-17/v85/lamp.py`](../reports/panel-2026-12-17/v85/lamp.py) | Python tool or test |
+| [`reports/panel-2026-12-17/v85/predict.py`](../reports/panel-2026-12-17/v85/predict.py) | Python tool or test |
+| [`reports/panel-2026-12-17/v86/compare-home.py`](../reports/panel-2026-12-17/v86/compare-home.py) | Python tool or test |
+| [`reports/panel-2026-12-17/v86/extract-repeat.py`](../reports/panel-2026-12-17/v86/extract-repeat.py) | Python tool or test |
+| [`reports/panel-2026-12-17/v86/extract.py`](../reports/panel-2026-12-17/v86/extract.py) | Python tool or test |
+| [`reports/panel-2026-12-17/v86/onset-repeat.py`](../reports/panel-2026-12-17/v86/onset-repeat.py) | Python tool or test |
+| [`reports/panel-2026-12-17/v86/onset.py`](../reports/panel-2026-12-17/v86/onset.py) | Python tool or test |
+| [`reports/panel-2026-12-17/v89/compare.py`](../reports/panel-2026-12-17/v89/compare.py) | Python tool or test |
+| [`reports/panel-2026-12-17/v89/extract-repeat.py`](../reports/panel-2026-12-17/v89/extract-repeat.py) | Python tool or test |
+| [`reports/panel-2026-12-17/v89/extract.py`](../reports/panel-2026-12-17/v89/extract.py) | Python tool or test |
+| [`reports/panel-2026-12-17/v89/four.py`](../reports/panel-2026-12-17/v89/four.py) | Python tool or test |
+| [`reports/panel-2026-12-17/v89/onset-repeat.py`](../reports/panel-2026-12-17/v89/onset-repeat.py) | Python tool or test |
+| [`reports/panel-2026-12-17/v89/onset.py`](../reports/panel-2026-12-17/v89/onset.py) | Python tool or test |
+| [`reports/panel-2026-12-17/v90/address.py`](../reports/panel-2026-12-17/v90/address.py) | Python tool or test |
+| [`reports/panel-2026-12-17/v91/compare.py`](../reports/panel-2026-12-17/v91/compare.py) | Python tool or test |
+| [`reports/panel-2026-12-17/v91/extract.py`](../reports/panel-2026-12-17/v91/extract.py) | Python tool or test |
+| [`reports/panel-2026-12-17/v91/five.py`](../reports/panel-2026-12-17/v91/five.py) | Python tool or test |
+| [`reports/panel-2026-12-17/v91/onset.py`](../reports/panel-2026-12-17/v91/onset.py) | Python tool or test |
+| [`reports/panel-2026-12-17/v91/trace.py`](../reports/panel-2026-12-17/v91/trace.py) | Python tool or test |
+| [`reports/panel-2026-12-17/v91p/compare.py`](../reports/panel-2026-12-17/v91p/compare.py) | Python tool or test |
+| [`reports/panel-2026-12-17/v91p/extract.py`](../reports/panel-2026-12-17/v91p/extract.py) | Python tool or test |
+| [`reports/panel-2026-12-17/v91p/onset.py`](../reports/panel-2026-12-17/v91p/onset.py) | Python tool or test |
+| [`reports/panel-2026-12-17/v92/compare.py`](../reports/panel-2026-12-17/v92/compare.py) | Python tool or test |
+| [`reports/panel-2026-12-17/v92/extract.py`](../reports/panel-2026-12-17/v92/extract.py) | Python tool or test |
+| [`reports/panel-2026-12-17/v92/onset.py`](../reports/panel-2026-12-17/v92/onset.py) | Python tool or test |
+| [`reports/ui-review-2026-12-15/README.md`](../reports/ui-review-2026-12-15/README.md) | Markdown documentation |
+| [`reports/v92-audit/check.py`](../reports/v92-audit/check.py) | Python tool or test |
+| [`reports/v92-audit/map.html`](../reports/v92-audit/map.html) | HTML source or fixture |
+| [`reports/v92-audit/oracle.py`](../reports/v92-audit/oracle.py) | Python tool or test |
+| [`reports/v92-audit/oracle.txt`](../reports/v92-audit/oracle.txt) | text evidence, fixture or record |
+| [`reports/v92-audit/v91p.txt`](../reports/v92-audit/v91p.txt) | text evidence, fixture or record |
+| [`reports/v92-audit/v92.txt`](../reports/v92-audit/v92.txt) | text evidence, fixture or record |
 | [`rust-toolchain.toml`](../rust-toolchain.toml) | pinned Rust toolchain and ARM targets |
 
 ## Shared fixtures and golden outputs (86)
@@ -851,6 +1066,12 @@ python3 scripts/project-inventory.py --check
 |---|---|
 | [`docs/UI-GUIDE.md`](../docs/UI-GUIDE.md) | Markdown documentation |
 
+## docs / UI-HOME-LOG.md (1)
+
+| Path | File role |
+|---|---|
+| [`docs/UI-HOME-LOG.md`](../docs/UI-HOME-LOG.md) | Markdown documentation |
+
 ## docs / adr (22)
 
 | Path | File role |
@@ -1159,13 +1380,14 @@ python3 scripts/project-inventory.py --check
 | [`research/device/uart/board27-observe-20261203.log.bin`](../research/device/uart/board27-observe-20261203.log.bin) | binary fixture or committed extracted artefact |
 | [`research/device/write-authorisation.json`](../research/device/write-authorisation.json) | structured data or manifest |
 
-## research / eink (34)
+## research / eink (37)
 
 | Path | File role |
 |---|---|
 | [`research/eink/ALREADER-EINK-STACK.md`](../research/eink/ALREADER-EINK-STACK.md) | Markdown documentation |
 | [`research/eink/ALREADER-EIOCTL.md`](../research/eink/ALREADER-EIOCTL.md) | Markdown documentation |
 | [`research/eink/ALREADER-FACTORY-EPD-CHAIN.md`](../research/eink/ALREADER-FACTORY-EPD-CHAIN.md) | Markdown documentation |
+| [`research/eink/AUTONOMOUS-RUN-2026-12-17.md`](../research/eink/AUTONOMOUS-RUN-2026-12-17.md) | Markdown documentation |
 | [`research/eink/DSP-CONSUMES-WHAT.md`](../research/eink/DSP-CONSUMES-WHAT.md) | Markdown documentation |
 | [`research/eink/EBC-FACTORY-DRIVER.md`](../research/eink/EBC-FACTORY-DRIVER.md) | Markdown documentation |
 | [`research/eink/EBC-FRAME-ENDING.md`](../research/eink/EBC-FRAME-ENDING.md) | Markdown documentation |
@@ -1182,6 +1404,8 @@ python3 scripts/project-inventory.py --check
 | [`research/eink/EPD-MODE-ENUMERATION.md`](../research/eink/EPD-MODE-ENUMERATION.md) | Markdown documentation |
 | [`research/eink/EPD-REVERSE-METHOD.md`](../research/eink/EPD-REVERSE-METHOD.md) | Markdown documentation |
 | [`research/eink/EPD-USERSPACE-MODE-CHAIN.md`](../research/eink/EPD-USERSPACE-MODE-CHAIN.md) | Markdown documentation |
+| [`research/eink/PANEL-NOISE-2026-12-17.md`](../research/eink/PANEL-NOISE-2026-12-17.md) | Markdown documentation |
+| [`research/eink/PANEL-RUNS-2026-12-17.tsv`](../research/eink/PANEL-RUNS-2026-12-17.tsv) | project configuration or source file |
 | [`research/eink/VCOM-FACTORY-HELD-CODE.md`](../research/eink/VCOM-FACTORY-HELD-CODE.md) | Markdown documentation |
 | [`research/eink/VCOM-I2C-THE-FACTORY-PATH.md`](../research/eink/VCOM-I2C-THE-FACTORY-PATH.md) | Markdown documentation |
 | [`research/eink/VCOM-MEASURED-VOLTAGE.md`](../research/eink/VCOM-MEASURED-VOLTAGE.md) | Markdown documentation |

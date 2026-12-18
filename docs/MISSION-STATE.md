@@ -9,7 +9,12 @@
 > `research/device/TEARDOWN-EVIDENCE.md`; index rows `E-002b`, `E-008b`, `E-029b`,
 > `E-090`–`E-095`.
 
-> **2026-12-12 — [Current status: Board92 and the first readable Home](../reports/home-2026-12-12/REPORT.md).**
+> **2026-12-18 — [v92, physical run 94](../reports/home-v92-2026-12-18/REPORT.md).**
+> The EBC base pair changed as intended after reset and Home. Neither v91p nor
+> v92 passed optical acceptance. Shutdown still reports a CLKGATE3 mismatch.
+> The dated entries below describe earlier states, not clearance for a new run.
+
+> **2026-12-12 — [Earlier Board92 experiment](../reports/home-2026-12-12/REPORT.md).**
 > The panel responds to drive, but Home was not legible. The sweep in §146
 > only drove its first point; it did not rule out VCOM. Hardware work is on hold:
 > the normal boot path requests EEPROM programming. Earlier sections are historical.

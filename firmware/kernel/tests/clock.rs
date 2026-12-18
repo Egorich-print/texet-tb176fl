@@ -298,6 +298,24 @@ fn a_counter_that_does_not_move_is_reported_not_guessed() {
     assert_eq!(error.reason(), "the counter did not advance");
 }
 
+#[test]
+fn a_stall_during_the_shutdown_wait_is_not_a_verified_delay() {
+    struct StopsShort(Cell<u32>);
+    impl Counter for StopsShort {
+        fn raw(&self) -> u32 {
+            let read = self.0.get();
+            assert!(read < 8192, "the stalled wait exceeded its read budget");
+            self.0.set(read + 1);
+            // Even after some progress, one tick short is not 100 ms.
+            if read < 3 { 0 } else { 3_599_999 }
+        }
+    }
+
+    let mut clock = Clock::new(StopsShort(Cell::new(0)), Source::Timer3, 36_000_000);
+    assert_eq!(clock.self_check(100), None);
+    assert!(clock.counter.0.get() > 3);
+}
+
 /// A rate outside the plausible band is refused.
 #[test]
 fn a_rate_outside_the_plausible_band_is_refused() {
@@ -350,7 +368,7 @@ fn the_clock_sleeps_for_at_least_the_time_it_is_asked_for() {
     let counter = SteppingCounter::new(1_000);
     let mut clock = Clock::new(counter, Source::Timer3, 36_000_000);
 
-    let check = clock.self_check(100);
+    let check = clock.self_check(100).expect("the counter advances");
 
     assert_eq!(check.requested_ns, 100_000_000);
     assert!(
@@ -374,7 +392,7 @@ fn the_check_reports_its_error_in_parts_per_million() {
     let counter = SteppingCounter::new(1_000);
     let mut clock = Clock::new(counter, Source::Timer3, 36_000_000);
 
-    let check = clock.self_check(100);
+    let check = clock.self_check(100).expect("the counter advances");
 
     assert!(
         check.error_ppm > 0,

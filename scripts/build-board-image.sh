@@ -160,15 +160,27 @@ VCOM_MEASURED="${TEXET_VCOM_MEASURED:-}"
 VCOM_SOURCE="${TEXET_VCOM_SOURCE:-}"
 
 # A malformed opt-in must not silently select the programming path.
+if [ "${TEXET_PANEL_PAIR+x}" = x ] &&
+   { [ "$TEXET_PANEL_PAIR" != 1 ] || [ "${TEXET_VCOM_HELD:-}" != 1 ]; }; then
+    echo "build-board-image: panel pair requires TEXET_PANEL_PAIR=1 and explicit TEXET_VCOM_HELD=1" >&2
+    exit 2
+fi
 if [ "${TEXET_VCOM_HELD+x}" = x ]; then
     if [ "$TEXET_VCOM_HELD" != 1 ] || [ "$BOARD_VARIANT" != ui ] ||
        [ "$VCOM_MV" != 1730 ] || [ -z "$VCOM_SOURCE" ] ||
-       [ "${TEXET_REPEAT-1}" != 1 ] || [ "${TEXET_VCOM_SWEEP+x}" = x ]; then
-        echo "build-board-image: held VCOM requires TEXET_VCOM_HELD=1, ui, 1730 mV with dated TEXET_VCOM_SOURCE, one pass and no sweep" >&2
+       [ "${TEXET_REPEAT-1}" != 1 ] || [ "${TEXET_VCOM_SWEEP+x}" = x ] ||
+       [ "${TEXET_EXPERIMENTS-1}" != 1 ] || [ "${TEXET_DIAG_PATTERN+x}" = x ]; then
+        echo "build-board-image: held VCOM requires TEXET_VCOM_HELD=1, ui, 1730 mV with dated TEXET_VCOM_SOURCE, one Home pass, no diagnostic pattern and no sweep" >&2
         exit 2
     fi
-    FEATURES="$FEATURES,vcom-held"
-    VARIANT_REASON="one reset and Home; check held VCOM code 173 without programming"
+    if [ "${TEXET_PANEL_PAIR:-}" = 1 ]; then
+        FEATURES="$FEATURES,panel-pair"
+        VARIANT_REASON="one reset → pair-a → pair-b; check held VCOM code 173 without programming"
+        export TEXET_PHOTO_PAUSE_MS=10000
+    else
+        FEATURES="$FEATURES,vcom-held"
+        VARIANT_REASON="one reset and Home; check held VCOM code 173 without programming"
+    fi
 fi
 
 # A voltage and its **provenance** always come together: one without the

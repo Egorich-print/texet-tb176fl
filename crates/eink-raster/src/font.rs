@@ -190,17 +190,26 @@ mod tests {
 
     #[test]
     fn the_measured_width_is_the_drawn_width() {
-        // The drawing uses each glyph's own advance, so the width the
-        // layout reserves must be the width the rasteriser paints.
-        let m = FontMeasurer;
-        for text in ["hello", "Привет", "W", "iiiii"] {
-            for scale in 1..=4u16 {
-                let measured = m.measure(text, scale);
-                let drawn: u32 = text.chars().map(|c| advance(c) * scale as u32).sum();
-                assert_eq!(
-                    measured, drawn,
-                    "{text:?} at scale {scale}: measured {measured}, drawn {drawn}"
-                );
+        use texet_common::{Dimensions, Gray, Point};
+        use texet_eink_core::{Frame, PixelFormat};
+
+        for text in ["hello", "Ёж, Йод и Щука", "W", "iiiii"] {
+            for scale in AA_SCALES {
+                let measured = FontMeasurer.measure(text, scale as u16);
+                let dims = Dimensions::new(measured + 2, GLYPH_HEIGHT * scale);
+                let mut frame = Frame::new(dims, PixelFormat::Gray4);
+                frame.fill(Gray::WHITE);
+                let boxes = crate::draw_text(&mut frame, dims, text, 1, 0, scale);
+                for (glyph, (i, ch)) in boxes.iter().zip(text.char_indices()) {
+                    assert_eq!(glyph.ch, ch);
+                    assert_eq!(glyph.rect.x, 1 + text_width(&text[..i], scale));
+                }
+                assert_eq!(boxes.len(), text.chars().count());
+                assert_eq!(boxes.last().unwrap().rect.right(), 1 + measured);
+                for y in 0..dims.height {
+                    assert_eq!(frame.get(Point::new(0, y)), Some(Gray::WHITE));
+                    assert_eq!(frame.get(Point::new(measured + 1, y)), Some(Gray::WHITE));
+                }
             }
         }
     }
@@ -315,6 +324,43 @@ mod tests {
                 "U+{cp:04X} has an empty AA glyph"
             );
         }
+    }
+
+    #[test]
+    fn cyrillic_masks_keep_their_ink_and_balanced_side_bearings() {
+        use alloc::collections::BTreeSet;
+        use alloc::vec::Vec;
+
+        for scale in AA_SCALES {
+            let mut masks = BTreeSet::new();
+            for cp in 0x0400..=0x045F {
+                let ch = char::from_u32(cp).unwrap();
+                let glyph = aa_glyph(ch, scale).unwrap();
+                let advance = advance(ch) * scale;
+                let columns: Vec<u32> = (0..advance)
+                    .filter(|&x| (0..u32::from(glyph.height)).any(|y| glyph.coverage(x, y) != 0))
+                    .collect();
+                let left = *columns.first().expect("Cyrillic glyph has ink");
+                let right = advance - 1 - columns.last().unwrap();
+                assert!(
+                    right > 0 && left.abs_diff(right) <= 1,
+                    "{ch:?} at {scale}×: {left}/{right}px side bearings"
+                );
+                let mask: Vec<u8> = (0..u32::from(glyph.height))
+                    .flat_map(|y| (0..advance).map(move |x| glyph.coverage(x, y)))
+                    .collect();
+                assert!(
+                    masks.insert((advance, mask)),
+                    "duplicate mask for {ch:?} at {scale}×"
+                );
+            }
+        }
+        let yo = aa_glyph('Ё', 2).unwrap();
+        let ink: u32 = (0..u32::from(yo.height))
+            .flat_map(|y| (0..u32::from(yo.width)).map(move |x| u32::from(yo.coverage(x, y))))
+            .sum();
+        // Ё fits at 2×: the old crop lost 58 units from its right-hand strokes.
+        assert_eq!(ink, 1490);
     }
 
     #[test]

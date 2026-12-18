@@ -51,6 +51,8 @@ bus-observe-early = []
 ui-frame = []
 # Fixed register read-back, never a request to program the PMIC.
 vcom-held = ["ui-frame"]
+# Opt-in reset → pair-a → pair-b using the held rail.
+panel-pair = ["vcom-held"]
 # The QEMU **realview-pb-a8** platform (Cortex-A8). This is the configuration
 # that is actually executed and verified in CI — `scripts/run-qemu-smoke.sh`
 # runs `-M realview-pb-a8`. (Do not use `versatileab`: it is an ARM926EJ-S,

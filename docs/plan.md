@@ -1,3 +1,23 @@
+# 13 Dec implementation plan — UI and first readable Home
+
+**Baseline:** `68589b0` (`docs/task.md:1`). Offline only. Preserve historical hardware evidence and the original goldens.
+
+1. **Inventory before redesign.** Capture host screens and overlays with `apps/ui-harness/src/main.rs:69` and `:123`; inventory firmware boot Home and interactive reader paths in `firmware/kernel/src/panel_hw.rs`, `display.rs`, and `reader.rs`. Classify reproduced defects separately: layout, typography/rasterization, dirty refresh, or driver. Render 2–3 Home directions through the production renderer. The root agent records the choice before applying it across screens and edge states. Keep rendering and hit targets aligned through `crates/reader-app/src/lib.rs:958` and `:2431`.
+
+2. **Verify frames and transitions.** Extend the hash check (`apps/ui-harness/src/main.rs:228`) with pixel-by-pixel 600×800 baseline diffs and host/firmware parity for identical inputs. Verify 4-bit packing independently, including nibble order, orientation, stride, and white padding (`crates/platform-rk29/src/ebc.rs:209`). Replay real key and pointer actions on persistent simulated glass: Home→Library→Reader→menu→back, including empty lists, long Cyrillic titles, and missing status. Report changed pixels, dirty regions, refresh modes, and stale pixels. Review screenshots before updating `tests/golden/ui/screens.fnv`; record heap high-water and image-size deltas.
+
+3. **Separate DDR hypotheses from panel evidence.** Extend `tools/kernel-recover/ddr_model.py:100` and `:147` with distinct asymmetric history/current buffers, swapped bases, remainder-only changes, out-of-slot reads, and LUT fixtures that distinguish ordered gray pairs and page endings. Require exact expected samples and retain negative controls. Report indistinguishable address aliases and unverified DSP/optical behavior explicitly (`:209`).
+
+4. **Gate the held candidate.** Trace `firmware/kernel/src/{lib,main,panel_hw,display,vcom_hw}.rs` and extend recording/fault tests (`firmware/kernel/tests/vcom_hw.rs:1539`). Require reset completion before Home, code 173 and PGOOD checks before GO, no VCOM programming or UART bypass, and no further GO plus attempted safe-off on faults. Only then prepare a single-pass held UI candidate via `scripts/build-board-image.sh:163`; record the stamp, SHA-256, host reference, and stop/rollback plan. Register provenance is not a voltage measurement or authorization.
+
+**Offline acceptance:** Reviewed frame/transition evidence and resource deltas; DDR and held fault assertions pass; host tests/checks, both kernel test configurations, ARM Clippy `-D warnings`, QEMU, companion, mission checks, and full `scripts/gate.sh` log. Use `netac-cargo` serially, including children via local `PATH`. Report skips as blockers; log independent review and fixes, at most two rounds.
+
+**Hardware remains STOP.** Only a user-assessed, lit, cue-matched photo showing **ЧАСЫ, НЕДАВНИЕ, БИБЛИОТЕКА** proves readability. No files changed or checks executed during planning.
+
+Codex Sol 6.2 High via MCode (chatgpt-router).
+
+---
+
 # Fixed held VCOM — Codex Sol High via MCode, 2026-12-12
 
  отдельный opt-in `vcom-held` для Board92 reset→Home. Архивный `VCOM1=0xAD`, `VCOM2=0x00`, `PGOOD=0xFA` до программирования обосновывает ожидаемый код 173, но не подтверждает нынешнее состояние платы или физическое напряжение. Обычный путь поднимает EEPROM `PROG` даже без свипа (`target/night-repeat-audit/REPORT.md:16–18`).
@@ -40,3 +60,19 @@ REA Reverse Engineering confirmed the IRQ byte read and nonzero branch on an ELF
 - Commit and push the verified project changes and bench record, excluding `AGENTS.md`, proprietary binaries and private camera backgrounds.
 
 This was a read-only review of the task, source, and available bench evidence.
+
+## 18 Dec 2026 — v91p and v92 (Sol High plan, operator integration)
+
+1. Cross-check OEM packing, clock and register arguments, IRQ, phase counts,
+   power and shutdown. Simulate the original ARM offline with explicit stubs.
+2. v91p: use real Home rather than a new pattern (marker controls already in
+   v75–85). Record successful rail reads and per-page status. Read only known
+   EBC configuration registers before the ending and after ACK/clear. Never
+   probe the LUT, LINE_COUNT or unqualified MMIO. No UART in GO → DONE.
+3. Test missing/dropped words, stale IRQ, timeout, lost geometry, power refusal;
+   verify the two planes, normal write sequence and actual lit PHOTO home.
+4. v92 must contain a demonstrated compatible OEM correction, not just a rename.
+   Compare the actual values with the oracle and v91p. Keep shutdown independent.
+5. For each image: board builder, strict gate, review, exact approval, backup,
+   independent live preflight, one manual write, full verified read-back,
+   ≤ 3 min silent camera and reconstructed UART lines. No commit/push.

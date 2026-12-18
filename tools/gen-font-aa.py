@@ -3,8 +3,8 @@
 
 The bitmap table in `crates/eink-raster/src/font_table.rs` owns the
 **metrics**: the advance of every glyph and the line's height. This script
-derives a second table from the same TTF at 12 x scale pixels, crops each
-glyph to its ink, clips it to the advance the bitmap table already reserved,
+derives a second table from the same TTF at 12 x scale pixels, fits the
+whole ink mask inside the bitmap advance with balanced side bearings,
 and records its coverage as four bits per pixel (two pixels per byte).
 
 It does **not** rewrite the bitmap table: that table is the metric source,
@@ -42,13 +42,6 @@ SOURCE_SHA256 = "b4a6c3e4faab8773f4ff761d56451646409f29abedd68f05d38c2df667d3c58
 # The body sizes are 1..=4; a heading is twice the body, so the scales the
 # settings actually use are 1, 2, 3, 4, 6 and 8. 5 and 7 never occur.
 SCALES = (1, 2, 3, 4, 6, 8)
-
-# The same sample `tools/gen-font.py` uses to find the face's ink band.
-BAND_SAMPLE = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
-BAND_SAMPLE += "0123456789.,:;!?()[]{}<>/" + chr(92) + "|@#$%&*+-=_~"
-BAND_SAMPLE += "АБВГДЕЁЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯабвгдеёжзийклмнопрстуфхцчшщъыьэюя"
-BAND_SAMPLE += "«»—–…•°§№€₽"
-
 
 def sha256_of(path: pathlib.Path) -> str:
     h = hashlib.sha256()
@@ -95,27 +88,12 @@ def base_table() -> tuple[list[int], list[tuple[int, int, int]], int]:
     return widths, ranges, cell_height
 
 
-def render(font: ImageFont.FreeTypeFont, ch: str, canvas: tuple[int, int]) -> Image.Image:
-    image = Image.new("L", canvas, 255)
-    ImageDraw.Draw(image).text((0, 0), ch, font=font, fill=0)
-    return image
-
-
-def band_of(font: ImageFont.FreeTypeFont, canvas: tuple[int, int]) -> tuple[int, int]:
-    top, bottom = canvas[1], -1
-    for ch in BAND_SAMPLE:
-        image = render(font, ch, canvas)
-        for y in range(canvas[1]):
-            if any(image.getpixel((x, y)) < 255 for x in range(canvas[0])):
-                top = min(top, y)
-                bottom = max(bottom, y)
-    return top, bottom
-
-
-def coverage(image: Image.Image, x: int, y: int) -> int:
-    pixel = image.getpixel((x, y))
-    # 0..255 ink -> 0..15 ink, rounded to the nearest level.
-    return max(0, min(15, (255 - pixel + 8) // 17))
+def render(font: ImageFont.FreeTypeFont, ch: str) -> tuple[Image.Image, int]:
+    # Give the TTF's negative bearings room instead of losing pixels at x=0.
+    left, top, right, bottom = font.getbbox(ch)
+    image = Image.new("L", (right - left, bottom - top))
+    ImageDraw.Draw(image).text((-left, -top), ch, font=font, fill=255)
+    return image, top
 
 
 def main(argv: list[str]) -> int:
@@ -139,9 +117,18 @@ def main(argv: list[str]) -> int:
 
     for scale in SCALES:
         face = ImageFont.truetype(str(font_path), SOURCE_SIZE * scale)
-        canvas = (20 * scale, 26 * scale)
-        top, bottom = band_of(face, canvas)
-        height = bottom - top + 1
+        # Trim only ink-free edges. Retain the common vertical origin so
+        # accents and descenders stay aligned with the rest of the line.
+        masks = []
+        for first, last, _ in ranges:
+            for cp in range(first, last + 1):
+                image, y = render(face, chr(cp))
+                bbox = image.point(lambda level: (level + 8) // 17).getbbox()
+                masks.append((image.crop(bbox), y + bbox[1]) if bbox else None)
+        ink = [mask for mask in masks if mask is not None]
+        top = min(y for _, y in ink)
+        bottom = max(y + image.height for image, y in ink)
+        height = bottom - top
         if height > cell_height * scale:
             print(
                 f"*** scale {scale}: the ink band is {height}px, taller than the "
@@ -150,34 +137,34 @@ def main(argv: list[str]) -> int:
             )
             return 4
         rows: list[tuple[int, int, int]] = []
-        for first, last, first_glyph in ranges:
-            for offset, cp in enumerate(range(first, last + 1)):
-                index = first_glyph + offset
-                image = render(face, chr(cp), canvas)
-                columns = [
-                    x
-                    for x in range(canvas[0])
-                    if any(image.getpixel((x, top + y)) > 0 for y in range(height))
-                ]
-                if not columns:
-                    rows.append((0, 0, 0))
-                    continue
-                left = columns[0]
-                right = columns[-1] + 1
-                # The layout reserved (width + 1) * scale; coverage that
-                # reaches past it would paint into the next glyph's cell.
-                limit = (widths[index] + 1) * scale
-                width = min(right - left, limit)
-                start = len(blob)
-                for y in range(height):
-                    for x in range(left, left + width):
-                        level = coverage(image, x, top + y)
-                        # Two pixels per byte, high nibble first.
-                        if (y * width + (x - left)) % 2 == 0:
-                            blob.append(level << 4)
-                        else:
-                            blob[-1] |= level
-                rows.append((start, width, height))
+        for index, mask in enumerate(masks):
+            if mask is None:
+                rows.append((0, 0, 0))
+                continue
+            image, y = mask
+            advance = (widths[index] + 1) * scale
+            # Reserve at least one paper column. Fit wide masks by averaging
+            # horizontally instead of discarding their rightmost strokes.
+            if image.width >= advance:
+                # An integer grid gives each input column its exact share
+                # even at 1× (for example 7 columns into 5 for Й).
+                width = advance - 1
+                source = image.width
+                image = image.resize((source * width, image.height), Image.Resampling.NEAREST)
+                image = image.reduce((source, 1))
+            inset = (advance - image.width) // 2
+            width = inset + image.width
+            cell = Image.new("L", (width, height))
+            cell.paste(image, (inset, y - top))
+            start = len(blob)
+            for i, pixel in enumerate(cell.tobytes()):
+                level = (pixel + 8) // 17
+                # Two pixels per byte, high nibble first.
+                if i % 2 == 0:
+                    blob.append(level << 4)
+                else:
+                    blob[-1] |= level
+            rows.append((start, width, height))
         if len(rows) != num_glyphs:
             print(f"*** scale {scale}: {len(rows)} glyphs, expected {num_glyphs}", file=sys.stderr)
             return 5

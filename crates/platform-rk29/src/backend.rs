@@ -90,6 +90,51 @@ pub fn poll_frame_done_counting<F: FnMut() -> u32>(
     Err(MmioError::FrameTimeout { polls: limit })
 }
 
+// For 54-phase Home or pair-b. Avoid polling the display bus at full
+// speed early; return to tight polling well before the expected 636 ms DONE.
+fn poll_home(
+    hz: u64,
+    mut now: impl FnMut() -> u64,
+    mut read: impl FnMut() -> u32,
+) -> Result<(u32, u32), MmioError> {
+    // Round up once, outside the hot loop. Reject invalid clock metadata.
+    let hz = u32::try_from(hz)
+        .ok()
+        .filter(|&v| v != 0)
+        .ok_or(MmioError::FrameTimeout { polls: 0 })? as u64;
+    let interval = hz.div_ceil(100_000);
+    let tight = (hz * 11).div_ceil(20);
+    let timeout = hz * 2;
+    let start = now();
+    let mut last = start;
+    let mut next = start;
+    let mut polls = 0;
+    let mut stalled = 0;
+    for _ in 0..4_000_000 {
+        let t = now();
+        if t < last || t - start >= timeout {
+            break;
+        }
+        stalled = if t == last { stalled + 1 } else { 0 };
+        if stalled >= 1024 {
+            break;
+        }
+        last = t;
+        if t < next {
+            continue;
+        }
+        polls += 1;
+        let status = read();
+        if status & regs::IRQ_FRAME_DONE != 0 {
+            return Ok((status, polls));
+        }
+        if t - start < tight {
+            next = t.saturating_add(interval);
+        }
+    }
+    Err(MmioError::FrameTimeout { polls })
+}
+
 /// A recorded register write.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RegWrite {
@@ -265,9 +310,15 @@ pub struct MmioBackend {
     /// be told apart from a wait that ran out its bound (see
     /// [`poll_frame_done_counting`]).
     last_polls: Option<u32>,
+    home_clock: Option<(fn() -> u64, u64)>,
 }
 
 impl MmioBackend {
+    /// Select bounded low-traffic polling for the next Home or pair-b wait only.
+    pub fn set_home_clock(&mut self, clock: Option<(fn() -> u64, u64)>) {
+        self.home_clock = clock;
+    }
+
     /// How many polls the last frame wait took, if there was one.
     ///
     /// Read by the kernel's log through `HalView::frame_polls`: the count is
@@ -299,6 +350,7 @@ impl MmioBackend {
         MmioBackend {
             window: unsafe { MmioWindow::new(base) },
             last_polls: None,
+            home_clock: None,
         }
     }
 }
@@ -326,14 +378,16 @@ impl EbcHal for MmioBackend {
         // otherwise hang the kernel forever with no diagnostic, so the wait
         // gives up after `FRAME_DONE_POLL_LIMIT` polls and reports a
         // timeout instead.
-        let result = poll_frame_done_counting(FRAME_DONE_POLL_LIMIT, || {
-            self.window.read32(regs::IRQ_STATUS)
-        });
+        let read = || self.window.read32(regs::IRQ_STATUS);
+        let result = match self.home_clock.take() {
+            Some((now, hz)) => poll_home(hz, now, read),
+            None => poll_frame_done_counting(FRAME_DONE_POLL_LIMIT, read),
+        };
         // The count is kept even on a timeout: a wait that ran out its bound
         // is exactly the case the number has to report.
         self.last_polls = Some(match result {
             Ok((_, polls)) => polls,
-            Err(_) => FRAME_DONE_POLL_LIMIT,
+            Err(MmioError::FrameTimeout { polls }) => polls,
         });
         result.map(|(status, _)| status)
     }
@@ -427,6 +481,45 @@ mod tests {
     use crate::ebc::{EbcDriver, Window};
     use std::vec;
     use std::vec::Vec;
+
+    #[test]
+    fn home_poll_preserves_status_and_bounds_bad_clocks() {
+        let mut t = 0u64;
+        let mut reads = 0;
+        let result = poll_home(
+            1_000_000_000,
+            || {
+                t += 1000;
+                t
+            },
+            || {
+                reads += 1;
+                if reads == 3 { 0x6c2a } else { 0x28 }
+            },
+        );
+        assert_eq!(result, Ok((0x6c2a, 3)));
+        assert_eq!(t, 22_000);
+        for hz in [0, u64::MAX] {
+            assert_eq!(
+                poll_home(hz, || unreachable!(), || unreachable!()),
+                Err(MmioError::FrameTimeout { polls: 0 })
+            );
+        }
+        let mut ticks = [0, 1, 241, 242, 240].into_iter();
+        assert_eq!(
+            poll_home(24_000_001, || ticks.next().unwrap(), || 0),
+            Err(MmioError::FrameTimeout { polls: 2 })
+        );
+        assert_eq!(
+            poll_home(24_000_000, || 0, || 0),
+            Err(MmioError::FrameTimeout { polls: 1 })
+        );
+        let mut times = [1, 550_000_001, 550_000_002, 2_000_000_001].into_iter();
+        assert_eq!(
+            poll_home(1_000_000_000, || times.next().unwrap(), || 0),
+            Err(MmioError::FrameTimeout { polls: 2 })
+        );
+    }
 
     #[test]
     fn simulator_records_writes_in_order() {

@@ -366,7 +366,7 @@ impl List {
             first = self.focus;
         }
         if self.focus >= first + visible {
-            first = self.focus + 1 - visible;
+            first = self.focus.saturating_add(1).saturating_sub(visible);
         }
         if first > last_start {
             first = last_start;
@@ -457,13 +457,17 @@ impl List {
 
     /// Draws one row's label and value.
     fn draw_row_text(&self, frame: &mut Frame, row_rect: Rect, row: &Row, tone: Gray) {
-        let scale = 1;
-        let glyph_height = font::GLYPH_HEIGHT;
+        let scale = if row_rect.height >= 48 && row_rect.width >= 300 {
+            2
+        } else {
+            1
+        };
+        let glyph_height = font::GLYPH_HEIGHT * scale;
         if row_rect.height < glyph_height + 4 {
             return;
         }
         let y = row_rect.y + (row_rect.height - glyph_height) / 2;
-        let left = row_rect.x + 6 + row.lead;
+        let left = row_rect.x.saturating_add(6).saturating_add(row.lead);
         let right = row_rect.right().saturating_sub(6);
 
         let value = fit_text(&row.value, row_rect.width / 3, scale);
@@ -475,7 +479,16 @@ impl List {
             .saturating_sub(value_width)
             .saturating_sub(if value.is_empty() { 0 } else { 8 });
         let label = fit_text(&row.label, label_max, scale);
-        let _ = draw_text_in(frame, frame.dims(), label, left, y, scale, tone);
+        let ellipsis = "...";
+        if label.len() < row.label.len() && label_max >= font::text_width(ellipsis, scale) {
+            let prefix =
+                fit_text(label, label_max - font::text_width(ellipsis, scale), scale).trim_end();
+            let _ = draw_text_in(frame, frame.dims(), prefix, left, y, scale, tone);
+            let after = left.saturating_add(font::text_width(prefix, scale));
+            let _ = draw_text_in(frame, frame.dims(), ellipsis, after, y, scale, tone);
+        } else {
+            let _ = draw_text_in(frame, frame.dims(), label, left, y, scale, tone);
+        }
         if !value.is_empty() {
             let x = right.saturating_sub(value_width);
             let _ = draw_text_in(frame, frame.dims(), value, x, y, scale, tone);

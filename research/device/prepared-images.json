@@ -5423,6 +5423,4426 @@
           "date": "2026-11-12"
         }
       }
+    },
+    {
+      "id": "panel-v5-pair",
+      "title": "Panel v5: held VCOM reset and pair A/B",
+      "why": "Test old and new frame roles with the Board92 VCOM code, without EEPROM programming.",
+      "variant": "ui",
+      "status": "approved",
+      "status_note": "One boot write only; panel startup not qualified. Keep in loader.",
+      "written": null,
+      "archive": "reports/panel-2026-12-16/v5/board",
+      "record": "reports/panel-2026-12-16/v5/board/board-image.stamp.json",
+      "stamp": {
+        "schema": 1,
+        "kind": "build",
+        "variant": "ui",
+        "features": "rk2918,ebc-window,atag-block,panel-hw,ui-frame,panel-pair",
+        "vcom": {
+          "mv": 1730,
+          "code": 173,
+          "measured": null,
+          "source": "2026-11-30 factory TPS65185 VCOM1=0xAD VCOM2=0x00, code 173; not a rail measurement",
+          "state": "a traced value, NOT a measurement of the rail — 2026-11-30 factory TPS65185 VCOM1=0xAD VCOM2=0x00, code 173; not a rail measurement"
+        },
+        "source": {
+          "commit": "68589b0c365438bd1f82d9b76e8d83907aad93e3",
+          "branch": "main",
+          "state": "the tree the build ran in"
+        },
+        "files": [
+          {
+            "name": "our-boot.bin",
+            "bytes": 2555904,
+            "sha256": "f201ea7e80e1da36bb8ac50181f6446f266af2fea525f0a6406fd8fe8ae4b1a5"
+          },
+          {
+            "name": "tb176fl-kernel.bin",
+            "bytes": 2538488,
+            "sha256": "08a5928b68fc6df9224ffe22c43dcfb621252566b908484ede8dfee1150878ef"
+          }
+        ],
+        "built_at": "2026-12-16T14:25:30Z"
+      },
+      "approval": {
+        "date": "2026-12-16",
+        "by": "the agent",
+        "sha256": "f201ea7e80e1da36bb8ac50181f6446f266af2fea525f0a6406fd8fe8ae4b1a5",
+        "scope": "One boot write only, read-back and loader verification; no reset or panel startup.",
+        "standing_authorisation": {
+          "id": "write-authorisation-2026-11-12",
+          "date": "2026-11-12"
+        }
+      }
+    },
+    {
+      "id": "panel-v6-pair",
+      "title": "Panel v6: held PG zero telemetry and teardown readback",
+      "why": "Record bounded TPS status samples while preserving the original refusal and identify failing teardown registers.",
+      "variant": "ui",
+      "status": "approved",
+      "status_note": "One boot write only; panel operation unverified.",
+      "written": null,
+      "archive": "reports/panel-2026-12-17/v6/board",
+      "record": "reports/panel-2026-12-17/v6/board/board-image.stamp.json",
+      "stamp": {
+        "schema": 1,
+        "kind": "build",
+        "variant": "ui",
+        "features": "rk2918,ebc-window,atag-block,panel-hw,ui-frame,panel-pair",
+        "vcom": {
+          "mv": 1730,
+          "code": 173,
+          "measured": null,
+          "source": "2026-11-30 factory TPS65185 VCOM1=0xAD VCOM2=0x00, code 173; not a rail measurement",
+          "state": "a traced value, NOT a measurement of the rail — 2026-11-30 factory TPS65185 VCOM1=0xAD VCOM2=0x00, code 173; not a rail measurement"
+        },
+        "source": {
+          "commit": "68589b0c365438bd1f82d9b76e8d83907aad93e3",
+          "branch": "main",
+          "state": "the tree the build ran in"
+        },
+        "files": [
+          {
+            "name": "our-boot.bin",
+            "bytes": 2572288,
+            "sha256": "05c108ab82d7a7cae1aa38fc5f8bae61b5820fdf603106b60f7bc8ac3daf1a4d"
+          },
+          {
+            "name": "tb176fl-kernel.bin",
+            "bytes": 2548184,
+            "sha256": "3792498b3edff680d2a327f4522e42fd71eef715d7c4dbe3bc22f008f54ac075"
+          }
+        ],
+        "built_at": "2026-12-16T21:51:26Z"
+      },
+      "approval": {
+        "date": "2026-12-17",
+        "by": "the agent",
+        "sha256": "05c108ab82d7a7cae1aa38fc5f8bae61b5820fdf603106b60f7bc8ac3daf1a4d",
+        "scope": "One boot write, full read-back, digest and loader rules. Startup requires separate consent.",
+        "standing_authorisation": {
+          "id": "write-authorisation-2026-11-12",
+          "date": "2026-11-12"
+        }
+      }
+    },
+    {
+      "id": "panel-v7-home",
+      "title": "v7 Home held 72ms",
+      "why": "Wait 72 ms after enable before full held check; one Home, no EEPROM.",
+      "variant": "ui",
+      "status": "approved",
+      "status_note": "Single write v7 Home",
+      "written": null,
+      "archive": "reports/panel-2026-12-17/v7/board",
+      "record": "reports/panel-2026-12-17/v7/board/board-image.stamp.json",
+      "stamp": {
+        "schema": 1,
+        "kind": "build",
+        "variant": "ui",
+        "features": "rk2918,ebc-window,atag-block,panel-hw,ui-frame,vcom-held",
+        "vcom": {
+          "mv": 1730,
+          "code": 173,
+          "measured": null,
+          "source": "2026-11-30 factory TPS65185 VCOM1=0xAD VCOM2=0x00, code 173; not a rail measurement",
+          "state": "a traced value, NOT a measurement of the rail — 2026-11-30 factory TPS65185 VCOM1=0xAD VCOM2=0x00, code 173; not a rail measurement"
+        },
+        "source": {
+          "commit": "68589b0c365438bd1f82d9b76e8d83907aad93e3",
+          "branch": "main",
+          "state": "the tree the build ran in"
+        },
+        "files": [
+          {
+            "name": "our-boot.bin",
+            "bytes": 2572288,
+            "sha256": "f1579e14c6538ffb774e17244d0d1677444158d54ec9733f0b34d97671d71114"
+          },
+          {
+            "name": "tb176fl-kernel.bin",
+            "bytes": 2548824,
+            "sha256": "0d294a9cc5884fc598885fe03fec5c22b6942992a81a393cafa5f377faa24f41"
+          }
+        ],
+        "built_at": "2026-12-16T23:15:33Z"
+      },
+      "approval": {
+        "date": "2026-12-17",
+        "by": "the agent",
+        "sha256": "f1579e14c6538ffb774e17244d0d1677444158d54ec9733f0b34d97671d71114",
+        "scope": "One boot write only, read-back and loader verification.",
+        "standing_authorisation": {
+          "id": "write-authorisation-2026-11-12",
+          "date": "2026-11-12"
+        }
+      }
+    },
+    {
+      "id": "panel-v8-pair",
+      "title": "v8 held pair after 72ms",
+      "why": "Measure spatial A to B response after v7 Home wait.",
+      "variant": "ui",
+      "status": "approved",
+      "status_note": "One v8 write",
+      "written": null,
+      "archive": "reports/panel-2026-12-17/v8/board",
+      "record": "reports/panel-2026-12-17/v8/board/board-image.stamp.json",
+      "stamp": {
+        "schema": 1,
+        "kind": "build",
+        "variant": "ui",
+        "features": "rk2918,ebc-window,atag-block,panel-hw,ui-frame,panel-pair",
+        "vcom": {
+          "mv": 1730,
+          "code": 173,
+          "measured": null,
+          "source": "2026-11-30 factory TPS65185 VCOM1=0xAD VCOM2=0x00, code 173; not a rail measurement",
+          "state": "a traced value, NOT a measurement of the rail — 2026-11-30 factory TPS65185 VCOM1=0xAD VCOM2=0x00, code 173; not a rail measurement"
+        },
+        "source": {
+          "commit": "68589b0c365438bd1f82d9b76e8d83907aad93e3",
+          "branch": "main",
+          "state": "the tree the build ran in"
+        },
+        "files": [
+          {
+            "name": "our-boot.bin",
+            "bytes": 2572288,
+            "sha256": "e09eb7dc4fd6b15039a9cc3a3f3fb5121c3dc6964804e494df0e6af367cfd3a9"
+          },
+          {
+            "name": "tb176fl-kernel.bin",
+            "bytes": 2548168,
+            "sha256": "0a5585ea041b7df1cd5ddf6f67632bbc80d2b3f06eaaeede771a080f956c9d7c"
+          }
+        ],
+        "built_at": "2026-12-16T23:43:52Z"
+      },
+      "approval": {
+        "date": "2026-12-17",
+        "by": "the agent",
+        "sha256": "e09eb7dc4fd6b15039a9cc3a3f3fb5121c3dc6964804e494df0e6af367cfd3a9",
+        "scope": "One boot write, read-back and loader verification.",
+        "standing_authorisation": {
+          "id": "write-authorisation-2026-11-12",
+          "date": "2026-11-12"
+        }
+      }
+    },
+    {
+      "id": "panel-v9-home",
+      "title": "v9 page-aligned Home",
+      "why": "Test 4K DMA alignment vs v7 Home, unchanged raster.",
+      "variant": "ui",
+      "status": "approved",
+      "status_note": "One v9 write",
+      "written": null,
+      "archive": "reports/panel-2026-12-17/v9/board",
+      "record": "reports/panel-2026-12-17/v9/board/board-image.stamp.json",
+      "stamp": {
+        "schema": 1,
+        "kind": "build",
+        "variant": "ui",
+        "features": "rk2918,ebc-window,atag-block,panel-hw,ui-frame,vcom-held",
+        "vcom": {
+          "mv": 1730,
+          "code": 173,
+          "measured": null,
+          "source": "2026-11-30 factory TPS65185 VCOM1=0xAD VCOM2=0x00, code 173; not a rail measurement",
+          "state": "a traced value, NOT a measurement of the rail — 2026-11-30 factory TPS65185 VCOM1=0xAD VCOM2=0x00, code 173; not a rail measurement"
+        },
+        "source": {
+          "commit": "68589b0c365438bd1f82d9b76e8d83907aad93e3",
+          "branch": "main",
+          "state": "the tree the build ran in"
+        },
+        "files": [
+          {
+            "name": "our-boot.bin",
+            "bytes": 2572288,
+            "sha256": "0a465097b09432e67b47043ca4bb22eb92ffbb1f63caf624b259d145dcaaa004"
+          },
+          {
+            "name": "tb176fl-kernel.bin",
+            "bytes": 2550632,
+            "sha256": "69c42e662aec88e87489c6637e29c6d65117e10e307ccea59e9d757fff7484b1"
+          }
+        ],
+        "built_at": "2026-12-16T23:57:41Z"
+      },
+      "approval": {
+        "date": "2026-12-17",
+        "by": "the agent",
+        "sha256": "0a465097b09432e67b47043ca4bb22eb92ffbb1f63caf624b259d145dcaaa004",
+        "scope": "One boot write, read-back and loader verification.",
+        "standing_authorisation": {
+          "id": "write-authorisation-2026-11-12",
+          "date": "2026-11-12"
+        }
+      }
+    },
+    {
+      "id": "panel-v10-tail",
+      "title": "v10 row remainder pair",
+      "why": "Test 48-byte tail visibility with white active area and asymmetrical A.",
+      "variant": "ui",
+      "status": "approved",
+      "status_note": "One v10 write",
+      "written": null,
+      "archive": "reports/panel-2026-12-17/v10/board",
+      "record": "reports/panel-2026-12-17/v10/board/board-image.stamp.json",
+      "stamp": {
+        "schema": 1,
+        "kind": "build",
+        "variant": "ui",
+        "features": "rk2918,ebc-window,atag-block,panel-hw,ui-frame,panel-pair",
+        "vcom": {
+          "mv": 1730,
+          "code": 173,
+          "measured": null,
+          "source": "2026-11-30 factory TPS65185 VCOM1=0xAD VCOM2=0x00, code 173; not a rail measurement",
+          "state": "a traced value, NOT a measurement of the rail — 2026-11-30 factory TPS65185 VCOM1=0xAD VCOM2=0x00, code 173; not a rail measurement"
+        },
+        "source": {
+          "commit": "68589b0c365438bd1f82d9b76e8d83907aad93e3",
+          "branch": "main",
+          "state": "the tree the build ran in"
+        },
+        "files": [
+          {
+            "name": "our-boot.bin",
+            "bytes": 2572288,
+            "sha256": "7eb4500a4985fbc8d8638dcaa1b453ed63006b483f4a729c9179e1c440e84342"
+          },
+          {
+            "name": "tb176fl-kernel.bin",
+            "bytes": 2547288,
+            "sha256": "813aba3c0c436db468316e394040a3fc4d8901961b93372eff99aec937eb2c21"
+          }
+        ],
+        "built_at": "2026-12-17T00:10:03Z"
+      },
+      "approval": {
+        "date": "2026-12-17",
+        "by": "the agent",
+        "sha256": "7eb4500a4985fbc8d8638dcaa1b453ed63006b483f4a729c9179e1c440e84342",
+        "scope": "One boot write, read-back and loader verification.",
+        "standing_authorisation": {
+          "id": "write-authorisation-2026-11-12",
+          "date": "2026-11-12"
+        }
+      }
+    },
+    {
+      "id": "panel-v11-home",
+      "title": "v11 Home TOP_CTRL shadow, light 130",
+      "why": "Preserve OEM paged GO shadow after reset; dark room PWM 130.",
+      "variant": "ui",
+      "status": "approved",
+      "status_note": "One v11 write",
+      "written": null,
+      "archive": "reports/panel-2026-12-17/v11/board",
+      "record": "reports/panel-2026-12-17/v11/board/board-image.stamp.json",
+      "stamp": {
+        "schema": 1,
+        "kind": "build",
+        "variant": "ui",
+        "features": "rk2918,ebc-window,atag-block,panel-hw,ui-frame,vcom-held",
+        "vcom": {
+          "mv": 1730,
+          "code": 173,
+          "measured": null,
+          "source": "2026-11-30 factory TPS65185 VCOM1=0xAD VCOM2=0x00, code 173; not a rail measurement",
+          "state": "a traced value, NOT a measurement of the rail — 2026-11-30 factory TPS65185 VCOM1=0xAD VCOM2=0x00, code 173; not a rail measurement"
+        },
+        "source": {
+          "commit": "68589b0c365438bd1f82d9b76e8d83907aad93e3",
+          "branch": "main",
+          "state": "the tree the build ran in"
+        },
+        "files": [
+          {
+            "name": "our-boot.bin",
+            "bytes": 2572288,
+            "sha256": "f519f40201f815c97774dd78611dae035e872d26fbd5ce467e87f894b931d4fb"
+          },
+          {
+            "name": "tb176fl-kernel.bin",
+            "bytes": 2550648,
+            "sha256": "50b324aba5faf5dcfefec40283e18ebecf0512f8e645bb948d9c49490225d486"
+          }
+        ],
+        "built_at": "2026-12-17T00:27:59Z"
+      },
+      "approval": {
+        "date": "2026-12-17",
+        "by": "the agent",
+        "sha256": "f519f40201f815c97774dd78611dae035e872d26fbd5ce467e87f894b931d4fb",
+        "scope": "One boot write, read-back and loader verification.",
+        "standing_authorisation": {
+          "id": "write-authorisation-2026-11-12",
+          "date": "2026-11-12"
+        }
+      }
+    },
+    {
+      "id": "panel-v12-home",
+      "title": "v12 Home descending DMA pair",
+      "why": "Test OEM observed address ordering, unchanged slot roles, separate retained cue.",
+      "variant": "ui",
+      "status": "approved",
+      "status_note": "One v12 write",
+      "written": null,
+      "archive": "reports/panel-2026-12-17/v12/board",
+      "record": "reports/panel-2026-12-17/v12/board/board-image.stamp.json",
+      "stamp": {
+        "schema": 1,
+        "kind": "build",
+        "variant": "ui",
+        "features": "rk2918,ebc-window,atag-block,panel-hw,ui-frame,vcom-held",
+        "vcom": {
+          "mv": 1730,
+          "code": 173,
+          "measured": null,
+          "source": "2026-11-30 factory TPS65185 VCOM1=0xAD VCOM2=0x00, code 173; not a rail measurement",
+          "state": "a traced value, NOT a measurement of the rail — 2026-11-30 factory TPS65185 VCOM1=0xAD VCOM2=0x00, code 173; not a rail measurement"
+        },
+        "source": {
+          "commit": "68589b0c365438bd1f82d9b76e8d83907aad93e3",
+          "branch": "main",
+          "state": "the tree the build ran in"
+        },
+        "files": [
+          {
+            "name": "our-boot.bin",
+            "bytes": 2572288,
+            "sha256": "fa729301e5aac6f251d8c32075123b308b499d824ef374fbb6b0cb9d62718e94"
+          },
+          {
+            "name": "tb176fl-kernel.bin",
+            "bytes": 2550888,
+            "sha256": "6b9df8fc23c1b7a297ff224daafec11e89db66c787508a0a0da43f1215563310"
+          }
+        ],
+        "built_at": "2026-12-17T00:37:48Z"
+      },
+      "approval": {
+        "date": "2026-12-17",
+        "by": "the agent",
+        "sha256": "fa729301e5aac6f251d8c32075123b308b499d824ef374fbb6b0cb9d62718e94",
+        "scope": "One boot write, read-back and loader verification.",
+        "standing_authorisation": {
+          "id": "write-authorisation-2026-11-12",
+          "date": "2026-11-12"
+        }
+      }
+    },
+    {
+      "id": "panel-v13-home",
+      "title": "v13 Home 250ms cues",
+      "why": "Test short powered pauses with same raster as v12.",
+      "variant": "ui",
+      "status": "approved",
+      "status_note": "One v13 write",
+      "written": null,
+      "archive": "reports/panel-2026-12-17/v13/board",
+      "record": "reports/panel-2026-12-17/v13/board/board-image.stamp.json",
+      "stamp": {
+        "schema": 1,
+        "kind": "build",
+        "variant": "ui",
+        "features": "rk2918,ebc-window,atag-block,panel-hw,ui-frame,vcom-held",
+        "vcom": {
+          "mv": 1730,
+          "code": 173,
+          "measured": null,
+          "source": "2026-11-30 factory TPS65185 VCOM1=0xAD VCOM2=0x00, code 173; not a rail measurement",
+          "state": "a traced value, NOT a measurement of the rail — 2026-11-30 factory TPS65185 VCOM1=0xAD VCOM2=0x00, code 173; not a rail measurement"
+        },
+        "source": {
+          "commit": "68589b0c365438bd1f82d9b76e8d83907aad93e3",
+          "branch": "main",
+          "state": "the tree the build ran in"
+        },
+        "files": [
+          {
+            "name": "our-boot.bin",
+            "bytes": 2572288,
+            "sha256": "35cea97c97fafafb34ba20f37e3751f918c173c967ee9a0d252a486c9f4daa5a"
+          },
+          {
+            "name": "tb176fl-kernel.bin",
+            "bytes": 2550888,
+            "sha256": "dc21a49cbd967b781900e46e1a657254e99b9d1c6ba889f85102743f7d54f01f"
+          }
+        ],
+        "built_at": "2026-12-17T00:50:17Z"
+      },
+      "approval": {
+        "date": "2026-12-17",
+        "by": "the agent",
+        "sha256": "35cea97c97fafafb34ba20f37e3751f918c173c967ee9a0d252a486c9f4daa5a",
+        "scope": "One boot write, read-back and loader verification.",
+        "standing_authorisation": {
+          "id": "write-authorisation-2026-11-12",
+          "date": "2026-11-12"
+        }
+      }
+    },
+    {
+      "id": "panel-v14-home",
+      "title": "v14 Home pad audit and IRQ timing",
+      "why": "Read back all 28 EBC mux fields and preserve wait_irq timing after shutdown attempt.",
+      "variant": "ui",
+      "status": "approved",
+      "status_note": "One v14 write",
+      "written": null,
+      "archive": "reports/panel-2026-12-17/v14/board",
+      "record": "reports/panel-2026-12-17/v14/board/board-image.stamp.json",
+      "stamp": {
+        "schema": 1,
+        "kind": "build",
+        "variant": "ui",
+        "features": "rk2918,ebc-window,atag-block,panel-hw,ui-frame,vcom-held",
+        "vcom": {
+          "mv": 1730,
+          "code": 173,
+          "measured": null,
+          "source": "2026-11-30 factory TPS65185 VCOM1=0xAD VCOM2=0x00, code 173; not a rail measurement",
+          "state": "a traced value, NOT a measurement of the rail — 2026-11-30 factory TPS65185 VCOM1=0xAD VCOM2=0x00, code 173; not a rail measurement"
+        },
+        "source": {
+          "commit": "68589b0c365438bd1f82d9b76e8d83907aad93e3",
+          "branch": "main",
+          "state": "the tree the build ran in"
+        },
+        "files": [
+          {
+            "name": "our-boot.bin",
+            "bytes": 2572288,
+            "sha256": "7ee2c5aba9d04464d2157441d810b959000d0f5d69e2dae382e1f53eebd0fd8d"
+          },
+          {
+            "name": "tb176fl-kernel.bin",
+            "bytes": 2552776,
+            "sha256": "dc898a06eb908565b74b4262f0215cc0fffb1c172805a8df38b1471c39c5586c"
+          }
+        ],
+        "built_at": "2026-12-17T01:16:09Z"
+      },
+      "approval": {
+        "date": "2026-12-17",
+        "by": "the agent",
+        "sha256": "7ee2c5aba9d04464d2157441d810b959000d0f5d69e2dae382e1f53eebd0fd8d",
+        "scope": "One boot write, read-back and loader verification.",
+        "standing_authorisation": {
+          "id": "write-authorisation-2026-11-12",
+          "date": "2026-11-12"
+        }
+      }
+    },
+    {
+      "id": "panel-v15-home",
+      "title": "v15 Home DMA visibility",
+      "why": "Record SCTLR before GO and complete pending stores with DSB SY.",
+      "variant": "ui",
+      "status": "approved",
+      "status_note": "One v15 write",
+      "written": null,
+      "archive": "reports/panel-2026-12-17/v15/board",
+      "record": "reports/panel-2026-12-17/v15/board/board-image.stamp.json",
+      "stamp": {
+        "schema": 1,
+        "kind": "build",
+        "variant": "ui",
+        "features": "rk2918,ebc-window,atag-block,panel-hw,ui-frame,vcom-held",
+        "vcom": {
+          "mv": 1730,
+          "code": 173,
+          "measured": null,
+          "source": "2026-11-30 factory TPS65185 VCOM1=0xAD VCOM2=0x00, code 173; not a rail measurement",
+          "state": "a traced value, NOT a measurement of the rail — 2026-11-30 factory TPS65185 VCOM1=0xAD VCOM2=0x00, code 173; not a rail measurement"
+        },
+        "source": {
+          "commit": "68589b0c365438bd1f82d9b76e8d83907aad93e3",
+          "branch": "main",
+          "state": "the tree the build ran in"
+        },
+        "files": [
+          {
+            "name": "our-boot.bin",
+            "bytes": 2572288,
+            "sha256": "880651e35b0d4595f356db5a853e0f48c73ccd52d6d73d395eb2b1ce5004d7d0"
+          },
+          {
+            "name": "tb176fl-kernel.bin",
+            "bytes": 2553032,
+            "sha256": "5697bbc4799ba758662eb4be06de5192b2cc822707569237154a8386aa697497"
+          }
+        ],
+        "built_at": "2026-12-17T01:27:07Z"
+      },
+      "approval": {
+        "date": "2026-12-17",
+        "by": "the agent",
+        "sha256": "880651e35b0d4595f356db5a853e0f48c73ccd52d6d73d395eb2b1ce5004d7d0",
+        "scope": "One boot write, read-back and loader verification.",
+        "standing_authorisation": {
+          "id": "write-authorisation-2026-11-12",
+          "date": "2026-11-12"
+        }
+      }
+    },
+    {
+      "id": "panel-v16-home",
+      "title": "v16 Home address read-back",
+      "why": "Compare EBC 24 and 28 after Home DONE and ACK before teardown.",
+      "variant": "ui",
+      "status": "approved",
+      "status_note": "One v16 write",
+      "written": null,
+      "archive": "reports/panel-2026-12-17/v16/board",
+      "record": "reports/panel-2026-12-17/v16/board/board-image.stamp.json",
+      "stamp": {
+        "schema": 1,
+        "kind": "build",
+        "variant": "ui",
+        "features": "rk2918,ebc-window,atag-block,panel-hw,ui-frame,vcom-held",
+        "vcom": {
+          "mv": 1730,
+          "code": 173,
+          "measured": null,
+          "source": "2026-11-30 factory TPS65185 VCOM1=0xAD VCOM2=0x00, code 173; not a rail measurement",
+          "state": "a traced value, NOT a measurement of the rail — 2026-11-30 factory TPS65185 VCOM1=0xAD VCOM2=0x00, code 173; not a rail measurement"
+        },
+        "source": {
+          "commit": "68589b0c365438bd1f82d9b76e8d83907aad93e3",
+          "branch": "main",
+          "state": "the tree the build ran in"
+        },
+        "files": [
+          {
+            "name": "our-boot.bin",
+            "bytes": 2572288,
+            "sha256": "b576dce59bd5aafc4342b49d4021ba35a7faed1034d095252cc7a2b0490632c4"
+          },
+          {
+            "name": "tb176fl-kernel.bin",
+            "bytes": 2553512,
+            "sha256": "b16304a7e060794d0ca7cf09c90b8a06032058e904a08d3ab628607cc7440d46"
+          }
+        ],
+        "built_at": "2026-12-17T01:39:25Z"
+      },
+      "approval": {
+        "date": "2026-12-17",
+        "by": "the agent",
+        "sha256": "b576dce59bd5aafc4342b49d4021ba35a7faed1034d095252cc7a2b0490632c4",
+        "scope": "One boot write, read-back and loader verification.",
+        "standing_authorisation": {
+          "id": "write-authorisation-2026-11-12",
+          "date": "2026-11-12"
+        }
+      }
+    },
+    {
+      "id": "panel-v17-home",
+      "title": "v17 Home shared clock observations",
+      "why": "Record initial and late CLKGATE3 without changing shutdown writes or verdict.",
+      "variant": "ui",
+      "status": "approved",
+      "status_note": "One v17 write",
+      "written": null,
+      "archive": "reports/panel-2026-12-17/v17/board",
+      "record": "reports/panel-2026-12-17/v17/board/board-image.stamp.json",
+      "stamp": {
+        "schema": 1,
+        "kind": "build",
+        "variant": "ui",
+        "features": "rk2918,ebc-window,atag-block,panel-hw,ui-frame,vcom-held",
+        "vcom": {
+          "mv": 1730,
+          "code": 173,
+          "measured": null,
+          "source": "2026-11-30 factory TPS65185 VCOM1=0xAD VCOM2=0x00, code 173; not a rail measurement",
+          "state": "a traced value, NOT a measurement of the rail — 2026-11-30 factory TPS65185 VCOM1=0xAD VCOM2=0x00, code 173; not a rail measurement"
+        },
+        "source": {
+          "commit": "68589b0c365438bd1f82d9b76e8d83907aad93e3",
+          "branch": "main",
+          "state": "the tree the build ran in"
+        },
+        "files": [
+          {
+            "name": "our-boot.bin",
+            "bytes": 2572288,
+            "sha256": "91168c521990e9effef3c4d222aece3a325d735a1b0c5ef5b76060fdffebe368"
+          },
+          {
+            "name": "tb176fl-kernel.bin",
+            "bytes": 2553736,
+            "sha256": "97a88dea2c5a9a04a00e8a05437d0ae17ec02a31de313249ae64094254447f6c"
+          }
+        ],
+        "built_at": "2026-12-17T01:49:26Z"
+      },
+      "approval": {
+        "date": "2026-12-17",
+        "by": "the agent",
+        "sha256": "91168c521990e9effef3c4d222aece3a325d735a1b0c5ef5b76060fdffebe368",
+        "scope": "One boot write, read-back and loader verification.",
+        "standing_authorisation": {
+          "id": "write-authorisation-2026-11-12",
+          "date": "2026-11-12"
+        }
+      }
+    },
+    {
+      "id": "panel-v18-home",
+      "title": "v18 Home DPLL and IRQ",
+      "why": "Record DDR PLL control and the complete status returned by the Home IRQ poll before ACK.",
+      "variant": "ui",
+      "status": "approved",
+      "status_note": "One v18 write",
+      "written": null,
+      "archive": "reports/panel-2026-12-17/v18/board",
+      "record": "reports/panel-2026-12-17/v18/board/board-image.stamp.json",
+      "stamp": {
+        "schema": 1,
+        "kind": "build",
+        "variant": "ui",
+        "features": "rk2918,ebc-window,atag-block,panel-hw,ui-frame,vcom-held",
+        "vcom": {
+          "mv": 1730,
+          "code": 173,
+          "measured": null,
+          "source": "2026-11-30 factory TPS65185 VCOM1=0xAD VCOM2=0x00, code 173; not a rail measurement",
+          "state": "a traced value, NOT a measurement of the rail — 2026-11-30 factory TPS65185 VCOM1=0xAD VCOM2=0x00, code 173; not a rail measurement"
+        },
+        "source": {
+          "commit": "68589b0c365438bd1f82d9b76e8d83907aad93e3",
+          "branch": "main",
+          "state": "the tree the build ran in"
+        },
+        "files": [
+          {
+            "name": "our-boot.bin",
+            "bytes": 2572288,
+            "sha256": "dad985b5dfcd34307cfd160ba2438a0dcca9e5897ca7fbdda98fa4c090e5980d"
+          },
+          {
+            "name": "tb176fl-kernel.bin",
+            "bytes": 2554072,
+            "sha256": "017f7d729e9f21932a72c9cbcc4e5697a7544bf1f795a96f7b4f9b1b911ccf4e"
+          }
+        ],
+        "built_at": "2026-12-17T02:03:30Z"
+      },
+      "approval": {
+        "date": "2026-12-17",
+        "by": "the agent",
+        "sha256": "dad985b5dfcd34307cfd160ba2438a0dcca9e5897ca7fbdda98fa4c090e5980d",
+        "scope": "One boot write, read-back and loader verification.",
+        "standing_authorisation": {
+          "id": "write-authorisation-2026-11-12",
+          "date": "2026-11-12"
+        }
+      }
+    },
+    {
+      "id": "panel-v19-home",
+      "title": "v19 Home bounded polling",
+      "why": "Reduce EBC polling during early Home only, preserving clock selectors, reset and ACK.",
+      "variant": "ui",
+      "status": "approved",
+      "status_note": "One v19 write",
+      "written": null,
+      "archive": "reports/panel-2026-12-17/v19/board",
+      "record": "reports/panel-2026-12-17/v19/board/board-image.stamp.json",
+      "stamp": {
+        "schema": 1,
+        "kind": "build",
+        "variant": "ui",
+        "features": "rk2918,ebc-window,atag-block,panel-hw,ui-frame,vcom-held",
+        "vcom": {
+          "mv": 1730,
+          "code": 173,
+          "measured": null,
+          "source": "2026-11-30 factory TPS65185 VCOM1=0xAD VCOM2=0x00, code 173; not a rail measurement",
+          "state": "a traced value, NOT a measurement of the rail — 2026-11-30 factory TPS65185 VCOM1=0xAD VCOM2=0x00, code 173; not a rail measurement"
+        },
+        "source": {
+          "commit": "68589b0c365438bd1f82d9b76e8d83907aad93e3",
+          "branch": "main",
+          "state": "the tree the build ran in"
+        },
+        "files": [
+          {
+            "name": "our-boot.bin",
+            "bytes": 2588672,
+            "sha256": "3a9026451fb3b86f815f134429ff4bd31055080201546c07b45b9752b1e6037c"
+          },
+          {
+            "name": "tb176fl-kernel.bin",
+            "bytes": 2555992,
+            "sha256": "f1b710aa2382086aa01780a9caecc81a9588ec9f24a74917180508d61189fdc3"
+          }
+        ],
+        "built_at": "2026-12-17T02:29:08Z"
+      },
+      "approval": {
+        "date": "2026-12-17",
+        "by": "the agent",
+        "sha256": "3a9026451fb3b86f815f134429ff4bd31055080201546c07b45b9752b1e6037c",
+        "scope": "One boot write, read-back and loader verification.",
+        "standing_authorisation": {
+          "id": "write-authorisation-2026-11-12",
+          "date": "2026-11-12"
+        }
+      }
+    },
+    {
+      "id": "panel-v20-home",
+      "title": "v20 Home tick polling",
+      "why": "Bound the Home IRQ wait in measured ticks without per-poll nanosecond conversion.",
+      "variant": "ui",
+      "status": "approved",
+      "status_note": "One v20 write",
+      "written": null,
+      "archive": "reports/panel-2026-12-17/v20/board",
+      "record": "reports/panel-2026-12-17/v20/board/board-image.stamp.json",
+      "stamp": {
+        "schema": 1,
+        "kind": "build",
+        "variant": "ui",
+        "features": "rk2918,ebc-window,atag-block,panel-hw,ui-frame,vcom-held",
+        "vcom": {
+          "mv": 1730,
+          "code": 173,
+          "measured": null,
+          "source": "2026-11-30 factory TPS65185 VCOM1=0xAD VCOM2=0x00, code 173; not a rail measurement",
+          "state": "a traced value, NOT a measurement of the rail — 2026-11-30 factory TPS65185 VCOM1=0xAD VCOM2=0x00, code 173; not a rail measurement"
+        },
+        "source": {
+          "commit": "68589b0c365438bd1f82d9b76e8d83907aad93e3",
+          "branch": "main",
+          "state": "the tree the build ran in"
+        },
+        "files": [
+          {
+            "name": "our-boot.bin",
+            "bytes": 2572288,
+            "sha256": "93e632daf39379aa153f7be7864296b072ba8c87f09f7142fd396a76eccde11c"
+          },
+          {
+            "name": "tb176fl-kernel.bin",
+            "bytes": 2555736,
+            "sha256": "32c8f362ef89ed8339afaaf407f2ae579cae85b74f5e12f764a9e0d6b3861073"
+          }
+        ],
+        "built_at": "2026-12-17T02:47:52Z"
+      },
+      "approval": {
+        "date": "2026-12-17",
+        "by": "the agent",
+        "sha256": "93e632daf39379aa153f7be7864296b072ba8c87f09f7142fd396a76eccde11c",
+        "scope": "One boot write, read-back and loader verification.",
+        "standing_authorisation": {
+          "id": "write-authorisation-2026-11-12",
+          "date": "2026-11-12"
+        }
+      }
+    },
+    {
+      "id": "panel-v21-home",
+      "title": "v21 contiguous Home buffers",
+      "why": "Test OEM register order and 0x41A00 spacing with unchanged Home pixels and panel timing.",
+      "variant": "ui",
+      "status": "approved",
+      "status_note": "One v21 write",
+      "written": null,
+      "archive": "reports/panel-2026-12-17/v21/board",
+      "record": "reports/panel-2026-12-17/v21/board/board-image.stamp.json",
+      "stamp": {
+        "schema": 1,
+        "kind": "build",
+        "variant": "ui",
+        "features": "rk2918,ebc-window,atag-block,panel-hw,ui-frame,vcom-held",
+        "vcom": {
+          "mv": 1730,
+          "code": 173,
+          "measured": null,
+          "source": "2026-11-30 factory TPS65185 VCOM1=0xAD VCOM2=0x00, code 173; not a rail measurement",
+          "state": "a traced value, NOT a measurement of the rail — 2026-11-30 factory TPS65185 VCOM1=0xAD VCOM2=0x00, code 173; not a rail measurement"
+        },
+        "source": {
+          "commit": "68589b0c365438bd1f82d9b76e8d83907aad93e3",
+          "branch": "main",
+          "state": "the tree the build ran in"
+        },
+        "files": [
+          {
+            "name": "our-boot.bin",
+            "bytes": 2572288,
+            "sha256": "5937d58f901db595c0eaf9fc0758eafa105369e575a615615c6b6a5d00f2ed1e"
+          },
+          {
+            "name": "tb176fl-kernel.bin",
+            "bytes": 2555288,
+            "sha256": "3ab107e57aef918553b92efeea8448f3f607be4b6630f9ca588023c9323ea7ab"
+          }
+        ],
+        "built_at": "2026-12-17T03:08:14Z"
+      },
+      "approval": {
+        "date": "2026-12-17",
+        "by": "the agent",
+        "sha256": "5937d58f901db595c0eaf9fc0758eafa105369e575a615615c6b6a5d00f2ed1e",
+        "scope": "One boot write, read-back and loader verification.",
+        "standing_authorisation": {
+          "id": "write-authorisation-2026-11-12",
+          "date": "2026-11-12"
+        }
+      }
+    },
+    {
+      "id": "panel-v22-pair",
+      "title": "v22 white and shifted grid",
+      "why": "White A then B with permuted columns and 7 pixel shift to test optical correspondence.",
+      "variant": "ui",
+      "status": "approved",
+      "status_note": "One v22 write",
+      "written": null,
+      "archive": "reports/panel-2026-12-17/v22/board",
+      "record": "reports/panel-2026-12-17/v22/board/board-image.stamp.json",
+      "stamp": {
+        "schema": 1,
+        "kind": "build",
+        "variant": "ui",
+        "features": "rk2918,ebc-window,atag-block,panel-hw,ui-frame,panel-pair",
+        "vcom": {
+          "mv": 1730,
+          "code": 173,
+          "measured": null,
+          "source": "2026-11-30 factory TPS65185 VCOM1=0xAD VCOM2=0x00, code 173; not a rail measurement",
+          "state": "a traced value, NOT a measurement of the rail — 2026-11-30 factory TPS65185 VCOM1=0xAD VCOM2=0x00, code 173; not a rail measurement"
+        },
+        "source": {
+          "commit": "68589b0c365438bd1f82d9b76e8d83907aad93e3",
+          "branch": "main",
+          "state": "the tree the build ran in"
+        },
+        "files": [
+          {
+            "name": "our-boot.bin",
+            "bytes": 2572288,
+            "sha256": "497a89f6236c28295990fdc734282f1477ade37421354a24056263509de12ee1"
+          },
+          {
+            "name": "tb176fl-kernel.bin",
+            "bytes": 2551080,
+            "sha256": "962dae79fdc6c0efe63753a8c5a360f46a589a363702d7d842a0abd061851449"
+          }
+        ],
+        "built_at": "2026-12-17T03:22:01Z"
+      },
+      "approval": {
+        "date": "2026-12-17",
+        "by": "the agent",
+        "sha256": "497a89f6236c28295990fdc734282f1477ade37421354a24056263509de12ee1",
+        "scope": "One boot write, read-back and loader verification.",
+        "standing_authorisation": {
+          "id": "write-authorisation-2026-11-12",
+          "date": "2026-11-12"
+        }
+      }
+    },
+    {
+      "id": "panel-v23-pair",
+      "title": "v23 grid displaced by 19 more rows",
+      "why": "Test motion of repeated edges relative to v22 with unchanged column order.",
+      "variant": "ui",
+      "status": "approved",
+      "status_note": "One v23 write",
+      "written": null,
+      "archive": "reports/panel-2026-12-17/v23/board",
+      "record": "reports/panel-2026-12-17/v23/board/board-image.stamp.json",
+      "stamp": {
+        "schema": 1,
+        "kind": "build",
+        "variant": "ui",
+        "features": "rk2918,ebc-window,atag-block,panel-hw,ui-frame,panel-pair",
+        "vcom": {
+          "mv": 1730,
+          "code": 173,
+          "measured": null,
+          "source": "2026-11-30 factory TPS65185 VCOM1=0xAD VCOM2=0x00, code 173; not a rail measurement",
+          "state": "a traced value, NOT a measurement of the rail — 2026-11-30 factory TPS65185 VCOM1=0xAD VCOM2=0x00, code 173; not a rail measurement"
+        },
+        "source": {
+          "commit": "68589b0c365438bd1f82d9b76e8d83907aad93e3",
+          "branch": "main",
+          "state": "the tree the build ran in"
+        },
+        "files": [
+          {
+            "name": "our-boot.bin",
+            "bytes": 2572288,
+            "sha256": "3c3f23de38e46e4842ff394e7f4cd4fa09ec0b859b21b449700c95704ebe33d6"
+          },
+          {
+            "name": "tb176fl-kernel.bin",
+            "bytes": 2551080,
+            "sha256": "c5211ffff3b5ac77f61f912731a33663454c8d7084b76e82a18ce1398cecf26e"
+          }
+        ],
+        "built_at": "2026-12-17T03:33:10Z"
+      },
+      "approval": {
+        "date": "2026-12-17",
+        "by": "the agent",
+        "sha256": "3c3f23de38e46e4842ff394e7f4cd4fa09ec0b859b21b449700c95704ebe33d6",
+        "scope": "One boot write, read-back and loader verification.",
+        "standing_authorisation": {
+          "id": "write-authorisation-2026-11-12",
+          "date": "2026-11-12"
+        }
+      }
+    },
+    {
+      "id": "panel-v24-pair",
+      "title": "v24 six block markers",
+      "why": "White A then B with a distinct marker per 128 pixel block to identify copies.",
+      "variant": "ui",
+      "status": "approved",
+      "status_note": "One v24 write",
+      "written": null,
+      "archive": "reports/panel-2026-12-17/v24/board",
+      "record": "reports/panel-2026-12-17/v24/board/board-image.stamp.json",
+      "stamp": {
+        "schema": 1,
+        "kind": "build",
+        "variant": "ui",
+        "features": "rk2918,ebc-window,atag-block,panel-hw,ui-frame,panel-pair",
+        "vcom": {
+          "mv": 1730,
+          "code": 173,
+          "measured": null,
+          "source": "2026-11-30 factory TPS65185 VCOM1=0xAD VCOM2=0x00, code 173; not a rail measurement",
+          "state": "a traced value, NOT a measurement of the rail — 2026-11-30 factory TPS65185 VCOM1=0xAD VCOM2=0x00, code 173; not a rail measurement"
+        },
+        "source": {
+          "commit": "68589b0c365438bd1f82d9b76e8d83907aad93e3",
+          "branch": "main",
+          "state": "the tree the build ran in"
+        },
+        "files": [
+          {
+            "name": "our-boot.bin",
+            "bytes": 2572288,
+            "sha256": "a185afb20bd9e407edb37b75434c52c7f6d1ba0e7a9e27ccb78ed40972a368db"
+          },
+          {
+            "name": "tb176fl-kernel.bin",
+            "bytes": 2550808,
+            "sha256": "b9c218a4fde16373bbdae6de9e71b0ce1064aa32e159990339b505ab7e6337a0"
+          }
+        ],
+        "built_at": "2026-12-17T03:46:55Z"
+      },
+      "approval": {
+        "date": "2026-12-17",
+        "by": "the agent",
+        "sha256": "a185afb20bd9e407edb37b75434c52c7f6d1ba0e7a9e27ccb78ed40972a368db",
+        "scope": "One boot write, read-back and loader verification.",
+        "standing_authorisation": {
+          "id": "write-authorisation-2026-11-12",
+          "date": "2026-11-12"
+        }
+      }
+    },
+    {
+      "id": "panel-v25-pair",
+      "title": "v25 opposite half bars",
+      "why": "Remove left half at 452 and right at 748 to trace copies at 324 and 364.",
+      "variant": "ui",
+      "status": "approved",
+      "status_note": "One v25 write",
+      "written": null,
+      "archive": "reports/panel-2026-12-17/v25/board",
+      "record": "reports/panel-2026-12-17/v25/board/board-image.stamp.json",
+      "stamp": {
+        "schema": 1,
+        "kind": "build",
+        "variant": "ui",
+        "features": "rk2918,ebc-window,atag-block,panel-hw,ui-frame,panel-pair",
+        "vcom": {
+          "mv": 1730,
+          "code": 173,
+          "measured": null,
+          "source": "2026-11-30 factory TPS65185 VCOM1=0xAD VCOM2=0x00, code 173; not a rail measurement",
+          "state": "a traced value, NOT a measurement of the rail — 2026-11-30 factory TPS65185 VCOM1=0xAD VCOM2=0x00, code 173; not a rail measurement"
+        },
+        "source": {
+          "commit": "68589b0c365438bd1f82d9b76e8d83907aad93e3",
+          "branch": "main",
+          "state": "the tree the build ran in"
+        },
+        "files": [
+          {
+            "name": "our-boot.bin",
+            "bytes": 2572288,
+            "sha256": "78eebac6baefb5a4aa1fb5f25dc4c351fb3b19bb72f5d361d5a8dff2168df24b"
+          },
+          {
+            "name": "tb176fl-kernel.bin",
+            "bytes": 2550808,
+            "sha256": "12748e97633e7ff92bb3bde94832b046084e0cd2d9c56811bb0bf9373eed3bd3"
+          }
+        ],
+        "built_at": "2026-12-17T03:58:37Z"
+      },
+      "approval": {
+        "date": "2026-12-17",
+        "by": "the agent",
+        "sha256": "78eebac6baefb5a4aa1fb5f25dc4c351fb3b19bb72f5d361d5a8dff2168df24b",
+        "scope": "One boot write, read-back and loader verification.",
+        "standing_authorisation": {
+          "id": "write-authorisation-2026-11-12",
+          "date": "2026-11-12"
+        }
+      }
+    },
+    {
+      "id": "panel-v26-pair",
+      "title": "v26 opposite bars cut at 450",
+      "why": "Shift cut from x=300 to 450 to measure displacement of copies at 324 and 364.",
+      "variant": "ui",
+      "status": "approved",
+      "status_note": "One v26 write",
+      "written": null,
+      "archive": "reports/panel-2026-12-17/v26/board",
+      "record": "reports/panel-2026-12-17/v26/board/board-image.stamp.json",
+      "stamp": {
+        "schema": 1,
+        "kind": "build",
+        "variant": "ui",
+        "features": "rk2918,ebc-window,atag-block,panel-hw,ui-frame,panel-pair",
+        "vcom": {
+          "mv": 1730,
+          "code": 173,
+          "measured": null,
+          "source": "2026-11-30 factory TPS65185 VCOM1=0xAD VCOM2=0x00, code 173; not a rail measurement",
+          "state": "a traced value, NOT a measurement of the rail — 2026-11-30 factory TPS65185 VCOM1=0xAD VCOM2=0x00, code 173; not a rail measurement"
+        },
+        "source": {
+          "commit": "68589b0c365438bd1f82d9b76e8d83907aad93e3",
+          "branch": "main",
+          "state": "the tree the build ran in"
+        },
+        "files": [
+          {
+            "name": "our-boot.bin",
+            "bytes": 2572288,
+            "sha256": "ee5da9c4af928698695c055dcd841cb2b51cd60ea25dff9b085ec30027118dc0"
+          },
+          {
+            "name": "tb176fl-kernel.bin",
+            "bytes": 2550808,
+            "sha256": "61f81ef7830444f52046f7131c53efa929dbbb4a7f8046a9c6512d8b70589c4c"
+          }
+        ],
+        "built_at": "2026-12-17T04:09:41Z"
+      },
+      "approval": {
+        "date": "2026-12-17",
+        "by": "the agent",
+        "sha256": "ee5da9c4af928698695c055dcd841cb2b51cd60ea25dff9b085ec30027118dc0",
+        "scope": "One boot write, read-back and loader verification.",
+        "standing_authorisation": {
+          "id": "write-authorisation-2026-11-12",
+          "date": "2026-11-12"
+        }
+      }
+    },
+    {
+      "id": "panel-v27-pair",
+      "title": "v27 four complementary transitions",
+      "why": "Test x300,375,450,525 together against predicted 132,249,366,483 in the same scan.",
+      "variant": "ui",
+      "status": "approved",
+      "status_note": "One v27 write",
+      "written": null,
+      "archive": "reports/panel-2026-12-17/v27/board",
+      "record": "reports/panel-2026-12-17/v27/board/board-image.stamp.json",
+      "stamp": {
+        "schema": 1,
+        "kind": "build",
+        "variant": "ui",
+        "features": "rk2918,ebc-window,atag-block,panel-hw,ui-frame,panel-pair",
+        "vcom": {
+          "mv": 1730,
+          "code": 173,
+          "measured": null,
+          "source": "2026-11-30 factory TPS65185 VCOM1=0xAD VCOM2=0x00, code 173; not a rail measurement",
+          "state": "a traced value, NOT a measurement of the rail — 2026-11-30 factory TPS65185 VCOM1=0xAD VCOM2=0x00, code 173; not a rail measurement"
+        },
+        "source": {
+          "commit": "68589b0c365438bd1f82d9b76e8d83907aad93e3",
+          "branch": "main",
+          "state": "the tree the build ran in"
+        },
+        "files": [
+          {
+            "name": "our-boot.bin",
+            "bytes": 2572288,
+            "sha256": "8a4bb5293f4bcf24592fbd7caad5364004e54fb3850fd17460e5046f3e7d33f0"
+          },
+          {
+            "name": "tb176fl-kernel.bin",
+            "bytes": 2550952,
+            "sha256": "6716c875c6661ac1b423aa41cc2acb8d09aa258ff51306d6a1c209d5e4226072"
+          }
+        ],
+        "built_at": "2026-12-17T04:25:24Z"
+      },
+      "approval": {
+        "date": "2026-12-17",
+        "by": "the agent",
+        "sha256": "8a4bb5293f4bcf24592fbd7caad5364004e54fb3850fd17460e5046f3e7d33f0",
+        "scope": "One boot write, read-back and loader verification.",
+        "standing_authorisation": {
+          "id": "write-authorisation-2026-11-12",
+          "date": "2026-11-12"
+        }
+      }
+    },
+    {
+      "id": "panel-v28-pair",
+      "title": "v28 repeated complementary bars",
+      "why": "Test whether duplicating y offsets 68 and 108 in all six complete blocks reduces mixing.",
+      "variant": "ui",
+      "status": "approved",
+      "status_note": "One v28 write",
+      "written": null,
+      "archive": "reports/panel-2026-12-17/v28/board",
+      "record": "reports/panel-2026-12-17/v28/board/board-image.stamp.json",
+      "stamp": {
+        "schema": 1,
+        "kind": "build",
+        "variant": "ui",
+        "features": "rk2918,ebc-window,atag-block,panel-hw,ui-frame,panel-pair",
+        "vcom": {
+          "mv": 1730,
+          "code": 173,
+          "measured": null,
+          "source": "2026-11-30 factory TPS65185 VCOM1=0xAD VCOM2=0x00, code 173; not a rail measurement",
+          "state": "a traced value, NOT a measurement of the rail — 2026-11-30 factory TPS65185 VCOM1=0xAD VCOM2=0x00, code 173; not a rail measurement"
+        },
+        "source": {
+          "commit": "68589b0c365438bd1f82d9b76e8d83907aad93e3",
+          "branch": "main",
+          "state": "the tree the build ran in"
+        },
+        "files": [
+          {
+            "name": "our-boot.bin",
+            "bytes": 2572288,
+            "sha256": "d1096971a2ffce77f680e3e92e01459d14e71486a0bbf3532be020835f8b568c"
+          },
+          {
+            "name": "tb176fl-kernel.bin",
+            "bytes": 2550840,
+            "sha256": "95787300ce41a0f5bcf8abfeeb0ccf0016fe36e5642765f2cfec46598151aa00"
+          }
+        ],
+        "built_at": "2026-12-17T04:32:45Z"
+      },
+      "approval": {
+        "date": "2026-12-17",
+        "by": "the agent",
+        "sha256": "d1096971a2ffce77f680e3e92e01459d14e71486a0bbf3532be020835f8b568c",
+        "scope": "One boot write, read-back and loader verification.",
+        "standing_authorisation": {
+          "id": "write-authorisation-2026-11-12",
+          "date": "2026-11-12"
+        }
+      }
+    },
+    {
+      "id": "panel-v29-pair",
+      "title": "v29 repeated Home clock label",
+      "why": "Test Cyrillic strokes in six repeated 128-pixel blocks using thresholded Home label scaled 2x3.",
+      "variant": "ui",
+      "status": "approved",
+      "status_note": "One v29 write",
+      "written": null,
+      "archive": "reports/panel-2026-12-17/v29/board",
+      "record": "reports/panel-2026-12-17/v29/board/board-image.stamp.json",
+      "stamp": {
+        "schema": 1,
+        "kind": "build",
+        "variant": "ui",
+        "features": "rk2918,ebc-window,atag-block,panel-hw,ui-frame,panel-pair",
+        "vcom": {
+          "mv": 1730,
+          "code": 173,
+          "measured": null,
+          "source": "2026-11-30 factory TPS65185 VCOM1=0xAD VCOM2=0x00, code 173; not a rail measurement",
+          "state": "a traced value, NOT a measurement of the rail — 2026-11-30 factory TPS65185 VCOM1=0xAD VCOM2=0x00, code 173; not a rail measurement"
+        },
+        "source": {
+          "commit": "68589b0c365438bd1f82d9b76e8d83907aad93e3",
+          "branch": "main",
+          "state": "the tree the build ran in"
+        },
+        "files": [
+          {
+            "name": "our-boot.bin",
+            "bytes": 2572288,
+            "sha256": "eafcc4f6dbb100a453eea3655ff93330824cdb458e9f4de8d63c1b974a11bcd7"
+          },
+          {
+            "name": "tb176fl-kernel.bin",
+            "bytes": 2551096,
+            "sha256": "ac7e158db997bdab3c2b8281df0595c78f83d955d7336ae2a975359d3443aa82"
+          }
+        ],
+        "built_at": "2026-12-17T04:40:36Z"
+      },
+      "approval": {
+        "date": "2026-12-17",
+        "by": "the agent",
+        "sha256": "eafcc4f6dbb100a453eea3655ff93330824cdb458e9f4de8d63c1b974a11bcd7",
+        "scope": "One boot write, read-back and loader verification.",
+        "standing_authorisation": {
+          "id": "write-authorisation-2026-11-12",
+          "date": "2026-11-12"
+        }
+      }
+    },
+    {
+      "id": "panel-v30-pair",
+      "title": "v30 paced IRQ polling in pair B",
+      "why": "Compare unchanged v29 repeated clock label under bounded timer polling, A unchanged.",
+      "variant": "ui",
+      "status": "approved",
+      "status_note": "One v30 write",
+      "written": null,
+      "archive": "reports/panel-2026-12-17/v30/board",
+      "record": "reports/panel-2026-12-17/v30/board/board-image.stamp.json",
+      "stamp": {
+        "schema": 1,
+        "kind": "build",
+        "variant": "ui",
+        "features": "rk2918,ebc-window,atag-block,panel-hw,ui-frame,panel-pair",
+        "vcom": {
+          "mv": 1730,
+          "code": 173,
+          "measured": null,
+          "source": "2026-11-30 factory TPS65185 VCOM1=0xAD VCOM2=0x00, code 173; not a rail measurement",
+          "state": "a traced value, NOT a measurement of the rail — 2026-11-30 factory TPS65185 VCOM1=0xAD VCOM2=0x00, code 173; not a rail measurement"
+        },
+        "source": {
+          "commit": "68589b0c365438bd1f82d9b76e8d83907aad93e3",
+          "branch": "main",
+          "state": "the tree the build ran in"
+        },
+        "files": [
+          {
+            "name": "our-boot.bin",
+            "bytes": 2572288,
+            "sha256": "9972f23bc16370106372e9343d427c55bfb33d9f1eecf48d55e96879e7b7416f"
+          },
+          {
+            "name": "tb176fl-kernel.bin",
+            "bytes": 2551176,
+            "sha256": "2652dd7ef7f43bb24dc561510e852790adbdd12f919d1292779daa74fb4c4a5f"
+          }
+        ],
+        "built_at": "2026-12-17T04:50:54Z"
+      },
+      "approval": {
+        "date": "2026-12-17",
+        "by": "the agent",
+        "sha256": "9972f23bc16370106372e9343d427c55bfb33d9f1eecf48d55e96879e7b7416f",
+        "scope": "One boot write, read-back and loader verification.",
+        "standing_authorisation": {
+          "id": "write-authorisation-2026-11-12",
+          "date": "2026-11-12"
+        }
+      }
+    },
+    {
+      "id": "panel-v31-pair",
+      "title": "v31 Manchester slot and row tags",
+      "why": "Test source mapping using 12 slots and 150 row groups with paced pair B.",
+      "variant": "ui",
+      "status": "approved",
+      "status_note": "One v31 write",
+      "written": null,
+      "archive": "reports/panel-2026-12-17/v31/board",
+      "record": "reports/panel-2026-12-17/v31/board/board-image.stamp.json",
+      "stamp": {
+        "schema": 1,
+        "kind": "build",
+        "variant": "ui",
+        "features": "rk2918,ebc-window,atag-block,panel-hw,ui-frame,panel-pair",
+        "vcom": {
+          "mv": 1730,
+          "code": 173,
+          "measured": null,
+          "source": "2026-11-30 factory TPS65185 VCOM1=0xAD VCOM2=0x00, code 173; not a rail measurement",
+          "state": "a traced value, NOT a measurement of the rail — 2026-11-30 factory TPS65185 VCOM1=0xAD VCOM2=0x00, code 173; not a rail measurement"
+        },
+        "source": {
+          "commit": "68589b0c365438bd1f82d9b76e8d83907aad93e3",
+          "branch": "main",
+          "state": "the tree the build ran in"
+        },
+        "files": [
+          {
+            "name": "our-boot.bin",
+            "bytes": 2572288,
+            "sha256": "ada76e965cb838c5adb498252aebfe8ee92d595c79125c1b4934cf88a990c875"
+          },
+          {
+            "name": "tb176fl-kernel.bin",
+            "bytes": 2553544,
+            "sha256": "03ee129d6410f7750b8b51a12d81074a500a6c85ff99b103ac02243ac9593ab2"
+          }
+        ],
+        "built_at": "2026-12-17T04:59:55Z"
+      },
+      "approval": {
+        "date": "2026-12-17",
+        "by": "the agent",
+        "sha256": "ada76e965cb838c5adb498252aebfe8ee92d595c79125c1b4934cf88a990c875",
+        "scope": "One boot write, read-back and loader verification.",
+        "standing_authorisation": {
+          "id": "write-authorisation-2026-11-12",
+          "date": "2026-11-12"
+        }
+      }
+    },
+    {
+      "id": "panel-v32-pair",
+      "title": "v32 Walsh block tags",
+      "why": "Test block mixing with six orthogonal 16-pixel band patterns, seventh absent as control.",
+      "variant": "ui",
+      "status": "approved",
+      "status_note": "One v32 write",
+      "written": null,
+      "archive": "reports/panel-2026-12-17/v32/board",
+      "record": "reports/panel-2026-12-17/v32/board/board-image.stamp.json",
+      "stamp": {
+        "schema": 1,
+        "kind": "build",
+        "variant": "ui",
+        "features": "rk2918,ebc-window,atag-block,panel-hw,ui-frame,panel-pair",
+        "vcom": {
+          "mv": 1730,
+          "code": 173,
+          "measured": null,
+          "source": "2026-11-30 factory TPS65185 VCOM1=0xAD VCOM2=0x00, code 173; not a rail measurement",
+          "state": "a traced value, NOT a measurement of the rail — 2026-11-30 factory TPS65185 VCOM1=0xAD VCOM2=0x00, code 173; not a rail measurement"
+        },
+        "source": {
+          "commit": "68589b0c365438bd1f82d9b76e8d83907aad93e3",
+          "branch": "main",
+          "state": "the tree the build ran in"
+        },
+        "files": [
+          {
+            "name": "our-boot.bin",
+            "bytes": 2572288,
+            "sha256": "ca5f4c2839ec8f0c2c649d800fb58162f9498f0d4fca83f25bdf556a883173c2"
+          },
+          {
+            "name": "tb176fl-kernel.bin",
+            "bytes": 2550888,
+            "sha256": "cf850c078788c9a70cd764b1bc8d957063cfdc8535b2f2dbd1ab9eaddedcbba7"
+          }
+        ],
+        "built_at": "2026-12-17T05:10:17Z"
+      },
+      "approval": {
+        "date": "2026-12-17",
+        "by": "the agent",
+        "sha256": "ca5f4c2839ec8f0c2c649d800fb58162f9498f0d4fca83f25bdf556a883173c2",
+        "scope": "One boot write, read-back and loader verification.",
+        "standing_authorisation": {
+          "id": "write-authorisation-2026-11-12",
+          "date": "2026-11-12"
+        }
+      }
+    },
+    {
+      "id": "panel-v33-pair",
+      "title": "v33 inverted Walsh block tags",
+      "why": "Separate fixed background from v32 response by inverting six orthogonal patterns.",
+      "variant": "ui",
+      "status": "approved",
+      "status_note": "One v33 write",
+      "written": null,
+      "archive": "reports/panel-2026-12-17/v33/board",
+      "record": "reports/panel-2026-12-17/v33/board/board-image.stamp.json",
+      "stamp": {
+        "schema": 1,
+        "kind": "build",
+        "variant": "ui",
+        "features": "rk2918,ebc-window,atag-block,panel-hw,ui-frame,panel-pair",
+        "vcom": {
+          "mv": 1730,
+          "code": 173,
+          "measured": null,
+          "source": "2026-11-30 factory TPS65185 VCOM1=0xAD VCOM2=0x00, code 173; not a rail measurement",
+          "state": "a traced value, NOT a measurement of the rail — 2026-11-30 factory TPS65185 VCOM1=0xAD VCOM2=0x00, code 173; not a rail measurement"
+        },
+        "source": {
+          "commit": "68589b0c365438bd1f82d9b76e8d83907aad93e3",
+          "branch": "main",
+          "state": "the tree the build ran in"
+        },
+        "files": [
+          {
+            "name": "our-boot.bin",
+            "bytes": 2572288,
+            "sha256": "8409f4246827284e0e25b66d140e3293f772a7ac8626a379cfbc6ce28d9c4ec7"
+          },
+          {
+            "name": "tb176fl-kernel.bin",
+            "bytes": 2550888,
+            "sha256": "851339ecbd8e73b4e869c84e1f306744e5c398a3d99cb5147c4dbfbdd1f52b65"
+          }
+        ],
+        "built_at": "2026-12-17T05:19:56Z"
+      },
+      "approval": {
+        "date": "2026-12-17",
+        "by": "the agent",
+        "sha256": "8409f4246827284e0e25b66d140e3293f772a7ac8626a379cfbc6ce28d9c4ec7",
+        "scope": "One boot write, read-back and loader verification.",
+        "standing_authorisation": {
+          "id": "write-authorisation-2026-11-12",
+          "date": "2026-11-12"
+        }
+      }
+    },
+    {
+      "id": "panel-v34-pair",
+      "title": "v34 partial seventh block marker",
+      "why": "Test whether the last 32 active lines contribute to upper blocks with split bars and six full controls.",
+      "variant": "ui",
+      "status": "approved",
+      "status_note": "One v34 write",
+      "written": null,
+      "archive": "reports/panel-2026-12-17/v34/board",
+      "record": "reports/panel-2026-12-17/v34/board/board-image.stamp.json",
+      "stamp": {
+        "schema": 1,
+        "kind": "build",
+        "variant": "ui",
+        "features": "rk2918,ebc-window,atag-block,panel-hw,ui-frame,panel-pair",
+        "vcom": {
+          "mv": 1730,
+          "code": 173,
+          "measured": null,
+          "source": "2026-11-30 factory TPS65185 VCOM1=0xAD VCOM2=0x00, code 173; not a rail measurement",
+          "state": "a traced value, NOT a measurement of the rail — 2026-11-30 factory TPS65185 VCOM1=0xAD VCOM2=0x00, code 173; not a rail measurement"
+        },
+        "source": {
+          "commit": "68589b0c365438bd1f82d9b76e8d83907aad93e3",
+          "branch": "main",
+          "state": "the tree the build ran in"
+        },
+        "files": [
+          {
+            "name": "our-boot.bin",
+            "bytes": 2572288,
+            "sha256": "689e0e77db1b7270deb6f304a1e18046a00153b41dbf202ece72789307456708"
+          },
+          {
+            "name": "tb176fl-kernel.bin",
+            "bytes": 2550984,
+            "sha256": "9d86d76ac675830896fdfcc180444307087ee138684b41e2d9e9dd560eaecf6f"
+          }
+        ],
+        "built_at": "2026-12-17T05:36:18Z"
+      },
+      "approval": {
+        "date": "2026-12-17",
+        "by": "the agent",
+        "sha256": "689e0e77db1b7270deb6f304a1e18046a00153b41dbf202ece72789307456708",
+        "scope": "One boot write, read-back and loader verification.",
+        "standing_authorisation": {
+          "id": "write-authorisation-2026-11-12",
+          "date": "2026-11-12"
+        }
+      }
+    },
+    {
+      "id": "panel-v35-pair",
+      "title": "v35 complementary padding markers",
+      "why": "Keep v34 active pixels unchanged and test the 48-byte tail for folded signals at 44 and 104.",
+      "variant": "ui",
+      "status": "approved",
+      "status_note": "One v35 write",
+      "written": null,
+      "archive": "reports/panel-2026-12-17/v35/board",
+      "record": "reports/panel-2026-12-17/v35/board/board-image.stamp.json",
+      "stamp": {
+        "schema": 1,
+        "kind": "build",
+        "variant": "ui",
+        "features": "rk2918,ebc-window,atag-block,panel-hw,ui-frame,panel-pair",
+        "vcom": {
+          "mv": 1730,
+          "code": 173,
+          "measured": null,
+          "source": "2026-11-30 factory TPS65185 VCOM1=0xAD VCOM2=0x00, code 173; not a rail measurement",
+          "state": "a traced value, NOT a measurement of the rail — 2026-11-30 factory TPS65185 VCOM1=0xAD VCOM2=0x00, code 173; not a rail measurement"
+        },
+        "source": {
+          "commit": "68589b0c365438bd1f82d9b76e8d83907aad93e3",
+          "branch": "main",
+          "state": "the tree the build ran in"
+        },
+        "files": [
+          {
+            "name": "our-boot.bin",
+            "bytes": 2572288,
+            "sha256": "405436f3a1d044791e9c47ef182fa6306b2bb3431e95d63666feb2e9ee6204b5"
+          },
+          {
+            "name": "tb176fl-kernel.bin",
+            "bytes": 2551016,
+            "sha256": "c0d04f3a302f8f57458c9a11935f15df3dd126e175d1b5ac5a0f1e2e07057ccf"
+          }
+        ],
+        "built_at": "2026-12-17T05:50:33Z"
+      },
+      "approval": {
+        "date": "2026-12-17",
+        "by": "the agent",
+        "sha256": "405436f3a1d044791e9c47ef182fa6306b2bb3431e95d63666feb2e9ee6204b5",
+        "scope": "One boot write, read-back and loader verification.",
+        "standing_authorisation": {
+          "id": "write-authorisation-2026-11-12",
+          "date": "2026-11-12"
+        }
+      }
+    },
+    {
+      "id": "panel-v36-pair",
+      "title": "v36 active marker control",
+      "why": "Shift v35 complementary markers up 384 pixels into active data; check sensitivity at unchanged phases.",
+      "variant": "ui",
+      "status": "approved",
+      "status_note": "One v36 write",
+      "written": null,
+      "archive": "reports/panel-2026-12-17/v36/board",
+      "record": "reports/panel-2026-12-17/v36/board/board-image.stamp.json",
+      "stamp": {
+        "schema": 1,
+        "kind": "build",
+        "variant": "ui",
+        "features": "rk2918,ebc-window,atag-block,panel-hw,ui-frame,panel-pair",
+        "vcom": {
+          "mv": 1730,
+          "code": 173,
+          "measured": null,
+          "source": "2026-11-30 factory TPS65185 VCOM1=0xAD VCOM2=0x00, code 173; not a rail measurement",
+          "state": "a traced value, NOT a measurement of the rail — 2026-11-30 factory TPS65185 VCOM1=0xAD VCOM2=0x00, code 173; not a rail measurement"
+        },
+        "source": {
+          "commit": "68589b0c365438bd1f82d9b76e8d83907aad93e3",
+          "branch": "main",
+          "state": "the tree the build ran in"
+        },
+        "files": [
+          {
+            "name": "our-boot.bin",
+            "bytes": 2572288,
+            "sha256": "c10b247214819f89d9c70c3673fa25cbb50024a804c340626280d9b64f54a387"
+          },
+          {
+            "name": "tb176fl-kernel.bin",
+            "bytes": 2551016,
+            "sha256": "718d7434084b3a0f4d90ebbe7565b2b21c52b06a737f732c791cc4b5809b6f18"
+          }
+        ],
+        "built_at": "2026-12-17T05:57:55Z"
+      },
+      "approval": {
+        "date": "2026-12-17",
+        "by": "the agent",
+        "sha256": "c10b247214819f89d9c70c3673fa25cbb50024a804c340626280d9b64f54a387",
+        "scope": "One boot write, read-back and loader verification.",
+        "standing_authorisation": {
+          "id": "write-authorisation-2026-11-12",
+          "date": "2026-11-12"
+        }
+      }
+    },
+    {
+      "id": "panel-v37-pair",
+      "title": "v37 marker translation control",
+      "why": "Shift both active markers up 128 pixels to distinguish fixed from moving response maxima.",
+      "variant": "ui",
+      "status": "approved",
+      "status_note": "One v37 write",
+      "written": null,
+      "archive": "reports/panel-2026-12-17/v37/board",
+      "record": "reports/panel-2026-12-17/v37/board/board-image.stamp.json",
+      "stamp": {
+        "schema": 1,
+        "kind": "build",
+        "variant": "ui",
+        "features": "rk2918,ebc-window,atag-block,panel-hw,ui-frame,panel-pair",
+        "vcom": {
+          "mv": 1730,
+          "code": 173,
+          "measured": null,
+          "source": "2026-11-30 factory TPS65185 VCOM1=0xAD VCOM2=0x00, code 173; not a rail measurement",
+          "state": "a traced value, NOT a measurement of the rail — 2026-11-30 factory TPS65185 VCOM1=0xAD VCOM2=0x00, code 173; not a rail measurement"
+        },
+        "source": {
+          "commit": "68589b0c365438bd1f82d9b76e8d83907aad93e3",
+          "branch": "main",
+          "state": "the tree the build ran in"
+        },
+        "files": [
+          {
+            "name": "our-boot.bin",
+            "bytes": 2572288,
+            "sha256": "fa48cc17effcb0321a64f7185d71dd1d5b6c3e691e0bc4db8adec351bfa7233d"
+          },
+          {
+            "name": "tb176fl-kernel.bin",
+            "bytes": 2551016,
+            "sha256": "d1c2bc366b65f050cf5dac9970cd62d6728accdbb7949c8db7d8c8576a00b40c"
+          }
+        ],
+        "built_at": "2026-12-17T06:06:15Z"
+      },
+      "approval": {
+        "date": "2026-12-17",
+        "by": "the agent",
+        "sha256": "fa48cc17effcb0321a64f7185d71dd1d5b6c3e691e0bc4db8adec351bfa7233d",
+        "scope": "One boot write, read-back and loader verification.",
+        "standing_authorisation": {
+          "id": "write-authorisation-2026-11-12",
+          "date": "2026-11-12"
+        }
+      }
+    },
+    {
+      "id": "panel-v38-pair",
+      "title": "v38 opposing markers in adjacent blocks",
+      "why": "Test simultaneous response to inverse patterns in blocks 2 and 3 against v36 and v37.",
+      "variant": "ui",
+      "status": "approved",
+      "status_note": "One v38 write",
+      "written": null,
+      "archive": "reports/panel-2026-12-17/v38/board",
+      "record": "reports/panel-2026-12-17/v38/board/board-image.stamp.json",
+      "stamp": {
+        "schema": 1,
+        "kind": "build",
+        "variant": "ui",
+        "features": "rk2918,ebc-window,atag-block,panel-hw,ui-frame,panel-pair",
+        "vcom": {
+          "mv": 1730,
+          "code": 173,
+          "measured": null,
+          "source": "2026-11-30 factory TPS65185 VCOM1=0xAD VCOM2=0x00, code 173; not a rail measurement",
+          "state": "a traced value, NOT a measurement of the rail — 2026-11-30 factory TPS65185 VCOM1=0xAD VCOM2=0x00, code 173; not a rail measurement"
+        },
+        "source": {
+          "commit": "68589b0c365438bd1f82d9b76e8d83907aad93e3",
+          "branch": "main",
+          "state": "the tree the build ran in"
+        },
+        "files": [
+          {
+            "name": "our-boot.bin",
+            "bytes": 2572288,
+            "sha256": "49e576d10fb845a7d58aa9e669f2e2db49c1bf97e93cfe74f8433608481bc6a2"
+          },
+          {
+            "name": "tb176fl-kernel.bin",
+            "bytes": 2551048,
+            "sha256": "1a7a4457e585a2684958b3152babc4a1646c5338f838c0f2d8276c0bd06db99a"
+          }
+        ],
+        "built_at": "2026-12-17T06:14:05Z"
+      },
+      "approval": {
+        "date": "2026-12-17",
+        "by": "the agent",
+        "sha256": "49e576d10fb845a7d58aa9e669f2e2db49c1bf97e93cfe74f8433608481bc6a2",
+        "scope": "One boot write, read-back and loader verification.",
+        "standing_authorisation": {
+          "id": "write-authorisation-2026-11-12",
+          "date": "2026-11-12"
+        }
+      }
+    },
+    {
+      "id": "panel-v39-pair",
+      "title": "v39 swapped markers",
+      "why": "Swap adjacent complementary markers to test sign reversal against v38.",
+      "variant": "ui",
+      "status": "approved",
+      "status_note": "One v39 write",
+      "written": null,
+      "archive": "reports/panel-2026-12-17/v39/board",
+      "record": "reports/panel-2026-12-17/v39/board/board-image.stamp.json",
+      "stamp": {
+        "schema": 1,
+        "kind": "build",
+        "variant": "ui",
+        "features": "rk2918,ebc-window,atag-block,panel-hw,ui-frame,panel-pair",
+        "vcom": {
+          "mv": 1730,
+          "code": 173,
+          "measured": null,
+          "source": "2026-11-30 factory TPS65185 VCOM1=0xAD VCOM2=0x00, code 173; not a rail measurement",
+          "state": "a traced value, NOT a measurement of the rail — 2026-11-30 factory TPS65185 VCOM1=0xAD VCOM2=0x00, code 173; not a rail measurement"
+        },
+        "source": {
+          "commit": "68589b0c365438bd1f82d9b76e8d83907aad93e3",
+          "branch": "main",
+          "state": "the tree the build ran in"
+        },
+        "files": [
+          {
+            "name": "our-boot.bin",
+            "bytes": 2572288,
+            "sha256": "5b0f3ad92f863b8fa17168177b2e630389f944798262eb9e7d8bce4b3aab6bf8"
+          },
+          {
+            "name": "tb176fl-kernel.bin",
+            "bytes": 2551048,
+            "sha256": "4022d5f6a3789e5937f99e0bfe20155d1b359526a2c99636ded3dd6381068aa6"
+          }
+        ],
+        "built_at": "2026-12-17T06:23:01Z"
+      },
+      "approval": {
+        "date": "2026-12-17",
+        "by": "the agent",
+        "sha256": "5b0f3ad92f863b8fa17168177b2e630389f944798262eb9e7d8bce4b3aab6bf8",
+        "scope": "One boot write, read-back and loader verification.",
+        "standing_authorisation": {
+          "id": "write-authorisation-2026-11-12",
+          "date": "2026-11-12"
+        }
+      }
+    },
+    {
+      "id": "panel-v40-pair",
+      "title": "v40 full-height columns",
+      "why": "Test signal loss independent of vertical permutation within the active 800 pixels.",
+      "variant": "ui",
+      "status": "approved",
+      "status_note": "One v40 write",
+      "written": null,
+      "archive": "reports/panel-2026-12-17/v40/board",
+      "record": "reports/panel-2026-12-17/v40/board/board-image.stamp.json",
+      "stamp": {
+        "schema": 1,
+        "kind": "build",
+        "variant": "ui",
+        "features": "rk2918,ebc-window,atag-block,panel-hw,ui-frame,panel-pair",
+        "vcom": {
+          "mv": 1730,
+          "code": 173,
+          "measured": null,
+          "source": "2026-11-30 factory TPS65185 VCOM1=0xAD VCOM2=0x00, code 173; not a rail measurement",
+          "state": "a traced value, NOT a measurement of the rail — 2026-11-30 factory TPS65185 VCOM1=0xAD VCOM2=0x00, code 173; not a rail measurement"
+        },
+        "source": {
+          "commit": "68589b0c365438bd1f82d9b76e8d83907aad93e3",
+          "branch": "main",
+          "state": "the tree the build ran in"
+        },
+        "files": [
+          {
+            "name": "our-boot.bin",
+            "bytes": 2572288,
+            "sha256": "acbaec54ef2459aa3e4d87c50b3d64fa51edba3ee64fb7e026e27ba493954319"
+          },
+          {
+            "name": "tb176fl-kernel.bin",
+            "bytes": 2550824,
+            "sha256": "4e25b60aa5e8cd442767fd3d4f09908100926d9435274af8c94c2bc9268202a2"
+          }
+        ],
+        "built_at": "2026-12-17T06:37:15Z"
+      },
+      "approval": {
+        "date": "2026-12-17",
+        "by": "the agent",
+        "sha256": "acbaec54ef2459aa3e4d87c50b3d64fa51edba3ee64fb7e026e27ba493954319",
+        "scope": "One boot write, read-back and loader verification.",
+        "standing_authorisation": {
+          "id": "write-authorisation-2026-11-12",
+          "date": "2026-11-12"
+        }
+      }
+    },
+    {
+      "id": "panel-v41-pair",
+      "title": "v41 full-height columns on tone 14",
+      "why": "Compare near-white and white backgrounds with identical black columns and padding.",
+      "variant": "ui",
+      "status": "approved",
+      "status_note": "One v41 write",
+      "written": null,
+      "archive": "reports/panel-2026-12-17/v41/board",
+      "record": "reports/panel-2026-12-17/v41/board/board-image.stamp.json",
+      "stamp": {
+        "schema": 1,
+        "kind": "build",
+        "variant": "ui",
+        "features": "rk2918,ebc-window,atag-block,panel-hw,ui-frame,panel-pair",
+        "vcom": {
+          "mv": 1730,
+          "code": 173,
+          "measured": null,
+          "source": "2026-11-30 factory TPS65185 VCOM1=0xAD VCOM2=0x00, code 173; not a rail measurement",
+          "state": "a traced value, NOT a measurement of the rail — 2026-11-30 factory TPS65185 VCOM1=0xAD VCOM2=0x00, code 173; not a rail measurement"
+        },
+        "source": {
+          "commit": "68589b0c365438bd1f82d9b76e8d83907aad93e3",
+          "branch": "main",
+          "state": "the tree the build ran in"
+        },
+        "files": [
+          {
+            "name": "our-boot.bin",
+            "bytes": 2572288,
+            "sha256": "7abf03ecea928b33d3e86cee9fd4ecfb70241e98730251192e966eed6115ec1e"
+          },
+          {
+            "name": "tb176fl-kernel.bin",
+            "bytes": 2550824,
+            "sha256": "5967bf8155e585653b93f274170c891b3c812d1129a887f908466e0aeb99b414"
+          }
+        ],
+        "built_at": "2026-12-17T06:46:54Z"
+      },
+      "approval": {
+        "date": "2026-12-17",
+        "by": "the agent",
+        "sha256": "7abf03ecea928b33d3e86cee9fd4ecfb70241e98730251192e966eed6115ec1e",
+        "scope": "One boot write, read-back and loader verification.",
+        "standing_authorisation": {
+          "id": "write-authorisation-2026-11-12",
+          "date": "2026-11-12"
+        }
+      }
+    },
+    {
+      "id": "panel-v42-pair",
+      "title": "v42 shuffled full-height grayscale",
+      "why": "Compare ordering of all sixteen tones across height under one exposure.",
+      "variant": "ui",
+      "status": "approved",
+      "status_note": "One v42 write",
+      "written": null,
+      "archive": "reports/panel-2026-12-17/v42/board",
+      "record": "reports/panel-2026-12-17/v42/board/board-image.stamp.json",
+      "stamp": {
+        "schema": 1,
+        "kind": "build",
+        "variant": "ui",
+        "features": "rk2918,ebc-window,atag-block,panel-hw,ui-frame,panel-pair",
+        "vcom": {
+          "mv": 1730,
+          "code": 173,
+          "measured": null,
+          "source": "2026-11-30 factory TPS65185 VCOM1=0xAD VCOM2=0x00, code 173; not a rail measurement",
+          "state": "a traced value, NOT a measurement of the rail — 2026-11-30 factory TPS65185 VCOM1=0xAD VCOM2=0x00, code 173; not a rail measurement"
+        },
+        "source": {
+          "commit": "68589b0c365438bd1f82d9b76e8d83907aad93e3",
+          "branch": "main",
+          "state": "the tree the build ran in"
+        },
+        "files": [
+          {
+            "name": "our-boot.bin",
+            "bytes": 2572288,
+            "sha256": "59e5fcd861719f29a425e6cffcf272682e000fdb4d3712d5ac1238704ab3ecdf"
+          },
+          {
+            "name": "tb176fl-kernel.bin",
+            "bytes": 2550824,
+            "sha256": "82f744dcce6fea152798221c803dcf3e35b09f03f345b8e83a6f988c2aef9c63"
+          }
+        ],
+        "built_at": "2026-12-17T07:06:24Z"
+      },
+      "approval": {
+        "date": "2026-12-17",
+        "by": "the agent",
+        "sha256": "59e5fcd861719f29a425e6cffcf272682e000fdb4d3712d5ac1238704ab3ecdf",
+        "scope": "One boot write, read-back and loader verification.",
+        "standing_authorisation": {
+          "id": "write-authorisation-2026-11-12",
+          "date": "2026-11-12"
+        }
+      }
+    },
+    {
+      "id": "panel-v43-pair",
+      "title": "v43 native height repeated Home labels",
+      "why": "Test three thresholded labels without magnification across repeated 128-line blocks.",
+      "variant": "ui",
+      "status": "approved",
+      "status_note": "One v43 write",
+      "written": null,
+      "archive": "reports/panel-2026-12-17/v43/board",
+      "record": "reports/panel-2026-12-17/v43/board/board-image.stamp.json",
+      "stamp": {
+        "schema": 1,
+        "kind": "build",
+        "variant": "ui",
+        "features": "rk2918,ebc-window,atag-block,panel-hw,ui-frame,panel-pair",
+        "vcom": {
+          "mv": 1730,
+          "code": 173,
+          "measured": null,
+          "source": "2026-11-30 factory TPS65185 VCOM1=0xAD VCOM2=0x00, code 173; not a rail measurement",
+          "state": "a traced value, NOT a measurement of the rail — 2026-11-30 factory TPS65185 VCOM1=0xAD VCOM2=0x00, code 173; not a rail measurement"
+        },
+        "source": {
+          "commit": "68589b0c365438bd1f82d9b76e8d83907aad93e3",
+          "branch": "main",
+          "state": "the tree the build ran in"
+        },
+        "files": [
+          {
+            "name": "our-boot.bin",
+            "bytes": 2572288,
+            "sha256": "31c3719048ed26dc77774166882827a960bcec5ed5f9a7b261d5e0decb6b03f2"
+          },
+          {
+            "name": "tb176fl-kernel.bin",
+            "bytes": 2553352,
+            "sha256": "92fa88459e8e87068dd2ed4d92a10447cdc67830a344065e668c349b56af423a"
+          }
+        ],
+        "built_at": "2026-12-17T07:13:52Z"
+      },
+      "approval": {
+        "date": "2026-12-17",
+        "by": "the agent",
+        "sha256": "31c3719048ed26dc77774166882827a960bcec5ed5f9a7b261d5e0decb6b03f2",
+        "scope": "One boot write, read-back and loader verification.",
+        "standing_authorisation": {
+          "id": "write-authorisation-2026-11-12",
+          "date": "2026-11-12"
+        }
+      }
+    },
+    {
+      "id": "panel-v44-pair",
+      "title": "v44 left margin test",
+      "why": "Test 98-column input shift on the three repeated Home labels.",
+      "variant": "ui",
+      "status": "approved",
+      "status_note": "One v44 write",
+      "written": null,
+      "archive": "reports/panel-2026-12-17/v44/board",
+      "record": "reports/panel-2026-12-17/v44/board/board-image.stamp.json",
+      "stamp": {
+        "schema": 1,
+        "kind": "build",
+        "variant": "ui",
+        "features": "rk2918,ebc-window,atag-block,panel-hw,ui-frame,panel-pair",
+        "vcom": {
+          "mv": 1730,
+          "code": 173,
+          "measured": null,
+          "source": "2026-11-30 factory TPS65185 VCOM1=0xAD VCOM2=0x00, code 173; not a rail measurement",
+          "state": "a traced value, NOT a measurement of the rail — 2026-11-30 factory TPS65185 VCOM1=0xAD VCOM2=0x00, code 173; not a rail measurement"
+        },
+        "source": {
+          "commit": "68589b0c365438bd1f82d9b76e8d83907aad93e3",
+          "branch": "main",
+          "state": "the tree the build ran in"
+        },
+        "files": [
+          {
+            "name": "our-boot.bin",
+            "bytes": 2572288,
+            "sha256": "b8b346698e0a3c20a35e460afd229ac0a08105a539b5054daf0c0c8d1bcf1836"
+          },
+          {
+            "name": "tb176fl-kernel.bin",
+            "bytes": 2553352,
+            "sha256": "a256d2c33327101ae0bf95d673d138a3608a2c14973a3a82c5be4866b14348c8"
+          }
+        ],
+        "built_at": "2026-12-17T07:21:15Z"
+      },
+      "approval": {
+        "date": "2026-12-17",
+        "by": "the agent",
+        "sha256": "b8b346698e0a3c20a35e460afd229ac0a08105a539b5054daf0c0c8d1bcf1836",
+        "scope": "One boot write, read-back and loader verification.",
+        "standing_authorisation": {
+          "id": "write-authorisation-2026-11-12",
+          "date": "2026-11-12"
+        }
+      }
+    },
+    {
+      "id": "panel-v45-pair",
+      "title": "v45 single Home labels at native heights",
+      "why": "Test each label once at its actual Home y coordinate without block repetition.",
+      "variant": "ui",
+      "status": "approved",
+      "status_note": "One v45 write",
+      "written": null,
+      "archive": "reports/panel-2026-12-17/v45/board",
+      "record": "reports/panel-2026-12-17/v45/board/board-image.stamp.json",
+      "stamp": {
+        "schema": 1,
+        "kind": "build",
+        "variant": "ui",
+        "features": "rk2918,ebc-window,atag-block,panel-hw,ui-frame,panel-pair",
+        "vcom": {
+          "mv": 1730,
+          "code": 173,
+          "measured": null,
+          "source": "2026-11-30 factory TPS65185 VCOM1=0xAD VCOM2=0x00, code 173; not a rail measurement",
+          "state": "a traced value, NOT a measurement of the rail — 2026-11-30 factory TPS65185 VCOM1=0xAD VCOM2=0x00, code 173; not a rail measurement"
+        },
+        "source": {
+          "commit": "68589b0c365438bd1f82d9b76e8d83907aad93e3",
+          "branch": "main",
+          "state": "the tree the build ran in"
+        },
+        "files": [
+          {
+            "name": "our-boot.bin",
+            "bytes": 2572288,
+            "sha256": "ef5b06fd15bb74b0daeb3a69fa9fb1fc6bb1bc7ff1d3dbc70e26cdbae20bb840"
+          },
+          {
+            "name": "tb176fl-kernel.bin",
+            "bytes": 2553528,
+            "sha256": "09f059e623b89b3d4f26c4c2b5a1ea7e8146d09b054bca1d0ed639ad71b0c298"
+          }
+        ],
+        "built_at": "2026-12-17T07:29:01Z"
+      },
+      "approval": {
+        "date": "2026-12-17",
+        "by": "the agent",
+        "sha256": "ef5b06fd15bb74b0daeb3a69fa9fb1fc6bb1bc7ff1d3dbc70e26cdbae20bb840",
+        "scope": "One boot write, read-back and loader verification.",
+        "standing_authorisation": {
+          "id": "write-authorisation-2026-11-12",
+          "date": "2026-11-12"
+        }
+      }
+    },
+    {
+      "id": "panel-v46-pair",
+      "title": "v46 inverted single labels",
+      "why": "Compare white glyphs on black with v45 at identical coordinates.",
+      "variant": "ui",
+      "status": "approved",
+      "status_note": "One v46 write",
+      "written": null,
+      "archive": "reports/panel-2026-12-17/v46/board",
+      "record": "reports/panel-2026-12-17/v46/board/board-image.stamp.json",
+      "stamp": {
+        "schema": 1,
+        "kind": "build",
+        "variant": "ui",
+        "features": "rk2918,ebc-window,atag-block,panel-hw,ui-frame,panel-pair",
+        "vcom": {
+          "mv": 1730,
+          "code": 173,
+          "measured": null,
+          "source": "2026-11-30 factory TPS65185 VCOM1=0xAD VCOM2=0x00, code 173; not a rail measurement",
+          "state": "a traced value, NOT a measurement of the rail — 2026-11-30 factory TPS65185 VCOM1=0xAD VCOM2=0x00, code 173; not a rail measurement"
+        },
+        "source": {
+          "commit": "68589b0c365438bd1f82d9b76e8d83907aad93e3",
+          "branch": "main",
+          "state": "the tree the build ran in"
+        },
+        "files": [
+          {
+            "name": "our-boot.bin",
+            "bytes": 2572288,
+            "sha256": "271b0c492c6ec8159792e99959b6aed47b94429968e881469a74a851a3c8d7e0"
+          },
+          {
+            "name": "tb176fl-kernel.bin",
+            "bytes": 2553560,
+            "sha256": "3676b37d2f313b422c598cfa4cd2bbd352f76fb53648f2feea8005256d624548"
+          }
+        ],
+        "built_at": "2026-12-17T07:38:41Z"
+      },
+      "approval": {
+        "date": "2026-12-17",
+        "by": "the agent",
+        "sha256": "271b0c492c6ec8159792e99959b6aed47b94429968e881469a74a851a3c8d7e0",
+        "scope": "One boot write, read-back and loader verification.",
+        "standing_authorisation": {
+          "id": "write-authorisation-2026-11-12",
+          "date": "2026-11-12"
+        }
+      }
+    },
+    {
+      "id": "panel-v47-pair",
+      "title": "v47 white single labels on tone 8",
+      "why": "Test midtone background against v46 with identical white glyphs.",
+      "variant": "ui",
+      "status": "approved",
+      "status_note": "One v47 write",
+      "written": null,
+      "archive": "reports/panel-2026-12-17/v47/board",
+      "record": "reports/panel-2026-12-17/v47/board/board-image.stamp.json",
+      "stamp": {
+        "schema": 1,
+        "kind": "build",
+        "variant": "ui",
+        "features": "rk2918,ebc-window,atag-block,panel-hw,ui-frame,panel-pair",
+        "vcom": {
+          "mv": 1730,
+          "code": 173,
+          "measured": null,
+          "source": "2026-11-30 factory TPS65185 VCOM1=0xAD VCOM2=0x00, code 173; not a rail measurement",
+          "state": "a traced value, NOT a measurement of the rail — 2026-11-30 factory TPS65185 VCOM1=0xAD VCOM2=0x00, code 173; not a rail measurement"
+        },
+        "source": {
+          "commit": "68589b0c365438bd1f82d9b76e8d83907aad93e3",
+          "branch": "main",
+          "state": "the tree the build ran in"
+        },
+        "files": [
+          {
+            "name": "our-boot.bin",
+            "bytes": 2572288,
+            "sha256": "2d5bce10543b49aea42985c8520395ae17e98811fff2ea8038ec5b72545945ec"
+          },
+          {
+            "name": "tb176fl-kernel.bin",
+            "bytes": 2553576,
+            "sha256": "f6e5566a1f5f8dd5a6748cf2f5134e84700b3b0850c6fffe9a54be1fc860508f"
+          }
+        ],
+        "built_at": "2026-12-17T07:46:58Z"
+      },
+      "approval": {
+        "date": "2026-12-17",
+        "by": "the agent",
+        "sha256": "2d5bce10543b49aea42985c8520395ae17e98811fff2ea8038ec5b72545945ec",
+        "scope": "One boot write, read-back and loader verification.",
+        "standing_authorisation": {
+          "id": "write-authorisation-2026-11-12",
+          "date": "2026-11-12"
+        }
+      }
+    },
+    {
+      "id": "panel-v48-pair",
+      "title": "v48 isolate library label",
+      "why": "Shift only library by 32 rows to separate 128-line aliases.",
+      "variant": "ui",
+      "status": "approved",
+      "status_note": "One v48 write",
+      "written": null,
+      "archive": "reports/panel-2026-12-17/v48/board",
+      "record": "reports/panel-2026-12-17/v48/board/board-image.stamp.json",
+      "stamp": {
+        "schema": 1,
+        "kind": "build",
+        "variant": "ui",
+        "features": "rk2918,ebc-window,atag-block,panel-hw,ui-frame,panel-pair",
+        "vcom": {
+          "mv": 1730,
+          "code": 173,
+          "measured": null,
+          "source": "2026-11-30 factory TPS65185 VCOM1=0xAD VCOM2=0x00, code 173; not a rail measurement",
+          "state": "a traced value, NOT a measurement of the rail — 2026-11-30 factory TPS65185 VCOM1=0xAD VCOM2=0x00, code 173; not a rail measurement"
+        },
+        "source": {
+          "commit": "68589b0c365438bd1f82d9b76e8d83907aad93e3",
+          "branch": "main",
+          "state": "the tree the build ran in"
+        },
+        "files": [
+          {
+            "name": "our-boot.bin",
+            "bytes": 2572288,
+            "sha256": "3be3c37a982ab387a48be52ca5381779f7cd4d782345dca5a246f6f3a082fc96"
+          },
+          {
+            "name": "tb176fl-kernel.bin",
+            "bytes": 2553576,
+            "sha256": "a4410ba31762d736e6b944d0d012d7efc2f0a5f341e7050b07d4637c2643c2d7"
+          }
+        ],
+        "built_at": "2026-12-17T07:57:19Z"
+      },
+      "approval": {
+        "date": "2026-12-17",
+        "by": "the agent",
+        "sha256": "3be3c37a982ab387a48be52ca5381779f7cd4d782345dca5a246f6f3a082fc96",
+        "scope": "One boot write, read-back and loader verification.",
+        "standing_authorisation": {
+          "id": "write-authorisation-2026-11-12",
+          "date": "2026-11-12"
+        }
+      }
+    },
+    {
+      "id": "panel-v49-pair",
+      "title": "v49 paired block markers",
+      "why": "Measure signed contrast from six separate 128-line blocks.",
+      "variant": "ui",
+      "status": "approved",
+      "status_note": "One v49 write",
+      "written": null,
+      "archive": "reports/panel-2026-12-17/v49/board",
+      "record": "reports/panel-2026-12-17/v49/board/board-image.stamp.json",
+      "stamp": {
+        "schema": 1,
+        "kind": "build",
+        "variant": "ui",
+        "features": "rk2918,ebc-window,atag-block,panel-hw,ui-frame,panel-pair",
+        "vcom": {
+          "mv": 1730,
+          "code": 173,
+          "measured": null,
+          "source": "2026-11-30 factory TPS65185 VCOM1=0xAD VCOM2=0x00, code 173; not a rail measurement",
+          "state": "a traced value, NOT a measurement of the rail — 2026-11-30 factory TPS65185 VCOM1=0xAD VCOM2=0x00, code 173; not a rail measurement"
+        },
+        "source": {
+          "commit": "68589b0c365438bd1f82d9b76e8d83907aad93e3",
+          "branch": "main",
+          "state": "the tree the build ran in"
+        },
+        "files": [
+          {
+            "name": "our-boot.bin",
+            "bytes": 2572288,
+            "sha256": "4dca57ad42aae7e04219775bf4e1ae7f16e84d391c291cb4724755c9e1da6b21"
+          },
+          {
+            "name": "tb176fl-kernel.bin",
+            "bytes": 2551048,
+            "sha256": "6a82e7ed1b039a68e2a2d84832949dacc02ab427aa53f5f9f340a7c9cc857702"
+          }
+        ],
+        "built_at": "2026-12-17T08:06:52Z"
+      },
+      "approval": {
+        "date": "2026-12-17",
+        "by": "the agent",
+        "sha256": "4dca57ad42aae7e04219775bf4e1ae7f16e84d391c291cb4724755c9e1da6b21",
+        "scope": "One boot write, read-back and loader verification.",
+        "standing_authorisation": {
+          "id": "write-authorisation-2026-11-12",
+          "date": "2026-11-12"
+        }
+      }
+    },
+    {
+      "id": "panel-v50-pair",
+      "title": "v50 reverse marker phases",
+      "why": "Separate block-origin transfer from within-block position with mirrored markers.",
+      "variant": "ui",
+      "status": "approved",
+      "status_note": "One v50 write",
+      "written": null,
+      "archive": "reports/panel-2026-12-17/v50/board",
+      "record": "reports/panel-2026-12-17/v50/board/board-image.stamp.json",
+      "stamp": {
+        "schema": 1,
+        "kind": "build",
+        "variant": "ui",
+        "features": "rk2918,ebc-window,atag-block,panel-hw,ui-frame,panel-pair",
+        "vcom": {
+          "mv": 1730,
+          "code": 173,
+          "measured": null,
+          "source": "2026-11-30 factory TPS65185 VCOM1=0xAD VCOM2=0x00, code 173; not a rail measurement",
+          "state": "a traced value, NOT a measurement of the rail — 2026-11-30 factory TPS65185 VCOM1=0xAD VCOM2=0x00, code 173; not a rail measurement"
+        },
+        "source": {
+          "commit": "68589b0c365438bd1f82d9b76e8d83907aad93e3",
+          "branch": "main",
+          "state": "the tree the build ran in"
+        },
+        "files": [
+          {
+            "name": "our-boot.bin",
+            "bytes": 2572288,
+            "sha256": "d460c8fd80ddbf20d01c100e31dbbc4ea8787b0bca59f61451de1599b70a68f0"
+          },
+          {
+            "name": "tb176fl-kernel.bin",
+            "bytes": 2551048,
+            "sha256": "d3c641bd7e7a8a1a1bd897aff26ec25babf4b263517d779611c83a7d60af4e24"
+          }
+        ],
+        "built_at": "2026-12-17T08:16:07Z"
+      },
+      "approval": {
+        "date": "2026-12-17",
+        "by": "the agent",
+        "sha256": "d460c8fd80ddbf20d01c100e31dbbc4ea8787b0bca59f61451de1599b70a68f0",
+        "scope": "One boot write, read-back and loader verification.",
+        "standing_authorisation": {
+          "id": "write-authorisation-2026-11-12",
+          "date": "2026-11-12"
+        }
+      }
+    },
+    {
+      "id": "panel-v51-pair",
+      "title": "v51 invert first marker",
+      "why": "Test whether the negative y232 response tracks the polarity of k0 alone.",
+      "variant": "ui",
+      "status": "approved",
+      "status_note": "One v51 write",
+      "written": null,
+      "archive": "reports/panel-2026-12-17/v51/board",
+      "record": "reports/panel-2026-12-17/v51/board/board-image.stamp.json",
+      "stamp": {
+        "schema": 1,
+        "kind": "build",
+        "variant": "ui",
+        "features": "rk2918,ebc-window,atag-block,panel-hw,ui-frame,panel-pair",
+        "vcom": {
+          "mv": 1730,
+          "code": 173,
+          "measured": null,
+          "source": "2026-11-30 factory TPS65185 VCOM1=0xAD VCOM2=0x00, code 173; not a rail measurement",
+          "state": "a traced value, NOT a measurement of the rail — 2026-11-30 factory TPS65185 VCOM1=0xAD VCOM2=0x00, code 173; not a rail measurement"
+        },
+        "source": {
+          "commit": "68589b0c365438bd1f82d9b76e8d83907aad93e3",
+          "branch": "main",
+          "state": "the tree the build ran in"
+        },
+        "files": [
+          {
+            "name": "our-boot.bin",
+            "bytes": 2572288,
+            "sha256": "e5a8540b7ff67a50fdd54990f81be2b0c021533f51234184aeb44d29707ffc6e"
+          },
+          {
+            "name": "tb176fl-kernel.bin",
+            "bytes": 2551048,
+            "sha256": "c1180e6d8775ebbd7e3d763e2a7bccf5277a34d2b73aeb8e89718c8b4800d567"
+          }
+        ],
+        "built_at": "2026-12-17T08:49:26Z"
+      },
+      "approval": {
+        "date": "2026-12-17",
+        "by": "the agent",
+        "sha256": "e5a8540b7ff67a50fdd54990f81be2b0c021533f51234184aeb44d29707ffc6e",
+        "scope": "One boot write, read-back and loader verification.",
+        "standing_authorisation": {
+          "id": "write-authorisation-2026-11-12",
+          "date": "2026-11-12"
+        }
+      }
+    },
+    {
+      "id": "panel-v52-pair",
+      "title": "v52 invert final marker",
+      "why": "Test whether y132 and y260 follow input k5, keeping k0 inverted as in v51.",
+      "variant": "ui",
+      "status": "approved",
+      "status_note": "One v52 write",
+      "written": null,
+      "archive": "reports/panel-2026-12-17/v52/board",
+      "record": "reports/panel-2026-12-17/v52/board/board-image.stamp.json",
+      "stamp": {
+        "schema": 1,
+        "kind": "build",
+        "variant": "ui",
+        "features": "rk2918,ebc-window,atag-block,panel-hw,ui-frame,panel-pair",
+        "vcom": {
+          "mv": 1730,
+          "code": 173,
+          "measured": null,
+          "source": "2026-11-30 factory TPS65185 VCOM1=0xAD VCOM2=0x00, code 173; not a rail measurement",
+          "state": "a traced value, NOT a measurement of the rail — 2026-11-30 factory TPS65185 VCOM1=0xAD VCOM2=0x00, code 173; not a rail measurement"
+        },
+        "source": {
+          "commit": "68589b0c365438bd1f82d9b76e8d83907aad93e3",
+          "branch": "main",
+          "state": "the tree the build ran in"
+        },
+        "files": [
+          {
+            "name": "our-boot.bin",
+            "bytes": 2572288,
+            "sha256": "acd838af560e45b3c900bc3be9cbfe1a90529f76b3034a38848e27314200e31f"
+          },
+          {
+            "name": "tb176fl-kernel.bin",
+            "bytes": 2551064,
+            "sha256": "14979b8417541d000d9073224e8e399faef293c39a8c42f1656b7ca86707abaf"
+          }
+        ],
+        "built_at": "2026-12-17T09:02:43Z"
+      },
+      "approval": {
+        "date": "2026-12-17",
+        "by": "the agent",
+        "sha256": "acd838af560e45b3c900bc3be9cbfe1a90529f76b3034a38848e27314200e31f",
+        "scope": "One boot write, read-back and loader verification.",
+        "standing_authorisation": {
+          "id": "write-authorisation-2026-11-12",
+          "date": "2026-11-12"
+        }
+      }
+    },
+    {
+      "id": "panel-v53-pair",
+      "title": "v53 remove final marker",
+      "why": "Test y4, y132 and y260 with k5 replaced by grey 8.",
+      "variant": "ui",
+      "status": "approved",
+      "status_note": "One v53 write",
+      "written": null,
+      "archive": "reports/panel-2026-12-17/v53/board",
+      "record": "reports/panel-2026-12-17/v53/board/board-image.stamp.json",
+      "stamp": {
+        "schema": 1,
+        "kind": "build",
+        "variant": "ui",
+        "features": "rk2918,ebc-window,atag-block,panel-hw,ui-frame,panel-pair",
+        "vcom": {
+          "mv": 1730,
+          "code": 173,
+          "measured": null,
+          "source": "2026-11-30 factory TPS65185 VCOM1=0xAD VCOM2=0x00, code 173; not a rail measurement",
+          "state": "a traced value, NOT a measurement of the rail — 2026-11-30 factory TPS65185 VCOM1=0xAD VCOM2=0x00, code 173; not a rail measurement"
+        },
+        "source": {
+          "commit": "68589b0c365438bd1f82d9b76e8d83907aad93e3",
+          "branch": "main",
+          "state": "the tree the build ran in"
+        },
+        "files": [
+          {
+            "name": "our-boot.bin",
+            "bytes": 2572288,
+            "sha256": "30bc0beca5f5e1a78a8202e345ee58ac99176b38ae932209614559f8c216f70b"
+          },
+          {
+            "name": "tb176fl-kernel.bin",
+            "bytes": 2551016,
+            "sha256": "2c23b4d281a19cdb58a505ae606e45a62296c27575b16f38713460304f22c1d3"
+          }
+        ],
+        "built_at": "2026-12-17T09:10:49Z"
+      },
+      "approval": {
+        "date": "2026-12-17",
+        "by": "the agent",
+        "sha256": "30bc0beca5f5e1a78a8202e345ee58ac99176b38ae932209614559f8c216f70b",
+        "scope": "One boot write, read-back and loader verification.",
+        "standing_authorisation": {
+          "id": "write-authorisation-2026-11-12",
+          "date": "2026-11-12"
+        }
+      }
+    },
+    {
+      "id": "panel-v54-pair",
+      "title": "v54 four middle markers",
+      "why": "Test y132 and y232 after removing k0 while k5 remains absent.",
+      "variant": "ui",
+      "status": "approved",
+      "status_note": "One v54 write",
+      "written": null,
+      "archive": "reports/panel-2026-12-17/v54/board",
+      "record": "reports/panel-2026-12-17/v54/board/board-image.stamp.json",
+      "stamp": {
+        "schema": 1,
+        "kind": "build",
+        "variant": "ui",
+        "features": "rk2918,ebc-window,atag-block,panel-hw,ui-frame,panel-pair",
+        "vcom": {
+          "mv": 1730,
+          "code": 173,
+          "measured": null,
+          "source": "2026-11-30 factory TPS65185 VCOM1=0xAD VCOM2=0x00, code 173; not a rail measurement",
+          "state": "a traced value, NOT a measurement of the rail — 2026-11-30 factory TPS65185 VCOM1=0xAD VCOM2=0x00, code 173; not a rail measurement"
+        },
+        "source": {
+          "commit": "68589b0c365438bd1f82d9b76e8d83907aad93e3",
+          "branch": "main",
+          "state": "the tree the build ran in"
+        },
+        "files": [
+          {
+            "name": "our-boot.bin",
+            "bytes": 2572288,
+            "sha256": "d80fbcd3433ee5616d5eb82d22dae9d7048ab9e6fa0e780e02ffd8cc874a2a6f"
+          },
+          {
+            "name": "tb176fl-kernel.bin",
+            "bytes": 2550984,
+            "sha256": "3e16784794fc7cad1652696f368446b272a4ac798f065608019c0f80c65ed94c"
+          }
+        ],
+        "built_at": "2026-12-17T09:18:47Z"
+      },
+      "approval": {
+        "date": "2026-12-17",
+        "by": "the agent",
+        "sha256": "d80fbcd3433ee5616d5eb82d22dae9d7048ab9e6fa0e780e02ffd8cc874a2a6f",
+        "scope": "One boot write, read-back and loader verification.",
+        "standing_authorisation": {
+          "id": "write-authorisation-2026-11-12",
+          "date": "2026-11-12"
+        }
+      }
+    },
+    {
+      "id": "panel-v55-pair",
+      "title": "v55 four markers shifted up eight pixels",
+      "why": "Test y232 to y224 with controls 212 to 204 and 320 to 312.",
+      "variant": "ui",
+      "status": "approved",
+      "status_note": "One v55 write",
+      "written": null,
+      "archive": "reports/panel-2026-12-17/v55/board",
+      "record": "reports/panel-2026-12-17/v55/board/board-image.stamp.json",
+      "stamp": {
+        "schema": 1,
+        "kind": "build",
+        "variant": "ui",
+        "features": "rk2918,ebc-window,atag-block,panel-hw,ui-frame,panel-pair",
+        "vcom": {
+          "mv": 1730,
+          "code": 173,
+          "measured": null,
+          "source": "2026-11-30 factory TPS65185 VCOM1=0xAD VCOM2=0x00, code 173; not a rail measurement",
+          "state": "a traced value, NOT a measurement of the rail — 2026-11-30 factory TPS65185 VCOM1=0xAD VCOM2=0x00, code 173; not a rail measurement"
+        },
+        "source": {
+          "commit": "68589b0c365438bd1f82d9b76e8d83907aad93e3",
+          "branch": "main",
+          "state": "the tree the build ran in"
+        },
+        "files": [
+          {
+            "name": "our-boot.bin",
+            "bytes": 2572288,
+            "sha256": "a3a69aa8e7fb8394170845401b4874167278bbaa82dbabe7ef5388270ad43c07"
+          },
+          {
+            "name": "tb176fl-kernel.bin",
+            "bytes": 2550984,
+            "sha256": "37b8118dd8d57925bea9ad2526c9c2ac95b3c75b4d3784e1c2e2661fb750878f"
+          }
+        ],
+        "built_at": "2026-12-17T09:27:13Z"
+      },
+      "approval": {
+        "date": "2026-12-18",
+        "by": "the agent",
+        "sha256": "a3a69aa8e7fb8394170845401b4874167278bbaa82dbabe7ef5388270ad43c07",
+        "scope": "One boot write, read-back and loader verification.",
+        "standing_authorisation": {
+          "id": "write-authorisation-2026-11-12",
+          "date": "2026-11-12"
+        }
+      }
+    },
+    {
+      "id": "panel-v56-pair",
+      "title": "v56 restore k1 alone",
+      "why": "Test whether the 224/234 profile follows k1 back by eight rows.",
+      "variant": "ui",
+      "status": "approved",
+      "status_note": "One v56 write",
+      "written": null,
+      "archive": "reports/panel-2026-12-17/v56/board",
+      "record": "reports/panel-2026-12-17/v56/board/board-image.stamp.json",
+      "stamp": {
+        "schema": 1,
+        "kind": "build",
+        "variant": "ui",
+        "features": "rk2918,ebc-window,atag-block,panel-hw,ui-frame,panel-pair",
+        "vcom": {
+          "mv": 1730,
+          "code": 173,
+          "measured": null,
+          "source": "2026-11-30 factory TPS65185 VCOM1=0xAD VCOM2=0x00, code 173; not a rail measurement",
+          "state": "a traced value, NOT a measurement of the rail — 2026-11-30 factory TPS65185 VCOM1=0xAD VCOM2=0x00, code 173; not a rail measurement"
+        },
+        "source": {
+          "commit": "68589b0c365438bd1f82d9b76e8d83907aad93e3",
+          "branch": "main",
+          "state": "the tree the build ran in"
+        },
+        "files": [
+          {
+            "name": "our-boot.bin",
+            "bytes": 2572288,
+            "sha256": "f3a25dbbfe035b0a4ed68e365f96a7dc1a4e7c604330d84dc0a543f94c5e7b52"
+          },
+          {
+            "name": "tb176fl-kernel.bin",
+            "bytes": 2550984,
+            "sha256": "e50269807d0f457160d864a05d69dc1be6b9646d6904defd734b6b5231728a32"
+          }
+        ],
+        "built_at": "2026-12-17T23:22:09Z"
+      },
+      "approval": {
+        "date": "2026-12-18",
+        "by": "the agent",
+        "sha256": "f3a25dbbfe035b0a4ed68e365f96a7dc1a4e7c604330d84dc0a543f94c5e7b52",
+        "scope": "One boot write, read-back and loader verification.",
+        "standing_authorisation": {
+          "id": "write-authorisation-2026-11-12",
+          "date": "2026-11-12"
+        }
+      }
+    },
+    {
+      "id": "panel-v57-pair",
+      "title": "v57 invert k1 alone",
+      "why": "Test contrast reversal at 212 and 242 with 312 fixed.",
+      "variant": "ui",
+      "status": "approved",
+      "status_note": "One v57 write",
+      "written": null,
+      "archive": "reports/panel-2026-12-17/v57/board",
+      "record": "reports/panel-2026-12-17/v57/board/board-image.stamp.json",
+      "stamp": {
+        "schema": 1,
+        "kind": "build",
+        "variant": "ui",
+        "features": "rk2918,ebc-window,atag-block,panel-hw,ui-frame,panel-pair",
+        "vcom": {
+          "mv": 1730,
+          "code": 173,
+          "measured": null,
+          "source": "2026-11-30 factory TPS65185 VCOM1=0xAD VCOM2=0x00, code 173; not a rail measurement",
+          "state": "a traced value, NOT a measurement of the rail — 2026-11-30 factory TPS65185 VCOM1=0xAD VCOM2=0x00, code 173; not a rail measurement"
+        },
+        "source": {
+          "commit": "68589b0c365438bd1f82d9b76e8d83907aad93e3",
+          "branch": "main",
+          "state": "the tree the build ran in"
+        },
+        "files": [
+          {
+            "name": "our-boot.bin",
+            "bytes": 2572288,
+            "sha256": "591d81f967b40b297908036c8e668ce9d2086f27875b8175a054751a52f51e17"
+          },
+          {
+            "name": "tb176fl-kernel.bin",
+            "bytes": 2550984,
+            "sha256": "28b5c4a224a4d5e35923464071cc01599d5302df97e964f80e166625fe3678e8"
+          }
+        ],
+        "built_at": "2026-12-17T23:46:18Z"
+      },
+      "approval": {
+        "date": "2026-12-18",
+        "by": "the agent",
+        "sha256": "591d81f967b40b297908036c8e668ce9d2086f27875b8175a054751a52f51e17",
+        "scope": "One boot write, read-back and loader verification.",
+        "standing_authorisation": {
+          "id": "write-authorisation-2026-11-12",
+          "date": "2026-11-12"
+        }
+      }
+    },
+    {
+      "id": "panel-v58-pair",
+      "title": "v58 move inverted k1 to 180",
+      "why": "Test 242 to 210 after moving k1 up 32 rows, control 312.",
+      "variant": "ui",
+      "status": "approved",
+      "status_note": "One v58 write",
+      "written": null,
+      "archive": "reports/panel-2026-12-17/v58/board",
+      "record": "reports/panel-2026-12-17/v58/board/board-image.stamp.json",
+      "stamp": {
+        "schema": 1,
+        "kind": "build",
+        "variant": "ui",
+        "features": "rk2918,ebc-window,atag-block,panel-hw,ui-frame,panel-pair",
+        "vcom": {
+          "mv": 1730,
+          "code": 173,
+          "measured": null,
+          "source": "2026-11-30 factory TPS65185 VCOM1=0xAD VCOM2=0x00, code 173; not a rail measurement",
+          "state": "a traced value, NOT a measurement of the rail — 2026-11-30 factory TPS65185 VCOM1=0xAD VCOM2=0x00, code 173; not a rail measurement"
+        },
+        "source": {
+          "commit": "68589b0c365438bd1f82d9b76e8d83907aad93e3",
+          "branch": "main",
+          "state": "the tree the build ran in"
+        },
+        "files": [
+          {
+            "name": "our-boot.bin",
+            "bytes": 2572288,
+            "sha256": "2aec8673044935c2ffe505345443638e14fd752eb1d53e90b875c0e55845e087"
+          },
+          {
+            "name": "tb176fl-kernel.bin",
+            "bytes": 2550984,
+            "sha256": "dbb4e2baf42deb31ed449d8a5d90e03c711fec3013697f0e406301cb8bc22397"
+          }
+        ],
+        "built_at": "2026-12-17T23:54:10Z"
+      },
+      "approval": {
+        "date": "2026-12-18",
+        "by": "the agent",
+        "sha256": "2aec8673044935c2ffe505345443638e14fd752eb1d53e90b875c0e55845e087",
+        "scope": "One boot write, read-back and loader verification.",
+        "standing_authorisation": {
+          "id": "write-authorisation-2026-11-12",
+          "date": "2026-11-12"
+        }
+      }
+    },
+    {
+      "id": "panel-v59-pair",
+      "title": "v59 restore k1 polarity at 180",
+      "why": "Test sign at 180 and 210 with control 312.",
+      "variant": "ui",
+      "status": "approved",
+      "status_note": "One v59 write",
+      "written": null,
+      "archive": "reports/panel-2026-12-17/v59/board",
+      "record": "reports/panel-2026-12-17/v59/board/board-image.stamp.json",
+      "stamp": {
+        "schema": 1,
+        "kind": "build",
+        "variant": "ui",
+        "features": "rk2918,ebc-window,atag-block,panel-hw,ui-frame,panel-pair",
+        "vcom": {
+          "mv": 1730,
+          "code": 173,
+          "measured": null,
+          "source": "2026-11-30 factory TPS65185 VCOM1=0xAD VCOM2=0x00, code 173; not a rail measurement",
+          "state": "a traced value, NOT a measurement of the rail — 2026-11-30 factory TPS65185 VCOM1=0xAD VCOM2=0x00, code 173; not a rail measurement"
+        },
+        "source": {
+          "commit": "68589b0c365438bd1f82d9b76e8d83907aad93e3",
+          "branch": "main",
+          "state": "the tree the build ran in"
+        },
+        "files": [
+          {
+            "name": "our-boot.bin",
+            "bytes": 2572288,
+            "sha256": "378adc43462f393c667fb53cb1f77c7994a4cb790cdbfd53ca339bdd8cb772bb"
+          },
+          {
+            "name": "tb176fl-kernel.bin",
+            "bytes": 2550984,
+            "sha256": "f5d83741bf77910a4368f5144536d80946284ac0f1291caa1f6e4ae7e9d44b39"
+          }
+        ],
+        "built_at": "2026-12-18T00:01:53Z"
+      },
+      "approval": {
+        "date": "2026-12-18",
+        "by": "the agent",
+        "sha256": "378adc43462f393c667fb53cb1f77c7994a4cb790cdbfd53ca339bdd8cb772bb",
+        "scope": "One boot write, read-back and loader verification.",
+        "standing_authorisation": {
+          "id": "write-authorisation-2026-11-12",
+          "date": "2026-11-12"
+        }
+      }
+    },
+    {
+      "id": "panel-v60-pair",
+      "title": "v60 invert k2 only",
+      "why": "Test contribution at 184 and 180 with k1 unchanged, monitor 210 and 312.",
+      "variant": "ui",
+      "status": "approved",
+      "status_note": "One v60 write",
+      "written": null,
+      "archive": "reports/panel-2026-12-17/v60/board",
+      "record": "reports/panel-2026-12-17/v60/board/board-image.stamp.json",
+      "stamp": {
+        "schema": 1,
+        "kind": "build",
+        "variant": "ui",
+        "features": "rk2918,ebc-window,atag-block,panel-hw,ui-frame,panel-pair",
+        "vcom": {
+          "mv": 1730,
+          "code": 173,
+          "measured": null,
+          "source": "2026-11-30 factory TPS65185 VCOM1=0xAD VCOM2=0x00, code 173; not a rail measurement",
+          "state": "a traced value, NOT a measurement of the rail — 2026-11-30 factory TPS65185 VCOM1=0xAD VCOM2=0x00, code 173; not a rail measurement"
+        },
+        "source": {
+          "commit": "68589b0c365438bd1f82d9b76e8d83907aad93e3",
+          "branch": "main",
+          "state": "the tree the build ran in"
+        },
+        "files": [
+          {
+            "name": "our-boot.bin",
+            "bytes": 2572288,
+            "sha256": "b299724596998b648ae700dd1de6dbd2badf4b356b43e3e360b2743595a0de50"
+          },
+          {
+            "name": "tb176fl-kernel.bin",
+            "bytes": 2550984,
+            "sha256": "00a361a30daba0f4b9530b0ae7d28950cabf9d2ba5157cfff4b59209ceda69dd"
+          }
+        ],
+        "built_at": "2026-12-18T00:08:57Z"
+      },
+      "approval": {
+        "date": "2026-12-18",
+        "by": "the agent",
+        "sha256": "b299724596998b648ae700dd1de6dbd2badf4b356b43e3e360b2743595a0de50",
+        "scope": "One boot write, read-back and loader verification.",
+        "standing_authorisation": {
+          "id": "write-authorisation-2026-11-12",
+          "date": "2026-11-12"
+        }
+      }
+    },
+    {
+      "id": "panel-v61-pair",
+      "title": "v61 invert k1 and k2",
+      "why": "Test predicted additive response at 180,184,210,312.",
+      "variant": "ui",
+      "status": "approved",
+      "status_note": "One v61 write",
+      "written": null,
+      "archive": "reports/panel-2026-12-17/v61/board",
+      "record": "reports/panel-2026-12-17/v61/board/board-image.stamp.json",
+      "stamp": {
+        "schema": 1,
+        "kind": "build",
+        "variant": "ui",
+        "features": "rk2918,ebc-window,atag-block,panel-hw,ui-frame,panel-pair",
+        "vcom": {
+          "mv": 1730,
+          "code": 173,
+          "measured": null,
+          "source": "2026-11-30 factory TPS65185 VCOM1=0xAD VCOM2=0x00, code 173; not a rail measurement",
+          "state": "a traced value, NOT a measurement of the rail — 2026-11-30 factory TPS65185 VCOM1=0xAD VCOM2=0x00, code 173; not a rail measurement"
+        },
+        "source": {
+          "commit": "68589b0c365438bd1f82d9b76e8d83907aad93e3",
+          "branch": "main",
+          "state": "the tree the build ran in"
+        },
+        "files": [
+          {
+            "name": "our-boot.bin",
+            "bytes": 2572288,
+            "sha256": "2de81d32b5d5063c054bb5a602042e7c6f9bd85e7f47d2282bf93268a511eee9"
+          },
+          {
+            "name": "tb176fl-kernel.bin",
+            "bytes": 2550984,
+            "sha256": "fab36c13456570aeff0e2485547a0dbfd4cbb56286465d5350de5ce56bd27555"
+          }
+        ],
+        "built_at": "2026-12-18T00:16:04Z"
+      },
+      "approval": {
+        "date": "2026-12-18",
+        "by": "the agent",
+        "sha256": "2de81d32b5d5063c054bb5a602042e7c6f9bd85e7f47d2282bf93268a511eee9",
+        "scope": "One boot write, read-back and loader verification.",
+        "standing_authorisation": {
+          "id": "write-authorisation-2026-11-12",
+          "date": "2026-11-12"
+        }
+      }
+    },
+    {
+      "id": "panel-v62-pair",
+      "title": "v62 shift k2 to 360",
+      "why": "Test 184 to 232 with controls 210 and 312 to 360.",
+      "variant": "ui",
+      "status": "approved",
+      "status_note": "One v62 write",
+      "written": null,
+      "archive": "reports/panel-2026-12-17/v62/board",
+      "record": "reports/panel-2026-12-17/v62/board/board-image.stamp.json",
+      "stamp": {
+        "schema": 1,
+        "kind": "build",
+        "variant": "ui",
+        "features": "rk2918,ebc-window,atag-block,panel-hw,ui-frame,panel-pair",
+        "vcom": {
+          "mv": 1730,
+          "code": 173,
+          "measured": null,
+          "source": "2026-11-30 factory TPS65185 VCOM1=0xAD VCOM2=0x00, code 173; not a rail measurement",
+          "state": "a traced value, NOT a measurement of the rail — 2026-11-30 factory TPS65185 VCOM1=0xAD VCOM2=0x00, code 173; not a rail measurement"
+        },
+        "source": {
+          "commit": "68589b0c365438bd1f82d9b76e8d83907aad93e3",
+          "branch": "main",
+          "state": "the tree the build ran in"
+        },
+        "files": [
+          {
+            "name": "our-boot.bin",
+            "bytes": 2572288,
+            "sha256": "525c345ae2b77ed1fa615fb9dc34a14c525d99d0c223339308bb944fb37b5e14"
+          },
+          {
+            "name": "tb176fl-kernel.bin",
+            "bytes": 2550984,
+            "sha256": "05108a6a3691319b3ea5c9486bd8fb85ae1c840e95bb88b18640ec05a4e1cf06"
+          }
+        ],
+        "built_at": "2026-12-18T00:29:32Z"
+      },
+      "approval": {
+        "date": "2026-12-18",
+        "by": "the agent",
+        "sha256": "525c345ae2b77ed1fa615fb9dc34a14c525d99d0c223339308bb944fb37b5e14",
+        "scope": "One boot write, read-back and loader verification.",
+        "standing_authorisation": {
+          "id": "write-authorisation-2026-11-12",
+          "date": "2026-11-12"
+        }
+      }
+    },
+    {
+      "id": "panel-v63-pair",
+      "title": "v63 reverse k2 at 360",
+      "why": "Test simultaneous polarity reversal at 232 and 360 with 210 unchanged.",
+      "variant": "ui",
+      "status": "approved",
+      "status_note": "One v63 write",
+      "written": null,
+      "archive": "reports/panel-2026-12-17/v63/board",
+      "record": "reports/panel-2026-12-17/v63/board/board-image.stamp.json",
+      "stamp": {
+        "schema": 1,
+        "kind": "build",
+        "variant": "ui",
+        "features": "rk2918,ebc-window,atag-block,panel-hw,ui-frame,panel-pair",
+        "vcom": {
+          "mv": 1730,
+          "code": 173,
+          "measured": null,
+          "source": "2026-11-30 factory TPS65185 VCOM1=0xAD VCOM2=0x00, code 173; not a rail measurement",
+          "state": "a traced value, NOT a measurement of the rail — 2026-11-30 factory TPS65185 VCOM1=0xAD VCOM2=0x00, code 173; not a rail measurement"
+        },
+        "source": {
+          "commit": "68589b0c365438bd1f82d9b76e8d83907aad93e3",
+          "branch": "main",
+          "state": "the tree the build ran in"
+        },
+        "files": [
+          {
+            "name": "our-boot.bin",
+            "bytes": 2572288,
+            "sha256": "341b0426e1d852f9aace579ed79fda98fd13eecc1ed4aa960af053d489e319e9"
+          },
+          {
+            "name": "tb176fl-kernel.bin",
+            "bytes": 2550984,
+            "sha256": "8ef4599380217862fa3aa85845d8ac6e8ac6c8a39626ae4b5b40f16466838335"
+          }
+        ],
+        "built_at": "2026-12-18T00:56:06Z"
+      },
+      "approval": {
+        "date": "2026-12-18",
+        "by": "the agent",
+        "sha256": "341b0426e1d852f9aace579ed79fda98fd13eecc1ed4aa960af053d489e319e9",
+        "scope": "One boot write, read-back and loader verification.",
+        "standing_authorisation": {
+          "id": "write-authorisation-2026-11-12",
+          "date": "2026-11-12"
+        }
+      }
+    },
+    {
+      "id": "panel-v64-pair",
+      "title": "v64 independent 96-column k2 pattern",
+      "why": "Separate k2 response at 360, 232, 104 and 101 from 48-column controls.",
+      "variant": "ui",
+      "status": "approved",
+      "status_note": "One v64 write",
+      "written": null,
+      "archive": "reports/panel-2026-12-17/v64/board",
+      "record": "reports/panel-2026-12-17/v64/board/board-image.stamp.json",
+      "stamp": {
+        "schema": 1,
+        "kind": "build",
+        "variant": "ui",
+        "features": "rk2918,ebc-window,atag-block,panel-hw,ui-frame,panel-pair",
+        "vcom": {
+          "mv": 1730,
+          "code": 173,
+          "measured": null,
+          "source": "2026-11-30 factory TPS65185 VCOM1=0xAD VCOM2=0x00, code 173; not a rail measurement",
+          "state": "a traced value, NOT a measurement of the rail — 2026-11-30 factory TPS65185 VCOM1=0xAD VCOM2=0x00, code 173; not a rail measurement"
+        },
+        "source": {
+          "commit": "68589b0c365438bd1f82d9b76e8d83907aad93e3",
+          "branch": "main",
+          "state": "the tree the build ran in"
+        },
+        "files": [
+          {
+            "name": "our-boot.bin",
+            "bytes": 2572288,
+            "sha256": "a142ef8e70a5c8b483dd1d8fb79617d9ee795c8a6e857f026f44a417f28187d7"
+          },
+          {
+            "name": "tb176fl-kernel.bin",
+            "bytes": 2551032,
+            "sha256": "8e0f7f0d9be002b52667b150570f36b43293d773e5770bc47a150b7713294dce"
+          }
+        ],
+        "built_at": "2026-12-18T01:11:50Z"
+      },
+      "approval": {
+        "date": "2026-12-18",
+        "by": "the agent",
+        "sha256": "a142ef8e70a5c8b483dd1d8fb79617d9ee795c8a6e857f026f44a417f28187d7",
+        "scope": "One boot write, read-back and loader verification.",
+        "standing_authorisation": {
+          "id": "write-authorisation-2026-11-12",
+          "date": "2026-11-12"
+        }
+      }
+    },
+    {
+      "id": "panel-v65-pair",
+      "title": "v65 invert wide k2",
+      "why": "Test simultaneous reversal of the 96-column code at 360, 232 and 101 with 210 as control.",
+      "variant": "ui",
+      "status": "approved",
+      "status_note": "One v65 write",
+      "written": null,
+      "archive": "reports/panel-2026-12-17/v65/board",
+      "record": "reports/panel-2026-12-17/v65/board/board-image.stamp.json",
+      "stamp": {
+        "schema": 1,
+        "kind": "build",
+        "variant": "ui",
+        "features": "rk2918,ebc-window,atag-block,panel-hw,ui-frame,panel-pair",
+        "vcom": {
+          "mv": 1730,
+          "code": 173,
+          "measured": null,
+          "source": "2026-11-30 factory TPS65185 VCOM1=0xAD VCOM2=0x00, code 173; not a rail measurement",
+          "state": "a traced value, NOT a measurement of the rail — 2026-11-30 factory TPS65185 VCOM1=0xAD VCOM2=0x00, code 173; not a rail measurement"
+        },
+        "source": {
+          "commit": "68589b0c365438bd1f82d9b76e8d83907aad93e3",
+          "branch": "main",
+          "state": "the tree the build ran in"
+        },
+        "files": [
+          {
+            "name": "our-boot.bin",
+            "bytes": 2572288,
+            "sha256": "06e08d1887f9f19060c1c28a23fe41779464682272879e696f7b60a4a301a1dd"
+          },
+          {
+            "name": "tb176fl-kernel.bin",
+            "bytes": 2551016,
+            "sha256": "a80de005dfda038bc91cf7ac5282654526dde2bed9ec2f0a61df67c73371c51f"
+          }
+        ],
+        "built_at": "2026-12-18T01:21:02Z"
+      },
+      "approval": {
+        "date": "2026-12-18",
+        "by": "the agent",
+        "sha256": "06e08d1887f9f19060c1c28a23fe41779464682272879e696f7b60a4a301a1dd",
+        "scope": "One boot write, read-back and loader verification.",
+        "standing_authorisation": {
+          "id": "write-authorisation-2026-11-12",
+          "date": "2026-11-12"
+        }
+      }
+    },
+    {
+      "id": "panel-v66-pair",
+      "title": "v66 move wide k2 to 392",
+      "why": "Test shift across 384 and new top-edge copy with 210 as control.",
+      "variant": "ui",
+      "status": "approved",
+      "status_note": "One v66 write",
+      "written": null,
+      "archive": "reports/panel-2026-12-17/v66/board",
+      "record": "reports/panel-2026-12-17/v66/board/board-image.stamp.json",
+      "stamp": {
+        "schema": 1,
+        "kind": "build",
+        "variant": "ui",
+        "features": "rk2918,ebc-window,atag-block,panel-hw,ui-frame,panel-pair",
+        "vcom": {
+          "mv": 1730,
+          "code": 173,
+          "measured": null,
+          "source": "2026-11-30 factory TPS65185 VCOM1=0xAD VCOM2=0x00, code 173; not a rail measurement",
+          "state": "a traced value, NOT a measurement of the rail — 2026-11-30 factory TPS65185 VCOM1=0xAD VCOM2=0x00, code 173; not a rail measurement"
+        },
+        "source": {
+          "commit": "68589b0c365438bd1f82d9b76e8d83907aad93e3",
+          "branch": "main",
+          "state": "the tree the build ran in"
+        },
+        "files": [
+          {
+            "name": "our-boot.bin",
+            "bytes": 2572288,
+            "sha256": "4f0da3d7ce6e48ef532f3a018e4989967a897d06361182218703180af0ca1ada"
+          },
+          {
+            "name": "tb176fl-kernel.bin",
+            "bytes": 2551016,
+            "sha256": "841e14396834da85af0531bbfedc732a420cbff1b86cd51673a25cd35d394960"
+          }
+        ],
+        "built_at": "2026-12-18T01:37:07Z"
+      },
+      "approval": {
+        "date": "2026-12-18",
+        "by": "the agent",
+        "sha256": "4f0da3d7ce6e48ef532f3a018e4989967a897d06361182218703180af0ca1ada",
+        "scope": "One boot write, read-back and loader verification.",
+        "standing_authorisation": {
+          "id": "write-authorisation-2026-11-12",
+          "date": "2026-11-12"
+        }
+      }
+    },
+    {
+      "id": "panel-v67-pair",
+      "title": "v67 invert wide k2 at 392",
+      "why": "Test sign reversal near the upper edge, 132 and 262 with 210 as control.",
+      "variant": "ui",
+      "status": "approved",
+      "status_note": "One v67 write",
+      "written": null,
+      "archive": "reports/panel-2026-12-17/v67/board",
+      "record": "reports/panel-2026-12-17/v67/board/board-image.stamp.json",
+      "stamp": {
+        "schema": 1,
+        "kind": "build",
+        "variant": "ui",
+        "features": "rk2918,ebc-window,atag-block,panel-hw,ui-frame,panel-pair",
+        "vcom": {
+          "mv": 1730,
+          "code": 173,
+          "measured": null,
+          "source": "2026-11-30 factory TPS65185 VCOM1=0xAD VCOM2=0x00, code 173; not a rail measurement",
+          "state": "a traced value, NOT a measurement of the rail — 2026-11-30 factory TPS65185 VCOM1=0xAD VCOM2=0x00, code 173; not a rail measurement"
+        },
+        "source": {
+          "commit": "68589b0c365438bd1f82d9b76e8d83907aad93e3",
+          "branch": "main",
+          "state": "the tree the build ran in"
+        },
+        "files": [
+          {
+            "name": "our-boot.bin",
+            "bytes": 2572288,
+            "sha256": "be2f0a6110b0f4954a42ff31acb5ed2153f13da2b8867007da83eb31465352ac"
+          },
+          {
+            "name": "tb176fl-kernel.bin",
+            "bytes": 2551032,
+            "sha256": "733753f9ebf6bd7c98f8317b15db9a2ee28a1f61bb481d3e3f3a022db2ce048d"
+          }
+        ],
+        "built_at": "2026-12-18T01:44:43Z"
+      },
+      "approval": {
+        "date": "2026-12-18",
+        "by": "the agent",
+        "sha256": "be2f0a6110b0f4954a42ff31acb5ed2153f13da2b8867007da83eb31465352ac",
+        "scope": "One boot write, read-back and loader verification.",
+        "standing_authorisation": {
+          "id": "write-authorisation-2026-11-12",
+          "date": "2026-11-12"
+        }
+      }
+    },
+    {
+      "id": "panel-v68-pair",
+      "title": "v68 wide k2 across 384",
+      "why": "Compare halves of k2 at 376 and 384 with translated copies and control at 210.",
+      "variant": "ui",
+      "status": "approved",
+      "status_note": "One v68 write",
+      "written": null,
+      "archive": "reports/panel-2026-12-17/v68/board",
+      "record": "reports/panel-2026-12-17/v68/board/board-image.stamp.json",
+      "stamp": {
+        "schema": 1,
+        "kind": "build",
+        "variant": "ui",
+        "features": "rk2918,ebc-window,atag-block,panel-hw,ui-frame,panel-pair",
+        "vcom": {
+          "mv": 1730,
+          "code": 173,
+          "measured": null,
+          "source": "2026-11-30 factory TPS65185 VCOM1=0xAD VCOM2=0x00, code 173; not a rail measurement",
+          "state": "a traced value, NOT a measurement of the rail — 2026-11-30 factory TPS65185 VCOM1=0xAD VCOM2=0x00, code 173; not a rail measurement"
+        },
+        "source": {
+          "commit": "68589b0c365438bd1f82d9b76e8d83907aad93e3",
+          "branch": "main",
+          "state": "the tree the build ran in"
+        },
+        "files": [
+          {
+            "name": "our-boot.bin",
+            "bytes": 2572288,
+            "sha256": "5748351b3d08e1b16f42cc03cc619b78948c8818edb8af2dfcf81fa33f4e1548"
+          },
+          {
+            "name": "tb176fl-kernel.bin",
+            "bytes": 2551032,
+            "sha256": "8161155334af3af91c1dfe947e0ddd089733047df4ae9f97d673e2adbc9ccf60"
+          }
+        ],
+        "built_at": "2026-12-18T01:52:52Z"
+      },
+      "approval": {
+        "date": "2026-12-18",
+        "by": "the agent",
+        "sha256": "5748351b3d08e1b16f42cc03cc619b78948c8818edb8af2dfcf81fa33f4e1548",
+        "scope": "One boot write, read-back and loader verification.",
+        "standing_authorisation": {
+          "id": "write-authorisation-2026-11-12",
+          "date": "2026-11-12"
+        }
+      }
+    },
+    {
+      "id": "panel-v69-pair",
+      "title": "v69 invert wide k2 across 384",
+      "why": "Test whether the second half remains weak at 384 despite reversal, with 117, 246 and 210 controls.",
+      "variant": "ui",
+      "status": "approved",
+      "status_note": "One v69 write",
+      "written": null,
+      "archive": "reports/panel-2026-12-17/v69/board",
+      "record": "reports/panel-2026-12-17/v69/board/board-image.stamp.json",
+      "stamp": {
+        "schema": 1,
+        "kind": "build",
+        "variant": "ui",
+        "features": "rk2918,ebc-window,atag-block,panel-hw,ui-frame,panel-pair",
+        "vcom": {
+          "mv": 1730,
+          "code": 173,
+          "measured": null,
+          "source": "2026-11-30 factory TPS65185 VCOM1=0xAD VCOM2=0x00, code 173; not a rail measurement",
+          "state": "a traced value, NOT a measurement of the rail — 2026-11-30 factory TPS65185 VCOM1=0xAD VCOM2=0x00, code 173; not a rail measurement"
+        },
+        "source": {
+          "commit": "68589b0c365438bd1f82d9b76e8d83907aad93e3",
+          "branch": "main",
+          "state": "the tree the build ran in"
+        },
+        "files": [
+          {
+            "name": "our-boot.bin",
+            "bytes": 2572288,
+            "sha256": "199653436e94bd0ccbdc603bd1fe74b58f7f2bdf28f06d2c1366d0e52f1b0fa5"
+          },
+          {
+            "name": "tb176fl-kernel.bin",
+            "bytes": 2551016,
+            "sha256": "db8cd3b0ea1d84bf577f8b3b927f6a8b4f53938d8dcef8e93b92aaabe7d4b2ec"
+          }
+        ],
+        "built_at": "2026-12-18T02:02:49Z"
+      },
+      "approval": {
+        "date": "2026-12-18",
+        "by": "the agent",
+        "sha256": "199653436e94bd0ccbdc603bd1fe74b58f7f2bdf28f06d2c1366d0e52f1b0fa5",
+        "scope": "One boot write, read-back and loader verification.",
+        "standing_authorisation": {
+          "id": "write-authorisation-2026-11-12",
+          "date": "2026-11-12"
+        }
+      }
+    },
+    {
+      "id": "panel-v70-pair",
+      "title": "v70 solid wide k2 across 384",
+      "why": "Test whether the second half remains weak without an internal polarity change at 384.",
+      "variant": "ui",
+      "status": "approved",
+      "status_note": "One v70 write",
+      "written": null,
+      "archive": "reports/panel-2026-12-17/v70/board",
+      "record": "reports/panel-2026-12-17/v70/board/board-image.stamp.json",
+      "stamp": {
+        "schema": 1,
+        "kind": "build",
+        "variant": "ui",
+        "features": "rk2918,ebc-window,atag-block,panel-hw,ui-frame,panel-pair",
+        "vcom": {
+          "mv": 1730,
+          "code": 173,
+          "measured": null,
+          "source": "2026-11-30 factory TPS65185 VCOM1=0xAD VCOM2=0x00, code 173; not a rail measurement",
+          "state": "a traced value, NOT a measurement of the rail — 2026-11-30 factory TPS65185 VCOM1=0xAD VCOM2=0x00, code 173; not a rail measurement"
+        },
+        "source": {
+          "commit": "68589b0c365438bd1f82d9b76e8d83907aad93e3",
+          "branch": "main",
+          "state": "the tree the build ran in"
+        },
+        "files": [
+          {
+            "name": "our-boot.bin",
+            "bytes": 2572288,
+            "sha256": "3d52d2d92dd81fffda3e57c14744115b3634fbd0c858e7e313532d97d87ca585"
+          },
+          {
+            "name": "tb176fl-kernel.bin",
+            "bytes": 2551000,
+            "sha256": "3a82adbcabb23e73131045ef8f82e1d4e0e5c86edda705af7967eb4dc87432f3"
+          }
+        ],
+        "built_at": "2026-12-18T02:14:33Z"
+      },
+      "approval": {
+        "date": "2026-12-18",
+        "by": "the agent",
+        "sha256": "3d52d2d92dd81fffda3e57c14744115b3634fbd0c858e7e313532d97d87ca585",
+        "scope": "One boot write, read-back and loader verification.",
+        "standing_authorisation": {
+          "id": "write-authorisation-2026-11-12",
+          "date": "2026-11-12"
+        }
+      }
+    },
+    {
+      "id": "panel-v71-pair",
+      "title": "v71 invert solid wide k2 across 384",
+      "why": "Complete the four polarity combinations across 384 and compare both halves against adjacent background.",
+      "variant": "ui",
+      "status": "approved",
+      "status_note": "One v71 write",
+      "written": null,
+      "archive": "reports/panel-2026-12-17/v71/board",
+      "record": "reports/panel-2026-12-17/v71/board/board-image.stamp.json",
+      "stamp": {
+        "schema": 1,
+        "kind": "build",
+        "variant": "ui",
+        "features": "rk2918,ebc-window,atag-block,panel-hw,ui-frame,panel-pair",
+        "vcom": {
+          "mv": 1730,
+          "code": 173,
+          "measured": null,
+          "source": "2026-11-30 factory TPS65185 VCOM1=0xAD VCOM2=0x00, code 173; not a rail measurement",
+          "state": "a traced value, NOT a measurement of the rail — 2026-11-30 factory TPS65185 VCOM1=0xAD VCOM2=0x00, code 173; not a rail measurement"
+        },
+        "source": {
+          "commit": "68589b0c365438bd1f82d9b76e8d83907aad93e3",
+          "branch": "main",
+          "state": "the tree the build ran in"
+        },
+        "files": [
+          {
+            "name": "our-boot.bin",
+            "bytes": 2572288,
+            "sha256": "caf4f38ebe5c8125ff9a3aee62ef6c02cecf8c13c81829456e54cf1a68bbe60b"
+          },
+          {
+            "name": "tb176fl-kernel.bin",
+            "bytes": 2551032,
+            "sha256": "c0f3220bc73cba841061a3e12803c58300a731663846a7d94572bb3c592d85ed"
+          }
+        ],
+        "built_at": "2026-12-18T02:25:18Z"
+      },
+      "approval": {
+        "date": "2026-12-18",
+        "by": "the agent",
+        "sha256": "caf4f38ebe5c8125ff9a3aee62ef6c02cecf8c13c81829456e54cf1a68bbe60b",
+        "scope": "One boot write, read-back and loader verification.",
+        "standing_authorisation": {
+          "id": "write-authorisation-2026-11-12",
+          "date": "2026-11-12"
+        }
+      }
+    },
+    {
+      "id": "panel-v72-pair",
+      "title": "v72 solid wide k2 at 384",
+      "why": "Test whether 385 through 388 remain weak at the leading end of a solid 16-row stripe.",
+      "variant": "ui",
+      "status": "approved",
+      "status_note": "One v72 write",
+      "written": null,
+      "archive": "reports/panel-2026-12-17/v72/board",
+      "record": "reports/panel-2026-12-17/v72/board/board-image.stamp.json",
+      "stamp": {
+        "schema": 1,
+        "kind": "build",
+        "variant": "ui",
+        "features": "rk2918,ebc-window,atag-block,panel-hw,ui-frame,panel-pair",
+        "vcom": {
+          "mv": 1730,
+          "code": 173,
+          "measured": null,
+          "source": "2026-11-30 factory TPS65185 VCOM1=0xAD VCOM2=0x00, code 173; not a rail measurement",
+          "state": "a traced value, NOT a measurement of the rail — 2026-11-30 factory TPS65185 VCOM1=0xAD VCOM2=0x00, code 173; not a rail measurement"
+        },
+        "source": {
+          "commit": "68589b0c365438bd1f82d9b76e8d83907aad93e3",
+          "branch": "main",
+          "state": "the tree the build ran in"
+        },
+        "files": [
+          {
+            "name": "our-boot.bin",
+            "bytes": 2572288,
+            "sha256": "064076784d2e07c2ecbaf81c5b2bf81454b9f88fb57bca95405849f871626e9d"
+          },
+          {
+            "name": "tb176fl-kernel.bin",
+            "bytes": 2551032,
+            "sha256": "80ab04c4f4dad68305d255b1530978e9efac8b11a84ec722189aeb455df0f1f1"
+          }
+        ],
+        "built_at": "2026-12-18T02:37:06Z"
+      },
+      "approval": {
+        "date": "2026-12-18",
+        "by": "the agent",
+        "sha256": "064076784d2e07c2ecbaf81c5b2bf81454b9f88fb57bca95405849f871626e9d",
+        "scope": "One boot write, read-back and loader verification.",
+        "standing_authorisation": {
+          "id": "write-authorisation-2026-11-12",
+          "date": "2026-11-12"
+        }
+      }
+    },
+    {
+      "id": "panel-v73-pair",
+      "title": "v73 invert solid wide k2 at 384",
+      "why": "Test sign reversal of weak response at 384 against copies at 125 and 254.",
+      "variant": "ui",
+      "status": "approved",
+      "status_note": "One v73 write",
+      "written": null,
+      "archive": "reports/panel-2026-12-17/v73/board",
+      "record": "reports/panel-2026-12-17/v73/board/board-image.stamp.json",
+      "stamp": {
+        "schema": 1,
+        "kind": "build",
+        "variant": "ui",
+        "features": "rk2918,ebc-window,atag-block,panel-hw,ui-frame,panel-pair",
+        "vcom": {
+          "mv": 1730,
+          "code": 173,
+          "measured": null,
+          "source": "2026-11-30 factory TPS65185 VCOM1=0xAD VCOM2=0x00, code 173; not a rail measurement",
+          "state": "a traced value, NOT a measurement of the rail — 2026-11-30 factory TPS65185 VCOM1=0xAD VCOM2=0x00, code 173; not a rail measurement"
+        },
+        "source": {
+          "commit": "68589b0c365438bd1f82d9b76e8d83907aad93e3",
+          "branch": "main",
+          "state": "the tree the build ran in"
+        },
+        "files": [
+          {
+            "name": "our-boot.bin",
+            "bytes": 2572288,
+            "sha256": "4ac3dfed9582c7d4e50397b9302f418a7cd0c3492e697f240cf9105100d5e50d"
+          },
+          {
+            "name": "tb176fl-kernel.bin",
+            "bytes": 2551000,
+            "sha256": "ef0d4bc2a5338e845a084b8bd1d126776a28b3d3fab8c4cb9ce4ffca16293de4"
+          }
+        ],
+        "built_at": "2026-12-18T02:48:55Z"
+      },
+      "approval": {
+        "date": "2026-12-18",
+        "by": "the agent",
+        "sha256": "4ac3dfed9582c7d4e50397b9302f418a7cd0c3492e697f240cf9105100d5e50d",
+        "scope": "One boot write, read-back and loader verification.",
+        "standing_authorisation": {
+          "id": "write-authorisation-2026-11-12",
+          "date": "2026-11-12"
+        }
+      }
+    },
+    {
+      "id": "panel-v74-pair",
+      "title": "v74 grey control without k2",
+      "why": "Test background before 384 and copies at 125 and 254 after removing k2.",
+      "variant": "ui",
+      "status": "approved",
+      "status_note": "One v74 write",
+      "written": null,
+      "archive": "reports/panel-2026-12-17/v74/board",
+      "record": "reports/panel-2026-12-17/v74/board/board-image.stamp.json",
+      "stamp": {
+        "schema": 1,
+        "kind": "build",
+        "variant": "ui",
+        "features": "rk2918,ebc-window,atag-block,panel-hw,ui-frame,panel-pair",
+        "vcom": {
+          "mv": 1730,
+          "code": 173,
+          "measured": null,
+          "source": "2026-11-30 factory TPS65185 VCOM1=0xAD VCOM2=0x00, code 173; not a rail measurement",
+          "state": "a traced value, NOT a measurement of the rail — 2026-11-30 factory TPS65185 VCOM1=0xAD VCOM2=0x00, code 173; not a rail measurement"
+        },
+        "source": {
+          "commit": "68589b0c365438bd1f82d9b76e8d83907aad93e3",
+          "branch": "main",
+          "state": "the tree the build ran in"
+        },
+        "files": [
+          {
+            "name": "our-boot.bin",
+            "bytes": 2572288,
+            "sha256": "c2a13838412e9e538307199afa199a32c67da83bb1ea95f06b3a5325aa3d5187"
+          },
+          {
+            "name": "tb176fl-kernel.bin",
+            "bytes": 2550952,
+            "sha256": "3c331767a02c3637078e3c82a6ff792ed20dd7ba4a416fedcdf8586a90157c66"
+          }
+        ],
+        "built_at": "2026-12-18T03:07:54Z"
+      },
+      "approval": {
+        "date": "2026-12-18",
+        "by": "the agent",
+        "sha256": "c2a13838412e9e538307199afa199a32c67da83bb1ea95f06b3a5325aa3d5187",
+        "scope": "One boot write, read-back and loader verification.",
+        "standing_authorisation": {
+          "id": "write-authorisation-2026-11-12",
+          "date": "2026-11-12"
+        }
+      }
+    },
+    {
+      "id": "panel-v75-pair",
+      "title": "v75 seven-edge ruler at 392",
+      "why": "Test horizontal displacement of irregular edges between copies against v74.",
+      "variant": "ui",
+      "status": "approved",
+      "status_note": "One v75 write",
+      "written": null,
+      "archive": "reports/panel-2026-12-17/v75/board",
+      "record": "reports/panel-2026-12-17/v75/board/board-image.stamp.json",
+      "stamp": {
+        "schema": 1,
+        "kind": "build",
+        "variant": "ui",
+        "features": "rk2918,ebc-window,atag-block,panel-hw,ui-frame,panel-pair",
+        "vcom": {
+          "mv": 1730,
+          "code": 173,
+          "measured": null,
+          "source": "2026-11-30 factory TPS65185 VCOM1=0xAD VCOM2=0x00, code 173; not a rail measurement",
+          "state": "a traced value, NOT a measurement of the rail — 2026-11-30 factory TPS65185 VCOM1=0xAD VCOM2=0x00, code 173; not a rail measurement"
+        },
+        "source": {
+          "commit": "68589b0c365438bd1f82d9b76e8d83907aad93e3",
+          "branch": "main",
+          "state": "the tree the build ran in"
+        },
+        "files": [
+          {
+            "name": "our-boot.bin",
+            "bytes": 2572288,
+            "sha256": "f248ad96c100bfe45ecb94191972fad863940a6cbcd9535c3cd0a2eec0d0177c"
+          },
+          {
+            "name": "tb176fl-kernel.bin",
+            "bytes": 2551064,
+            "sha256": "8bd33a61ff41bcd46987750b4568e562b0b64836449bf0fcbe27afdeb597fb69"
+          }
+        ],
+        "built_at": "2026-12-18T03:20:29Z"
+      },
+      "approval": {
+        "date": "2026-12-18",
+        "by": "the agent",
+        "sha256": "f248ad96c100bfe45ecb94191972fad863940a6cbcd9535c3cd0a2eec0d0177c",
+        "scope": "One boot write, read-back and loader verification.",
+        "standing_authorisation": {
+          "id": "write-authorisation-2026-11-12",
+          "date": "2026-11-12"
+        }
+      }
+    },
+    {
+      "id": "panel-v76-pair",
+      "title": "v76 inverted seven-edge ruler at 392",
+      "why": "Separate ruler edges from background using opposite polarities at fixed coordinates.",
+      "variant": "ui",
+      "status": "approved",
+      "status_note": "One v76 write",
+      "written": null,
+      "archive": "reports/panel-2026-12-17/v76/board",
+      "record": "reports/panel-2026-12-17/v76/board/board-image.stamp.json",
+      "stamp": {
+        "schema": 1,
+        "kind": "build",
+        "variant": "ui",
+        "features": "rk2918,ebc-window,atag-block,panel-hw,ui-frame,panel-pair",
+        "vcom": {
+          "mv": 1730,
+          "code": 173,
+          "measured": null,
+          "source": "2026-11-30 factory TPS65185 VCOM1=0xAD VCOM2=0x00, code 173; not a rail measurement",
+          "state": "a traced value, NOT a measurement of the rail — 2026-11-30 factory TPS65185 VCOM1=0xAD VCOM2=0x00, code 173; not a rail measurement"
+        },
+        "source": {
+          "commit": "68589b0c365438bd1f82d9b76e8d83907aad93e3",
+          "branch": "main",
+          "state": "the tree the build ran in"
+        },
+        "files": [
+          {
+            "name": "our-boot.bin",
+            "bytes": 2572288,
+            "sha256": "ab1e401e789268af621bbbc13664f7e8a97d8de0b0aae87778a068a54fadd39b"
+          },
+          {
+            "name": "tb176fl-kernel.bin",
+            "bytes": 2551048,
+            "sha256": "5cc3b716a84778dc194ec2dfec8777ccb8f4266fb74b2c2f07600d3483352865"
+          }
+        ],
+        "built_at": "2026-12-18T03:28:49Z"
+      },
+      "approval": {
+        "date": "2026-12-18",
+        "by": "the agent",
+        "sha256": "ab1e401e789268af621bbbc13664f7e8a97d8de0b0aae87778a068a54fadd39b",
+        "scope": "One boot write, read-back and loader verification.",
+        "standing_authorisation": {
+          "id": "write-authorisation-2026-11-12",
+          "date": "2026-11-12"
+        }
+      }
+    },
+    {
+      "id": "panel-v77-pair",
+      "title": "v77 isolated four-column code at 180",
+      "why": "Test phase differences between the main response and two displaced traces.",
+      "variant": "ui",
+      "status": "approved",
+      "status_note": "One v77 write",
+      "written": null,
+      "archive": "reports/panel-2026-12-17/v77/board",
+      "record": "reports/panel-2026-12-17/v77/board/board-image.stamp.json",
+      "stamp": {
+        "schema": 1,
+        "kind": "build",
+        "variant": "ui",
+        "features": "rk2918,ebc-window,atag-block,panel-hw,ui-frame,panel-pair",
+        "vcom": {
+          "mv": 1730,
+          "code": 173,
+          "measured": null,
+          "source": "2026-11-30 factory TPS65185 VCOM1=0xAD VCOM2=0x00, code 173; not a rail measurement",
+          "state": "a traced value, NOT a measurement of the rail — 2026-11-30 factory TPS65185 VCOM1=0xAD VCOM2=0x00, code 173; not a rail measurement"
+        },
+        "source": {
+          "commit": "68589b0c365438bd1f82d9b76e8d83907aad93e3",
+          "branch": "main",
+          "state": "the tree the build ran in"
+        },
+        "files": [
+          {
+            "name": "our-boot.bin",
+            "bytes": 2572288,
+            "sha256": "e8ab61a6ae04f498e08726ab6fec1e1af6f758cd324d29c21b449c195bdac8ea"
+          },
+          {
+            "name": "tb176fl-kernel.bin",
+            "bytes": 2550856,
+            "sha256": "66b2ace26db73978654853b9370678f08bd271cd431ff90103b3457d1dea984f"
+          }
+        ],
+        "built_at": "2026-12-18T04:11:18Z"
+      },
+      "approval": {
+        "date": "2026-12-18",
+        "by": "the agent",
+        "sha256": "e8ab61a6ae04f498e08726ab6fec1e1af6f758cd324d29c21b449c195bdac8ea",
+        "scope": "One boot write, read-back and loader verification.",
+        "standing_authorisation": {
+          "id": "write-authorisation-2026-11-12",
+          "date": "2026-11-12"
+        }
+      }
+    },
+    {
+      "id": "panel-v78-pair",
+      "title": "v78 one input column right at 180",
+      "why": "Calibrate phase measurement against a one-column shift from v77.",
+      "variant": "ui",
+      "status": "approved",
+      "status_note": "One v78 write",
+      "written": null,
+      "archive": "reports/panel-2026-12-17/v78/board",
+      "record": "reports/panel-2026-12-17/v78/board/board-image.stamp.json",
+      "stamp": {
+        "schema": 1,
+        "kind": "build",
+        "variant": "ui",
+        "features": "rk2918,ebc-window,atag-block,panel-hw,ui-frame,panel-pair",
+        "vcom": {
+          "mv": 1730,
+          "code": 173,
+          "measured": null,
+          "source": "2026-11-30 factory TPS65185 VCOM1=0xAD VCOM2=0x00, code 173; not a rail measurement",
+          "state": "a traced value, NOT a measurement of the rail — 2026-11-30 factory TPS65185 VCOM1=0xAD VCOM2=0x00, code 173; not a rail measurement"
+        },
+        "source": {
+          "commit": "68589b0c365438bd1f82d9b76e8d83907aad93e3",
+          "branch": "main",
+          "state": "the tree the build ran in"
+        },
+        "files": [
+          {
+            "name": "our-boot.bin",
+            "bytes": 2572288,
+            "sha256": "ebe37e26d5688ad4730730959a4f95c9b28e34f89dc9cc8ce1232b742c708c7f"
+          },
+          {
+            "name": "tb176fl-kernel.bin",
+            "bytes": 2550856,
+            "sha256": "a9327a736f0f647d114c95dd388f779b23fe0711602b00fccadacd901dd575e8"
+          }
+        ],
+        "built_at": "2026-12-18T04:20:40Z"
+      },
+      "approval": {
+        "date": "2026-12-18",
+        "by": "the agent",
+        "sha256": "ebe37e26d5688ad4730730959a4f95c9b28e34f89dc9cc8ce1232b742c708c7f",
+        "scope": "One boot write, read-back and loader verification.",
+        "standing_authorisation": {
+          "id": "write-authorisation-2026-11-12",
+          "date": "2026-11-12"
+        }
+      }
+    },
+    {
+      "id": "panel-v81-pair",
+      "title": "v81 isolated phase 1 at 180",
+      "why": "Repeat the v78 input with a kernel matching v80 except one shift byte.",
+      "variant": "ui",
+      "status": "approved",
+      "status_note": "One v81 write",
+      "written": null,
+      "archive": "reports/panel-2026-12-17/v81/board",
+      "record": "reports/panel-2026-12-17/v81/board/board-image.stamp.json",
+      "stamp": {
+        "schema": 1,
+        "kind": "build",
+        "variant": "ui",
+        "features": "rk2918,ebc-window,atag-block,panel-hw,ui-frame,panel-pair",
+        "vcom": {
+          "mv": 1730,
+          "code": 173,
+          "measured": null,
+          "source": "2026-11-30 factory TPS65185 VCOM1=0xAD VCOM2=0x00, code 173; not a rail measurement",
+          "state": "a traced value, NOT a measurement of the rail — 2026-11-30 factory TPS65185 VCOM1=0xAD VCOM2=0x00, code 173; not a rail measurement"
+        },
+        "source": {
+          "commit": "68589b0c365438bd1f82d9b76e8d83907aad93e3",
+          "branch": "main",
+          "state": "the tree the build ran in"
+        },
+        "files": [
+          {
+            "name": "our-boot.bin",
+            "bytes": 2572288,
+            "sha256": "397cc6dd4161a6747fbff4c924ea1b92f23c236ebe99b724f8439c6142ffe108"
+          },
+          {
+            "name": "tb176fl-kernel.bin",
+            "bytes": 2550888,
+            "sha256": "4fb0253813e17480b94ecb2d64f12d2d3b848f49b7b775df83469fda997bf04e"
+          }
+        ],
+        "built_at": "2026-12-18T04:51:16Z"
+      },
+      "approval": {
+        "date": "2026-12-18",
+        "by": "the agent",
+        "sha256": "397cc6dd4161a6747fbff4c924ea1b92f23c236ebe99b724f8439c6142ffe108",
+        "scope": "One boot write, read-back and loader verification.",
+        "standing_authorisation": {
+          "id": "write-authorisation-2026-11-12",
+          "date": "2026-11-12"
+        }
+      }
+    },
+    {
+      "id": "panel-v80-pair",
+      "title": "v80 isolated phase 2 at 180",
+      "why": "Shift v81 input one column right with exactly one byte differing between the kernels.",
+      "variant": "ui",
+      "status": "approved",
+      "status_note": "One v80 write",
+      "written": null,
+      "archive": "reports/panel-2026-12-17/v80/board",
+      "record": "reports/panel-2026-12-17/v80/board/board-image.stamp.json",
+      "stamp": {
+        "schema": 1,
+        "kind": "build",
+        "variant": "ui",
+        "features": "rk2918,ebc-window,atag-block,panel-hw,ui-frame,panel-pair",
+        "vcom": {
+          "mv": 1730,
+          "code": 173,
+          "measured": null,
+          "source": "2026-11-30 factory TPS65185 VCOM1=0xAD VCOM2=0x00, code 173; not a rail measurement",
+          "state": "a traced value, NOT a measurement of the rail — 2026-11-30 factory TPS65185 VCOM1=0xAD VCOM2=0x00, code 173; not a rail measurement"
+        },
+        "source": {
+          "commit": "68589b0c365438bd1f82d9b76e8d83907aad93e3",
+          "branch": "main",
+          "state": "the tree the build ran in"
+        },
+        "files": [
+          {
+            "name": "our-boot.bin",
+            "bytes": 2572288,
+            "sha256": "534a20652932c704eadf8cda033e4b2ca9e2376993bafe36abaf8a9a4f9aea7a"
+          },
+          {
+            "name": "tb176fl-kernel.bin",
+            "bytes": 2550888,
+            "sha256": "16441536d33a955adc0051031e8b359348255dc45b88617662a57f50db899018"
+          }
+        ],
+        "built_at": "2026-12-18T04:48:09Z"
+      },
+      "approval": {
+        "date": "2026-12-18",
+        "by": "the agent",
+        "sha256": "534a20652932c704eadf8cda033e4b2ca9e2376993bafe36abaf8a9a4f9aea7a",
+        "scope": "One boot write, read-back and loader verification.",
+        "standing_authorisation": {
+          "id": "write-authorisation-2026-11-12",
+          "date": "2026-11-12"
+        }
+      }
+    },
+    {
+      "id": "panel-v82-pair",
+      "title": "v82 two codes at 168 and 200",
+      "why": "Test overlap of the +32 copy with a distinct period at y200.",
+      "variant": "ui",
+      "status": "approved",
+      "status_note": "One v82 write",
+      "written": null,
+      "archive": "reports/panel-2026-12-17/v82/board",
+      "record": "reports/panel-2026-12-17/v82/board/board-image.stamp.json",
+      "stamp": {
+        "schema": 1,
+        "kind": "build",
+        "variant": "ui",
+        "features": "rk2918,ebc-window,atag-block,panel-hw,ui-frame,panel-pair",
+        "vcom": {
+          "mv": 1730,
+          "code": 173,
+          "measured": null,
+          "source": "2026-11-30 factory TPS65185 VCOM1=0xAD VCOM2=0x00, code 173; not a rail measurement",
+          "state": "a traced value, NOT a measurement of the rail — 2026-11-30 factory TPS65185 VCOM1=0xAD VCOM2=0x00, code 173; not a rail measurement"
+        },
+        "source": {
+          "commit": "68589b0c365438bd1f82d9b76e8d83907aad93e3",
+          "branch": "main",
+          "state": "the tree the build ran in"
+        },
+        "files": [
+          {
+            "name": "our-boot.bin",
+            "bytes": 2572288,
+            "sha256": "c095dff3d0fab2a6467ae3791af44d8245a4e348d65ebbd35b8aef263095a8cd"
+          },
+          {
+            "name": "tb176fl-kernel.bin",
+            "bytes": 2550968,
+            "sha256": "ed87535fc41e4e43400dbbe0183e15641fe51234a89f4669d9106d2a429a5a2f"
+          }
+        ],
+        "built_at": "2026-12-18T05:18:24Z"
+      },
+      "approval": {
+        "date": "2026-12-18",
+        "by": "the agent",
+        "sha256": "c095dff3d0fab2a6467ae3791af44d8245a4e348d65ebbd35b8aef263095a8cd",
+        "scope": "One boot write, read-back and loader verification.",
+        "standing_authorisation": {
+          "id": "write-authorisation-2026-11-12",
+          "date": "2026-11-12"
+        }
+      }
+    },
+    {
+      "id": "panel-v83-pair",
+      "title": "v83 invert first code at 168",
+      "why": "Test selective inversion at y200 while keeping period 20 unchanged.",
+      "variant": "ui",
+      "status": "approved",
+      "status_note": "One v83 write",
+      "written": null,
+      "archive": "reports/panel-2026-12-17/v83/board",
+      "record": "reports/panel-2026-12-17/v83/board/board-image.stamp.json",
+      "stamp": {
+        "schema": 1,
+        "kind": "build",
+        "variant": "ui",
+        "features": "rk2918,ebc-window,atag-block,panel-hw,ui-frame,panel-pair",
+        "vcom": {
+          "mv": 1730,
+          "code": 173,
+          "measured": null,
+          "source": "2026-11-30 factory TPS65185 VCOM1=0xAD VCOM2=0x00, code 173; not a rail measurement",
+          "state": "a traced value, NOT a measurement of the rail — 2026-11-30 factory TPS65185 VCOM1=0xAD VCOM2=0x00, code 173; not a rail measurement"
+        },
+        "source": {
+          "commit": "68589b0c365438bd1f82d9b76e8d83907aad93e3",
+          "branch": "main",
+          "state": "the tree the build ran in"
+        },
+        "files": [
+          {
+            "name": "our-boot.bin",
+            "bytes": 2572288,
+            "sha256": "0a8d00f4b20350b32dcf5306cd3a7f8eaca1519b794c25e93ae660423a98522b"
+          },
+          {
+            "name": "tb176fl-kernel.bin",
+            "bytes": 2550968,
+            "sha256": "12ff2d12e81f755aa6acab5527d3647d391132dad5304926346d7b4ab3831ab5"
+          }
+        ],
+        "built_at": "2026-12-18T05:28:15Z"
+      },
+      "approval": {
+        "date": "2026-12-18",
+        "by": "the agent",
+        "sha256": "0a8d00f4b20350b32dcf5306cd3a7f8eaca1519b794c25e93ae660423a98522b",
+        "scope": "One boot write, read-back and loader verification.",
+        "standing_authorisation": {
+          "id": "write-authorisation-2026-11-12",
+          "date": "2026-11-12"
+        }
+      }
+    },
+    {
+      "id": "panel-v84-pair",
+      "title": "v84 invert second code at 200",
+      "why": "Test selective inversion at y200 while keeping period 8 unchanged from v83.",
+      "variant": "ui",
+      "status": "approved",
+      "status_note": "One v84 write",
+      "written": null,
+      "archive": "reports/panel-2026-12-17/v84/board",
+      "record": "reports/panel-2026-12-17/v84/board/board-image.stamp.json",
+      "stamp": {
+        "schema": 1,
+        "kind": "build",
+        "variant": "ui",
+        "features": "rk2918,ebc-window,atag-block,panel-hw,ui-frame,panel-pair",
+        "vcom": {
+          "mv": 1730,
+          "code": 173,
+          "measured": null,
+          "source": "2026-11-30 factory TPS65185 VCOM1=0xAD VCOM2=0x00, code 173; not a rail measurement",
+          "state": "a traced value, NOT a measurement of the rail — 2026-11-30 factory TPS65185 VCOM1=0xAD VCOM2=0x00, code 173; not a rail measurement"
+        },
+        "source": {
+          "commit": "68589b0c365438bd1f82d9b76e8d83907aad93e3",
+          "branch": "main",
+          "state": "the tree the build ran in"
+        },
+        "files": [
+          {
+            "name": "our-boot.bin",
+            "bytes": 2572288,
+            "sha256": "1ba0cd4a0ab0471c7129b8fa5ab8c61d944f876d2e3740e52eb6a05a2338fc5a"
+          },
+          {
+            "name": "tb176fl-kernel.bin",
+            "bytes": 2550968,
+            "sha256": "0747a7674a46af0606c8383f94cebe6e2d860987db89b961881449089af34591"
+          }
+        ],
+        "built_at": "2026-12-18T05:35:55Z"
+      },
+      "approval": {
+        "date": "2026-12-18",
+        "by": "the agent",
+        "sha256": "1ba0cd4a0ab0471c7129b8fa5ab8c61d944f876d2e3740e52eb6a05a2338fc5a",
+        "scope": "One boot write, read-back and loader verification.",
+        "standing_authorisation": {
+          "id": "write-authorisation-2026-11-12",
+          "date": "2026-11-12"
+        }
+      }
+    },
+    {
+      "id": "panel-v85-pair",
+      "title": "v85 fourth polarity pair at 168 and 200",
+      "why": "Test predicted complex sum and invert only the first code relative to v84.",
+      "variant": "ui",
+      "status": "approved",
+      "status_note": "One v85 write",
+      "written": null,
+      "archive": "reports/panel-2026-12-17/v85/board",
+      "record": "reports/panel-2026-12-17/v85/board/board-image.stamp.json",
+      "stamp": {
+        "schema": 1,
+        "kind": "build",
+        "variant": "ui",
+        "features": "rk2918,ebc-window,atag-block,panel-hw,ui-frame,panel-pair",
+        "vcom": {
+          "mv": 1730,
+          "code": 173,
+          "measured": null,
+          "source": "2026-11-30 factory TPS65185 VCOM1=0xAD VCOM2=0x00, code 173; not a rail measurement",
+          "state": "a traced value, NOT a measurement of the rail — 2026-11-30 factory TPS65185 VCOM1=0xAD VCOM2=0x00, code 173; not a rail measurement"
+        },
+        "source": {
+          "commit": "68589b0c365438bd1f82d9b76e8d83907aad93e3",
+          "branch": "main",
+          "state": "the tree the build ran in"
+        },
+        "files": [
+          {
+            "name": "our-boot.bin",
+            "bytes": 2572288,
+            "sha256": "c10530860c6187432613555d3e84b09774f21f844002d1154e8d471ed2e281d8"
+          },
+          {
+            "name": "tb176fl-kernel.bin",
+            "bytes": 2550968,
+            "sha256": "8f1962c0510476810faccc2dba9440687bf9cab76a06f28463e10f68ad7ee991"
+          }
+        ],
+        "built_at": "2026-12-18T05:44:19Z"
+      },
+      "approval": {
+        "date": "2026-12-18",
+        "by": "the agent",
+        "sha256": "c10530860c6187432613555d3e84b09774f21f844002d1154e8d471ed2e281d8",
+        "scope": "One boot write, read-back and loader verification.",
+        "standing_authorisation": {
+          "id": "write-authorisation-2026-11-12",
+          "date": "2026-11-12"
+        }
+      }
+    },
+    {
+      "id": "panel-v86-home",
+      "title": "v86 actual Home with 10 s photo pause",
+      "why": "Inspect real Home during illuminated PHOTO home against same-build reference.",
+      "variant": "ui",
+      "status": "approved",
+      "status_note": "One v86 write",
+      "written": null,
+      "archive": "reports/panel-2026-12-17/v86/board",
+      "record": "reports/panel-2026-12-17/v86/board/board-image.stamp.json",
+      "stamp": {
+        "schema": 1,
+        "kind": "build",
+        "variant": "ui",
+        "features": "rk2918,ebc-window,atag-block,panel-hw,ui-frame,vcom-held",
+        "vcom": {
+          "mv": 1730,
+          "code": 173,
+          "measured": null,
+          "source": "2026-11-30 factory TPS65185 VCOM1=0xAD VCOM2=0x00, code 173; not a rail measurement",
+          "state": "a traced value, NOT a measurement of the rail — 2026-11-30 factory TPS65185 VCOM1=0xAD VCOM2=0x00, code 173; not a rail measurement"
+        },
+        "source": {
+          "commit": "68589b0c365438bd1f82d9b76e8d83907aad93e3",
+          "branch": "main",
+          "state": "the tree the build ran in"
+        },
+        "files": [
+          {
+            "name": "our-boot.bin",
+            "bytes": 2572288,
+            "sha256": "7e329fe65d0066b0afb68fe186da11f810cdfde0a7d1bd703e15e8e64e09afa3"
+          },
+          {
+            "name": "tb176fl-kernel.bin",
+            "bytes": 2555400,
+            "sha256": "e54c5acec6834070a03f5aafea8b0183df1d02ea20fb24f896c6a99bd326c378"
+          }
+        ],
+        "built_at": "2026-12-18T11:24:48Z"
+      },
+      "approval": {
+        "date": "2026-12-18",
+        "by": "the agent",
+        "sha256": "7e329fe65d0066b0afb68fe186da11f810cdfde0a7d1bd703e15e8e64e09afa3",
+        "scope": "One boot write, read-back and loader verification.",
+        "standing_authorisation": {
+          "id": "write-authorisation-2026-11-12",
+          "date": "2026-11-12"
+        }
+      }
+    },
+    {
+      "id": "panel-v89-home",
+      "title": "v89 Home: reuse verified geometry once",
+      "why": "Preserve OEM geometry after verified reset on first Home.",
+      "variant": "ui",
+      "status": "approved",
+      "status_note": "One v89 write",
+      "written": null,
+      "archive": "reports/panel-2026-12-17/v89/board",
+      "record": "reports/panel-2026-12-17/v89/board/board-image.stamp.json",
+      "stamp": {
+        "schema": 1,
+        "kind": "build",
+        "variant": "ui",
+        "features": "rk2918,ebc-window,atag-block,panel-hw,ui-frame,vcom-held",
+        "vcom": {
+          "mv": 1730,
+          "code": 173,
+          "measured": null,
+          "source": "2026-11-30 factory TPS65185 VCOM1=0xAD VCOM2=0x00, code 173; not a rail measurement",
+          "state": "a traced value, NOT a measurement of the rail — 2026-11-30 factory TPS65185 VCOM1=0xAD VCOM2=0x00, code 173; not a rail measurement"
+        },
+        "source": {
+          "commit": "68589b0c365438bd1f82d9b76e8d83907aad93e3",
+          "branch": "main",
+          "state": "the tree the build ran in"
+        },
+        "files": [
+          {
+            "name": "our-boot.bin",
+            "bytes": 2572288,
+            "sha256": "5c2c5517d570ff556e90bf444b2cf27bd0e40ca23571f1751ff6419642309a16"
+          },
+          {
+            "name": "tb176fl-kernel.bin",
+            "bytes": 2555464,
+            "sha256": "1c24675e78046dab139bdba65c539d678199c0d8ad5c6eb9d4a5fb6a5a430c75"
+          }
+        ],
+        "built_at": "2026-12-18T13:03:40Z"
+      },
+      "approval": {
+        "date": "2026-12-18",
+        "by": "the agent",
+        "sha256": "5c2c5517d570ff556e90bf444b2cf27bd0e40ca23571f1751ff6419642309a16",
+        "scope": "One boot write, read-back and loader verification.",
+        "standing_authorisation": {
+          "id": "write-authorisation-2026-11-12",
+          "date": "2026-11-12"
+        }
+      }
+    },
+    {
+      "id": "panel-v91-home",
+      "title": "v91 Home: OEM DSP prefix",
+      "why": "Skip two stale geometry line-count writes only on verified reuse with scan control set.",
+      "variant": "ui",
+      "status": "approved",
+      "status_note": "One v91 write",
+      "written": null,
+      "archive": "reports/panel-2026-12-17/v91/board",
+      "record": "reports/panel-2026-12-17/v91/board/board-image.stamp.json",
+      "stamp": {
+        "schema": 1,
+        "kind": "build",
+        "variant": "ui",
+        "features": "rk2918,ebc-window,atag-block,panel-hw,ui-frame,vcom-held",
+        "vcom": {
+          "mv": 1730,
+          "code": 173,
+          "measured": null,
+          "source": "2026-11-30 factory TPS65185 VCOM1=0xAD VCOM2=0x00, code 173; not a rail measurement",
+          "state": "a traced value, NOT a measurement of the rail — 2026-11-30 factory TPS65185 VCOM1=0xAD VCOM2=0x00, code 173; not a rail measurement"
+        },
+        "source": {
+          "commit": "68589b0c365438bd1f82d9b76e8d83907aad93e3",
+          "branch": "main",
+          "state": "the tree the build ran in"
+        },
+        "files": [
+          {
+            "name": "our-boot.bin",
+            "bytes": 2572288,
+            "sha256": "d20da720dd4e613299903b1468d60eaf8b16bbd7db392e91e313ca0969efcd71"
+          },
+          {
+            "name": "tb176fl-kernel.bin",
+            "bytes": 2555608,
+            "sha256": "42fe8e1d6cab4e17f05615929fbbe8cf22bb6c20715f9ed42c2dbfcc3cbe09db"
+          }
+        ],
+        "built_at": "2026-12-18T14:54:18Z"
+      },
+      "approval": {
+        "date": "2026-12-18",
+        "by": "the agent",
+        "sha256": "d20da720dd4e613299903b1468d60eaf8b16bbd7db392e91e313ca0969efcd71",
+        "scope": "One boot write, read-back and loader verification.",
+        "standing_authorisation": {
+          "id": "write-authorisation-2026-11-12",
+          "date": "2026-11-12"
+        }
+      }
+    },
+    {
+      "id": "panel-v91p-home",
+      "title": "v91p Home: passive EBC read-back",
+      "why": "Record 4 page checkpoints and existing TPS admissions before OEM history correction.",
+      "variant": "ui",
+      "status": "approved",
+      "status_note": "One v91p probe write",
+      "written": null,
+      "archive": "reports/panel-2026-12-17/v91p/final-board",
+      "record": "reports/panel-2026-12-17/v91p/final-board/board-image.stamp.json",
+      "stamp": {
+        "schema": 1,
+        "kind": "build",
+        "variant": "ui",
+        "features": "rk2918,ebc-window,atag-block,panel-hw,ui-frame,vcom-held",
+        "vcom": {
+          "mv": 1730,
+          "code": 173,
+          "measured": null,
+          "source": "2026-11-30 factory TPS65185 VCOM1=0xAD VCOM2=0x00, code 173; not a rail measurement",
+          "state": "a traced value, NOT a measurement of the rail — 2026-11-30 factory TPS65185 VCOM1=0xAD VCOM2=0x00, code 173; not a rail measurement"
+        },
+        "source": {
+          "commit": "68589b0c365438bd1f82d9b76e8d83907aad93e3",
+          "branch": "main",
+          "state": "the tree the build ran in"
+        },
+        "files": [
+          {
+            "name": "our-boot.bin",
+            "bytes": 2588672,
+            "sha256": "264c05830143b41423eb7565ac95c7444117defcac23808dbd50624391ab35be"
+          },
+          {
+            "name": "tb176fl-kernel.bin",
+            "bytes": 2560136,
+            "sha256": "5a728523443c2ff1446c8fc18345942b9fe9c4ce80fa8f02e5b29041330e22b0"
+          }
+        ],
+        "built_at": "2026-12-18T18:11:00Z"
+      },
+      "approval": {
+        "date": "2026-12-18",
+        "by": "the agent",
+        "sha256": "264c05830143b41423eb7565ac95c7444117defcac23808dbd50624391ab35be",
+        "scope": "One boot write, read-back and loader verification.",
+        "standing_authorisation": {
+          "id": "write-authorisation-2026-11-12",
+          "date": "2026-11-12"
+        }
+      }
+    },
+    {
+      "id": "panel-v92-home",
+      "title": "v92 Home: OEM initial history",
+      "why": "White slot zero feeds both reset inputs, remains history for slot one Home. Passive checkpoints.",
+      "variant": "ui",
+      "status": "approved",
+      "status_note": "One v92 Home write",
+      "written": null,
+      "archive": "reports/panel-2026-12-17/v92/board",
+      "record": "reports/panel-2026-12-17/v92/board/board-image.stamp.json",
+      "stamp": {
+        "schema": 1,
+        "kind": "build",
+        "variant": "ui",
+        "features": "rk2918,ebc-window,atag-block,panel-hw,ui-frame,vcom-held",
+        "vcom": {
+          "mv": 1730,
+          "code": 173,
+          "measured": null,
+          "source": "2026-11-30 factory TPS65185 VCOM1=0xAD VCOM2=0x00, code 173; not a rail measurement",
+          "state": "a traced value, NOT a measurement of the rail — 2026-11-30 factory TPS65185 VCOM1=0xAD VCOM2=0x00, code 173; not a rail measurement"
+        },
+        "source": {
+          "commit": "68589b0c365438bd1f82d9b76e8d83907aad93e3",
+          "branch": "main",
+          "state": "the tree the build ran in"
+        },
+        "files": [
+          {
+            "name": "our-boot.bin",
+            "bytes": 2588672,
+            "sha256": "aa34c855d82ff6b7b1dda9a09eb22d72f3a78a5348fa1895e03cbe58fea0c716"
+          },
+          {
+            "name": "tb176fl-kernel.bin",
+            "bytes": 2560632,
+            "sha256": "a62f86e012a1051584292726c874e0e3b54aea4e4ee9bc3aa67a2d409ca6da86"
+          }
+        ],
+        "built_at": "2026-12-18T18:18:49Z"
+      },
+      "approval": {
+        "date": "2026-12-18",
+        "by": "the agent",
+        "sha256": "aa34c855d82ff6b7b1dda9a09eb22d72f3a78a5348fa1895e03cbe58fea0c716",
+        "scope": "One boot write, read-back and loader verification.",
+        "standing_authorisation": {
+          "id": "write-authorisation-2026-11-12",
+          "date": "2026-11-12"
+        }
+      }
     }
   ]
 }

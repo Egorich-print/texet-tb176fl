@@ -134,6 +134,7 @@ ITEMS = [
         r"per-phase=",
         r"per-phase=(?P<v>[0-9]+ ms over [0-9]+ phases)",
     ),
+    Item("power diagnostics", r"panel: (?:tps |teardown |shutdown failed )", every=True),
     # The photographs' cues. 'PHOTO A/B/C' are the three-stage
     # experiment's cues; 'PHOTO home' is the same instruction for the Home
     # screen, and the board prints it in **lower case** — a pattern that
@@ -143,7 +144,7 @@ ITEMS = [
     # A cue is a **photograph instruction**, not a reading: 'PHOTO home'
     # (like 'moved=') does not establish that the ink changed, so the
     # report repeats the cue and infers nothing from it.
-    Item("the photo cues", r"PHOTO (?:[ABC]|home)", every=True),
+    Item("the photo cues", r"PHOTO (?:[ABC]|home|reset|pair-[ab])\b", every=True),
 ]
 
 # The panel's own report line — the source of the two numbers above it.

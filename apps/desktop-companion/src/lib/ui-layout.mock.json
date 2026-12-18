@@ -18,43 +18,43 @@
 				"x": 16,
 				"y": 80,
 				"w": 276,
-				"h": 224,
+				"h": 176,
 				"zone": "Partial",
-				"touchable": true
-			},
-			{
-				"panel": "SystemFunctions",
-				"x": 308,
-				"y": 80,
-				"w": 276,
-				"h": 224,
-				"zone": "Partial",
-				"touchable": true
+				"touchable": false
 			},
 			{
 				"panel": "DeviceState",
-				"x": 16,
-				"y": 320,
-				"w": 276,
-				"h": 224,
-				"zone": "Partial",
-				"touchable": true
-			},
-			{
-				"panel": "LibraryShortcut",
 				"x": 308,
-				"y": 320,
+				"y": 80,
 				"w": 276,
-				"h": 224,
+				"h": 176,
 				"zone": "Partial",
 				"touchable": true
 			},
 			{
 				"panel": "RecentDocuments",
 				"x": 16,
-				"y": 560,
+				"y": 272,
 				"w": 568,
-				"h": 224,
+				"h": 379,
+				"zone": "Partial",
+				"touchable": true
+			},
+			{
+				"panel": "LibraryShortcut",
+				"x": 16,
+				"y": 667,
+				"w": 276,
+				"h": 117,
+				"zone": "Partial",
+				"touchable": true
+			},
+			{
+				"panel": "SystemFunctions",
+				"x": 308,
+				"y": 667,
+				"w": 276,
+				"h": 117,
 				"zone": "Partial",
 				"touchable": true
 			}

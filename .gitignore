@@ -105,3 +105,24 @@ research/eink/artifacts/*.rkf
 # picture that is not in the repository is a picture from an older run.
 # `scripts/golden-to-png.py --check` is a gate stage, so they cannot go
 # stale. (The PGMs and their SHA-256 sidecars are the corpus itself.)
+
+# Local lab workspaces contain NAND reads, vendor code, UART logs and camera
+# footage. Keep original analysis sources and reviewed summaries only.
+/reports/panel-2026-12-1[67]/**
+!/reports/panel-2026-12-1[67]/**/
+!/reports/panel-2026-12-1[67]/**/*.py
+!/reports/panel-2026-12-1[67]/**/*.rs
+!/reports/panel-2026-12-17/v14/lut/Cargo.toml
+!/reports/panel-2026-12-17/v14/lut/Cargo.lock
+/reports/panel-2026-12-1[67]/**/build/
+/reports/panel-2026-12-1[67]/**/target/
+/reports/oem-2026-12-18/*.arm
+/reports/v92-audit/*
+!/reports/v92-audit/check.py
+!/reports/v92-audit/oracle.py
+!/reports/v92-audit/map.html
+!/reports/v92-audit/oracle.txt
+!/reports/v92-audit/v91p.txt
+!/reports/v92-audit/v92.txt
+/reports/ui-2026-12-13/
+/.minimax/

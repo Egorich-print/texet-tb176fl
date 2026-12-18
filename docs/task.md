@@ -1,3 +1,14 @@
+# 13 Dec 2026 · UI and first readable Home · baseline 68589b0
+
+Work offline only. No device access, reset, approval, write, publication or global changes. Use netac-cargo serially, including gate children via PATH. Never replace historical hardware evidence or bless unreviewed goldens.
+
+1. Inventory both host and firmware UI surfaces. Capture before states, classify reproduced layout, type/raster, dirty refresh and driver problems separately. Compare 2–3 Home directions with production renderer; root chooses and documents the system. Implement across screens, edge states and actual input paths.
+2. Compare native 600×800 frames pixel by pixel including 4-bit panel packing. Exercise transitions on persistent glass. Review screenshots before updating references. Preserve baseline. Measure heap and image size.
+3. Model history/current DDR fetch, orientation, remainder and LUT behavior with discriminating offline fixtures. Review held-VCOM reachability and faults. Only prepare a held, single-pass offline candidate via scripts/build-board-image.sh, SHA, host reference, stop/rollback plan. No authorization implied.
+4. Host and both kernel tests, ARM Clippy -D warnings, QEMU, companion, mission and full logged gate, independent review + fixes (max two rounds). Log results and handoff. Only a user-assessed lit, cue-matched photo with ЧАСЫ, НЕДАВНИЕ, БИБЛИОТЕКА can prove readability; hardware remains STOP.
+
+---
+
 # Fixed held VCOM — offline control, 2026-12-12
 
 Plan an opt-in reset → Home control on the Board92 baseline without programming
@@ -106,3 +117,13 @@ shear in that window, which is what Board80's diagonal stripes were.
 
 The measurements of Board78, Board79, Board80 and Board82 stay where they were
 written: `docs/MISSION-STATE.md` sections 138–142.
+
+## 18 Dec 2026 — v91 instrumented probe → v92 Home
+
+Preserve earlier work. Map factory Home → packed pair → EBC → panel with numeric
+provenance and gaps. Test competing delivery hypotheses offline and in one
+instrumented v91 boot before v92. Only proven readable registers, no electrical,
+clock, EEPROM or blind bus probes. Keep all admission checks. Use only confirmed
+compatible OEM fixes for v92. Each boot write requires its own live preflight,
+backup, hash approval and complete read-back verification. Root operator only.
+Compare lit PHOTO home against same-build reference; report shutdown separately.

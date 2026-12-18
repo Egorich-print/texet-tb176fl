@@ -70,12 +70,15 @@ def script_refuses(env: dict[str, str], needle: str, name: str) -> None:
     environment = dict(os.environ)
     for key in ("TEXET_VCOM_MV", "TEXET_VCOM_MEASURED", "TEXET_VCOM_SOURCE"):
         environment.pop(key, None)
-    for key in ("TEXET_VCOM_HELD", "TEXET_VCOM_SWEEP", "TEXET_REPEAT"):
+    for key in ("TEXET_VCOM_HELD", "TEXET_VCOM_SWEEP", "TEXET_REPEAT",
+                "TEXET_EXPERIMENTS", "TEXET_DIAG_PATTERN", "TEXET_PANEL_PAIR"):
         environment.pop(key, None)
     environment["BOARD_VARIANT"] = "panel"
     environment.update(env)
     result = subprocess.run(
-        ["bash", str(BUILD)],
+        # Even a regression that reaches the build must not produce an image.
+        ["bash", "-c", 'mkdir() { :; }; cargo() { return 99; }; source "$1"',
+         "test-vcom-rails", str(BUILD)],
         capture_output=True,
         text=True,
         timeout=300,
@@ -140,6 +143,8 @@ def held_refusals() -> None:
     for key, value in (
         ("TEXET_VCOM_HELD", "0"), ("BOARD_VARIANT", "probe"),
         ("BOARD_VARIANT", "panel"), ("BOARD_VARIANT", "scan"),
+        ("TEXET_EXPERIMENTS", "2"), ("TEXET_DIAG_PATTERN", "diag1"),
+        ("TEXET_DIAG_PATTERN", "rows"), ("TEXET_DIAG_PATTERN", ""),
         ("TEXET_REPEAT", "2"), ("TEXET_VCOM_SWEEP", ""),
         ("TEXET_VCOM_MV", "1700"), ("TEXET_VCOM_SOURCE", ""),
     ):
@@ -148,8 +153,31 @@ def held_refusals() -> None:
                    "SOURCE must begin", "held rejects an undated source")
 
 
+def pair_refusals() -> None:
+    pair = {"BOARD_VARIANT": "ui", "TEXET_PANEL_PAIR": "1",
+            "TEXET_VCOM_MV": "1730", "TEXET_VCOM_SOURCE": "2026-11-30 test fixture"}
+    script_refuses(pair, "explicit TEXET_VCOM_HELD=1", "pair requires explicit held VCOM")
+    script_refuses({**pair, "TEXET_VCOM_HELD": "0"}, "explicit TEXET_VCOM_HELD=1",
+                   "pair rejects disabled held VCOM")
+    pair["TEXET_VCOM_HELD"] = "1"
+    for value in ("", "0"):
+        script_refuses({**pair, "TEXET_PANEL_PAIR": value}, "requires TEXET_PANEL_PAIR=1",
+                       f"pair rejects TEXET_PANEL_PAIR={value!r}")
+    for key, value in (
+        ("BOARD_VARIANT", "probe"), ("TEXET_VCOM_MV", "1700"),
+        ("TEXET_VCOM_SOURCE", ""), ("TEXET_EXPERIMENTS", "2"),
+        ("TEXET_REPEAT", "2"), ("TEXET_VCOM_SWEEP", ""), ("TEXET_DIAG_PATTERN", "diag1"),
+    ):
+        script_refuses({**pair, key: value}, "held VCOM requires", f"pair rejects {key}={value!r}")
+    script_refuses({**pair, "TEXET_VCOM_SOURCE": "undated"},
+                   "SOURCE must begin", "pair rejects an undated source")
+    script_refuses({**pair, "TEXET_VCOM_MEASURED": "2026-11-30"},
+                   "a voltage has one provenance", "pair rejects conflicting provenance")
+
+
 def main() -> int:
     held_refusals()
+    pair_refusals()
     print("the build script refuses a panel image it must refuse")
     script_refuses({}, "needs a VCOM voltage that can be **traced**", "no voltage at all")
     script_refuses(

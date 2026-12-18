@@ -177,6 +177,13 @@ fn hash_menu() -> String {
 fn all_lines() -> Vec<String> {
     let mut lines: Vec<String> = Screen::ALL.iter().copied().map(hash_line).collect();
     lines.push(hash_menu());
+    extra_scenes(|name, frame| {
+        lines.push(format!(
+            "{} {:016x}",
+            name.to_ascii_uppercase(),
+            fnv1a64(frame.data())
+        ));
+    });
     lines
 }
 
@@ -193,6 +200,89 @@ fn to_pgm(frame: &Frame) -> Vec<u8> {
     out
 }
 
+// Exercise the real navigator, not a second rendering implementation.
+fn extra_scenes(mut capture: impl FnMut(&str, Frame)) {
+    use texet_ui_model::navigation::{Input, Key};
+    let mut empty = ReaderApp::new(FileSystem::new(1024, 4), Dimensions::new(WIDTH, HEIGHT));
+    for screen in [Screen::Home, Screen::Library, Screen::Files, Screen::Notes] {
+        empty.go_to_screen(screen);
+        assert_eq!(empty.screen(), screen);
+        capture(
+            &format!("empty-{}", screen.title().to_ascii_lowercase()),
+            empty.render_to_frame(),
+        );
+    }
+    let mut app = fixture();
+    app.go_to_screen(Screen::Library);
+    for _ in 0..19 {
+        app.handle(Input::Key(Key::Down));
+    }
+    capture("library-end", app.render_to_frame());
+    app.go_to_screen(Screen::Settings);
+    app.set_brightness(52);
+    for _ in 0..7 {
+        app.handle(Input::Key(Key::Down));
+    }
+    capture("settings-light", app.render_to_frame());
+    let name = "Путешествие к центру Земли 1864.txt";
+    let make_book = || {
+        let mut book = ReaderApp::new(
+            FileSystem::new(256 * 1024, 8),
+            Dimensions::new(WIDTH, HEIGHT),
+        );
+        book.add_book(
+            name,
+            "Ветер и снег. Ёлки над рекой.
+
+"
+            .repeat(80)
+            .as_bytes(),
+        )
+        .unwrap();
+        book.open(name).unwrap();
+        book.set_device_status(DeviceStatus {
+            hour: Some(23),
+            minute: Some(59),
+            battery_percent: Some(100),
+            charging: true,
+        });
+        book
+    };
+    let book = make_book();
+    capture("reader-long", book.render_to_frame());
+    for (screen, label) in [
+        (Screen::Home, "home-long"),
+        (Screen::Library, "library-long"),
+    ] {
+        let mut scene = make_book();
+        scene.go_to_screen(screen);
+        capture(label, scene.render_to_frame());
+    }
+    let mut note = make_book();
+    note.handle(Input::Pointer { x: 300, y: 400 });
+    note.handle(Input::Key(Key::Down));
+    note.handle(Input::Key(Key::Ok));
+    capture("note-editor", note.render_to_frame());
+    for _ in 0..62 {
+        note.handle(Input::Pointer { x: 55, y: 510 });
+    }
+    capture("note-text", note.render_to_frame());
+
+    for (label, x, y) in [("search-miss", 231, 558), ("search-hit", 55, 490)] {
+        let mut search = make_book();
+        search.go_to_screen(Screen::Search);
+        search.handle(Input::Pointer { x, y });
+        search.handle(Input::Pointer { x: 545, y: 744 });
+        capture(label, search.render_to_frame());
+    }
+    for (label, x) in [("latin", 170), ("symbols", 110), ("shift", 50)] {
+        let mut search = make_book();
+        search.go_to_screen(Screen::Search);
+        search.handle(Input::Pointer { x, y: 744 });
+        capture(label, search.render_to_frame());
+    }
+}
+
 fn write_screens(dir: &Path) -> Result<(), String> {
     fs::create_dir_all(dir).map_err(|e| format!("cannot create {}: {e}", dir.display()))?;
     for screen in Screen::ALL.iter().copied() {
@@ -205,7 +295,14 @@ fn write_screens(dir: &Path) -> Result<(), String> {
     let menu = menu_frame();
     let path = dir.join("reader-menu.pgm");
     fs::write(&path, to_pgm(&menu)).map_err(|e| format!("cannot write {}: {e}", path.display()))?;
-    Ok(())
+    let mut result = Ok(());
+    extra_scenes(|name, frame| {
+        if result.is_ok() {
+            result = fs::write(dir.join(format!("{name}.pgm")), to_pgm(&frame))
+                .map_err(|e| e.to_string());
+        }
+    });
+    result
 }
 
 fn parse_manifest(text: &str) -> Result<Vec<(String, u64)>, String> {
@@ -330,7 +427,7 @@ fn main() -> ExitCode {
                     eprintln!("{error}");
                     return ExitCode::FAILURE;
                 }
-                println!("wrote {} frames to {}", Screen::ALL.len() + 1, dir);
+                println!("wrote gallery to {dir}");
                 index += 1;
             }
             "--check" => {

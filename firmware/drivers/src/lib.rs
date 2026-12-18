@@ -124,11 +124,11 @@ pub trait CodeSink {
     fn codes(&mut self) -> &mut [u8];
 }
 
-/// The two fallible points around the first GO in a paged frame.
+/// The two fallible points before each page's GO in a paged frame.
 #[derive(Debug)]
 pub enum PagedStep {
     Stage(usize),
-    BeforeFirstGo,
+    BeforeGo { first: bool },
 }
 
 /// The panel driver.
@@ -166,6 +166,7 @@ pub struct Rk29Panel<H, W> {
     /// values here are that block's, so they are the panel's own.
     scan: PanelScan,
     scan_ctrl_preprogrammed: bool,
+    first_white_reset: bool,
     /// How the frame path ends — the factory's two endings.
     ///
     /// The default is the factory's **whole-page** form (`REG 0x3C = 0x8028`,
@@ -183,6 +184,8 @@ pub struct Rk29Panel<H, W> {
     /// attempt. A permission that is taken but never spent is dropped with the
     /// attempt: it cannot reach a second frame, a new instance or another mode.
     geometry_reuse_armed: bool,
+    // OEM ebc_info+0xdc retains GO across completed paged frames.
+    paged_go: bool,
     /// The permission as it reaches the **frame** that will use it.
     ///
     /// Armed immediately before that frame's drive and cleared after it, so the
@@ -224,8 +227,10 @@ impl<H, W> Rk29Panel<H, W> {
             image_pair: None,
             scan: PanelScan::tb176fl(),
             scan_ctrl_preprogrammed: false,
+            first_white_reset: false,
             frame_tail: FrameTail::ModeGroup,
             geometry_reuse_armed: false,
+            paged_go: false,
             geometry_reuse_frame: false,
         }
     }
@@ -272,6 +277,13 @@ impl<H, W> Rk29Panel<H, W> {
         self.geometry_reuse_frame = false;
     }
 
+    /// OEM probe C05A460C/4614: the very first white descriptor has no
+    /// history. Both DMA inputs read slot zero; the spare slot is still
+    /// validated separately. Consumed on the next paged attempt, even on error.
+    pub fn arm_first_white_reset(&mut self) {
+        self.first_white_reset = true;
+    }
+
     /// Drops everything the **previous frame** left in the driver.
     ///
     /// A run that serves several experiments in one boot keeps its HAL and
@@ -283,7 +295,9 @@ impl<H, W> Rk29Panel<H, W> {
     /// this is only the driver's memory of the last one.
     pub fn reset_for_new_experiment(&mut self) {
         self.image_pair = None;
+        self.first_white_reset = false;
         self.geometry_reuse_armed = false;
+        self.paged_go = false;
         self.geometry_reuse_frame = false;
         self.frame_tail = FrameTail::ModeGroup;
     }
@@ -448,10 +462,6 @@ impl<H: EbcHal<Error: core::fmt::Debug>, W: WaveformSource> Rk29Panel<H, W> {
 
     /// The factory's prepare half (`EBC-REFRESH-SEQUENCE.md`), shared.
     fn prepare_frame(&mut self, dsp_word: u32, reuse_geometry: bool) -> Result<(), BackendError> {
-        // reuse_geometry removes exactly two calls — the ten scan and window
-        // writes — and nothing else. The line-count write between them, the
-        // pre-programmed REG 0x04 and the DSP word below stay where the factory
-        // puts them.
         if !reuse_geometry {
             self.driver
                 .program_panel_scan(&mut self.hal, self.scan)
@@ -497,11 +507,18 @@ impl<H: EbcHal<Error: core::fmt::Debug>, W: WaveformSource> Rk29Panel<H, W> {
             .map_err(transport_error)?;
         hal.write_reg(regs::DSP_CTRL, tail.dsp_ctrl_word(dsp_shadow))
             .map_err(transport_error)?;
+        // Continuations can carry GO even in the first TOP_CTRL word.
+        let mut before_go = Some(before_go);
+        if first_top & 1 != 0 {
+            before_go.take().unwrap()()?;
+        }
         hal.write_reg(regs::TOP_CTRL, first_top)
             .map_err(transport_error)?;
         hal.write_reg(regs::LINE_COUNT, regs::LINE_COUNT_ALL)
             .map_err(transport_error)?;
-        before_go()?;
+        if let Some(admit) = before_go {
+            admit()?;
+        }
         hal.write_reg(regs::TOP_CTRL, tail.top_control())
             .map_err(transport_error)
     }
@@ -551,12 +568,12 @@ impl<H: EbcHal<Error: core::fmt::Debug>, W: WaveformSource> Rk29Panel<H, W> {
     ) -> Result<(), BackendError> {
         self.drive_paged_checked(mode, previous, current, total_phases, |step| match step {
             PagedStep::Stage(page) => stage_page(page),
-            PagedStep::BeforeFirstGo => Ok(()),
+            PagedStep::BeforeGo { .. } => Ok(()),
         })
     }
 
     /// Like drive_paged, with a fallible admission check after staging and
-    /// immediately before writing the first GO. Continuation pages still stage normally.
+    /// before writing any TOP_CTRL word with GO set.
     pub fn drive_paged_checked(
         &mut self,
         mode: ModeId,
@@ -565,6 +582,9 @@ impl<H: EbcHal<Error: core::fmt::Debug>, W: WaveformSource> Rk29Panel<H, W> {
         total_phases: u32,
         mut step: impl FnMut(PagedStep) -> Result<(), &'static str>,
     ) -> Result<(), BackendError> {
+        // Consume before validation: a failed drive must not grant the next one reuse.
+        let reuse = core::mem::take(&mut self.geometry_reuse_frame) && mode == HOME_MODE;
+        let first_white = core::mem::take(&mut self.first_white_reset) && mode == RESET_MODE;
         let what = if mode.get() == RESET_MODE.get() {
             "reset"
         } else {
@@ -593,7 +613,16 @@ impl<H: EbcHal<Error: core::fmt::Debug>, W: WaveformSource> Rk29Panel<H, W> {
         let dsp_word = mode.dsp_ctrl_word();
         // The reset always programs the geometry: it is where the values the
         // first Home may keep come from.
-        self.prepare_frame(dsp_word, false)?;
+        if reuse && self.scan_ctrl_preprogrammed {
+            // OEM C05A2130 starts at DSP_CTRL (C05A1E4C). Skip the two
+            // +0x50 writes belonging to the omitted geometry blocks.
+            self.driver
+                .program_dsp_word(&mut self.hal, dsp_word)
+                .map_err(transport_error)?;
+            self.program_line_count()?;
+        } else {
+            self.prepare_frame(dsp_word, reuse)?;
+        }
         // **Two forms, and the mode decides which.**
         //
         // The factory's `ebc_register_update` writes the **pair** before its
@@ -612,7 +641,9 @@ impl<H: EbcHal<Error: core::fmt::Debug>, W: WaveformSource> Rk29Panel<H, W> {
         // vendor's form with the vendor's tiling is the unchanged-variable
         // step: the reset keeps its pair, mode 1 takes the vendor's pair, and
         // every other paged branch keeps the single form it had.
-        let (addr_a, addr_b) = if mode.get() == RESET_MODE.get() || mode.get() == HOME_MODE.get() {
+        let (addr_a, addr_b) = if first_white {
+            (previous, previous)
+        } else if mode == RESET_MODE || mode == HOME_MODE {
             (previous, current)
         } else {
             (current, 0)
@@ -625,8 +656,10 @@ impl<H: EbcHal<Error: core::fmt::Debug>, W: WaveformSource> Rk29Panel<H, W> {
         self.require_frame_done_clear()?;
         let mut remaining = total_phases;
         let mut page = 0usize;
-        let mut running_top_bit0 = 0u32;
+        let mut running_top_bit0 = u32::from(mode.get() == HOME_MODE.get() && self.paged_go);
+        self.paged_go = false;
         while remaining > 0 {
+            self.hal.page_checkpoint(page, false);
             step(PagedStep::Stage(page)).map_err(|message| {
                 BackendError::Transport(format!("{what} page {page}: {message}"))
             })?;
@@ -637,12 +670,9 @@ impl<H: EbcHal<Error: core::fmt::Debug>, W: WaveformSource> Rk29Panel<H, W> {
             };
             let top = tail.top_control();
             self.write_ending(dsp_word, tail, (top & !1) | running_top_bit0, || {
-                if page == 0 {
-                    step(PagedStep::BeforeFirstGo).map_err(|message| {
-                        BackendError::Transport(format!("{what} before GO: {message}"))
-                    })?;
-                }
-                Ok(())
+                step(PagedStep::BeforeGo { first: page == 0 }).map_err(|message| {
+                    BackendError::Transport(format!("{what} before GO: {message}"))
+                })
             })?;
             running_top_bit0 = top & 1;
             let status = self
@@ -656,9 +686,11 @@ impl<H: EbcHal<Error: core::fmt::Debug>, W: WaveformSource> Rk29Panel<H, W> {
             }
             self.acknowledge(tail.irq_control())?;
             self.require_frame_done_clear()?;
+            self.hal.page_checkpoint(page, true);
             remaining -= remaining.min(PHASES_PER_PAGE as u32);
             page += 1;
         }
+        self.paged_go = running_top_bit0 != 0;
         Ok(())
     }
 
@@ -1017,6 +1049,122 @@ mod tests {
             .collect()
     }
 
+    #[test]
+    fn paged_geometry_grant_removes_only_ten_writes_and_expires_on_failure() {
+        let mut panel = fake_panel(SyntheticWaveform::new(54));
+        let drive = |panel: &mut Rk29Panel<_, _>, current| {
+            panel.drive_paged_checked(HOME_MODE, RESET_PREVIOUS, current, 54, |_| Ok(()))
+        };
+        panel
+            .reset_panel(RESET_PREVIOUS, RESET_CURRENT, 54, |_| Ok(()))
+            .unwrap();
+        panel.hal.writes.clear();
+        drive(&mut panel, RESET_CURRENT).unwrap();
+        let full = core::mem::take(&mut panel.hal.writes);
+        panel.arm_geometry_reuse_for_frame();
+        drive(&mut panel, RESET_CURRENT).unwrap();
+        let mut expected = full.clone();
+        expected.retain(|(offset, _)| !matches!(*offset, 0x0c..=0x20 | 0x2c..=0x38));
+        assert_eq!(full.len() - expected.len(), 10);
+        assert_eq!(panel.hal.writes, expected);
+        panel.hal.writes.clear();
+        drive(&mut panel, RESET_CURRENT).unwrap();
+        assert_eq!(panel.hal.writes, full);
+        panel.arm_geometry_reuse_for_frame();
+        assert!(drive(&mut panel, RESET_CURRENT + 1).is_err());
+        assert!(!panel.geometry_reuse_frame);
+    }
+
+    #[test]
+    fn preprogrammed_home_starts_at_oem_dsp_and_preserves_the_suffix() {
+        let mut panel = fake_panel(SyntheticWaveform::new(54));
+        panel.use_preprogrammed_scan_ctrl();
+        panel
+            .reset_panel(RESET_PREVIOUS, RESET_CURRENT, 54, |_| Ok(()))
+            .unwrap();
+        panel.hal.writes.clear();
+        let drive = |panel: &mut Rk29Panel<FakeHal, _>| {
+            panel
+                .drive_paged_checked(HOME_MODE, RESET_PREVIOUS, RESET_CURRENT, 54, |_| Ok(()))
+                .unwrap();
+            core::mem::take(&mut panel.hal.writes)
+        };
+        let full = drive(&mut panel);
+        panel.arm_geometry_reuse_for_frame();
+        let home = drive(&mut panel);
+        assert_eq!(home, full[12..]);
+        assert_eq!(
+            &home[..5],
+            &[
+                (0x08, 0xd803_0000),
+                (0x50, 0xffff),
+                (0x24, RESET_PREVIOUS),
+                (0x28, RESET_CURRENT),
+                (0x50, 0xffff),
+            ]
+        );
+        assert_eq!(drive(&mut panel), full);
+    }
+
+    #[test]
+    fn first_white_descriptor_is_retained_and_the_spare_is_still_validated() {
+        let mut panel = fake_panel(SyntheticWaveform::new(54));
+        panel.arm_first_white_reset();
+        assert!(
+            panel
+                .reset_panel(RESET_PREVIOUS, RESET_PREVIOUS, 54, |_| Ok(()))
+                .is_err()
+        );
+        assert!(panel.hal.writes.is_empty());
+        for first in [false, true, false] {
+            if first {
+                panel.arm_first_white_reset();
+            }
+            panel
+                .reset_panel(RESET_PREVIOUS, RESET_CURRENT, 54, |_| Ok(()))
+                .unwrap();
+            let trace = core::mem::take(&mut panel.hal.writes);
+            assert_eq!(written_values(&trace, regs::IMAGE_ADDR), [RESET_PREVIOUS]);
+            assert_eq!(
+                written_values(&trace, regs::IMAGE_ADDR_2),
+                [if first { RESET_PREVIOUS } else { RESET_CURRENT }]
+            );
+        }
+        panel.arm_first_white_reset();
+        panel
+            .drive_paged_checked(HOME_MODE, RESET_PREVIOUS, RESET_CURRENT, 54, |_| Ok(()))
+            .unwrap();
+        assert_eq!(
+            written_values(&panel.hal.writes, regs::IMAGE_ADDR_2),
+            [RESET_CURRENT]
+        );
+    }
+
+    #[test]
+    fn home_carries_completed_go_but_never_skips_admission() {
+        for refuse in [false, true] {
+            let mut panel = fake_panel(SyntheticWaveform::new(54));
+            panel
+                .reset_panel(RESET_PREVIOUS, RESET_CURRENT, 54, |_| Ok(()))
+                .unwrap();
+            panel.hal.writes.clear();
+            panel.arm_geometry_reuse_for_frame();
+            let result =
+                panel.drive_paged_checked(HOME_MODE, RESET_PREVIOUS, RESET_CURRENT, 54, |step| {
+                    if refuse && matches!(step, PagedStep::BeforeGo { .. }) {
+                        Err("blocked")
+                    } else {
+                        Ok(())
+                    }
+                });
+            assert_eq!(result.is_err(), refuse);
+            let top = written_values(&panel.hal.writes, regs::TOP_CTRL);
+            assert_eq!(top, if refuse { vec![] } else { vec![0xd5, 0xd5] });
+            panel.reset_for_new_experiment();
+            assert!(!panel.paged_go);
+        }
+    }
+
     /// 157 phases stage 64/64/29, 64 as one page; the pair is written once
     /// and every page is started and acknowledged in order.
     #[test]
@@ -1306,6 +1454,34 @@ mod tests {
             addresses,
             vec![(regs::IMAGE_ADDR, CURRENT), (regs::IMAGE_ADDR_2, 0)]
         );
+    }
+
+    #[test]
+    fn refusing_a_continuation_blocks_its_first_go_write() {
+        let mut panel = flaky_panel(FlakyHal::default());
+        let mut staged = Vec::new();
+        let error = panel
+            .drive_paged_checked(RESET_MODE, RESET_PREVIOUS, RESET_CURRENT, 157, |step| {
+                match step {
+                    PagedStep::Stage(page) => staged.push(page),
+                    PagedStep::BeforeGo { first: true } => assert_eq!(staged, [0]),
+                    PagedStep::BeforeGo { first: false } => {
+                        assert_eq!(staged, [0, 1]);
+                        return Err("selector changed");
+                    }
+                }
+                Ok(())
+            })
+            .unwrap_err();
+        assert_eq!(
+            error,
+            BackendError::Transport("reset before GO: selector changed".into())
+        );
+        assert_eq!(
+            written_values(&panel.hal.writes, regs::TOP_CTRL),
+            [0xFC, 0xFD]
+        );
+        assert_eq!(panel.hal.irq_calls, 1);
     }
 
     #[test]

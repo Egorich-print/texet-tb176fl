@@ -64,7 +64,6 @@ use texet_text_layout::{DocumentRenderer, LayoutConfig};
 use texet_ui_kit::{List as UiList, Row as UiRow, StatusBar};
 use texet_ui_model::navigation::{Action, Input, Key, Navigator};
 use texet_ui_model::{Panel, Screen, panel_layout};
-use texet_ui_render::render as render_screen;
 
 /// Why the application could not do what it was asked.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -389,6 +388,7 @@ impl ReaderApp {
     pub fn restore_state(&mut self, text: &str) {
         self.state = ReaderState::from_text(text);
         self.settings = self.state.settings;
+        self.saved_state = self.state.to_text();
         if let Some(book) = &self.book {
             let name = book.name.clone();
             let _ = self.open(&name);
@@ -1157,14 +1157,14 @@ impl ReaderApp {
     /// panel's label: the renderer draws the label first, and a row that
     /// began at the border would leave one lonely glyph of it in the margin.
     fn list_rect(&self, screen: Screen) -> Option<Rect> {
-        const TOP: u32 = 28;
+        let top = if screen == Screen::Home { 56 } else { 8 };
         const SIDE: u32 = 8;
         let panel = self.list_panel_rect(screen)?;
         Some(Rect::new(
             panel.x + SIDE,
-            panel.y + TOP,
+            panel.y + top,
             panel.width.saturating_sub(2 * SIDE),
-            panel.height.saturating_sub(TOP + SIDE),
+            panel.height.saturating_sub(top + SIDE),
         ))
     }
 
@@ -1179,7 +1179,7 @@ impl ReaderApp {
         let mut entries = Vec::new();
         for path in self.state.history() {
             for bookmark in self.state.bookmarks(path) {
-                let page_label = format!("p.{}", bookmark.page.saturating_add(1));
+                let page_label = format!("с. {}", bookmark.page.saturating_add(1));
                 // The menu's own label for a plain book is the page number;
                 // do not print it twice.
                 let label = if bookmark.label == page_label {
@@ -1205,7 +1205,7 @@ impl ReaderApp {
         if text.is_empty() {
             return None;
         }
-        Some(clip(&text, 60).to_string())
+        Some(clip_bytes(&text, texet_reader_state::MAX_QUOTE).to_string())
     }
 
     /// The page whose text contains the longest prefix of `quote`.
@@ -1302,13 +1302,13 @@ impl ReaderApp {
                         .with_lead(self.shelf_lead());
                     match self.book_progress(name) {
                         Some((page, total, percent)) => row
-                            .with_value(format!("p.{}/{}", page.saturating_add(1), total))
+                            .with_value(format!("с. {}/{}", page.saturating_add(1), total))
                             .with_progress(percent),
                         None => row.with_value(
                             self.state
                                 .position(name)
-                                .map(|page| format!("p.{}", page.saturating_add(1)))
-                                .unwrap_or_else(|| String::from("NEW")),
+                                .map(|page| format!("с. {}", page.saturating_add(1)))
+                                .unwrap_or_else(|| String::from("Новая")),
                         ),
                     }
                 })
@@ -1338,27 +1338,35 @@ impl ReaderApp {
                 .map(|node| {
                     let row = UiRow::new(clip(&node.name, 40).to_string());
                     if node.is_dir {
-                        row.with_value(String::from("DIR"))
+                        row.with_value(String::from("Папка"))
                     } else if card::is_book(&node.name) && self.fs.contains(&node.name) {
                         row.with_value(node.size.to_string())
                     } else if card::is_book(&node.name) {
                         // The import could not take it — there was no room.
                         // A tap does nothing, and the row says why.
-                        row.with_value(String::from("NOT LOADED"))
+                        row.with_value(String::from("Не открыт"))
                     } else {
-                        row.with_value(String::from("FILE"))
+                        row.with_value(String::from("Файл"))
                     }
                 })
                 .collect(),
             Screen::Settings => alloc::vec![
-                UiRow::new("TEXT SIZE").with_value(self.settings.size.title().to_string()),
-                UiRow::new("MARGIN").with_value(format!("{} px", self.settings.margin)),
-                UiRow::new("LEADING").with_value(format!("{} px", self.settings.leading)),
-                UiRow::new("FONT").with_value("TEXET MONO"),
-                UiRow::new("ABOUT").with_value("TEXET TB-176FL"),
-                UiRow::new("LIBRARY SORT")
-                    .with_value(self.state.library_sort().title().to_string()),
-                UiRow::new("CARD").with_value(String::from("FILES")),
+                UiRow::new("Размер текста").with_value(match self.settings.size.title() {
+                    "SMALL" => "Мелкий",
+                    "NORMAL" => "Обычный",
+                    "LARGE" => "Крупный",
+                    _ => "Очень крупный",
+                }),
+                UiRow::new("Поля").with_value(format!("{} пикс.", self.settings.margin)),
+                UiRow::new("Интервал").with_value(format!("{} пикс.", self.settings.leading)),
+                UiRow::new("Шрифт").with_value("teXet Mono"),
+                UiRow::new("О книге").with_value("TB-176FL"),
+                UiRow::new("Сортировка").with_value(match self.state.library_sort() {
+                    texet_reader_state::LibrarySort::Name => "Название",
+                    texet_reader_state::LibrarySort::Size => "Размер",
+                    texet_reader_state::LibrarySort::Recent => "Недавние",
+                }),
+                UiRow::new("Карта памяти").with_value(String::from("Файлы")),
                 UiRow::new("ПОДСВЕТКА").with_value(
                     self.brightness_display()
                         .unwrap_or_else(|| String::from("ВЫКЛ"))
@@ -1497,7 +1505,7 @@ impl ReaderApp {
                         .unwrap_or(false)
                 })
                 .map(|entry| clip(&entry.text, 24).to_string())
-                .unwrap_or_else(|| format!("p.{}", page.saturating_add(1)));
+                .unwrap_or_else(|| format!("с. {}", page.saturating_add(1)));
             let added = self.state.add_bookmark(&name, page, &label);
             self.menu = None;
             return added;
@@ -1524,12 +1532,12 @@ impl ReaderApp {
             .any(|bookmark| bookmark.page == book.index as u32);
         let mut rows: Vec<UiRow> = alloc::vec![
             UiRow::new(if bookmarked {
-                "REMOVE BOOKMARK"
+                "Убрать закладку"
             } else {
-                "BOOKMARK THIS PAGE"
+                "Добавить закладку"
             }),
-            UiRow::new("NOTE"),
-            UiRow::new("SEARCH"),
+            UiRow::new("Заметка"),
+            UiRow::new("Поиск по книге"),
         ];
         rows.extend(book.toc.entries.iter().map(|entry| {
             let indent = "  ".repeat(entry.level.saturating_sub(1) as usize);
@@ -1540,7 +1548,7 @@ impl ReaderApp {
                 .unwrap_or_default();
             UiRow::new(clip(&label, 40).to_string()).with_value(value)
         }));
-        rows.push(UiRow::new("CLOSE"));
+        rows.push(UiRow::new("Закрыть"));
         let mut list = UiList::new(rows);
         list.focus = self
             .menu
@@ -1587,7 +1595,8 @@ impl ReaderApp {
             Gray::BLACK,
         );
         let header = Rect::new(outer.x + 2, outer.y + 2, outer.width.saturating_sub(4), 40);
-        texet_ui_kit::Text::new("CONTENTS")
+        texet_ui_kit::Text::new("МЕНЮ ЧТЕНИЯ")
+            .scale(2)
             .inverted()
             .draw(frame, header);
         if let Some(list) = self.menu_list() {
@@ -1847,8 +1856,13 @@ impl ReaderApp {
                         let Some(note) = &mut self.note else {
                             return false;
                         };
-                        return edit_keyboard(key, &mut note.keyboard, &mut note.text)
-                            .unwrap_or(false);
+                        return edit_keyboard_limited(
+                            key,
+                            &mut note.keyboard,
+                            &mut note.text,
+                            texet_reader_state::MAX_LABEL,
+                        )
+                        .unwrap_or(false);
                     }
                 }
                 false
@@ -1878,7 +1892,9 @@ impl ReaderApp {
             Some(quote) => self.state.add_anchored_bookmark(&name, page, &text, &quote),
             None => self.state.add_bookmark(&name, page, &text),
         };
-        self.note = None;
+        if saved {
+            self.note = None;
+        }
         saved
     }
 
@@ -1948,7 +1964,8 @@ impl ReaderApp {
             Gray::BLACK,
         );
         let header = Rect::new(outer.x + 2, outer.y + 2, outer.width.saturating_sub(4), 40);
-        texet_ui_kit::Text::new("NOTE")
+        texet_ui_kit::Text::new("Заметка")
+            .scale(2)
             .inverted()
             .draw(frame, header);
 
@@ -1967,7 +1984,7 @@ impl ReaderApp {
             let _ = draw_text_in(
                 frame,
                 frame.dims(),
-                "TYPE A NOTE",
+                "Введите заметку",
                 text_rect.x,
                 text_rect.y,
                 1,
@@ -2015,17 +2032,27 @@ impl ReaderApp {
             None => ("", false, &[] as &[PageHit], KeyboardState::default()),
         };
         let prompt = if query.is_empty() {
-            String::from("> _")
+            String::from("Введите слово")
         } else {
-            format!("> {query}")
+            format!(
+                "> {}",
+                query
+                    .chars()
+                    .rev()
+                    .take(32)
+                    .collect::<Vec<_>>()
+                    .into_iter()
+                    .rev()
+                    .collect::<String>()
+            )
         };
         let _ = draw_text_in(
             frame,
             frame.dims(),
             &prompt,
             panel.x + 8,
-            panel.y + 38,
-            1,
+            panel.y + 18,
+            2,
             Gray::BLACK,
         );
 
@@ -2035,10 +2062,10 @@ impl ReaderApp {
                 let _ = draw_text_in(
                     frame,
                     frame.dims(),
-                    "NOTHING FOUND",
+                    "Ничего не найдено",
                     rect.x,
                     rect.y + 8,
-                    1,
+                    2,
                     Gray::BLACK,
                 );
             } else {
@@ -2060,17 +2087,17 @@ impl ReaderApp {
                         frame.fill_rect(row, Gray::BLACK);
                     }
                     let label = format!(
-                        "p.{} {}",
+                        "с. {} {}",
                         hit.page.saturating_add(1),
-                        snippet(&hit.text, query, 44)
+                        snippet(&hit.text, query, 25)
                     );
                     let _ = draw_text_in(
                         frame,
                         frame.dims(),
                         &label,
                         row.x + 4,
-                        row.y + 8,
-                        1,
+                        row.y + 14,
+                        2,
                         if focused { Gray::WHITE } else { Gray::BLACK },
                     );
                 }
@@ -2131,15 +2158,15 @@ impl ReaderApp {
     fn status_bar(&self, screen: Screen) -> StatusBar {
         let bar = StatusBar::new(title_ru(screen));
         match screen {
-            Screen::Home => {
-                let clock = self.status.clock_text();
-                let battery = self.status.battery_text();
-                bar.with_right(format!("{clock} {battery}"))
-            }
+            Screen::Home => bar.with_right("teXet"),
             Screen::Library => {
                 let books = self.fs.len();
                 if books == 0 {
-                    bar.with_right(if self.card_present { "0" } else { "NO CARD" })
+                    bar.with_right(if self.card_present {
+                        "0"
+                    } else {
+                        "Нет карты"
+                    })
                 } else {
                     bar.with_right(format!("{}/{}", (self.nav.focus() + 1).min(books), books))
                 }
@@ -2147,7 +2174,7 @@ impl ReaderApp {
             Screen::Files => {
                 let right = match self.card_free {
                     Some(free) => free_text(free),
-                    None => String::from("NO CARD"),
+                    None => String::from("Нет карты"),
                 };
                 bar.with_center(self.files_path()).with_right(right)
             }
@@ -2211,121 +2238,47 @@ impl ReaderApp {
         self.status_bar(screen).draw(frame, header);
     }
 
-    /// Draws the recent books, the clock and the device state on Home.
     fn draw_home(&self, frame: &mut Frame) {
-        self.draw_home_clock(frame);
-        self.draw_home_state(frame);
-        self.draw_home_system(frame);
+        let ink = Gray::BLACK;
+        let dims = self.dims;
+        for item in panel_layout(Screen::Home).panels {
+            let r = item.rect;
+            let x = r.x + 12;
+            let y = r.y + 16;
+            let mut line = |text: &str, dy: u32, scale: u32| {
+                let _ = draw_text_in(frame, dims, text, x, y + dy, scale, ink);
+            };
+            match item.panel {
+                Panel::Clock => {
+                    line("ЧАСЫ", 0, 2);
+                    line(&self.status.clock_text(), 44, 6);
+                }
+                Panel::DeviceState => {
+                    line("ЗАРЯД", 0, 2);
+                    let battery = self
+                        .status
+                        .battery_percent
+                        .map(|p| format!("{}%", p.min(100)))
+                        .unwrap_or_else(|| String::from("--"));
+                    line(&battery, 44, 6);
+                }
+                Panel::RecentDocuments => line("НЕДАВНИЕ", 0, 2),
+                Panel::SystemFunctions => {
+                    line("НАСТРОЙКИ", 0, 2);
+                    line("Текст и свет", 44, 2);
+                }
+                Panel::LibraryShortcut => {
+                    line("БИБЛИОТЕКА", 0, 2);
+                    line(&format!("Книг: {}", self.fs.len()), 44, 2);
+                }
+                _ => continue,
+            }
+            frame.fill_rect(Rect::new(x, r.y, r.width.saturating_sub(24), 3), ink);
+        }
         self.draw_list_screen(frame, Screen::Home);
         self.draw_covers(frame, Screen::Home);
     }
 
-    /// The `SYSTEM` panel: where its tap goes, and what the device knows.
-    ///
-    /// The whole panel is one touch target — the model routes it to the
-    /// settings screen — so the first thing it says is where a finger leads.
-    /// Under that it carries the two facts a reader looks for on the way in:
-    /// whether there is a card and how much room it has, and how full the
-    /// store is.
-    fn draw_home_system(&self, frame: &mut Frame) {
-        let Some(rect) = self.home_panel_rect(Panel::SystemFunctions) else {
-            return;
-        };
-        let mut y = rect.y + 36;
-        let _ = draw_text_in(
-            frame,
-            frame.dims(),
-            "SETTINGS",
-            rect.x + 12,
-            y,
-            2,
-            Gray::BLACK,
-        );
-        let _ = draw_text_in(
-            frame,
-            frame.dims(),
-            ">",
-            rect.x + rect.width.saturating_sub(28),
-            y,
-            2,
-            Gray::BLACK,
-        );
-        y += 44;
-        let card = match (self.card_present, self.card_free) {
-            (true, Some(free)) => format!("CARD {}", free_text(free)),
-            (true, None) => String::from("CARD"),
-            (false, _) => String::from("NO CARD"),
-        };
-        let lines = [
-            card,
-            format!(
-                "STORE {}K OF {}K",
-                self.fs.used() / 1024,
-                self.fs.capacity() / 1024
-            ),
-        ];
-        for line in lines {
-            let _ = draw_text_in(frame, frame.dims(), &line, rect.x + 12, y, 1, Gray::BLACK);
-            y += 20;
-        }
-    }
-
-    /// A Home panel's rectangle, from the model's own layout.
-    fn home_panel_rect(&self, panel: Panel) -> Option<Rect> {
-        panel_layout(Screen::Home)
-            .panels
-            .iter()
-            .find(|p| p.panel == panel)
-            .map(|p| p.rect)
-    }
-
-    /// The clock, large, below the panel's label.
-    fn draw_home_clock(&self, frame: &mut Frame) {
-        let Some(rect) = self.home_panel_rect(Panel::Clock) else {
-            return;
-        };
-        let _ = draw_text_in(
-            frame,
-            frame.dims(),
-            &self.status.clock_text(),
-            rect.x + 12,
-            rect.y + 36,
-            3,
-            Gray::BLACK,
-        );
-    }
-
-    /// The battery line, the charger state and the shelf's size.
-    fn draw_home_state(&self, frame: &mut Frame) {
-        let Some(rect) = self.home_panel_rect(Panel::DeviceState) else {
-            return;
-        };
-        let supply = if self.status.battery_percent.is_none() {
-            String::from("NO BATTERY DATA")
-        } else if self.status.charging {
-            String::from("CHARGING")
-        } else {
-            String::from("ON BATTERY")
-        };
-        let lines = [
-            self.status.battery_text(),
-            supply,
-            format!("{} BOOKS", self.fs.len()),
-        ];
-        for (index, line) in lines.iter().enumerate() {
-            let _ = draw_text_in(
-                frame,
-                frame.dims(),
-                line,
-                rect.x + 12,
-                rect.y + 36 + index as u32 * 20,
-                1,
-                Gray::BLACK,
-            );
-        }
-    }
-
-    /// Draws the shelf as rows in the library's document panel.
     fn draw_library(&self, frame: &mut Frame) {
         self.draw_list_screen(frame, Screen::Library);
         self.draw_covers(frame, Screen::Library);
@@ -2400,12 +2353,12 @@ impl ReaderApp {
         };
         if list.is_empty() {
             let message = match screen {
-                Screen::Home => "NO RECENT BOOKS",
-                Screen::Notes => "NO NOTES YET",
-                Screen::Files if self.card_present => "THE CARD IS EMPTY",
-                Screen::Library if self.card_present => "NO BOOKS - PUT A BOOK ON THE CARD",
-                Screen::Files | Screen::Library => "NO CARD - INSERT A CARD",
-                _ => "NO BOOKS - PUT A BOOK ON THE CARD",
+                Screen::Home => "Откройте книгу в библиотеке",
+                Screen::Notes => "Заметок пока нет",
+                Screen::Files if self.card_present => "Карта памяти пуста",
+                Screen::Library if self.card_present => "На карте пока нет книг",
+                Screen::Files | Screen::Library => "Вставьте карту памяти",
+                _ => "На карте пока нет книг",
             };
             draw_text_in(
                 frame,
@@ -2431,7 +2384,7 @@ impl ReaderApp {
     pub fn render(&self, frame: &mut Frame) {
         let screen = self.nav.screen();
         let layout = panel_layout(screen);
-        render_screen(&layout, frame);
+        frame.fill(Gray::WHITE);
         self.draw_status(frame, &layout, screen);
         match screen {
             Screen::Home => self.draw_home(frame),
@@ -2441,7 +2394,18 @@ impl ReaderApp {
             Screen::Search => self.draw_search(frame),
             Screen::Settings => self.draw_settings(frame),
             Screen::Reader => {
+                if self.note.is_some() {
+                    self.draw_note(frame);
+                    return;
+                }
+                if self.menu.is_some() {
+                    self.draw_menu(frame);
+                    return;
+                }
                 let Some(book) = &self.book else {
+                    texet_ui_kit::Text::new("Сначала откройте книгу")
+                        .scale(2)
+                        .draw(frame, Rect::new(28, 112, 544, 48));
                     return;
                 };
                 let Some(page) = book.pages.get(book.index) else {
@@ -2469,12 +2433,6 @@ impl ReaderApp {
                         }
                     }
                 }
-                if self.menu.is_some() {
-                    self.draw_menu(frame);
-                }
-                if self.note.is_some() {
-                    self.draw_note(frame);
-                }
             }
             Screen::Network
             | Screen::Remote
@@ -2498,19 +2456,23 @@ impl ReaderApp {
         let _ = draw_text_in(
             frame,
             frame.dims(),
-            "НЕДОСТУПНО В ЭТОЙ СБОРКЕ",
+            if screen == Screen::SystemInfo {
+                "УСТРОЙСТВО"
+            } else {
+                "НЕДОСТУПНО В ЭТОЙ СБОРКЕ"
+            },
             rect.x + 12,
             rect.y + 16,
             2,
             Gray::BLACK,
         );
         let reason = match screen {
-            Screen::Network => "НЕТ ДРАЙВЕРА WI-FI",
-            Screen::Remote => "REMOTE НЕ ИСПОЛЬЗУЕТСЯ",
-            Screen::SystemInfo => "СБОРКА: BOARD48",
-            Screen::Diagnostics => "ДИАГНОСТИКА: ПОЗЖЕ",
-            Screen::Firmware => "ПРОШИВКА: ПОЗЖЕ",
-            Screen::Developer => "РЕЖИМ РАЗРАБОТЧИКА: ВЫКЛ",
+            Screen::Network => "Нет драйвера Wi-Fi",
+            Screen::Remote => "Удалённый доступ отключён",
+            Screen::SystemInfo => "teXet TB-176FL",
+            Screen::Diagnostics => "Диагностика отключена",
+            Screen::Firmware => "Обновление не поддерживается",
+            Screen::Developer => "Режим разработчика выключен",
             _ => "",
         };
         let _ = draw_text_in(
@@ -2519,7 +2481,7 @@ impl ReaderApp {
             reason,
             rect.x + 12,
             rect.y + 56,
-            1,
+            2,
             Gray::BLACK,
         );
     }
@@ -2527,7 +2489,6 @@ impl ReaderApp {
     /// Draws the current screen into a fresh frame of the panel's geometry.
     pub fn render_to_frame(&self) -> Frame {
         let mut frame = Frame::new(self.dims, PixelFormat::Gray4);
-        frame.fill(Gray::WHITE);
         self.render(&mut frame);
         frame
     }
@@ -2543,7 +2504,7 @@ fn title_ru(screen: Screen) -> &'static str {
         Screen::Settings => "НАСТРОЙКИ",
         Screen::Files => "ФАЙЛЫ",
         Screen::Network => "СЕТЬ",
-        Screen::Remote => "REMOTE",
+        Screen::Remote => "ДОСТУП",
         Screen::SystemInfo => "СИСТЕМА",
         Screen::Diagnostics => "ДИАГНОСТИКА",
         Screen::Firmware => "ПРОШИВКА",
@@ -2580,11 +2541,11 @@ fn free_text(bytes: u64) -> String {
     const KB: u64 = 1024;
     const MB: u64 = 1024 * 1024;
     if bytes >= MB {
-        format!("{}M free", bytes / MB)
+        format!("{} МБ", bytes / MB)
     } else if bytes >= KB {
-        format!("{}K free", bytes / KB)
+        format!("{} КБ", bytes / KB)
     } else {
-        format!("{bytes} free")
+        format!("{bytes} Б")
     }
 }
 
@@ -2616,15 +2577,34 @@ fn next_leading(leading: u32) -> u32 {
 /// note. Every other key is handled here, so the search field and the note
 /// buffer share one editing path.
 fn edit_keyboard(key: SearchKey, keyboard: &mut KeyboardState, text: &mut String) -> Option<bool> {
+    edit_keyboard_limited(key, keyboard, text, usize::MAX)
+}
+
+/// Applies the editing keys under an additional UTF-8 byte ceiling.
+///
+/// A note is stored as a reader-state bookmark label, which is bounded in
+/// bytes (texet_reader_state::MAX_LABEL). Refusing a character past that
+/// ceiling keeps the draft inside what the state can save; search still uses
+/// the character ceiling alone.
+fn edit_keyboard_limited(
+    key: SearchKey,
+    keyboard: &mut KeyboardState,
+    text: &mut String,
+    max_bytes: usize,
+) -> Option<bool> {
+    let room = |text: &String, ch: char| {
+        text.chars().count() < TEXT_MAX_CHARS
+            && text.len().saturating_add(ch.len_utf8()) <= max_bytes
+    };
     match key {
         SearchKey::Char(ch) => {
-            if text.chars().count() < TEXT_MAX_CHARS {
+            if room(text, ch) {
                 text.push(ch);
             }
             Some(true)
         }
         SearchKey::Space => {
-            if text.chars().count() < TEXT_MAX_CHARS {
+            if room(text, ' ') {
                 text.push(' ');
             }
             Some(true)
@@ -2797,6 +2777,22 @@ fn clip(text: &str, max_chars: usize) -> &str {
         Some((index, _)) => &text[..index],
         None => text,
     }
+}
+
+/// The longest UTF-8 prefix of text that fits in max_bytes.
+fn clip_bytes(text: &str, max_bytes: usize) -> &str {
+    if text.len() <= max_bytes {
+        return text;
+    }
+    let mut end = 0;
+    for (index, ch) in text.char_indices() {
+        let next = index + ch.len_utf8();
+        if next > max_bytes {
+            break;
+        }
+        end = next;
+    }
+    &text[..end]
 }
 
 fn clip_ellipsis(text: &str, max_chars: usize) -> String {
@@ -3265,6 +3261,10 @@ And a body paragraph under it.
         let mut second = ReaderApp::new(long_store(), dims);
         second.restore_state(&text);
         assert_eq!(second.settings().size, settings.size);
+        assert!(
+            !second.dirty(),
+            "restoring the state is not an unsaved change"
+        );
         second.open("long.txt").unwrap();
         assert_eq!(second.current_page(), page);
         assert_eq!(second.settings().size, settings.size);
@@ -3295,7 +3295,7 @@ And a body paragraph under it.
         );
         let list = app.list_for(Screen::Home).expect("Home has a recent list");
         assert_eq!(list.rows[0].label, "book-1.txt");
-        assert_eq!(list.rows[0].value, "p.1/1");
+        assert_eq!(list.rows[0].value, "с. 1/1");
     }
 
     #[test]
@@ -3312,16 +3312,16 @@ And a body paragraph under it.
     }
 
     #[test]
-    fn the_home_status_carries_the_clock_and_the_battery() {
+    fn the_home_header_keeps_the_device_brand() {
         let mut app = app_with_books(2);
         app.open("book-0.txt").expect("the book opens");
         app.close();
         assert!(app.go_to_screen(Screen::Home));
         let bar = app.status_bar(Screen::Home);
         assert_eq!(bar.left, "ГЛАВНАЯ");
-        // The battery package is disconnected in this build: the honest
-        // placeholder, not a number.
-        assert_eq!(bar.right, "--:-- BATTERY --");
+        // Clock and battery live in their own Home panels; the header keeps
+        // the device brand instead of repeating them.
+        assert_eq!(bar.right, "teXet");
     }
 
     #[test]
@@ -3524,7 +3524,7 @@ And a body paragraph under it.
         // Ten pages, not nine: the orphan rule keeps a paragraph from
         // starting with one line at a page's foot, and this fixture's second
         // chapter gained the page that costs.
-        assert_eq!(list.rows[0].value, "p.4/10");
+        assert_eq!(list.rows[0].value, "с. 4/10");
         assert_eq!(list.rows[0].progress, Some(40));
     }
 
@@ -3546,7 +3546,7 @@ And a body paragraph under it.
         app.handle(Input::Key(Key::Up));
         app.handle(Input::Key(Key::Up));
         let list = app.menu_list().expect("the menu has rows");
-        assert_eq!(list.rows[0].label, "REMOVE BOOKMARK");
+        assert_eq!(list.rows[0].label, "Убрать закладку");
         assert!(app.handle(Input::Key(Key::Ok)));
         assert!(app.state().bookmarks("book.md").is_empty());
     }
@@ -3657,6 +3657,64 @@ And a body paragraph under it.
         assert!(
             app.state_text().contains("\nq "),
             "the note is not a q line"
+        );
+    }
+
+    #[test]
+    fn a_cyrillic_note_keeps_its_quote_within_the_state_byte_limit() {
+        let mut fs = FileSystem::new(128 * 1024, 8);
+        let text = "Ветер и снег. Ёлки над рекой. ".repeat(40);
+        fs.write("book.txt", text.as_bytes()).unwrap();
+        let mut app = ReaderApp::new(fs, Dimensions::new(600, 800));
+        app.open("book.txt").expect("the book opens");
+        app.note = Some(NoteState {
+            text: String::from("Заметка"),
+            keyboard: KeyboardState::default(),
+        });
+        assert!(tap_note_key(&mut app, |key| key == SearchKey::Enter));
+        let marks = app.state().bookmarks("book.txt");
+        assert_eq!(marks.len(), 1, "a Cyrillic note must be saved");
+        let quote = marks[0].quote.as_deref().expect("the note is anchored");
+        assert!(quote.len() <= texet_reader_state::MAX_QUOTE);
+        assert!(quote.starts_with("Ветер"));
+    }
+
+    #[test]
+    fn a_note_keeps_the_draft_at_the_label_byte_limit() {
+        let mut app = menu_app();
+        app.open("book.md").expect("the book opens");
+        app.note = Some(NoteState {
+            text: "П".repeat(128),
+            keyboard: KeyboardState::default(),
+        });
+        assert!(tap_note_key(&mut app, |key| key == SearchKey::Char('П')));
+        assert_eq!(
+            app.note.as_ref().map(|note| note.text.len()),
+            Some(texet_reader_state::MAX_LABEL),
+            "the 129th Cyrillic letter would exceed the state limit"
+        );
+        assert!(tap_note_key(&mut app, |key| key == SearchKey::Enter));
+        let marks = app.state().bookmarks("book.md");
+        assert_eq!(marks.len(), 1);
+        assert_eq!(marks[0].label.len(), texet_reader_state::MAX_LABEL);
+    }
+
+    #[test]
+    fn a_rejected_note_is_not_discarded() {
+        let mut app = menu_app();
+        app.open("book.md").expect("the book opens");
+        for page in 1..=texet_reader_state::MAX_BOOKMARKS as u32 {
+            assert!(app.state_mut().add_bookmark("book.md", page, "x"));
+        }
+        app.note = Some(NoteState {
+            text: String::from("важное"),
+            keyboard: KeyboardState::default(),
+        });
+        assert!(!tap_note_key(&mut app, |key| key == SearchKey::Enter));
+        assert_eq!(
+            app.note.as_ref().map(|note| note.text.as_str()),
+            Some("важное"),
+            "a refused save must keep the draft open"
         );
     }
 
@@ -3836,8 +3894,8 @@ And a body paragraph under it.
         assert!(app.handle(Input::Key(Key::Ok)));
         assert_eq!(app.state().library_sort(), LibrarySort::Size);
         let list = app.list_for(Screen::Settings).expect("the settings list");
-        assert_eq!(list.rows[5].label, "LIBRARY SORT");
-        assert_eq!(list.rows[5].value, "SIZE");
+        assert_eq!(list.rows[5].label, "Сортировка");
+        assert_eq!(list.rows[5].value, "Размер");
     }
 
     #[test]
@@ -4272,10 +4330,10 @@ And a body paragraph under it.
         let (x, y) = page_centre();
         app.handle(Input::Pointer { x, y });
         let list = app.menu_list().expect("the menu has rows");
-        assert_eq!(list.rows.first().unwrap().label, "BOOKMARK THIS PAGE");
-        assert_eq!(list.rows[1].label, "NOTE");
-        assert_eq!(list.rows[2].label, "SEARCH");
-        assert_eq!(list.rows.last().unwrap().label, "CLOSE");
+        assert_eq!(list.rows.first().unwrap().label, "Добавить закладку");
+        assert_eq!(list.rows[1].label, "Заметка");
+        assert_eq!(list.rows[2].label, "Поиск по книге");
+        assert_eq!(list.rows.last().unwrap().label, "Закрыть");
         assert!(
             list.rows
                 .iter()

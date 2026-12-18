@@ -13,3 +13,9 @@
 - Require a new 16 MiB live read immediately before the final official preflight and compare it byte-for-byte against the hashed 16 MiB rollback backup. After writing, require a full 16 MiB read-back, loader verification of the image range, and byte-for-byte equality with the backup outside that range. The image has no ramdisk, so the ninth (conditional ramdisk placement) rule is inapplicable.
 - The UI tests now use the real driver loop with the board container: white pair, three RST pages, then Home mode 3, plus an IRQ-timeout case with no Home. The decoded RST CRC is pinned to `0xE3A9302A`.
 - The board reports `frame done` only on a completed frame; failure propagates through safe-off. Both shutdown errors are logged independently before returning the original frame error.
+
+## 18 Dec — v91p review (Astra High)
+
+Do not print page snapshots after a failed drive: this delays safe-off. Fixed
+by requiring success on reset and breaking before reporting on Home. Neither
+the first rejected build nor an unverified image is eligible for the bench.

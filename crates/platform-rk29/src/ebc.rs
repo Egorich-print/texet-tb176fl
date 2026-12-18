@@ -899,6 +899,9 @@ pub trait EbcHal {
     /// Reads the 32-bit register at `offset`.
     fn read_reg(&mut self, offset: u16) -> Result<u32, Self::Error>;
 
+    /// Optional passive observer, before staging or after verified ACK.
+    fn page_checkpoint(&mut self, _page: usize, _after: bool) {}
+
     /// Blocks until the EBC raises its interrupt ([`regs::EBC_IRQ`]) and
     /// returns the raw status the IRQ handler would observe in
     /// [`regs::IRQ_STATUS`]. The driver acks through [`Self::write_reg`].

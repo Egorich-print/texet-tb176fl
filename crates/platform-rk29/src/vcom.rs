@@ -182,6 +182,32 @@ pub const I2C1_IRQ: u32 = 73;
 /// `VERIFIED` (factory read, file `0x1A43D8`).
 pub const REG_TMST_VALUE: u8 = 0x00;
 
+/// Decode TMST_VALUE without conflating the signed sample with the LUT input.
+/// Neither freshness nor permission to drive the panel follows from this byte.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PanelTemperature {
+    raw: u8,
+}
+
+impl PanelTemperature {
+    pub const fn from_raw(raw: u8) -> Self {
+        Self { raw }
+    }
+
+    pub const fn raw(self) -> u8 {
+        self.raw
+    }
+
+    pub const fn signed_c(self) -> i8 {
+        self.raw as i8
+    }
+
+    /// Factory LUT lookup range, not a qualified panel operating range.
+    pub fn lut_c(self) -> i32 {
+        i32::from(self.signed_c()).clamp(0, 49)
+    }
+}
+
 /// Register `0x01` — **ENABLE**, the rail's on/off mask.
 ///
 /// `VERIFIED` (factory writes, files `0x1A45B4` and `0x1A4618`).
@@ -532,7 +558,7 @@ pub enum VcomError<E> {
     Bus(E),
     /// The rail was not brought up first.
     NotReady,
-    /// The VCOM-ready bit did not arrive within the poll budget.
+    /// The requested operation did not complete within its poll/time budget.
     Timeout,
 }
 
@@ -782,6 +808,51 @@ where
         self.i2c
             .write(TPS65185_I2C_ADDR, &[reg, value])
             .map_err(VcomError::Bus)
+    }
+
+    /// Starts one temperature conversion without touching the rail or GPIO.
+    /// A ready status alone can be stale: bit 7 must be observed set after
+    /// the request before accepting the factory's ready mask (C05AC3A8).
+    ///
+    /// The caller supplies a monotonic `now_ms` and an exclusive `deadline_ms`
+    /// on the same clock. The deadline includes the 10 ms settle and result
+    /// read, but cannot interrupt a synchronous register operation.
+    /// `max_polls` caps TMST1 reads even if time does not advance.
+    pub fn read_fresh_temperature(
+        &mut self,
+        mut now_ms: impl FnMut() -> u64,
+        deadline_ms: u64,
+        max_polls: u32,
+    ) -> Result<PanelTemperature, VcomError<H::Error>> {
+        const SETTLE_MS: u32 = 10;
+        if max_polls == 0 || now_ms() >= deadline_ms {
+            return Err(VcomError::Timeout);
+        }
+        self.write_reg(REG_TMST1, 0x80)?;
+        let mut saw_busy = false;
+        for _ in 0..max_polls {
+            if now_ms() >= deadline_ms {
+                break;
+            }
+            let status = self.read_reg(REG_TMST1)?;
+            saw_busy |= status & 0x80 != 0;
+            if !saw_busy || status & 0xA0 != 0x20 {
+                continue;
+            }
+            if deadline_ms.saturating_sub(now_ms()) <= u64::from(SETTLE_MS) {
+                break;
+            }
+            self.delay.sleep_ms(SETTLE_MS).map_err(VcomError::Bus)?;
+            if now_ms() >= deadline_ms {
+                break;
+            }
+            let raw = self.read_reg(REG_TMST_VALUE)?;
+            if now_ms() < deadline_ms {
+                return Ok(PanelTemperature::from_raw(raw));
+            }
+            break;
+        }
+        Err(VcomError::Timeout)
     }
 
     /// Brings the rail up, the way the factory's probe does.

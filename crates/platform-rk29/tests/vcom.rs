@@ -18,15 +18,41 @@
 //!   the low-high pulse the factory puts on 217 after programming.
 
 use std::cell::RefCell;
+use std::collections::VecDeque;
 use std::rc::Rc;
 
 use texet_platform_rk29::touch::I2cHal;
 use texet_platform_rk29::vcom::{
     Delay, Gpio, I2C1_PHYS_BASE, INT_STATUS1_VCOM_READY, PAPYRUS_PWR_GPIO, PAPYRUS_VCOM_CTL_GPIO,
-    REG_ENABLE, REG_INT_STATUS1, REG_POWER_GOOD, REG_REVID, REG_VCOM1, REG_VCOM2, ReadyWatch,
-    TPS65185_I2C_ADDR, Tps65185, VCOM_READY_POLL_MS, VCOM_WAIT_BUDGET_MS, VCOM_WATCH_MS, VcomError,
-    VcomRail, VcomRegisters, vcom_code, vcom_code_from_mv,
+    REG_ENABLE, REG_INT_STATUS1, REG_POWER_GOOD, REG_REVID, REG_TMST_VALUE, REG_TMST1, REG_VCOM1,
+    REG_VCOM2, ReadyWatch, TPS65185_I2C_ADDR, Tps65185, VCOM_READY_POLL_MS, VCOM_WAIT_BUDGET_MS,
+    VCOM_WATCH_MS, VcomError, VcomRail, VcomRegisters, vcom_code, vcom_code_from_mv,
 };
+
+#[test]
+fn temperature_preserves_every_byte_and_clamps_only_the_lut_input() {
+    use texet_platform_rk29::{vcom::PanelTemperature, waveform::vendor_phase_count};
+    for c in i8::MIN..=i8::MAX {
+        let raw = c.to_le_bytes()[0];
+        let sample = PanelTemperature::from_raw(raw);
+        assert_eq!(sample.raw(), raw);
+        assert_eq!(sample.signed_c(), c);
+        assert_eq!(sample.lut_c(), i32::from(c.clamp(0, 49)));
+    }
+    for (raw, reset, home) in [
+        (0xec, 119, 119),
+        (0xf6, 119, 119),
+        (0xff, 119, 119),
+        (0, 119, 119),
+        (5, 111, 85),
+        (22, 157, 54),
+        (50, 73, 68),
+    ] {
+        let t = PanelTemperature::from_raw(raw).lut_c();
+        assert_eq!(vendor_phase_count(5, t), Some(reset));
+        assert_eq!(vendor_phase_count(1, t), Some(home));
+    }
+}
 
 /// One recorded I²C transaction.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -64,6 +90,9 @@ struct FakeI2c {
     /// How many times INT_STATUS1 is read before it answers "ready".
     ready_after: u32,
     int_reads: u32,
+    temperature_status: VecDeque<u8>,
+    /// Inject an error on this 1-based transfer, after logging the attempt.
+    fail_at: Option<usize>,
 }
 
 impl FakeI2c {
@@ -74,6 +103,8 @@ impl FakeI2c {
             pointer: 0,
             ready_after: 1,
             int_reads: 0,
+            temperature_status: VecDeque::new(),
+            fail_at: None,
         }
     }
 
@@ -87,8 +118,22 @@ impl FakeI2c {
                 0
             }
         } else {
-            self.regs[self.pointer as usize]
+            let value = self.regs[self.pointer as usize];
+            if self.pointer == REG_TMST1 {
+                self.temperature_status.pop_front().unwrap_or(value)
+            } else {
+                value
+            }
         }
+    }
+
+    fn record(&self, transfer: Transfer) -> Result<(), ()> {
+        let mut log = self.log.borrow_mut();
+        log.push(transfer);
+        if self.fail_at == Some(log.len()) {
+            return Err(());
+        }
+        Ok(())
     }
 }
 
@@ -104,15 +149,15 @@ impl I2cHal for FakeI2c {
             bytes.len() == 2 || bytes.len() == 1,
             "a write is register + value, or a one-byte pointer"
         );
+        self.record(Transfer::Write {
+            addr,
+            bytes: bytes.to_vec(),
+        })?;
         if let Some(value) = bytes.get(1) {
             self.regs[bytes[0] as usize] = *value;
         } else {
             self.pointer = bytes[0];
         }
-        self.log.borrow_mut().push(Transfer::Write {
-            addr,
-            bytes: bytes.to_vec(),
-        });
         Ok(())
     }
 
@@ -120,12 +165,11 @@ impl I2cHal for FakeI2c {
         assert_eq!(addr, TPS65185_I2C_ADDR, "the part is the only client");
         assert_eq!(buf.len(), 1, "the factory reads one byte at a time");
         buf[0] = self.value_at_pointer();
-        self.log.borrow_mut().push(Transfer::Read {
+        self.record(Transfer::Read {
             addr,
             reg: self.pointer,
             value: buf[0],
-        });
-        Ok(())
+        })
     }
 
     fn transfer(
@@ -347,6 +391,126 @@ impl Fixture {
 fn rail(f: &mut Fixture) -> Tps65185<&mut FakeI2c, &mut FakeGpio, &mut FakeDelay> {
     let (i2c, gpio, delay) = f.parts();
     Tps65185::new(i2c, gpio, delay, 0)
+}
+
+#[test]
+fn fresh_temperature_waits_for_busy_then_masked_ready() {
+    let mut f = Fixture::new();
+    let logs = f.logs();
+    let statuses = [0x20, 0xA0, 0x00, 0x64];
+    f.i2c.temperature_status.extend(statuses);
+    f.i2c.regs[REG_TMST_VALUE as usize] = 0xEC;
+    let sample = rail(&mut f)
+        .read_fresh_temperature(|| logs.sleeps().into_iter().map(u64::from).sum(), 20, 4)
+        .expect("a busy-to-ready conversion");
+    assert_eq!(
+        (sample.raw(), sample.signed_c(), sample.lut_c()),
+        (0xEC, -20, 0)
+    );
+
+    let addr = TPS65185_I2C_ADDR;
+    let mut expected = vec![Transfer::Write {
+        addr,
+        bytes: vec![0x0D, 0x80],
+    }];
+    for (reg, value) in statuses
+        .into_iter()
+        .map(|value| (0x0D, value))
+        .chain([(0x00, 0xEC)])
+    {
+        expected.push(Transfer::Write {
+            addr,
+            bytes: vec![reg],
+        });
+        expected.push(Transfer::Read { addr, reg, value });
+    }
+    assert_eq!(logs.transfers(), expected);
+    assert_eq!(logs.sleeps(), [10]);
+    assert!(logs.gpio().is_empty());
+}
+
+#[test]
+fn fresh_temperature_rejects_stale_ready_and_stuck_busy_even_with_a_frozen_clock() {
+    for status in [0x20, 0xA0] {
+        let mut f = Fixture::new();
+        let logs = f.logs();
+        f.i2c.temperature_status.extend([status; 3]);
+        assert_eq!(
+            rail(&mut f).read_fresh_temperature(|| 0, 100, 3),
+            Err(VcomError::Timeout)
+        );
+        assert_eq!(logs.read_regs(), [REG_TMST1; 3]);
+        assert_eq!(logs.writes(), [(REG_TMST1, 0x80)]);
+        assert!(logs.sleeps().is_empty());
+    }
+}
+
+#[test]
+fn fresh_temperature_honors_the_deadline_before_trigger_and_while_polling() {
+    let mut f = Fixture::new();
+    let logs = f.logs();
+    let mut r = rail(&mut f);
+    assert_eq!(
+        r.read_fresh_temperature(|| 100, 100, 10),
+        Err(VcomError::Timeout)
+    );
+    assert_eq!(
+        r.read_fresh_temperature(|| 100, 200, 0),
+        Err(VcomError::Timeout)
+    );
+    assert!(logs.transfers().is_empty());
+
+    let now = || 100 + logs.i2c.borrow().len() as u64;
+    assert_eq!(
+        r.read_fresh_temperature(now, 105, 10),
+        Err(VcomError::Timeout)
+    );
+    assert_eq!(logs.read_regs(), [REG_TMST1; 2]);
+    assert_eq!(logs.writes(), [(REG_TMST1, 0x80)]);
+    assert!(logs.sleeps().is_empty());
+}
+
+#[test]
+fn fresh_temperature_does_not_read_the_value_if_settle_exhausts_the_deadline() {
+    for (deadline, expected_sleeps) in [(10, &[][..]), (20, &[10][..])] {
+        let mut f = Fixture::new();
+        let logs = f.logs();
+        f.i2c.temperature_status.extend([0x80, 0x20]);
+        let now = || {
+            if logs.delay.borrow().is_empty() {
+                0
+            } else {
+                20
+            }
+        };
+        assert_eq!(
+            rail(&mut f).read_fresh_temperature(now, deadline, 2),
+            Err(VcomError::Timeout)
+        );
+        assert_eq!(logs.read_regs(), [REG_TMST1; 2]);
+        assert_eq!(logs.writes(), [(REG_TMST1, 0x80)]);
+        assert_eq!(logs.sleeps(), expected_sleeps);
+    }
+}
+
+#[test]
+fn fresh_temperature_propagates_each_i2c_error_without_continuing() {
+    for fail_at in 1..=7 {
+        let mut f = Fixture::new();
+        let logs = f.logs();
+        f.i2c.temperature_status.extend([0x80, 0x20]);
+        f.i2c.fail_at = Some(fail_at);
+        assert_eq!(
+            rail(&mut f).read_fresh_temperature(|| 0, 100, 2),
+            Err(VcomError::Bus(()))
+        );
+        assert_eq!(logs.transfers().len(), fail_at);
+        assert_eq!(logs.writes(), [(REG_TMST1, 0x80)]);
+        assert_eq!(
+            logs.sleeps(),
+            if fail_at <= 5 { &[][..] } else { &[10][..] }
+        );
+    }
 }
 
 #[test]

@@ -159,3 +159,19 @@ are listed here so the rule can tell the difference.
 | `6341edd4a72c7001caa33d0230580c37d3950616` | the Rockchip loader digest verified over the Board72 boot partition after writing `board72-pre-rail-scan` on 2026-12-09; matches the image header id |
 | `b452e5b41f5f242422fd47982487cbe8417e62fb` | the Rockchip loader digest verified over the Board73 boot partition after writing `board73-window-896` on 2026-12-09; matches the image header id |
 | `00aae4fc1048a37adf1b09a71f008557a0435b3d` | the Rockchip loader digest verified over the Board74 boot partition after writing `board74-mode3-pair` on 2026-12-09; matches the image header id |
+| `ba29522bd6125a4983e79202d4383b2e42df5f82` | Rockchip loader digest from the [panel series read-back log](../eink/AUTONOMOUS-RUN-2026-12-17.md#L54) |
+| `eef16121416f47144a2b801d7c19bd36a3090249` | Rockchip loader digest from the [panel series read-back log](../eink/PANEL-NOISE-2026-12-17.md#L206) |
+| `7549f22a385b036fca800940267c4e806dd0a9ee` | Rockchip loader digest from the [panel series read-back log](../eink/PANEL-NOISE-2026-12-17.md#L214) |
+| `53419c165f2ab4897571653f4d44e1323afc0355` | Rockchip loader digest from the [panel series read-back log](../eink/PANEL-NOISE-2026-12-17.md#L220) |
+| `ec991d1d7158dfd6f9295d1ed470fe2f2de7d2e3` | Rockchip loader digest from the [panel series read-back log](../eink/PANEL-NOISE-2026-12-17.md#L226) |
+| `56b5074249b58aa7910a6c4e2b0519ff87ae0c7a` | Rockchip loader digest from the [panel series read-back log](../eink/PANEL-NOISE-2026-12-17.md#L234) |
+| `860f437d41e855869933044b53bfa8dc49cf2e55` | Rockchip loader digest from the [panel series read-back log](../eink/PANEL-NOISE-2026-12-17.md#L242) |
+| `19640bea21e69df5b46895fd4b36eb0020a9e57c` | Rockchip loader digest from the [panel series read-back log](../eink/PANEL-NOISE-2026-12-17.md#L248) |
+| `b07bfd23f6aa9ab14237cb5dc8b83d0c30eb686e` | Rockchip loader digest from the [panel series read-back log](../eink/PANEL-NOISE-2026-12-17.md#L256) |
+| `8fbb9d0b4435aacbafd3e6b903846338b72882e2` | Rockchip loader digest from the [panel series read-back log](../eink/PANEL-NOISE-2026-12-17.md#L442) |
+| `88f303d2b2e949923aa65ceb951b122987cf0fe8` | Rockchip loader digest from the [panel series read-back log](../eink/PANEL-NOISE-2026-12-17.md#L462) |
+| `e6063fa35366f449583d430c1511df1f594d906a` | Rockchip loader digest from the [panel series read-back log](../eink/PANEL-NOISE-2026-12-17.md#L472) |
+| `c05670a81d19a43e2a683a2ca6458e0a1526e038` | Rockchip loader digest from the [panel series read-back log](../eink/PANEL-NOISE-2026-12-17.md#L480) |
+| `ce2e92549fcfa8fe569aa215b4b94c2d3f799a30` | Rockchip loader digest from the [panel series read-back log](../eink/PANEL-NOISE-2026-12-17.md#L488) |
+| `bef5a4113187dc9cac0b1cdf1bd938345625df46` | Rockchip loader digest from the [panel series read-back log](../eink/PANEL-NOISE-2026-12-17.md#L536) |
+| `9e80b8f862995ab954c9f27076afe719e12bfdfd` | Rockchip loader digest from the [panel series read-back log](../eink/PANEL-NOISE-2026-12-17.md#L641) |

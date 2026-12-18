@@ -854,7 +854,13 @@ pub extern "C" fn rust_boot_main(r0: u32, r1: u32, r2: u32) -> ! {
         // **What is on the glass now**, and what the photograph is for.
         let mut console = make_console_raw();
         let mut w = UartWriter::new(&mut console);
+        #[cfg(feature = "panel-pair")]
+        let _ = w.write_str(
+            "panel: residue: pair run ended; last completed cue in PHOTO log, target pair-b\n",
+        );
+        #[cfg(not(feature = "panel-pair"))]
         let _ = w.write_str("panel: residue: the experiment is over — the glass keeps the ");
+        #[cfg(not(feature = "panel-pair"))]
         match panel.stages.last() {
             Some(stage) => {
                 let _ = w.write_str(stage.name);
@@ -863,6 +869,7 @@ pub extern "C" fn rust_boot_main(r0: u32, r1: u32, r2: u32) -> ! {
                 let _ = w.write_str("nothing");
             }
         }
+        #[cfg(not(feature = "panel-pair"))]
         let _ = w.write_str(" stage\n");
         let _ = w.write_str("panel: residue: patches=");
         let _ = write_dec(&mut w, panel.patches);
