@@ -1,103 +1,98 @@
-# teXet TB-176FL · A Rust reader for E-Ink
+# teXet TB-176FL — прошивка и симулятор электронной книги на Rust
 
-Read a document in a terminal, inspect the rendered pages, or follow a frame
-from the reader UI to a real Rockchip display controller. This project combines
-a portable Rust reader, a persistent E-Ink simulator and an experimental
-bare-metal port for the teXet TB-176FL.
+Проект объединяет программу для чтения книг, симулятор экрана E-Ink и экспериментальную прошивку для teXet TB-176FL. Прошивка работает напрямую с оборудованием, без Android и Linux. На компьютере можно открыть документ, посмотреть разбивку на страницы и проверить, какие участки экрана обновятся при перелистывании.
 
-[Quick start](#quick-start) · [Hardware status](#hardware-status) · [v92 report](reports/home-v92-2026-12-18/REPORT.md) · [Porting guide](PORTING.md) · [Documentation](docs/INDEX.md)
+[Быстрый старт](#быстрый-старт) · [Что работает на книге](#что-работает-на-книге) · [Устройство проекта](#устройство-проекта) · [Отчёт о v92](reports/home-v92-2026-12-18/REPORT.md) · [Документация](docs/INDEX.md)
 
 > [!WARNING]
-> **Use the simulator to try the reader.** The board boots and moves ink, but
-> Home is still unreadable on the physical panel. Shutdown also reports a clock
-> gate mismatch. This is research firmware, not an installer or a release.
-> The default panel path can request a PMIC EEPROM write.
+> **Чтобы попробовать интерфейс, запустите симулятор.** На самой книге прошивка загружается и экран реагирует, но прочитать главный экран пока нельзя. При выключении контроллера дисплея остаётся ошибка. Прошивка не готова к установке: в стандартном режиме она может запросить запись в энергонезависимую память (EEPROM) контроллера питания.
 
 <p align="center">
-  <img src="tests/golden/ui-home.png" width="31%" alt="Home with clock, recent books and library">
-  <img src="tests/golden/ui-reader.png" width="31%" alt="A paginated book in the reader">
-  <img src="tests/golden/ui-settings.png" width="31%" alt="Reader settings">
+  <img src="tests/golden/ui-home.png" width="31%" alt="Главный экран с часами, недавними книгами и библиотекой">
+  <img src="tests/golden/ui-reader.png" width="31%" alt="Страница книги в режиме чтения">
+  <img src="tests/golden/ui-settings.png" width="31%" alt="Настройки электронной книги">
   <br>
-  <sub>Home · Reader · Settings — digital reference frames rendered on the host, not photographs.</sub>
+  <sub>Главный экран, чтение и настройки. Это эталонные изображения с компьютера, а не фотографии экрана книги.</sub>
 </p>
 
-## Quick start
+<a name="quick-start"></a>
 
-Install [rustup](https://rustup.rs/), clone this repository and run the
-example from the project root. The repository [pins Rust 1.100.0](rust-toolchain.toml). The first
-build downloads the toolchain and dependencies. No reader, factory firmware
-or desktop companion is needed for these examples.
+## Быстрый старт
+
+Установите [rustup](https://rustup.rs/), клонируйте репозиторий и откройте терминал в корне проекта. При первой сборке rustup установит [Rust 1.100.0](rust-toolchain.toml), а Cargo загрузит зависимости. Для этих примеров не нужны ни сама книга, ни заводская прошивка, ни настольное приложение.
+
+**Открыть документ в терминале.** Симулятор разобьёт пример в формате Markdown на страницы, покажет результат символами и выведет параметры обновления экрана.
 
 ```bash
 cargo run --locked -p simulator-cli -- tests/fixtures/sample.md --format md --ascii
 ```
 
-The simulator parses and paginates the Markdown fixture, renders it and
-reports how it would refresh the simulated panel. To see the pages as images,
-use the optional Python 3 gallery. To compare the interface with the checked-in
-references, run the UI harness instead.
+**Посмотреть страницы в браузере.** Скрипт на Python 3 обработает [примеры документов](tests/fixtures) и откроет локальную галерею. Так удобно сравнивать вёрстку, шрифты и переносы строк.
 
 ```bash
-# Render the bundled documents and open a local gallery
 python3 scripts/sim-play.py --all --open
+```
 
-# Check 30 UI frames, including empty states, menus and search results
+**Проверить интерфейс.** Эта команда сравнит контрольные суммы 30 кадров с эталонами. Среди них — пустая библиотека, меню чтения и результаты поиска.
+
+```bash
 cargo run --locked -p ui-harness -- --check tests/golden/ui/screens.fnv
 ```
 
-## How a page reaches the screen
+<a name="hardware-status"></a>
 
-| Stage | What it does | Source |
+## Что работает на книге
+
+**18 декабря 2026 года · v92 · испытание № 94**
+
+Ядро загружается, выводит сообщения через последовательный порт UART и управляет подсветкой. На устройстве проверен возврат в режим загрузчика RockUSB. Экран обновляется, но изображение искажено: видны полосы, а нижняя часть экрана заметно темнее верхней.
+
+### Что изменилось в v92
+
+При обновлении E-Ink важны два кадра: что было на экране и что нужно показать. В заводской прошивке, когда предыдущего кадра ещё нет, контроллер получает один и тот же белый кадр по обоим адресам. В v92 мы воспроизвели этот порядок: при очистке оба адреса указывают на белый кадр, а затем второй адрес переключается на главный экран.
+
+Сравнили диагностическую сборку **v91p** (испытание № 93) и **v92** (№ 94). Обе использовали то же изображение главного экрана и те же данные в двух кадровых буферах, что и v91.
+
+| Что проверили | Результат |
+| --- | --- |
+| Адреса в контроллере E-Ink (EBC) | В v92 после очистки оба регистра указывали на белый кадр, а после вывода главного экрана — на разные кадры. Контроллер принял новые адреса. Какие байты он фактически прочитал из памяти по DMA, пока неизвестно. |
+| Читаемость | Сопоставили кадры с камеры с отметками времени в журнале UART. Ни в одном из двух испытаний не удалось прочитать **ЧАСЫ**, **НЕДАВНИЕ** и **БИБЛИОТЕКА** на ожидаемых местах. Прерывание о завершении обновления пришло в обоих случаях. |
+| Выключение дисплея | В обоих испытаниях проверка регистра `CLKGATE3` после применения маски показала `0x000003C7` вместо `0x002003C7`. Связь этой ошибки с искажением изображения не установлена. |
+
+В режиме `vcom-held` прошивка проверяла значения регистров контроллера питания. Это не измерение напряжения на панели. Для выбора таблицы управляющих импульсов задали 22 °C. Частоту пиксельного тактового сигнала 72 МГц получили расчётом. Фактическую температуру панели и частоту сигнала не измеряли.
+
+### Материалы испытаний
+
+- [Сравнение v91p и v92](reports/home-v92-2026-12-18/REPORT.md) — результаты, контрольные суммы образов и варианты дальнейших проверок. [Board92](reports/home-2026-12-12/REPORT.md) — более ранний эксперимент из другой серии.
+- [Таблица испытаний](research/eink/PANEL-RUNS-2026-12-17.tsv) и [лабораторный журнал](research/eink/PANEL-NOISE-2026-12-17.md) — хронология запусков, включая повторные и неудачные. В первом столбце таблицы указана версия, а не номер запуска.
+- [Карта регистров](reports/v92-audit/map.html) — откройте HTML-файл из локальной копии репозитория в браузере, чтобы сравнить все 256 показаний EBC. Текстовые сводки: [v91p](reports/v92-audit/v91p.txt) и [v92](reports/v92-audit/v92.txt).
+- [Сравнение с заводской прошивкой](reports/v92-audit/oracle.py) и [результат](reports/v92-audit/oracle.txt) — в эмуляторе выполнили отдельные функции ARM, имитируя успешную загрузку таблицы импульсов. Заводскую ОС целиком не запускали. Содержимое очереди данных (FIFO) и электрические сигналы на выходах панели остаются неизвестными.
+
+Заводские образы, таблицы управляющих импульсов, резервные копии флеш-памяти и записи камеры в репозиторий не входят. Для части исследовательских скриптов эти данные нужны локально. Запись в [реестре образов](research/device/prepared-images.json) идентифицирует сборку, но не разрешает её установку.
+
+<a name="how-a-page-reaches-the-screen"></a>
+
+## Устройство проекта
+
+Текст и интерфейс на компьютере и на книге рисует один и тот же код. Дальше пути расходятся: симулятор моделирует смену страницы, а на устройстве драйвер передаёт кадры контроллеру E-Ink.
+
+| Компонент | Задача | Исходники |
 | --- | --- | --- |
-| Documents | Parse text and structured documents, lay out lines and paginate. The [fixtures](tests/fixtures) include TXT, Markdown, EPUB, FB2, DOCX, JSON, CSV, PNG and JPEG. | [Formats](crates/document-formats) · [Layout](crates/text-layout) |
-| Reader | Track the library, current page, bookmarks and notes. Turn input into screen state. | [Application](crates/reader-app) · [State](crates/reader-state) · [UI model](crates/ui-model) |
-| Rendering | Draw text and controls into a greyscale frame and plan which regions need refreshing. | [UI](crates/ui-render) · [Rasteriser](crates/eink-raster) · [Compositor](crates/eink-compositor) |
-| Simulation | Keep the previous simulated page and inspect refresh modes, regions and phase costs. | [Panel model](crates/eink-simulator) · [CLI](apps/simulator-cli) · [UI harness](apps/ui-harness) |
-| Reference board | Prepare the previous and current frame buffers, sequence panel power and drive the E-Ink display controller (EBC). | [RK29 platform](crates/platform-rk29) · [Drivers](firmware/drivers) · [Kernel](firmware/kernel) |
+| Документы | Разбор TXT, Markdown, EPUB, FB2, DOCX, JSON и CSV, работа с PNG и JPEG, вёрстка строк и страниц. | [Форматы](crates/document-formats) · [Вёрстка](crates/text-layout) |
+| Программа чтения | Библиотека, текущая страница, закладки, заметки и обработка действий пользователя. | [Приложение](crates/reader-app) · [Состояние](crates/reader-state) · [Модель интерфейса](crates/ui-model) |
+| Отрисовка | Вывод текста и элементов управления в оттенках серого, выбор областей для обновления. | [Интерфейс](crates/ui-render) · [Растеризация](crates/eink-raster) · [Компоновка](crates/eink-compositor) |
+| Симулятор | Хранение предыдущего кадра, сравнение режимов обновления, областей и числа фаз. | [Модель панели](crates/eink-simulator) · [Терминал](apps/simulator-cli) · [Проверка интерфейса](apps/ui-harness) |
+| Прошивка | Подготовка двух кадровых буферов, управление питанием панели и контроллером EBC. | [Платформа RK29](crates/platform-rk29) · [Драйверы](firmware/drivers) · [Ядро](firmware/kernel) |
 
-The [desktop companion](apps/desktop-companion) is a separate Tauri v2,
-Svelte 5 and TypeScript application. A working host screen or input event does
-not establish that the matching device driver works on the reader.
+[Настольное приложение](apps/desktop-companion) написано на Tauri 2, Svelte 5 и TypeScript. Если кнопка или экран работает на компьютере, это ещё не подтверждает работу соответствующего драйвера на книге.
 
-## Hardware status
+**Аппаратная платформа teXet TB-176FL:** Rockchip RK2906 (Cortex-A8, ARMv7-A), 256 МиБ оперативной памяти, 4 ГБ флеш-памяти Micron MLC NAND и экран E-Ink 600 × 800. Заводскому ядру доступно 190 МиБ оперативной памяти. Название `rk2918` сохранилось в параметрах сборки по историческим причинам. Модель процессора определили [по маркировке микросхемы](research/device/TEARDOWN-EVIDENCE.md).
 
-**18 December 2026 · v92 · physical run 94**
+<a name="development-and-porting"></a>
 
-The TB-176FL uses a **Rockchip RK2906** (Cortex-A8, ARMv7-A), 256 MiB of RAM,
-4 GB of Micron MLC NAND and a 600 × 800 portrait E-Ink panel. The factory
-kernel exposes a 190 MiB memory window. The historical Rust feature
-`rk2918` is not the chip identification. See the [teardown evidence](research/device/TEARDOWN-EVIDENCE.md).
+## Разработка и перенос на другие устройства
 
-The kernel boots, reports over UART and controls the front light. A return to
-RockUSB has been demonstrated. The open question is why a digitally correct
-Home frame still produces bands, geometric distortion and a dark lower region.
-
-| Test | Result | What it establishes |
-| --- | --- | --- |
-| Digital reference | The Home frame and both packed planes matched v91 in v91p and v92. | The input to the experiment stayed the same. |
-| Controller read-back | In v92 the two base registers held the same white buffer after reset, then separate previous and current addresses after Home. | The new address sequence reached the EBC registers. It does not show which bytes DMA fetched. |
-| Camera, synchronised with UART | Neither v91p nor v92 showed **ЧАСЫ**, **НЕДАВНИЕ** and **БИБЛИОТЕКА** legibly in the expected positions. | Both runs failed optical acceptance, despite completed interrupts. |
-| Shutdown | `CLKGATE3` read `0x000003C7` instead of `0x002003C7` under the check mask. | A separate shutdown issue remains open. |
-
-The [v92 report](reports/home-v92-2026-12-18/REPORT.md) compares the v91p
-probe (run 93) with v92 (run 94). These version names belong to the panel
-series, not the [older Board92 experiment](reports/home-2026-12-12/REPORT.md).
-The opt-in `vcom-held` path was used on hardware. Its register checks do **not**
-measure panel voltage. The 22 °C waveform selection was configured, and the
-72 MHz pixel clock is calculated, not measured.
-
-### Inspect the evidence
-
-- [Run ledger](research/eink/PANEL-RUNS-2026-12-17.tsv) and [lab notebook](research/eink/PANEL-NOISE-2026-12-17.md) — chronological records, including repeated runs and negative results. The first ledger column is a version, not a run number.
-- [Register map](reports/v92-audit/map.html) — open the local HTML file in a browser to compare all 256 EBC reads. The [v91p](reports/v92-audit/v91p.txt) and [v92](reports/v92-audit/v92.txt) summaries are plain text.
-- [Factory comparison](reports/v92-audit/oracle.py) and [output](reports/v92-audit/oracle.txt) — selected ARM routines with a simulated successful waveform callback, not a boot of the factory OS. The actual FIFO contents, electrical signals and panel temperature remain unknown.
-
-Factory images, waveform payloads, private flash backups and camera captures
-are not distributed. Some lab scripts require those local inputs. A prepared
-image [register entry](research/device/prepared-images.json) identifies a
-build; it is not permission to install one.
-
-## Development and porting
+Ядро для книги собирается отдельно от основной рабочей области Cargo. Из корня проекта можно запустить тесты программы чтения, тесты ядра на компьютере и проверку правил проекта:
 
 ```bash
 cargo test --locked
@@ -105,23 +100,16 @@ cargo test --locked --manifest-path firmware/kernel/Cargo.toml
 bash scripts/check-mission-rules.sh
 ```
 
-The bare-metal kernel is separate from the default host workspace. The QEMU
-and board linker layouts differ: a QEMU executable is **not** a board image.
-See the [link address notes](research/boot/BOARD-LINK-BASE.md) and
-[recovery plan](docs/flashing/RECOVERY-PLAN.md) before any hardware work.
-The [contributing guide](CONTRIBUTING.md) covers the full validation gate;
-some checks need local vendor inputs not present in a public clone.
+**Исполняемый файл для QEMU нельзя устанавливать на книгу.** У эмулятора и платы различаются адреса размещения кода и данных в памяти. Перед работой с устройством изучите [схему размещения ядра](research/boot/BOARD-LINK-BASE.md) и [план восстановления](docs/flashing/RECOVERY-PLAN.md). Полный набор проверок описан в [руководстве для участников](CONTRIBUTING.md). Для некоторых проверок нужны заводские файлы, которых нет в открытом репозитории.
 
-For another reader, start with the [port template](docs/ports/PORT-TEMPLATE.md)
-and [port registry](docs/ports/README.md). Reuse the document and UI layers,
-but establish the new board's own memory map, panel power sequence, waveform
-source and recovery path before testing it.
+Для другой модели книги можно использовать готовые модули чтения и интерфейса. Карту памяти, порядок включения питания панели, источник таблиц управляющих импульсов и способ восстановления нужно определить заново. Начните с [руководства по переносу](PORTING.md), [шаблона описания устройства](docs/ports/PORT-TEMPLATE.md) и [списка платформ](docs/ports/README.md).
 
-[Architecture](docs/architecture/OVERVIEW.md) · [Project graph](docs/PROJECT-GRAPH.md) · [File inventory](docs/PROJECT-INVENTORY.md) · [Security policy](SECURITY.md)
+[Архитектура](docs/architecture/OVERVIEW.md) · [Карта проекта](docs/PROJECT-GRAPH.md) · [Список файлов](docs/PROJECT-INVENTORY.md) · [Безопасность](SECURITY.md)
 
-## Licence
+<a name="licence"></a>
 
-Portable crates, host tools, the desktop companion and research documentation:
-**Apache-2.0 OR MIT**. The kernel, drivers and combined firmware image:
-**GPL-3.0-or-later**. See [licensing boundaries](LICENSE) and
-[third-party notices](docs/THIRD-PARTY-LICENSES.md).
+## Лицензии
+
+Переносимые библиотеки, инструменты для компьютера, настольное приложение и исследовательская документация доступны на условиях **Apache-2.0 OR MIT**. Ядро, драйверы и собранный образ прошивки — **GPL-3.0-or-later**.
+
+[Условия лицензирования](LICENSE) · [Лицензии сторонних компонентов](docs/THIRD-PARTY-LICENSES.md)
