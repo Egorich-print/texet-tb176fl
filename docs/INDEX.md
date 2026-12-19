@@ -121,6 +121,14 @@ Markdown document under `docs/`, with its first heading and its size.
 | `flashing/RAM-BOOT-BRIEF.md` | The first RAM boot — what it takes, what it risks, what it buys | 26.0 KB |
 | `flashing/RECOVERY-PLAN.md` | Recovery plan — TB-176FL | 63.0 KB |
 
+## handoff-qwen/
+
+| Document | Title | Size |
+|---|---|---|
+| `handoff-qwen/BENCH.md` | Памятка стенда · teXet TB-176FL, RK2906 | 22.5 KB |
+| `handoff-qwen/GOAL.md` | Цель: довести teXet TB-176FL до читаемого интерфейса на реальной электронной бумаге | 18.2 KB |
+| `handoff-qwen/MAP.md` | teXet TB-176FL · карта проекта для следующей серии | 8.3 KB |
+
 ## hardware/
 
 | Document | Title | Size |

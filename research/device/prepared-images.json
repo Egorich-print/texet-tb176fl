@@ -9843,6 +9843,335 @@
           "date": "2026-11-12"
         }
       }
+    },
+    {
+      "id": "panel-v93-diag",
+      "title": "v93 diag1: measuring stick for DMA traversal and layout",
+      "why": "diag1 pattern (4 quadrants TL=0/TR=8/BL=15/BR=3 + 2 corner markers + 7 rules + grey-9 frame) identifies the DMA traversal models (i)/(ii)/(iii) and the column/row layout for the dark bottom (DARK-BOTTOM-AND-LAYOUT.md §5). No vcom-held: the kernel forbids diag+held together (lib.rs:97); VCOM 1730 is programmed, the SOURCE is the same as v92. Tree aa912fc + test-only diffs (mod tests) — the release binary is unaffected.",
+      "variant": "ui",
+      "status": "written",
+      "status_note": "written 2026-12-19; read back byte-for-byte, every content page verified (636 pages)",
+      "written": "2026-12-19",
+      "approval": {
+        "date": "2026-12-19",
+        "by": "the agent",
+        "sha256": "06a561c5c6614fc0931b0ae4c365393f15c5459fb280aff8383b2031287d20a9",
+        "scope": "One boot write, read-back and loader verification.",
+        "standing_authorisation": {
+          "id": "write-authorisation-2026-11-12",
+          "date": "2026-11-12"
+        }
+      },
+      "archive": "reports/panel-2026-12-19/v93/board",
+      "record": "reports/panel-2026-12-19/v93/board/board-image.stamp.json",
+      "stamp": {
+        "schema": 1,
+        "kind": "build",
+        "variant": "ui",
+        "features": "rk2918,ebc-window,atag-block,panel-hw,ui-frame",
+        "vcom": {
+          "mv": 1730,
+          "code": 173,
+          "measured": null,
+          "source": "2026-11-30 factory TPS65185 VCOM1=0xAD VCOM2=0x00, code 173; not a rail measurement",
+          "state": "a traced value, NOT a measurement of the rail — 2026-11-30 factory TPS65185 VCOM1=0xAD VCOM2=0x00, code 173; not a rail measurement"
+        },
+        "source": {
+          "commit": "aa912fca8a13c9ee5bb57211c95bc43c209d9be1",
+          "branch": "main",
+          "state": "the tree the build ran in"
+        },
+        "files": [
+          {
+            "name": "our-boot.bin",
+            "bytes": 2605056,
+            "sha256": "06a561c5c6614fc0931b0ae4c365393f15c5459fb280aff8383b2031287d20a9"
+          },
+          {
+            "name": "tb176fl-kernel.bin",
+            "bytes": 2572984,
+            "sha256": "d30636c545712a182abff99964992e322ef343eb1d06efe0e8a7baac46ea12f3"
+          }
+        ],
+        "built_at": "2026-12-19T11:48:21Z"
+      }
+    },
+    {
+      "id": "panel-v94-colgrad",
+      "title": "v94 colgrad: column-gradient stick to read the DMA stride",
+      "why": "colgrad pattern (grey=(x>>2)&0xF, tone depends only on x) reads the column stride/length and the boundaries of skipped columns straight off the photograph (DARK-BOTTOM-AND-LAYOUT.md §8). No vcom-held; VCOM 1730 programmed. Tree aa912fc + colgrad additions (ebc.rs, display.rs).",
+      "variant": "ui",
+      "status": "written",
+      "status_note": "written 2026-12-19 (№97); read back byte-for-byte, 577 content pages verified",
+      "approval": {
+        "date": "2026-12-19",
+        "by": "the agent",
+        "sha256": "08a51de84c6e223383bcfebd8494b539e3b492ec275ca24373f918535f3b0755",
+        "scope": "One boot write, read-back and loader verification.",
+        "standing_authorisation": {
+          "id": "write-authorisation-2026-11-12",
+          "date": "2026-11-12"
+        }
+      },
+      "archive": "reports/panel-2026-12-19/v94/board",
+      "record": "reports/panel-2026-12-19/v94/board/board-image.stamp.json",
+      "stamp": {
+        "schema": 1,
+        "kind": "build",
+        "variant": "ui",
+        "features": "rk2918,ebc-window,atag-block,panel-hw,ui-frame",
+        "vcom": {
+          "mv": 1730,
+          "code": 173,
+          "measured": null,
+          "source": "2026-12-19 colgrad build",
+          "state": "a traced value, NOT a measurement of the rail — 2026-12-19 colgrad build"
+        },
+        "source": {
+          "commit": "aa912fca8a13c9ee5bb57211c95bc43c209d9be1",
+          "branch": "main",
+          "state": "the tree the build ran in"
+        },
+        "files": [
+          {
+            "name": "our-boot.bin",
+            "bytes": 2588672,
+            "sha256": "08a51de84c6e223383bcfebd8494b539e3b492ec275ca24373f918535f3b0755"
+          },
+          {
+            "name": "tb176fl-kernel.bin",
+            "bytes": 2572280,
+            "sha256": "7975e9a587199633a0755ac01e75b23764afcdea33c17f90900a85d0e030ac4f"
+          }
+        ],
+        "built_at": "2026-12-19T12:41:44Z"
+      },
+      "written": "2026-12-19"
+    },
+    {
+      "id": "panel-v95-stride800",
+      "title": "v95: DMA row length 896->800 (stride fix) with real Home",
+      "why": "colgrad N97 proved the transform reads 896-px lines against an 800-px panel (aliasing bottom+columns). v95 sets SCAN_ROWS/win2_low/payload to 800 so the DMA walks exactly the panel. Renders the real Home for the crisp acceptance.",
+      "variant": "ui",
+      "status": "approved",
+      "status_note": "approved 2026-12-19 by agent; sha-bound; awaiting write",
+      "approval": {
+        "date": "2026-12-19",
+        "by": "the agent",
+        "sha256": "6470a6cc8cf0f356abdbf7a98059b0ecc32f6977696aafbc48580936f873810e",
+        "scope": "One boot write, read-back and loader verification.",
+        "standing_authorisation": {
+          "id": "write-authorisation-2026-11-12",
+          "date": "2026-11-12"
+        }
+      },
+      "archive": "reports/panel-2026-12-19/v95/board",
+      "record": "reports/panel-2026-12-19/v95/board/board-image.stamp.json",
+      "stamp": {
+        "schema": 1,
+        "kind": "build",
+        "variant": "ui",
+        "features": "rk2918,ebc-window,atag-block,panel-hw,ui-frame",
+        "vcom": {
+          "mv": 1730,
+          "code": 173,
+          "measured": null,
+          "source": "2026-12-19 v95 stride fix 800",
+          "state": "a traced value, NOT a measurement of the rail — 2026-12-19 v95 stride fix 800"
+        },
+        "source": {
+          "commit": "aa912fca8a13c9ee5bb57211c95bc43c209d9be1",
+          "branch": "main",
+          "state": "the tree the build ran in"
+        },
+        "files": [
+          {
+            "name": "our-boot.bin",
+            "bytes": 2588672,
+            "sha256": "6470a6cc8cf0f356abdbf7a98059b0ecc32f6977696aafbc48580936f873810e"
+          },
+          {
+            "name": "tb176fl-kernel.bin",
+            "bytes": 2566920,
+            "sha256": "bdad8e04d0253e213eda60cb4420c788af6881cc12bd86d3725551cd246a02da"
+          }
+        ],
+        "built_at": "2026-12-19T13:10:37Z"
+      }
+    },
+    {
+      "id": "panel-v96-colgrad-stride800",
+      "title": "v96: colgrad diagnostic on the 896->800 stride fix",
+      "why": "colgrad N97 proved column domain; v95 fixed the stride to 800 but the real-Home bottom still showed residual stripes. v96 re-runs colgrad on the 800-line stride to read the corrected column/row rhythm and confirm the aliasing is gone before the crisp Home.",
+      "variant": "ui",
+      "status": "written",
+      "status_note": "written 2026-12-19 (panic-fix rebuild); read-back verify PASS (kernel body bit-identical, only 0x1000..0x3fff pad 0x00->0xFF)",
+      "approval": {
+        "date": "2026-12-19",
+        "by": "the agent",
+        "sha256": "c9bdfd83c7fc256e2ec09215a9e608e58990f52a830e7101202c1f42d6e7edbb",
+        "scope": "One boot write, read-back and loader verification.",
+        "standing_authorisation": {
+          "id": "write-authorisation-2026-11-12",
+          "date": "2026-11-12"
+        }
+      },
+      "archive": "reports/panel-2026-12-19/v96/board",
+      "record": "reports/panel-2026-12-19/v96/board/board-image.stamp.json",
+      "stamp": {
+        "schema": 1,
+        "kind": "build",
+        "variant": "ui",
+        "features": "rk2918,ebc-window,atag-block,panel-hw,ui-frame",
+        "vcom": {
+          "mv": 1730,
+          "code": 173,
+          "measured": null,
+          "source": "2026-12-19 panel-600x800-gray4",
+          "state": "a traced value, NOT a measurement of the rail — 2026-12-19 panel-600x800-gray4"
+        },
+        "source": {
+          "commit": "aa912fca8a13c9ee5bb57211c95bc43c209d9be1",
+          "branch": "main",
+          "state": "the tree the build ran in (stride fix uncommitted)"
+        },
+        "files": [
+          {
+            "name": "our-boot.bin",
+            "bytes": 2588672,
+            "sha256": "c9bdfd83c7fc256e2ec09215a9e608e58990f52a830e7101202c1f42d6e7edbb"
+          },
+          {
+            "name": "tb176fl-kernel.bin",
+            "bytes": 2572232,
+            "sha256": "5ae7e033f2c59d64d5156bc1b7cdb8ada8c5e7bf7eae620ec63906d0bee885db"
+          }
+        ],
+        "built_at": "2026-12-19T14:47:08Z"
+      },
+      "written": "2026-12-19",
+      "write": {
+        "backup": {
+          "path": "reports/panel-2026-12-19/v96/backup/boot-part.bin",
+          "bytes": 16777216,
+          "sha256": "b5a443e26f094a8c3729274f7106924fb963ed5b6550fd3be6c37cd14546b05a",
+          "note": "live full boot-partition backup before the v96 panic-fix write"
+        },
+        "preflight": {
+          "script": "scripts/board-write-preflight.py",
+          "result": "passed — exact image hash c9bdfd83…, loader rules, stamp, approved sha-bound registry entry, rollback coverage, loader mode"
+        },
+        "readback": {
+          "path": "reports/panel-2026-12-19/v96/evidence/boot-readback.bin",
+          "sha256": "dde90ef18504a7299b673a1d6729ba5a783058dedde266ffeffad8fa5ae85478",
+          "bytes": 2588672,
+          "result": "PASS — 632 pages checked; kernel body 0x4000..0x277fc8 bit-identical, only 0x1000..0x3fff pad 0x00->0xFF; loader digest 5d15e73c… matches the container and all eight loader rules accept"
+        },
+        "loader_digest": "5d15e73c93821559e18835e1be7cf9578e7beb2e",
+        "boot": "After rkflashtool b (RESETDEVICE) the kernel printed handover, clock, bootinfo, geometry=armed for the first Home, mode1 pattern=colgrad stride=400 bytes=240000, post-DONE pair_match=true, ui: frame=home, PHOTO home. No panic/halt/fault. Capture: /tmp/tb176/after-write.log (rebuilt lines /tmp/after-v96fix.lines)."
+      }
+    },
+    {
+      "id": "panel-v97-real-home-stride800",
+      "title": "v97: the real Home UI on the 800-stride fix",
+      "why": "v96 colgrad proved the 800-stride geometry in the live log (stride=400, bytes=240000, no panic, ui: frame=home). v97 drops the colgrad diagnostic override so the panel packs the real compositor frame (the readable Home) through the same pack_mode1_payload column-major path on the 800-line stride.",
+      "variant": "ui",
+      "status": "written",
+      "status_note": "approved 2026-12-19 by agent; sha-bound; real Home path (no diagnostic pattern)",
+      "approval": {
+        "date": "2026-12-19",
+        "by": "the agent",
+        "sha256": "b04c631dd6b675b4b4d9455e496ced98e3dd0944b3e5842d8ca41e156add7094",
+        "scope": "One boot write, read-back and loader verification.",
+        "standing_authorisation": {
+          "id": "write-authorisation-2026-11-12",
+          "date": "2026-11-12"
+        }
+      },
+      "archive": "reports/panel-2026-12-19/v97/board",
+      "record": "reports/panel-2026-12-19/v97/board/board-image.stamp.json",
+      "stamp": {
+        "schema": 1,
+        "kind": "build",
+        "variant": "ui",
+        "features": "rk2918,ebc-window,atag-block,panel-hw,ui-frame",
+        "vcom": {
+          "mv": 1730,
+          "code": 173,
+          "measured": null,
+          "source": "2026-12-19 panel-600x800-gray4",
+          "state": "a traced value, NOT a measurement of the rail — 2026-12-19 panel-600x800-gray4"
+        },
+        "source": {
+          "commit": "aa912fca8a13c9ee5bb57211c95bc43c209d9be1",
+          "branch": "main",
+          "state": "the tree the build ran in (stride fix + panic fix uncommitted)"
+        },
+        "files": [
+          {
+            "name": "our-boot.bin",
+            "bytes": 2605056,
+            "sha256": "b04c631dd6b675b4b4d9455e496ced98e3dd0944b3e5842d8ca41e156add7094"
+          },
+          {
+            "name": "tb176fl-kernel.bin",
+            "bytes": 2572328,
+            "sha256": "be4e655df6a65197074dfd1431ab9f2bd9fc39d73a1785870f2cc0cf4e3735a7"
+          }
+        ],
+        "built_at": "2026-12-19T15:41:00Z"
+      },
+      "written": "2026-12-19",
+      "write": {
+        "backup": "328e4495b1bace2394b0f9b8ba1089eb640156df2d4dd8b40090da403071aaf8",
+        "preflight": "PASS",
+        "readback": "PASS (636 lines; kernel 0x4000..0x278028 identical; diffs only pad 0x1000..0x3fff 0x00->0xFF)",
+        "loader_digest": "5143441bd15b81c4d4ff073c73e29f3daed22f69",
+        "boot": "PASS (geometry=armed, frame=home packed=240000, stride=400 bytes=240000 pair_match=true, PHOTO home, no panic)",
+        "backup_sha_provenance": "acquisition-time shasum of the 16 MiB boot-part dump (2026-12-19 18:45, session snapshot g7); the earlier registry value 328e449542155428... was a transcription error sharing only the 8-char prefix; corrected the night of 2026-12-19 after the cross-reviewer flagged the mismatch"
+      }
+    },
+    {
+      "id": "panel-v98-tour-autoadvance",
+      "title": "v98-tour: Home↔Library transition tour on the 800-stride fix",
+      "why": "Stage 2 residue capture: ui-autoadvance injects Pointer(154,725) on Home (БИБЛИОТЕКА) and Key::Back on Library, re-planning and re-driving the panel at every step, so each frame boundary is a full-screen transition whose residue the photographs check. Built on the v97 geometry (win2 0x320, stride-Byte 400, payload 240000).",
+      "variant": "panel",
+      "features": "rk2918,ebc-window,atag-block,panel-hw,ui-autoadvance",
+      "status": "prepared",
+      "status_note": "prepared 2026-12-19 night (BOARD_VARIANT=panel EXTRA_FEATURES=ui-autoadvance, VCOM 1730 traced, HEAP_SIZE 64 MiB for the tour); tour proven on QEMU (4 steps Home↔Library, seq=factory, win=0x02580320, img=ok); NOT written to NAND yet — morning write follows the four-condition approval",
+      "archive": "reports/panel-2026-12-19/v98-tour",
+      "record": "reports/panel-2026-12-19/v98-tour/board-image.stamp.json",
+      "stamp": {
+        "schema": 1,
+        "kind": "build",
+        "variant": "panel",
+        "features": "rk2918,ebc-window,atag-block,panel-hw,ui-autoadvance",
+        "vcom": {
+          "mv": 1730,
+          "code": 173,
+          "measured": null,
+          "source": "2026-12-19 panel-600x800-gray4",
+          "state": "a traced value, NOT a measurement of the rail — 2026-12-19 panel-600x800-gray4"
+        },
+        "source": {
+          "commit": "aa912fca8a13c9ee5bb57211c95bc43c209d9be1",
+          "branch": "main",
+          "state": "the tree the build ran in"
+        },
+        "files": [
+          {
+            "name": "our-boot.bin",
+            "bytes": 2605056,
+            "sha256": "e4847ac2d82d3de02a9f6e2bfe44ee3219e62578539d1ec230c7917f4b598cc0"
+          },
+          {
+            "name": "tb176fl-kernel.bin",
+            "bytes": 2576952,
+            "sha256": "f92222422e62c767e816798da40de17f87fbfc18c67bf2708555484b785ac9ae"
+          }
+        ],
+        "built_at": "2026-12-19T20:01:14Z"
+      }
     }
   ]
 }

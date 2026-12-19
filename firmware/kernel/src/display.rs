@@ -628,7 +628,7 @@ const PANEL_HEIGHT: u32 = crate::board::TB176FL.panel.height;
 /// buffer sized for the panel alone leaves the EBC reading past the codes it
 /// was given — into the next phase's slice. Kept equal to the register by a
 /// test, so the two cannot drift.
-const SCAN_ROWS: u32 = 896;
+const SCAN_ROWS: u32 = 800;
 
 /// The word the rows outside the panel carry: four `0xF` greys, white.
 ///
@@ -845,7 +845,7 @@ pub fn drive_panel_with(
 
 // OEM pool order: the first white slot becomes history; Home uses the next slot.
 const DMA_PAGE: usize = 4096;
-const _: () = assert!(IMAGE_PAYLOAD_BYTES == 0x41A00);
+const _: () = assert!(IMAGE_PAYLOAD_BYTES == 0x3A980);
 const IMAGE_PAIR_STORAGE_BYTES: usize = 2 * IMAGE_PAYLOAD_BYTES + DMA_PAGE - 1;
 // Keep the old allowance for two independently aligned payloads.
 const IMAGE_PAIR_BUDGET_BYTES: usize = IMAGE_PAIR_STORAGE_BYTES + DMA_PAGE - 1;
@@ -889,15 +889,15 @@ fn dma_payload_pair_matches_oem_layout() {
     let (previous, current) = images.slices();
     let (prev_addr, cur_addr) = (previous.as_ptr() as usize, current.as_ptr() as usize);
     assert_eq!(prev_addr % 4096, 0);
-    assert_eq!(cur_addr - prev_addr, 0x41A00);
+    assert_eq!(cur_addr - prev_addr, 0x3A980);
     assert_eq!(images.addresses(), (prev_addr as u32, cur_addr as u32));
-    assert_eq!((previous.len(), current.len()), (0x41A00, 0x41A00));
+    assert_eq!((previous.len(), current.len()), (0x3A980, 0x3A980));
     assert!(previous.iter().chain(current).all(|&b| b == 0xFF));
 
     let current = images.current_mut();
     assert_eq!(current.as_ptr() as usize, cur_addr);
-    assert_eq!(current.len(), 0x41A00);
-    current[0x41A00 - 1] = 0;
+    assert_eq!(current.len(), 0x3A980);
+    current[0x3A980 - 1] = 0;
     assert_eq!(images.slices().0[0], 0xFF);
 }
 
@@ -1324,6 +1324,16 @@ where
                     images.current_mut(),
                 )
             }
+            Some("colgrad") => {
+                say("panel: mode1 pattern=colgrad (the column stride is being read)");
+                texet_platform_rk29::ebc::pack_colgrad_pattern(
+                    PANEL_WIDTH as usize,
+                    PANEL_HEIGHT as usize,
+                    (SCAN_ROWS / 2) as usize,
+                    0xFF,
+                    images.current_mut(),
+                )
+            }
             _ => {
                 let bytes = compositor.frame().data();
                 // `TEXET_PACK=rows` lays the page out **row by row**: 800 rows
@@ -1454,15 +1464,15 @@ where
             let (previous_bytes, current_bytes) = images.slices();
             let sample = |buffer: &[u8], at: usize| u32::from(buffer[at]);
             say(&format!(
-                "panel: {name} mode={MODE_ONE} phases={phases} rows=600 stride=448 bytes={IMAGE_PAYLOAD_BYTES} prev=0x{previous:08X} cur=0x{current:08X} crc_prev=0x{:08X} crc_cur=0x{:08X} prev[0,400,268799]={:02X}/{:02X}/{:02X} cur[0,400,268799]={:02X}/{:02X}/{:02X} reg24=prev reg28=cur",
+                "panel: {name} mode={MODE_ONE} phases={phases} rows=600 stride=400 bytes={IMAGE_PAYLOAD_BYTES} prev=0x{previous:08X} cur=0x{current:08X} crc_prev=0x{:08X} crc_cur=0x{:08X} prev[0,400,239999]={:02X}/{:02X}/{:02X} cur[0,400,239999]={:02X}/{:02X}/{:02X} reg24=prev reg28=cur",
                 texet_platform_rk29::waveform::crc32_vendor(previous_bytes),
                 texet_platform_rk29::waveform::crc32_vendor(current_bytes),
                 sample(previous_bytes, 0),
                 sample(previous_bytes, 400),
-                sample(previous_bytes, 268_799),
+                sample(previous_bytes, 239_999),
                 sample(current_bytes, 0),
                 sample(current_bytes, 400),
-                sample(current_bytes, 268_799),
+                sample(current_bytes, 239_999),
             ));
         }
         let mut outcome = Ok(());
@@ -2187,7 +2197,7 @@ where
         data.fill(0xFF);
         if pattern_b {
             // The +32 copy of the first code overlaps the second code at y=200.
-            for (i, row) in data.chunks_exact_mut(448).enumerate() {
+            for (i, row) in data.chunks_exact_mut(400).enumerate() {
                 row[..400].fill(0x88);
                 for (start, period) in [(84, 8), (100, 20)] {
                     let white_first = (i % period < period / 2) ^ (start == 84);
@@ -2936,7 +2946,7 @@ mod tests {
     #[test]
     fn the_scan_height_is_the_window_register() {
         assert_eq!(SCAN_ROWS, WinDsp::tb176fl().win2_low);
-        assert_eq!(source_words(PANEL_WIDTH, SCAN_ROWS), 134_400);
+        assert_eq!(source_words(PANEL_WIDTH, SCAN_ROWS), 120_000);
         assert_eq!(source_words(PANEL_WIDTH, PANEL_HEIGHT), 120_000);
         assert_eq!(PAD_WORD, 0xFFFF);
     }
@@ -3129,13 +3139,12 @@ mod tests {
         Some((waveform, run, app))
     }
 
-    /// The CRC the factory's white pool has: 268 800 bytes of `0xFF`.
-    ///
-    /// The number is Board83's own `crc_prev` (§144), so the tests below and
-    /// the board's capture are quoting the same measurement, not two
-    /// implementations of "white".
+    /// The CRC our white pool has: 240 000 bytes of `0xFF` — the 800-line
+    /// (800-stride) geometry. The factory's pool was 268 800 bytes (its own
+    /// `crc_prev`, §144); shortening the stride to 400 shortened the pool,
+    /// and this is the CRC of the white the panel now erases to.
     #[cfg(feature = "ui-frame")]
-    const WHITE_PAYLOAD_CRC: u32 = 0x4364_9559;
+    const WHITE_PAYLOAD_CRC: u32 = 0xD0A5_B096;
 
     #[cfg(all(feature = "panel-pair", not(feature = "panel-hw")))]
     #[test]
@@ -3173,10 +3182,10 @@ mod tests {
         );
         let (a, b) = run.images.slices();
         assert_eq!(waveform::crc32_vendor(a), WHITE_PAYLOAD_CRC);
-        assert_eq!(waveform::crc32_vendor(b), 0xCB45_28CA);
+        assert_eq!(waveform::crc32_vendor(b), 0x5ED1_7868);
 
         assert!(a.iter().all(|&value| value == 0xFF));
-        for (i, row) in b.chunks_exact(448).enumerate() {
+        for (i, row) in b.chunks_exact(400).enumerate() {
             let x = 599 - i;
             for y in 0..800 {
                 let expected = match y {
@@ -3188,7 +3197,7 @@ mod tests {
                 let pixel = if y % 2 == 0 { byte & 0x0F } else { byte >> 4 };
                 assert_eq!(pixel, expected, "pixel ({x}, {y})");
             }
-            assert_eq!(&row[400..], &[0xFF; 48], "tail of column {x}");
+            // the 800-stride column is exactly 400 bytes: no 0xFF tail pad.
         }
         let writes = run.compositor.backend().hal().trace();
         let addresses: Vec<_> = writes
@@ -3214,8 +3223,8 @@ mod tests {
             {
                 std::println!("{line}");
                 let expected = match fields[1] {
-                    "pair-a" => ["crc_prev=0x43649559", "crc_cur=0x43649559"],
-                    "pair-b" => ["crc_prev=0x43649559", "crc_cur=0xCB4528CA"],
+                    "pair-a" => ["crc_prev=0xD0A5B096", "crc_cur=0xD0A5B096"],
+                    "pair-b" => ["crc_prev=0xD0A5B096", "crc_cur=0x5ED17868"],
                     name => panic!("unexpected pair stage: {name}"),
                 };
                 assert_eq!(&fields[9..11], &expected);
@@ -3226,9 +3235,9 @@ mod tests {
             cues_and_payloads,
             [
                 "reset",
-                "crc_cur=0x43649559",
+                "crc_cur=0xD0A5B096",
                 "pair-a",
-                "crc_cur=0xCB4528CA",
+                "crc_cur=0x5ED17868",
                 "pair-b"
             ]
         );
@@ -3779,7 +3788,7 @@ mod tests {
         // The frame is 4 bpp, so the window's 600×896 pixels are 600×896/4
         // 16-bit words — the window is taller than the panel on purpose.
         assert_eq!(probe.words, source_words(600, SCAN_ROWS));
-        assert_eq!(probe.words, 134_400);
+        assert_eq!(probe.words, 120_000);
         // The image address is **not** checked here: it is the driver's
         // buffer in the heap, and the factory's constraint on it ("the buffer
         // must lie in RAM, because the EBC reads it by DMA") is a property of

@@ -175,3 +175,5 @@ are listed here so the rule can tell the difference.
 | `ce2e92549fcfa8fe569aa215b4b94c2d3f799a30` | Rockchip loader digest from the [panel series read-back log](../eink/PANEL-NOISE-2026-12-17.md#L488) |
 | `bef5a4113187dc9cac0b1cdf1bd938345625df46` | Rockchip loader digest from the [panel series read-back log](../eink/PANEL-NOISE-2026-12-17.md#L536) |
 | `9e80b8f862995ab954c9f27076afe719e12bfdfd` | Rockchip loader digest from the [panel series read-back log](../eink/PANEL-NOISE-2026-12-17.md#L641) |
+| `5d15e73c93821559e18835e1be7cf9578e7beb2e` | the Rockchip loader digest verified over the boot partition after writing `panel-v96-colgrad-stride800` (v96 — colgrad on the 800-stride fix, panic-free Home) on 2026-12-19; equals the image header id the container stores at `+0x240` |
+| `5143441bd15b81c4d4ff073c73e29f3daed22f69` | the Rockchip loader digest verified over the boot partition after writing `panel-v97-real-home-stride800` (v97 — real Home UI, no colgrad, panic-free) on 2026-12-19; equals the image header id the container stores at `+0x240` |

@@ -1,0 +1,5 @@
+Boot partition backup
+Date: 2026-12-19 14:55:44 +0300
+Bytes: 16777216
+SHA-256: 484f14d8c02a6db32408700c4f8c641fc3e2cb017ba4148bae51d679eb893fdb
+Loader: rkflashtool: info: interface claimed rkflashtool: info: chip version: 290X-2010.10.01-V100 

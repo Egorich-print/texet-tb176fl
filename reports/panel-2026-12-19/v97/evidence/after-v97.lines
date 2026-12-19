@@ -1,0 +1,98 @@
+ 2344634 UsbConnected
+
+Loader DDR Init Version 2.06
+size=256MB
+OUT
+BUILD=====18559685
+F:32 1061 2 1 24
+GetRemapTbl flag = 0
+OK! 18639829
+unsigned!
+SecureBootEn = 0
+Boot ver: 2013-03-08#2.37
+wav_addr = 6be00000
+OtpBlk 7fe 7ff
+OtpBlk 7fe 7ff
+wav = 9714
+start_linux=====18719201
+ 19004218 Starting kernel...@0x60408000
+
+TB176FL-HANDOVER r0=0x00000000 r1=0x00000b71 r2=0x60000800
+vbar=0x60408000 cpacr=0x00f00000 sctlr=0x00c50078 fpexc=0x40000000
+                  clock: source=timer3 ref=uart115200 rate=74873520 Hz (+/-22464 ppm spread over 16 bytes) nominal=36000000 Hz dev=1079820 ppm
+clock: check sleep(100 ms) elapsed=100.006237 ms error=62 ppm
+bootinfo: ram_base=0x60000000 ram_size=0x0be00000 source=fallback reason=no-mem atag_addr=0x60000800 cmdline=console=ttyS1,115200n8n androidboot.console=ttyS1 init=/init initrd=0x62000000,0x030000 mtdparts=rk29xxnand:0x00002000@0x00002000(misc),0x00004000@0x00004000(kernel),0x00008000@0x00008000(boot),0x00008000@0x00010000(recovery),0x00078000@0x00018000(backup),0x0003a000@0x00090000(cache),0x00100000@0x000ca000(userdata),0x00002000@0x001ca000(kpanic),0x00080000@0x001cc000(system),-@0x0024c000(user) bootver=2013-03-08#2.37 firmware_ver=1.0.1
+ui: screen=HOME
+panel: frontlight=off
+panel: drive start
+panel: i2c scl=93591 Hz div=0x24
+panel: waveform=container phases=54
+panel: ebc pin mux=28 applied
+panel: ebc clock mode=0x00000041->0x00000045 gpll=0x00000578 cpll=0x00010598 parent=576000000 div=8 dclk=72000000 sel=0x0230F01C->0x0230F01C
+panel: pre-rail scan=0x00E16403
+panel: rail before[after power_on] revid=0x65 enable=0xA0 vcom1=0xAD vcom2=0x00 power_good=0x20
+panel: chip[after power_on] int1=0x00 int2=0x00
+panel: rail after [after power_on] revid=0x65 enable=0xAF vcom1=0xAD vcom2=0x00 power_good=0xFA
+panel: rail before[after program] revid=0x65 enable=0x00 vcom1=0xAD vcom2=0x00 power_good=0x00
+panel: chip[after program] int1=0x00 int2=0x00
+panel: rail after [after program] revid=0x65 enable=0x3F vcom1=0xAD vcom2=0x00 power_good=0xFA
+panel: rail before[before frame] revid=0x65 enable=0x3F vcom1=0xAD vcom2=0x00 power_good=0xFA
+panel: chip[before frame] int1=0x00 int2=0x00
+panel: rail after [before frame] revid=0x65 enable=0x3F vcom1=0xAD vcom2=0x00 power_good=0xFA
+panel: rail before[after settle] revid=0x65 enable=0x3F vcom1=0xAD vcom2=0x00 power_good=0xFA
+panel: chip[after settle] int1=0x00 int2=0x00
+panel: rail after [after settle] revid=0x65 enable=0x3F vcom1=0xAD vcom2=0x00 power_good=0xFA
+panel: cru DPLL_CON=0x00010564
+panel: cru clksel 0=0x00305920 1=0x058B002C 2=0x20180601 3=0x0BB8EA60 4=0x0BB8EA60 5=0x0BB8EA60
+panel: cru clksel 6=0x0CFC381C 7=0x002C2C2C 8=0x00200400 9=0x00200400 10=0x0BB8EA60 11=0x0BB8EA60
+panel: cru clksel 12=0x0BB8EA60 13=0x0BB8EA60 14=0x0000258C 15=0x0BB8EA60 16=0x0230F01C 17=0x50810204
+panel: gpio5 dr=0x00000000 ddr=0x04000000 ext=0x9800000F
+panel: gpio6 dr=0x02020000 ddr=0x02020000 ext=0x220A0080
+panel: gpio0 dr=0x00000000 ddr=0x00000000 ext=0xFD00F03E
+panel: iomux raw fields gdoe=Some(1) sdoe=Some(1)
+panel: iomux EBC pads=28 mismatch=0x00000000
+panel: frame start
+panel: heap run=8670334 used=13876099 free=2901117
+panel: experiment 1 begin heap used=13877964 free=2899252 run=8408190
+panel: reset pair crc_prev=0xD0A5B096 crc_cur=0xD0A5B096
+panel: reset start mode=5 phases=157 prev=0x61292000 cur=0x612CC980
+panel: reset page=0 chunks=64 mode=5
+panel: before reset GO CLKSEL16 actual=0x0230F01C programmed=0x0230F01C mask=0x0003F800
+panel: DMA before reset GO sctlr=0x00C50078
+panel: reset page=1 chunks=64 mode=5
+panel: before reset GO CLKSEL16 actual=0x0230F01C programmed=0x0230F01C mask=0x0003F800
+panel: DMA before reset GO sctlr=0x00C50078
+panel: reset page=2 chunks=29 mode=5
+panel: before reset GO CLKSEL16 actual=0x0230F01C programmed=0x0230F01C mask=0x0003F800
+panel: DMA before reset GO sctlr=0x00C50078
+panel: geometry after reset=equal
+panel: reset done mode=5 phases=157 pages=3 driven=true
+panel: residue: PHOTO reset — the glass shows the reset stage; photograph it now
+panel: residue: waiting 110000 ms for the photograph
+panel: residue: waiting 100000 ms for the photograph
+panel: residue: waiting 90000 ms for the photograph
+panel: residue: waiting 80000 ms for the photograph
+panel: residue: waiting 70000 ms for the photograph
+panel: residue: waiting 60000 ms for the photograph
+panel: residue: waiting 50000 ms for the photograph
+panel: residue: waiting 40000 ms for the photograph
+panel: residue: waiting 30000 ms for the photograph
+panel: residue: waiting 20000 ms for the photograph
+panel: residue: waiting 10000 ms for the photograph
+panel: geometry=armed for the first Home
+panel: mode1 reuse verified reset geometry once
+panel: home mode=1 phases=54 rows=600 stride=400 bytes=240000 prev=0x61292000 cur=0x612CC980 crc_prev=0xD0A5B096 crc_cur=0xE13E742D prev[0,400,239999]=FF/FF/FF cur[0,400,239999]=00/00/FF reg24=prev reg28=cur
+panel: mode1 page=0 chunks=54
+panel: before Home GO CLKSEL16 actual=0x0230F01C programmed=0x0230F01C mask=0x0003F800
+panel: DMA before Home GO sctlr=0x00C50078
+panel: home post-DONE reg24=Some(61292000) reg28=Some(612CC980) pair_match=true pre_ack_irq=Some(6C2A) polls=Some(727660)
+panel: reader moved=0/480000
+ui: frame=home
+panel: residue: PHOTO home — the glass shows the home stage; photograph it now
+panel: residue: waiting 110000 ms for the photograph
+panel: residue: waiting 100000 ms for the photograph
+panel: residue: waiting 90000 ms for the photograph
+panel: residue: waiting 80000 ms for the photograph
+panel: residue: waiting 70000 ms for the photograph
+panel: residue: waiting 60000 ms for the photograph
+panel: residue: waiting 50000 ms for the photograph

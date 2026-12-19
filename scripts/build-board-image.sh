@@ -147,6 +147,22 @@ case "$BOARD_VARIANT" in
         ;;
 esac
 
+# Extra features requested by the environment (e.g. `EXTRA_FEATURES=ui-autoadvance`
+# for the transition tour). Only features that cannot touch the voltage or
+# variant refusals are accepted; anything else is refused, so EXTRA_FEATURES
+# cannot bypass the guards above.
+if [ -n "${EXTRA_FEATURES:-}" ]; then
+    OLD_IFS="$IFS"; IFS=','
+    for f in $EXTRA_FEATURES; do
+        case "$f" in
+            ui-autoadvance) FEATURES="$FEATURES,$f" ;;
+            *) echo "build-board-image: EXTRA_FEATURES '$f' is not an accepted tour feature (only 'ui-autoadvance')" >&2; exit 2 ;;
+        esac
+    done
+    IFS="$OLD_IFS"
+    VARIANT_REASON="$VARIANT_REASON + extra: ${EXTRA_FEATURES}"
+fi
+
 DRIVES_PANEL=no
 case "$BOARD_VARIANT" in
     panel|ui) DRIVES_PANEL=yes ;;

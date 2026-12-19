@@ -246,6 +246,74 @@ mod tests {
         }
     }
 
+    /// The silicon's observed behaviour since v6, runs without GO included:
+    /// the tear-down's `SetBits` reaches the other seven gates, but bit 21
+    /// (`hclk_cpu_display`) never latches — the read-back is `0x000003C7`, not
+    /// `0x002003C7`. The factory kernel never reads this register back from
+    /// hardware: `gate_mode` (file `0x34930`) reads `CLKGATE3_CON` through the
+    /// RAM mirror at `0xC092047C` (`cru_clkgate3_con_mirror`, `E-125`), so its own
+    /// expectation was never tested against silicon either. The check must
+    /// keep naming the exact differing word — the error is neither hidden
+    /// behind the mask nor rounded.
+    #[test]
+    fn teardown_reports_bit21_exactly_when_the_gate_never_latches() {
+        struct BitIgnoredBus {
+            words: [u32; 8],
+            writes: usize,
+            last_cru_write: u32,
+        }
+
+        impl Bus for BitIgnoredBus {
+            fn read32(&mut self, block: Block, offset: u16) -> u32 {
+                let i = REGISTERS
+                    .iter()
+                    .position(|r| (r.0, r.1) == (block, offset))
+                    .unwrap();
+                self.words[i]
+            }
+
+            fn write32(&mut self, block: Block, offset: u16, value: u32) {
+                let i = self.writes;
+                let (want_block, want_offset, _, _, _) = REGISTERS[i];
+                assert_eq!((block, offset), (want_block, want_offset));
+                self.writes += 1;
+                if (block, offset) == (Block::Cru, 0x68) {
+                    self.last_cru_write = value;
+                    // The silicon keeps the old value in the ignored bit.
+                    const IGNORED: u32 = 1 << 21;
+                    self.words[i] = (value & !IGNORED) | (self.words[i] & IGNORED);
+                } else {
+                    self.words[i] = value;
+                }
+            }
+        }
+
+        let mut bus = BitIgnoredBus {
+            words: REGISTERS.map(|(_, _, _, mask, expected)| mask ^ expected ^ UNRELATED),
+            writes: 0,
+            last_cru_write: 0,
+        };
+        let mut report = alloc::string::String::new();
+        let result = power_down_report(&mut bus, &mut report);
+
+        // All eight tear-down writes were issued, and the CRU write carried
+        // the full mask — bit 21 was requested, not skipped.
+        assert_eq!(bus.writes, REGISTERS.len());
+        assert_eq!(
+            bus.last_cru_write & bringup::EBOOK_CLOCK_GATE_BITS,
+            bringup::EBOOK_CLOCK_GATE_BITS
+        );
+        // The silicon answered with the observed word, and the report names
+        // exactly that difference — one line, no rounding, no mask change.
+        assert_eq!(result, Err("panel teardown read-back did not match"));
+        assert_eq!(report.lines().count(), 1, "{report}");
+        assert!(
+            report.lines().any(|line| line
+                == "panel: teardown CRU CLKGATE3 mask=0x002003C7 expected=0x002003C7 actual=0x000003C7"),
+            "{report}"
+        );
+    }
+
     #[test]
     fn healthy_teardown_reads_every_latch_and_ignores_unrelated_bits() {
         assert_teardown(0);

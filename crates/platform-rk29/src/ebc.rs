@@ -406,6 +406,47 @@ pub fn diagnostic_grey(x: usize, y: usize, width: usize, height: usize) -> u8 {
     }
 }
 
+/// One pixel of the column-gradient stick: the tone depends only on `x`, so a
+/// column skip or a shift reads as a break in the gradient and its boundaries
+/// are read straight off the photograph (no shape to interpret).
+pub fn colgrad_grey(x: usize, _y: usize, _width: usize, _height: usize) -> u8 {
+    ((x >> 2) & 0xF) as u8
+}
+
+/// Packs the column-gradient stick with the same column-major tiling as
+/// [`pack_mode1_pattern`], so the stride is measured on the same layout the
+/// product page uses.
+pub fn pack_colgrad_pattern(
+    width: usize,
+    height: usize,
+    row_bytes: usize,
+    pad: u8,
+    dst: &mut [u8],
+) -> bool {
+    let content = height.div_ceil(2);
+    if width == 0 || height == 0 || content > row_bytes || row_bytes == 0 {
+        return false;
+    }
+    if dst.len() != width * row_bytes {
+        return false;
+    }
+    dst.fill(pad);
+    for row in 0..width {
+        let x = width - 1 - row;
+        let dst_row = &mut dst[row * row_bytes..(row + 1) * row_bytes];
+        for y in 0..height {
+            let grey = colgrad_grey(x, y, width, height);
+            let slot = &mut dst_row[y / 2];
+            if y & 1 == 0 {
+                *slot = (*slot & 0xF0) | grey;
+            } else {
+                *slot = (*slot & 0x0F) | (grey << 4);
+            }
+        }
+    }
+    true
+}
+
 /// Converts a 4 bpp greyscale frame into the EBC's word format.
 ///
 /// **Source layout** — the compositor's `PixelFormat::Gray4`: two pixels per
@@ -703,7 +744,7 @@ impl WinDsp {
     pub const fn tb176fl() -> Self {
         WinDsp {
             control: 0,
-            win2_low: 0x380,
+            win2_low: 0x320,
             win2_high: 0x258,
             win3_height: PanelGeometry::TB176FL.height as u32,
             win3_width: PanelGeometry::TB176FL.width as u32,
@@ -1194,7 +1235,7 @@ mod tests {
         // ebc_win_dsp_set on this board (file 0x199D3C..0x199DB8).
         let regs_out = WinDsp::tb176fl().registers();
         assert!(regs_out.contains(&(regs::WIN_DSP, 0x0001_07C0)));
-        assert!(regs_out.contains(&(regs::WIN_DSP_2, 0x0258_0380)));
+        assert!(regs_out.contains(&(regs::WIN_DSP_2, 0x0258_0320)));
         assert!(regs_out.contains(&(regs::WIN_DSP_3, 0x0258_0320)));
         assert!(regs_out.contains(&(regs::WIN_DSP_4, 0x0258_0320)));
         assert!(regs_out.contains(&(regs::WIN_DSP_5, 0x0008_0024)));

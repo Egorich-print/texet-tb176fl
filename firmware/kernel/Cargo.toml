@@ -49,6 +49,13 @@ bus-observe-early = []
 # The Home frame held for a photograph: the reader frame is drawn, the
 # calibration stages are skipped, and the console waits for the camera.
 ui-frame = []
+# The transition tour: pointer/key events are injected at render time so
+# a board image walks Home → (tap БИБЛИОТЕКА) → Library → (Back) → Home and
+# re-drives the panel at every step. The touch controller has no driver, so
+# the glass never sees a finger — the model receives the events the glass
+# would have delivered, and each transition is a full-screen repaint whose
+# residue the photographs check.
+ui-autoadvance = []
 # Fixed register read-back, never a request to program the PMIC.
 vcom-held = ["ui-frame"]
 # Opt-in reset → pair-a → pair-b using the held rail.

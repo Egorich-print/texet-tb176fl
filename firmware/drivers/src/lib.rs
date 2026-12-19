@@ -884,7 +884,7 @@ const HOME_MODE: ModeId = ModeId::new(1).unwrap();
 
 /// One EBC image payload: the factory's 600 × 448 (800 px + 96 pad, two
 /// pixels per byte) 4 bpp frame (`pack_image_payload`).
-pub const PANEL_IMAGE_PAYLOAD_BYTES: u32 = 600 * 448;
+pub const PANEL_IMAGE_PAYLOAD_BYTES: u32 = 600 * 400;
 
 fn transport_error<E: Debug>(error: E) -> BackendError {
     BackendError::Transport(format!("{error:?}"))

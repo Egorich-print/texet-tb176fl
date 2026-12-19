@@ -1161,6 +1161,45 @@ mod tests {
         );
     }
 
+    /// The loader zeroed `CLKGATE0..3` (`E-267`), and the board's own console
+    /// read `initial=0x00000000` in run №95
+    /// (`scratch/panel/2026-12-19/v92/run-95/live/uart.log.bin`). On that start
+    /// state the bring-up's `ClearBits` writes the zero word back: every one
+    /// of the eight gates — bit 21 included — already reads 0 = running,
+    /// and the post-bring-up read-back check (`& EBOOK_CLOCK_GATE_BITS == 0`)
+    /// passes without ever having observed a gate move. Only the tear-down's
+    /// `SetBits` can move them, and there the silicon has never latched bit 21
+    /// (`0x000003C7` since v6). This test pins the no-op, so "opened" is not read
+    /// off a check that could never have failed.
+    #[test]
+    fn the_bring_up_clear_on_a_loader_zeroed_register_is_a_no_op() {
+        struct ZeroedBus {
+            write: Option<(Block, u16, u32)>,
+        }
+        impl Bus for ZeroedBus {
+            fn read32(&mut self, _: Block, _: u16) -> u32 {
+                // The loader's hand-over state, as run №95 read it from the board.
+                0
+            }
+            fn write32(&mut self, block: Block, offset: u16, value: u32) {
+                self.write = Some((block, offset, value));
+            }
+        }
+        let mut bus = ZeroedBus { write: None };
+        bring_up_ops()[0].apply(&mut bus);
+        let (block, offset, value) = bus.write.expect("the bring-up wrote the register");
+        assert_eq!((block, offset), (Block::Cru, CRU_CLKGATE3_OFFSET));
+        // `0 & !bits` — the word the silicon received changes nothing, and a
+        // read-back of zero cannot distinguish the eight gates being open
+        // from the register never having been written.
+        assert_eq!(value, 0);
+        assert_eq!(
+            EBOOK_CLOCK_GATE_BITS & (1 << 21),
+            1 << 21,
+            "bit 21 (hclk_cpu_display) is one of the eight the clear covers"
+        );
+    }
+
     #[test]
     fn the_gate_bit_is_bit_six_of_clkgate3() {
         // gate id 0x66 (hclk_ebook) -> bit 0x66 & 0x1F = 6.

@@ -922,6 +922,58 @@ pub extern "C" fn rust_boot_main(r0: u32, r1: u32, r2: u32) -> ! {
         let _ = writeln!(w);
     }
 
+    // The transition tour (`ui-autoadvance`). The touch controller has not
+    // answered — there is no driver (the milestone says so) — so the tour
+    // injects the events the glass would have delivered, re-plans and re-drives
+    // the panel at every step, and prints the frame line. Each step is a
+    // full-screen transition whose residue the photographs check:
+    // Home → (tap БИБЛИОТЕКА, the bottom-left shortcut) → Library → (Back) → Home.
+    //
+    // It runs **after** the trace — the last use of `probe` and `panel` — and drops
+    // both first: the experiment probe holds the drive-code buffer and the plan
+    // probe the rendered frame, and a second full render+drive does not fit in
+    // the ≈2.7 MB left beside them (the QEMU run panicked at alloc.rs). Dropping
+    // both gives the tour the whole heap; each iteration's probe drops at its end.
+    #[cfg(feature = "ui-autoadvance")]
+    {
+        drop(panel);
+        drop(probe);
+        use texet_ui_model::navigation::{Input, Key};
+        let mut console = make_console_raw();
+        let mut w = UartWriter::new(&mut console);
+        let _ = writeln!(
+            w,
+            "autoadvance: heap used={} after drops",
+            heap::heap_used()
+        );
+        for step in 0..4u32 {
+            let to_library = app.screen() == texet_ui_model::Screen::Home;
+            let input = if to_library {
+                // The centre of the БИБЛИОТЕКА shortcut: layout() puts it at
+                // (MARGIN, bottom, half, foot) = (16, 667, 276, 117) on 600×800.
+                Input::Pointer { x: 154, y: 725 }
+            } else {
+                Input::Key(Key::Back)
+            };
+            let _ = app.handle(input);
+            let wave = window_bytes
+                .as_deref()
+                .and_then(display::waveform_from_window);
+            display::render_and_plan(&app, display::panel_geometry(), temperature_c);
+            let panel = display::drive_panel_with(&app, temperature_c, wave);
+            let _ = w.write_str("ui: screen=");
+            let _ = w.write_str(app.screen().title());
+            let _ = w.write_str("\n");
+            let _ = writeln!(
+                w,
+                "autoadvance: step={} frame={}",
+                step,
+                app.screen().title()
+            );
+            report_refresh(&mut w, "transition ", &panel.reader);
+        }
+    }
+
     // 10. The I²C bus scan.
     //
     // The VCOM probe's transaction **hangs** on the board — the controller

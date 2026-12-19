@@ -31,6 +31,17 @@ use core::sync::atomic::{AtomicUsize, Ordering};
 /// of text — uses **5 086 984 bytes** of this heap. A heap sized for a toy
 /// frame would not survive the first real refresh. The board has 256 MiB of
 /// DDR; this is a fraction of a percent.
+///
+/// The **transition tour** (`ui-autoadvance`) re-renders and re-drives the panel
+/// four times after the boot experiment. The bump allocator has **no free** (a
+/// `dealloc` is a no-op), so every tour drive's frame, packing buffer and plan
+/// stay allocated until the reboot — the boot experiment already leaves only
+/// ≈2.7 MB free of the 16 MB heap, and one more full render+drive does not fit.
+/// The tour build therefore gets a larger heap; the board's 256 MiB DDR absorbs
+/// it easily, and the non-tour builds keep the 16 MB heap untouched.
+#[cfg(feature = "ui-autoadvance")]
+pub const HEAP_SIZE: usize = 64 * 1024 * 1024;
+#[cfg(not(feature = "ui-autoadvance"))]
 pub const HEAP_SIZE: usize = 16 * 1024 * 1024;
 
 /// The heap's base alignment.
