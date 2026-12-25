@@ -53,6 +53,7 @@ declared in `docs/THIRD-PARTY-LICENSES.md`.
 
 | Repo | Licence | Ref | Accessed | Used for | Status |
 |---|---|---|---|---|---|
+| linux-rockchip/rkflashtool | BSD-2-Clause (`rkflashtool.c` licence header; repo has no separate COPYING file) | branch `master` (HEAD fc2181c577ef3fb1e821818dfd07e0dac0575b74) | 2026-12-25 | cited in `reports/oem-full-20261220/INDEX.md` for the read-sector loop behaviour of `rkflashtool` (`rkflashtool.c` lines 510–518); nothing copied | REFERENCE |
 | TalismanDesign/PocketMage_PDA | Apache-2.0 | c34925954c39abc69cd2af34f98cf6d631e6c1d0 | 2026-10-30 | display+input+power+apploader partition; ESP32 S3 16MB/8MB specs | REFERENCE |
 | penk/penkesu | MIT | 6f41aca045205de2c44e62aad6f0885910db5539 | 2026-10-30 | industrial design reference only | REFERENCE |
 | unkyulee/micro-journal | CC BY-NC 4.0 | 99985fa56d81a1e50500f62073f52e5e810f0d52 | 2026-10-30 | layout/input ideas (non-commercial, code NOT reused) | REFERENCE |
@@ -177,3 +178,5 @@ are listed here so the rule can tell the difference.
 | `9e80b8f862995ab954c9f27076afe719e12bfdfd` | Rockchip loader digest from the [panel series read-back log](../eink/PANEL-NOISE-2026-12-17.md#L641) |
 | `5d15e73c93821559e18835e1be7cf9578e7beb2e` | the Rockchip loader digest verified over the boot partition after writing `panel-v96-colgrad-stride800` (v96 — colgrad on the 800-stride fix, panic-free Home) on 2026-12-19; equals the image header id the container stores at `+0x240` |
 | `5143441bd15b81c4d4ff073c73e29f3daed22f69` | the Rockchip loader digest verified over the boot partition after writing `panel-v97-real-home-stride800` (v97 — real Home UI, no colgrad, panic-free) on 2026-12-19; equals the image header id the container stores at `+0x240` |
+| `1b50bb472fb179d4568686be08e535fcdc45eaf9` | Rockchip loader digest verified over the boot partition after writing `panel-v102-home` (v102) on 2026-12-21; cited in `reports/oem-full-20261220/audit-100.md`, `reports/oem-full-20261220/v102/astra-review.md` and `reports/oem-full-20261220/v102/flash-model.md` |
+| `8ee8ee229262654b0026878ae866716c16d17d22` | negative-control Rockchip loader digest (container variant with `0x00`→`0xFF` page fill), explicitly rejected by `check_loader_digest`; cited in `reports/oem-full-20261220/v102/flash-model.md` |

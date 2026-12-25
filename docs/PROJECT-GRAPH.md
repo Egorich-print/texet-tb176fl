@@ -1,5 +1,7 @@
 # Project graph — what connects to what
 
+[20 декабря: карта переносов и факты](EXPERIMENTS.md) · [Локальная сверка](../scripts/local-inventory.py)
+
 This is the navigation layer. The [complete generated inventory](PROJECT-INVENTORY.md)
 accounts for every tracked file; this graph explains which nodes to open for a
 particular job and how code, evidence and hardware runs connect.

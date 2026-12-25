@@ -1,0 +1,31 @@
+{
+  "schema": 1,
+  "kind": "build",
+  "variant": "panel",
+  "features": "rk2918,ebc-window,atag-block,panel-hw,ui-autoadvance",
+  "vcom": {
+    "mv": 1730,
+    "code": 173,
+    "measured": null,
+    "source": "2026-12-19 panel-600x800-gray4",
+    "state": "a traced value, NOT a measurement of the rail \u2014 2026-12-19 panel-600x800-gray4"
+  },
+  "source": {
+    "commit": "989c4a980c2111a18433a575992641f7b660bf09",
+    "branch": "main",
+    "state": "the tree the build ran in"
+  },
+  "files": [
+    {
+      "name": "our-boot.bin",
+      "bytes": 2605056,
+      "sha256": "5f6e21e174791bcf108ea6bae129f5f982b288f28496a44c44f78d5f34f14c7a"
+    },
+    {
+      "name": "tb176fl-kernel.bin",
+      "bytes": 2577720,
+      "sha256": "6f0ba79e434700ec63e476f53909cfb98232e9681a8c4b360d4241131b778666"
+    }
+  ],
+  "built_at": "2026-12-19T23:09:01Z"
+}

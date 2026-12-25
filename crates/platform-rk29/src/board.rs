@@ -305,29 +305,24 @@ pub const BATTERY_CHARGE_OK_GPIO: u8 = 131;
 /// The driver converts a raw reading as `raw * 5000 / 1024` mV.
 pub const BATTERY_ADC_FULL_SCALE_MV: u32 = 5000;
 
-/// The battery's charge curve, as the driver carries it: (mV, mAh).
-///
-/// The driver looks the measured voltage up in this table to get the
-/// remaining capacity, so the *curve* is the firmware's own statement about
-/// the pack — the capacity in mAh at the top of the curve is the pack's
-/// rating.
+/// OEM voltage knots for 0%, 10%, …, 100%: (not charging mV, charging mV).
+/// TB-176FL v1.0 IMG 0x571848: eleven interleaved pairs of LE32 words.
 pub const BATTERY_CAPACITY_CURVE: [(u32, u32); 11] = [
-    (3540, 3610),
-    (3715, 3672),
-    (3798, 3705),
-    (3825, 3734),
-    (3841, 3764),
-    (3864, 3808),
-    (3930, 3845),
-    (3997, 3964),
-    (4047, 4034),
-    (4144, 4120),
-    (4200, 4120),
+    (3420, 3540),
+    (3610, 3715),
+    (3672, 3790),
+    (3705, 3825),
+    (3734, 3841),
+    (3764, 3864),
+    (3808, 3930),
+    (3845, 3997),
+    (3964, 4047),
+    (4034, 4144),
+    (4120, 4200),
 ];
 
-/// The voltage below which the driver reports the battery as empty, in
-/// millivolts.
-pub const BATTERY_EMPTY_MV: u32 = 3420;
+/// The 0% knot without charging, not a shutdown threshold.
+pub const BATTERY_EMPTY_MV: u32 = BATTERY_CAPACITY_CURVE[0].0;
 
 /// One operating point of the board's CPU DVFS table: (voltage in µV,
 /// frequency in kHz).
@@ -458,20 +453,14 @@ mod tests {
     }
 
     #[test]
-    fn the_battery_curve_is_monotonic_and_ends_at_its_empty_point() {
-        let mut last_mah = 0;
-        for (mv, mah) in BATTERY_CAPACITY_CURVE {
-            assert!(mah >= last_mah, "the curve goes backwards");
-            last_mah = mah;
-            assert!(mv >= 3540);
-        }
+    fn both_battery_voltage_columns_increase_strictly() {
         assert_eq!(BATTERY_EMPTY_MV, 3420);
-        // The pack's rating is the top of the curve.
-        assert_eq!(
-            BATTERY_CAPACITY_CURVE.last().unwrap().1,
-            4120,
-            "the pack's rating comes from the top of the curve"
-        );
+        assert_eq!(BATTERY_CAPACITY_CURVE[0], (3420, 3540));
+        assert_eq!(BATTERY_CAPACITY_CURVE[10], (4120, 4200));
+        for pair in BATTERY_CAPACITY_CURVE.windows(2) {
+            assert!(pair[0].0 < pair[1].0);
+            assert!(pair[0].1 < pair[1].1);
+        }
     }
 
     #[test]

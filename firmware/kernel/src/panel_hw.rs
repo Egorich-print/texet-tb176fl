@@ -217,7 +217,13 @@ pub fn drive(
     // The HAL is **wrapped**: the wrapper times the wait for the frame-done
     // bit, which is the panel's own refresh duration — the number the
     // simulator's timings are still a placeholder for (`E-295`).
-    let hal = TimedHal::new(unsafe { MmioBackend::new(regs::EBC_BASE) });
+    let mut ebc_backend = unsafe { MmioBackend::new(regs::EBC_BASE) };
+    let poll_hz = crate::clock::measured_rate_hz().unwrap_or(36_000_000);
+    ebc_backend.set_wait_clock(Some((
+        crate::clock::installed_ticks as fn() -> u64,
+        poll_hz,
+    )));
+    let hal = TimedHal::new(ebc_backend);
 
     // The VCOM rail: the controller behind `i2c-1` (physical `0x2005_4000`)
     // and the rail's own two pins on GPIO port 6.
@@ -623,6 +629,47 @@ impl PowerPath for BoardPreparation<'_> {
         #[cfg(feature = "ui-frame")]
         {
             self.programmed_selector = clock.clksel_after;
+        }
+        #[cfg(feature = "ui-frame")]
+        if let Some(plan) = texet_platform_rk29::clock::selected_ebook_bus_plan() {
+            use texet_platform_rk29::bringup::Bus as _;
+            use texet_platform_rk29::clock as pclk;
+            let cru_offset = pclk::EBOOK_CLKSEL_OFFSET;
+            let dclk_mask = (pclk::EBOOK_SOURCE_MASK << pclk::EBOOK_SOURCE_SHIFT)
+                | (pclk::EBOOK_DIV_MASK << pclk::EBOOK_DIV_SHIFT);
+            let clksel_before = self.bus.read32(bringup::Block::Cru, cru_offset);
+            let clksel_planned = plan.apply(clksel_before);
+            if clksel_planned != clksel_before {
+                self.bus
+                    .write32(bringup::Block::Cru, cru_offset, clksel_planned);
+                pclk::dsb_barrier();
+            }
+            let clksel_actual = self.bus.read32(bringup::Block::Cru, cru_offset);
+            let mode_con = self
+                .bus
+                .read32(bringup::Block::Cru, pclk::CRU_MODE_CON_OFFSET);
+            // DPLL_CON is CRU + 0x04 (same read-only offset as below).
+            let dpll_con = self.bus.read32(bringup::Block::Cru, 0x04);
+            // Factory ddr_pll mode field is bits [7:6], NORMAL = 1
+            // (ddr_pll_recalc 0xC043D24C and SRAM 0xC091D0A4).
+            let ddr_hz: u64 = if (mode_con >> 6) & 3 == 1 {
+                pclk::pll_rate_hz(dpll_con)
+            } else {
+                pclk::XIN_HZ
+            };
+            let aclk_hz = plan.aclk_hz(ddr_hz);
+            let hclk_hz = plan.hclk_ebook_hz(ddr_hz);
+            mark(&format!(
+                "panel: ebc bus clock plan={plan:?} clksel=0x{clksel_before:08X}->0x{clksel_actual:08X} planned=0x{clksel_planned:08X} dpll_con=0x{dpll_con:08X} ddr_hz={ddr_hz} aclk_hz={aclk_hz} hclk_ebook_hz={hclk_hz} dclk_hz={} sdclk_hz={}",
+                clock.rate_hz,
+                clock.rate_hz / 4,
+            ));
+            if ((clksel_actual ^ clksel_planned) & pclk::EBOOK_BUS_DIVIDER_MASK) != 0
+                || ((clksel_actual ^ clksel_before) & dclk_mask) != 0
+            {
+                return Err("EBC bus divider read-back did not match");
+            }
+            self.programmed_selector = clksel_actual;
         }
         let _ = clock;
         Ok(())

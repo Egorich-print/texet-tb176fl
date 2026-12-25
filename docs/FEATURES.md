@@ -59,7 +59,7 @@ occur in it.
 | UI | Home lists the recent books and reopens one | `working` | `crates/reader-app/src/lib.rs` |
 | UI | Home clock and device state from the reported status | `working` | `crates/reader-app/src/lib.rs` |
 | UI | Reader menu toggles a bookmark on the current page | `working` | `crates/reader-app/src/lib.rs` |
-| UI | Russian search through the Cyrillic keyboard | `working` | `crates/reader-app/src/lib.rs` |
+| UI | Russian search through the Cyrillic keyboard | `working` | `crates/reader-app/src/tests.rs` |
 | UI | Notes screen lists bookmarks and jumps to them | `working` | `crates/reader-app/src/lib.rs` |
 | UI | Search screen with a Cyrillic/Latin on-screen keyboard | `working` | `crates/reader-app/src/lib.rs` |
 | UI | Search results jump to the page they name | `working` | `crates/reader-app/src/lib.rs` |
@@ -69,7 +69,7 @@ occur in it.
 | UI | Home and library show per-book progress | `working` | `crates/reader-app/src/lib.rs` |
 | Reader | Library sorts by name, size and reading history | `working` | `crates/reader-app/src/lib.rs` |
 | Reader | Library order is part of the reader state | `working` | `crates/reader-state/src/lib.rs` |
-| UI | Reader status: page, total and percentage | `working` | `crates/reader-app/src/lib.rs` |
+| UI | Reader status: page, total and percentage | `working` | `crates/reader-app/src/tests.rs` |
 | UI | The contents menu frame is pinned beside the screens | `working` | `apps/ui-harness/src/main.rs` |
 | UI | Screen harness with pinned frame hashes | `working` | `apps/ui-harness/src/main.rs` |
 | UI | Widget kit: rows, status bar, dialog, progress | `partial` | `crates/ui-kit/src/lib.rs` |

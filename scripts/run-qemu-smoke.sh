@@ -310,11 +310,11 @@ fi
 
 # The host-side transformation must have produced the drive codes: one byte
 # per source word, per phase. The words are the **window's**, not the frame's:
-# 600x800/4 = 120000 per phase, because the 800-stride fix narrowed the EBC
-# window (`0x2C`) to the panel's own 800 lines. The full refresh reads
+# 600x896/4 = 134400 per phase: the EBC window (`REG 0x2C = 0x02580380`) is
+# the factory's 896-pixel extent, not the panel's 800. The full refresh reads
 # the `0xD1` GC16 row, whose count at 22 °C is 54 phases (`E-280`), so the
-# buffer is 120000 x 54 = 6 480 000 bytes.
-if ! grep -q "codes=6480000/54ph" "$LOG"; then
+# buffer is 134400 x 54 = 7 257 600 bytes.
+if ! grep -q "codes=7257600/54ph" "$LOG"; then
     echo "FAIL: the drive codes are missing or the wrong size" >&2
     grep -o "panel: .*" "$LOG" >&2 || true
     exit 1
@@ -400,7 +400,7 @@ else
         rm -f "$LOG_WINDOW"
         exit 1
     fi
-    if ! grep -q "codes=6480000/54ph" "$LOG_WINDOW"; then
+    if ! grep -q "codes=7257600/54ph" "$LOG_WINDOW"; then
         echo "FAIL: the window boot produced no drive codes" >&2
         rm -f "$LOG_WINDOW"
         exit 1

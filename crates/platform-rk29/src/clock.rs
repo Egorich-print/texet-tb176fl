@@ -362,6 +362,129 @@ pub fn ebook_rate_hz(parent_hz: u64, div_field: u32) -> u64 {
     parent_hz / (div_field as u64 + 1)
 }
 
+// ---------------------------------------------------------------------------
+// The EBC pixel-fetch bus clock (`aclk_lcdc` → `hclk_lcdc` → `hclk_ebook`)
+// ---------------------------------------------------------------------------
+//
+// Verified against the factory kernel's `struct clk` objects and functions:
+// * `aclk_lcdc` object (VA `0xC08EA048`, file `0x4E2048`): parent table at
+//   `+0x4C` (`0xC08EC1C0`) holds `[0]=ddr_pll, [1]=codec_pll, [2]=general_pll,
+//   [3]=arm_pll`; CRU offset byte at `+0x46` is `0x54` (`CLKSEL16`), divider
+//   mask `0x1F` at `+0x47` (`bits [24:20]`, value − 1, `clksel_recalc_div`
+//   `0xC043C7FC` / `clksel_set_rate_div` `0xC043C854`), source mask `3` at
+//   `+0x4A` and source shift `18` at `+0x4B`.
+// * `hclk_lcdc` object (VA `0xC08EB090`): parent `aclk_lcdc` (`+0x0C`), CRU
+//   offset `0x54`, mask `3` at `+0x47` (`bits [26:25]`), shift `25` at `+0x48`,
+//   recalc `clksel_recalc_shift` (`0xC043C82C`: `rate = parent >> field`).
+// * `hclk_ebook` object (VA `0xC08EBD60`): parent `hclk_lcdc` (`+0x0C`), own
+//   recalc pointer `0`, own setrate `0` → its rate is `hclk_lcdc`'s rate.
+// * Factory `load_screen` (`0xC059F7D8`/`0xC059F7F0`) sets `aclk_lcdc` parent
+//   to `ddr_pll` and rate to 500 MHz (`screen[+0x24]` = `0x1DCD6500` set by
+//   `0xC059AF88`); `clksel_set_rate_div` writes field 0 (`÷1`) for `ddr_pll`
+//   135 or 330 MHz. Neither factory LCDC nor EBC code ever calls
+//   `clk_set_rate` on `hclk_lcdc`, so field `[26:25]` keeps the loader's `1`.
+// * Field `hclk_ebook` gate id is 102 (`CLKGATE3` bit 6), separate from
+//   `hclk_lcdc` gate 98 (bit 2) — opening the gates does not change dividers.
+
+/// `aclk_lcdc` source-select shift in `CLKSEL16` (`ddr_pll` = 0).
+pub const LCDC_ACLK_SOURCE_SHIFT: u32 = 18;
+/// `aclk_lcdc` source-select mask in `CLKSEL16`.
+pub const LCDC_ACLK_SOURCE_MASK: u32 = 0x03;
+/// `aclk_lcdc` parent index for `ddr_pll` in the factory's parent table.
+pub const LCDC_ACLK_SOURCE_DDR_PLL: u32 = 0;
+/// `aclk_lcdc` divider field shift in `CLKSEL16` (divider = field + 1).
+pub const LCDC_ACLK_DIV_SHIFT: u32 = 20;
+/// `aclk_lcdc` divider field mask in `CLKSEL16`.
+pub const LCDC_ACLK_DIV_MASK: u32 = 0x1F;
+/// `hclk_lcdc` divider shift-field shift in `CLKSEL16` (divider = 2^field).
+pub const LCDC_HCLK_SHIFT_SHIFT: u32 = 25;
+/// `hclk_lcdc` divider shift-field mask in `CLKSEL16`.
+pub const LCDC_HCLK_SHIFT_MASK: u32 = 0x03;
+
+/// Mask of all `aclk_lcdc` source/divider and `hclk_lcdc` shift bits in
+/// `CLKSEL16` — `0x07FC_0000`. Disjoint from `dclk_ebook`'s fields
+/// (`[17:11]`, mask `0x0003_F800`): their intersection is zero.
+pub const EBOOK_BUS_DIVIDER_MASK: u32 = (LCDC_ACLK_DIV_MASK << LCDC_ACLK_DIV_SHIFT)
+    | (LCDC_ACLK_SOURCE_MASK << LCDC_ACLK_SOURCE_SHIFT)
+    | (LCDC_HCLK_SHIFT_MASK << LCDC_HCLK_SHIFT_SHIFT);
+
+/// A planned change of only the `aclk_lcdc` and `hclk_lcdc` dividers in
+/// `CLKSEL16`. Source is fixed to `ddr_pll` (index 0), matching factory
+/// `rk29_clock_init2` (`0xC040D5C4`) and `load_screen` (`0xC059F7D8`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct EbookBusClockPlan {
+    /// `aclk_lcdc` field value: divider is `aclk_div_field + 1`.
+    pub aclk_div_field: u32,
+    /// `hclk_lcdc` field value: `hclk_lcdc = aclk_lcdc >> hclk_shift_field`.
+    pub hclk_shift_field: u32,
+}
+
+impl EbookBusClockPlan {
+    /// Applies the plan to a `CLKSEL16` word, preserving `dclk_ebook` and all
+    /// unrelated bits.
+    pub const fn apply(&self, clksel: u32) -> u32 {
+        let v = with_field(
+            clksel,
+            LCDC_ACLK_SOURCE_MASK,
+            LCDC_ACLK_SOURCE_SHIFT,
+            LCDC_ACLK_SOURCE_DDR_PLL,
+        );
+        let v = with_field(
+            v,
+            LCDC_ACLK_DIV_MASK,
+            LCDC_ACLK_DIV_SHIFT,
+            self.aclk_div_field,
+        );
+        with_field(
+            v,
+            LCDC_HCLK_SHIFT_MASK,
+            LCDC_HCLK_SHIFT_SHIFT,
+            self.hclk_shift_field,
+        )
+    }
+
+    /// Resulting `aclk_lcdc` frequency for a hardware `ddr_pll` frequency.
+    pub const fn aclk_hz(&self, ddr_hz: u64) -> u64 {
+        ddr_hz / (self.aclk_div_field as u64 + 1)
+    }
+
+    /// Resulting `hclk_ebook` frequency (`= hclk_lcdc = aclk_lcdc >> field`).
+    pub const fn hclk_ebook_hz(&self, ddr_hz: u64) -> u64 {
+        self.aclk_hz(ddr_hz) >> self.hclk_shift_field
+    }
+}
+
+/// Build-time selected bus-divider plan (`option_env!("TEXET_EBC_BUS_PRESET")`).
+///
+/// `None` (`"loader"`, `"a0"`, `"off"`, or any unrecognised value) means no
+/// extra write — exact loader-clock baseline control. Recognised rungs:
+/// * `"b1"` — `aclk ÷1`, `hclk ÷2` field `2` (`hclk` ÷4 of aclk → 33.75 MHz at 135 MHz DPLL);
+/// * `"b2"` — `aclk ÷1`, `hclk` field `1` (67.5 MHz at 135 MHz DPLL; exact factory `CLKSEL16` `0x0200F01C`);
+/// * `"b3"` (and unset default) — `aclk ÷1`, `hclk` field `0` (135 MHz at 135 MHz DPLL; `CLKSEL16` `0x0000F01C`).
+pub fn selected_ebook_bus_plan() -> Option<EbookBusClockPlan> {
+    match option_env!("TEXET_EBC_BUS_PRESET") {
+        None | Some("b3") => Some(EbookBusClockPlan {
+            aclk_div_field: 0,
+            hclk_shift_field: 0,
+        }),
+        Some("b1") => Some(EbookBusClockPlan {
+            aclk_div_field: 0,
+            hclk_shift_field: 2,
+        }),
+        Some("b2") => Some(EbookBusClockPlan {
+            aclk_div_field: 0,
+            hclk_shift_field: 1,
+        }),
+        Some(_) => None,
+    }
+}
+
+/// Public `dsb sy` barrier wrapper (no-op on host) for callers under
+/// `#![deny(unsafe_code)]`.
+pub fn dsb_barrier() {
+    dsb();
+}
+
 /// The **timer 3** clock's gate id — **69**.
 ///
 /// `VERIFIED` — the factory's clock object for `timer3` (file `0x4E2870`)
@@ -517,6 +640,41 @@ fn dsb() {}
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn ebook_bus_plan_touches_only_aclk_and_hclk_fields() {
+        assert_eq!(EBOOK_BUS_DIVIDER_MASK, 0x07FC_0000);
+        let dclk_mask =
+            (EBOOK_SOURCE_MASK << EBOOK_SOURCE_SHIFT) | (EBOOK_DIV_MASK << EBOOK_DIV_SHIFT);
+        assert_eq!(dclk_mask, 0x0003_F800);
+        assert_eq!(EBOOK_BUS_DIVIDER_MASK & dclk_mask, 0);
+
+        let loader = 0x0230_F01C;
+        let b3 = EbookBusClockPlan {
+            aclk_div_field: 0,
+            hclk_shift_field: 0,
+        };
+        let b2 = EbookBusClockPlan {
+            aclk_div_field: 0,
+            hclk_shift_field: 1,
+        };
+        let b1 = EbookBusClockPlan {
+            aclk_div_field: 0,
+            hclk_shift_field: 2,
+        };
+        assert_eq!(b3.apply(loader), 0x0000_F01C);
+        assert_eq!(b2.apply(loader), 0x0200_F01C);
+        assert_eq!(b1.apply(loader), 0x0400_F01C);
+
+        let ddr = 135_000_000u64;
+        assert_eq!(b3.aclk_hz(ddr), 135_000_000);
+        assert_eq!(b3.hclk_ebook_hz(ddr), 135_000_000);
+        assert_eq!(b2.hclk_ebook_hz(ddr), 67_500_000);
+        assert_eq!(b1.hclk_ebook_hz(ddr), 33_750_000);
+        assert_eq!(b2.aclk_hz(330_000_000), 330_000_000);
+        assert_eq!(b2.hclk_ebook_hz(330_000_000), 165_000_000);
+        assert_eq!(pll_rate_hz(0x0001_05B2), 330_000_000);
+        assert_eq!(pll_rate_hz(0x0001_0564), 135_000_000);
+    }
 
     #[test]
     fn the_pll_rate_is_the_factory_s_formula() {

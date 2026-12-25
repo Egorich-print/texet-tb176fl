@@ -744,7 +744,7 @@ impl WinDsp {
     pub const fn tb176fl() -> Self {
         WinDsp {
             control: 0,
-            win2_low: 0x320,
+            win2_low: 0x380,
             win2_high: 0x258,
             win3_height: PanelGeometry::TB176FL.height as u32,
             win3_width: PanelGeometry::TB176FL.width as u32,
@@ -1235,7 +1235,7 @@ mod tests {
         // ebc_win_dsp_set on this board (file 0x199D3C..0x199DB8).
         let regs_out = WinDsp::tb176fl().registers();
         assert!(regs_out.contains(&(regs::WIN_DSP, 0x0001_07C0)));
-        assert!(regs_out.contains(&(regs::WIN_DSP_2, 0x0258_0320)));
+        assert!(regs_out.contains(&(regs::WIN_DSP_2, 0x0258_0380)));
         assert!(regs_out.contains(&(regs::WIN_DSP_3, 0x0258_0320)));
         assert!(regs_out.contains(&(regs::WIN_DSP_4, 0x0258_0320)));
         assert!(regs_out.contains(&(regs::WIN_DSP_5, 0x0008_0024)));

@@ -40,7 +40,7 @@ use core::sync::atomic::{AtomicUsize, Ordering};
 /// The tour build therefore gets a larger heap; the board's 256 MiB DDR absorbs
 /// it easily, and the non-tour builds keep the 16 MB heap untouched.
 #[cfg(feature = "ui-autoadvance")]
-pub const HEAP_SIZE: usize = 64 * 1024 * 1024;
+pub const HEAP_SIZE: usize = 24 * 1024 * 1024;
 #[cfg(not(feature = "ui-autoadvance"))]
 pub const HEAP_SIZE: usize = 16 * 1024 * 1024;
 
@@ -137,6 +137,18 @@ static ALLOCATOR: BumpAllocator = BumpAllocator;
 /// How many bytes of the heap are in use.
 pub fn heap_used() -> usize {
     HEAP_USED.load(Ordering::Relaxed)
+}
+
+/// Rolls the bump pointer back to `mark`.
+///
+/// Only memory allocated **after** the mark may be rolled back: everything
+/// below the mark was already in use when the mark was taken, and the tour keeps
+/// live boot structures (`app`, the waveform window) below its mark. The tour uses
+/// this to reuse the heap between steps without a free list — each step's frame,
+/// drive codes and plan are dead by the end of the iteration, so the next step starts
+/// from the same base instead of stacking another ≈12 MiB on the bump.
+pub fn reset_to(mark: usize) {
+    HEAP_USED.store(mark, Ordering::Relaxed);
 }
 
 #[cfg(test)]

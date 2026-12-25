@@ -119,6 +119,12 @@ def verify(
             if got in ("erased", "zero"):
                 counts[got] += 1
                 continue
+            invalid = len(actual_page) - actual_page.count(0) - actual_page.count(255)
+            if invalid:
+                bad += invalid
+                if len(notes) < max_ranges:
+                    notes.append(f"    FAIL: unexpected data in empty page at {start:#x}")
+                continue
             counts["mixed"] += 1
             if len(notes) < max_ranges:
                 zeros = sum(1 for byte in actual_page if byte == 0x00)
@@ -270,13 +276,28 @@ def main() -> int:
         default=0,
         help="where the container starts inside the read-back (default 0)",
     )
+    parser.add_argument("--boot-before", type=pathlib.Path,
+                        help="require two full 16 MiB boot dumps, unchanged tail and loader checks")
+    parser.add_argument("--before-sha256", help="SHA-256 recorded at preflight")
+    parser.add_argument("--image-sha256", help="approved image SHA-256 from successful preflight")
     args = parser.parse_args()
+    strict = (args.boot_before, args.before_sha256, args.image_sha256)
+    if any(v is not None for v in strict) and None in strict:
+        parser.error("--boot-before, --before-sha256 and --image-sha256 are required together")
+    if args.boot_before is not None:
+        if (args.expected_only or args.write_expected or args.container_offset
+                or args.page_size != PAGE_SIZE):
+            parser.error("--boot-before requires standard boot verification with no output file")
+        args.loader_digest = True
 
     image_path = pathlib.Path(args.image)
     if not image_path.is_file():
         print(f"error: no such image: {image_path}", file=sys.stderr)
         return 2
     image = image_path.read_bytes()
+    if args.boot_before is not None and sha256(image) != args.image_sha256:
+        print("    FAIL: image differs from approved preflight SHA-256")
+        return 1
     erased = apply_empty_page_rule(image, args.page_size)
 
     print(f"==> boot read-back verification ({EMPTY_PAGE_RULE}, {EMPTY_PAGE_REFINE})")
@@ -315,11 +336,32 @@ def main() -> int:
         )
         return 1
 
+    if args.boot_before is not None:
+        before = args.boot_before
+        if (not before.is_file() or before.samefile(readback_path)
+                or len(actual_all) != 16 * 1024 * 1024 or not image):
+            print("    FAIL: need distinct full boot dumps and a nonempty image")
+            return 1
+        original = before.read_bytes()
+        if sha256(original) != args.before_sha256:
+            print("    FAIL: backup differs from preflight SHA-256")
+            return 1
+        if len(original) != len(actual_all):
+            print("    FAIL: backup must be exactly 16 MiB")
+            return 1
+        print(f"    before sha256 {sha256(original)}; after {sha256(actual_all)}")
+        start = len(image)
+        if original[start:] != actual_all[start:]:
+            first = next(i for i in range(start, len(original)) if original[i] != actual_all[i])
+            print(f"    FAIL: boot tail changed at {first:#x}; HOLD in loader")
+            return 1
+        print(f"    boot tail unchanged: {len(original) - start} B")
+
     actual = actual_all[: len(image)]
     extra = len(actual_all) - len(image)
     print(
         f"    read-back  {readback_path}  {len(actual_all)} B"
-        + (f" ({extra} B beyond the image, ignored)" if extra else "")
+        + (f" ({extra} B beyond the image, ignored)" if extra and args.boot_before is None else "")
     )
     print(f"    sha256     {sha256(actual)}  (the image's range of the read-back)")
 

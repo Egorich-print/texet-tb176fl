@@ -935,7 +935,11 @@ pub extern "C" fn rust_boot_main(r0: u32, r1: u32, r2: u32) -> ! {
     // the ≈2.7 MB left beside them (the QEMU run panicked at alloc.rs). Dropping
     // both gives the tour the whole heap; each iteration's probe drops at its end.
     #[cfg(feature = "ui-autoadvance")]
-    {
+    if !display::tour_dma_settled(panel.reader.hw.as_ref()) {
+        let mut console = make_console_raw();
+        let mut w = UartWriter::new(&mut console);
+        let _ = writeln!(w, "autoadvance: initial NO-DONE — skipping tour");
+    } else {
         drop(panel);
         drop(probe);
         use texet_ui_model::navigation::{Input, Key};
@@ -946,6 +950,9 @@ pub extern "C" fn rust_boot_main(r0: u32, r1: u32, r2: u32) -> ! {
             "autoadvance: heap used={} after drops",
             heap::heap_used()
         );
+        // The tour's own allocations start here; everything below this mark is
+        // boot residue that stays live across the steps (`app`, the waveform window).
+        let tour_base = heap::heap_used();
         for step in 0..4u32 {
             let to_library = app.screen() == texet_ui_model::Screen::Home;
             let input = if to_library {
@@ -971,6 +978,41 @@ pub extern "C" fn rust_boot_main(r0: u32, r1: u32, r2: u32) -> ! {
                 app.screen().title()
             );
             report_refresh(&mut w, "transition ", &panel.reader);
+            // Reuse between steps: this step's frame, codes and plan are dead once
+            // the transition is reported, so roll the bump back to the tour's base
+            // and let the next step allocate from the same floor. Keeps the peak at
+            // base + one step instead of base + four.
+            //
+            // Gated on DMA completion. The drive is synchronous: on the real board
+            // (PanelDrive::Mmio) it waits for the EBC's frame-done bit, and
+            // `hw.frame_done` is `driven.is_ok()` — set only once the DMA has finished
+            // fetching this step's code/payload buffers, so they are safe to roll back.
+            // On NO-DONE / a timeout `frame_done` is false, the EBC may still be DMA-ing
+            // from them, and the tour aborts here (no reset, no re-drive), keeping the
+            // console intact rather than cutting a live DMA or stacking over buffers the
+            // EBC is still fetching. On the host/QEMU stand-in the drive
+            // is recorded, not written (`hw` is `None`): there is no DMA to wait for, so
+            // the reset always fires (`map_or(true, …)`).
+            //
+            // `app` holds no heap reference above the mark in these transitions:
+            // `apply(Goto)` only clears menu/search/note and moves the inline navigator
+            // (it does not load `card_tree`/`files_dir` — those are the file-browser paths),
+            // and `render_and_plan` takes `&ReaderApp`, so nothing the step allocated is
+            // stored back into `app`. The DMA is the only live reference to guard.
+            if !display::tour_dma_settled(panel.reader.hw.as_ref()) {
+                // NO-DONE: the EBC has not confirmed the frame (a timeout, or the DMA
+                // still running). Abort the tour here to keep the console intact: no
+                // reset (it could cut the live DMA) and no further drive (it would allocate
+                // over buffers the EBC is still fetching). The remaining steps are skipped;
+                // the kernel falls through to its normal tail (I²C scan, blink, sleep).
+                let _ = writeln!(
+                    w,
+                    "autoadvance: step={} NO-DONE — aborting tour (DMA unconfirmed; console preserved)",
+                    step
+                );
+                break;
+            }
+            heap::reset_to(tour_base);
         }
     }
 

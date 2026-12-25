@@ -135,6 +135,57 @@ fn poll_home(
     Err(MmioError::FrameTimeout { polls })
 }
 
+/// Bounded low-traffic wait for frame DONE used when
+/// `TEXET_EBC_QUIET_POLL=1` is compiled in.
+///
+/// Polls the EBC status register at most once per `interval_ticks` of the
+/// timer clock, and between timer reads spins on `core::hint::spin_loop()`
+/// (CPU-internal hint instructions — no DDR loads/stores and no MMIO traffic).
+/// This avoids the continuous uncached-DDR instruction fetches and tight EBC
+/// MMIO reads of `poll_frame_done_counting` while the EBC is fetching its two
+/// 4-bpp planes over AHB.
+pub fn poll_quiet_done(
+    interval_ticks: u64,
+    timeout_ticks: u64,
+    mut now: impl FnMut() -> u64,
+    mut read: impl FnMut() -> u32,
+) -> Result<(u32, u32), MmioError> {
+    if interval_ticks == 0 || timeout_ticks == 0 {
+        return Err(MmioError::FrameTimeout { polls: 0 });
+    }
+    let start = now();
+    let mut last = start;
+    let mut next_poll = start;
+    let mut polls = 0u32;
+    for _ in 0..50_000_000u32 {
+        for _ in 0..512 {
+            core::hint::spin_loop();
+        }
+        let t = now();
+        if t < last || t.saturating_sub(start) >= timeout_ticks {
+            break;
+        }
+        last = t;
+        if t < next_poll {
+            continue;
+        }
+        polls = polls.saturating_add(1);
+        let status = read();
+        if status & regs::IRQ_FRAME_DONE != 0 {
+            return Ok((status, polls));
+        }
+        next_poll = t.saturating_add(interval_ticks);
+    }
+    Err(MmioError::FrameTimeout { polls })
+}
+
+fn quiet_poll_enabled() -> bool {
+    match option_env!("TEXET_EBC_QUIET_POLL") {
+        Some(value) => matches!(value.trim(), "1" | "true" | "yes"),
+        None => false,
+    }
+}
+
 /// A recorded register write.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RegWrite {
@@ -311,12 +362,18 @@ pub struct MmioBackend {
     /// [`poll_frame_done_counting`]).
     last_polls: Option<u32>,
     home_clock: Option<(fn() -> u64, u64)>,
+    wait_clock: Option<(fn() -> u64, u64)>,
 }
 
 impl MmioBackend {
     /// Select bounded low-traffic polling for the next Home or pair-b wait only.
     pub fn set_home_clock(&mut self, clock: Option<(fn() -> u64, u64)>) {
         self.home_clock = clock;
+    }
+
+    /// Timer clock available to every bounded quiet frame wait (all modes).
+    pub fn set_wait_clock(&mut self, clock: Option<(fn() -> u64, u64)>) {
+        self.wait_clock = clock;
     }
 
     /// How many polls the last frame wait took, if there was one.
@@ -351,6 +408,7 @@ impl MmioBackend {
             window: unsafe { MmioWindow::new(base) },
             last_polls: None,
             home_clock: None,
+            wait_clock: None,
         }
     }
 }
@@ -379,6 +437,22 @@ impl EbcHal for MmioBackend {
         // gives up after `FRAME_DONE_POLL_LIMIT` polls and reports a
         // timeout instead.
         let read = || self.window.read32(regs::IRQ_STATUS);
+        if quiet_poll_enabled()
+            && let Some((now, hz)) = self.home_clock.or(self.wait_clock)
+            && hz > 0
+        {
+            // One EBC status read every ~2 ms and an outer bound of 4 s. A
+            // 64-phase chunk is ~0.75 s and a tail ~0.64 s, so 4 s leaves
+            // >5× margin while reporting a stuck frame by its poll count.
+            let interval = (hz / 500).max(1);
+            let timeout = hz.saturating_mul(4);
+            let result = poll_quiet_done(interval, timeout, now, read);
+            self.last_polls = Some(match result {
+                Ok((_, polls)) => polls,
+                Err(MmioError::FrameTimeout { polls }) => polls,
+            });
+            return result.map(|(status, _)| status);
+        }
         let result = match self.home_clock.take() {
             Some((now, hz)) => poll_home(hz, now, read),
             None => poll_frame_done_counting(FRAME_DONE_POLL_LIMIT, read),
@@ -478,6 +552,39 @@ impl std::error::Error for MmioError {}
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn quiet_poll_reads_status_sparsely_and_stops_on_done() {
+        let mut t = 0u64;
+        let mut reads = 0u32;
+        let out = poll_quiet_done(
+            100,
+            10_000,
+            || {
+                t += 10;
+                t
+            },
+            || {
+                reads += 1;
+                if reads == 3 { regs::IRQ_FRAME_DONE } else { 0 }
+            },
+        );
+        assert_eq!(out, Ok((regs::IRQ_FRAME_DONE, 3)));
+        assert_eq!(reads, 3);
+        assert!((220..1_000).contains(&t));
+
+        let mut t2 = 0u64;
+        let err = poll_quiet_done(
+            50,
+            500,
+            || {
+                t2 += 10;
+                t2
+            },
+            || 0,
+        );
+        assert!(matches!(err, Err(MmioError::FrameTimeout { polls }) if (5..=12).contains(&polls)));
+    }
+
     use crate::ebc::{EbcDriver, Window};
     use std::vec;
     use std::vec::Vec;

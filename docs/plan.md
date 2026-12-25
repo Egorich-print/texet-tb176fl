@@ -1,4 +1,13 @@
-# 13 Dec implementation plan — UI and first readable Home
+# 20 декабря · офлайн-разделение
+
+База main 989c4a9, 10 staged (в т.ч. MM: display.rs, main.rs и два реестра). SHA256 git diff --cached --binary: 8d5e4a9c49da24a0ee5840ae5f3c6d31b77f7139082b800afa6d20cd10f716a5; unstaged до task: 5a7c0c956244b00c22bcda18a9351a150863f7f86387e4021c4993c4dd4561be. Не смешивать с HEAD.
+
+По независимому совету действующей сессии проверяющего (не прямой CLI):
+1. Сверить lstat без обхода ссылок с тремя множествами Git -z. Ошибки, пропуски и переменные кеши отдельно. Fixture: пробел, битая ссылка, отсутствующий tracked.
+2. Сохранить исходники и тесты до переноса. Выделить Rust mod по ответственности, сравнить тела, cfg, тесты, пути макросов, host/ARM и board ELF. Не менять питание, DMA, NO-DONE и восстановление.
+3. Проверить ссылки, производные, полный gate в файл и внешнее ревью. Старый индекс не перезаписывать, новые файлы учитывать отдельно.
+
+## Архив · 13 Dec implementation plan — UI and first readable Home
 
 **Baseline:** `68589b0` (`docs/task.md:1`). Offline only. Preserve historical hardware evidence and the original goldens.
 

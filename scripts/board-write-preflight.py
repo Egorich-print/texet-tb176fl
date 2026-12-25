@@ -480,17 +480,13 @@ def check_backup(backup: pathlib.Path, sectors: int) -> pathlib.Path:
     """The rollback has to be on disk, and it has to cover the write."""
     if not backup.is_dir():
         raise Problem(f"the backup directory {backup} does not exist")
-    candidates = sorted(backup.glob("*.bin"))
-    if not candidates:
-        raise Problem(f"the backup directory {backup} holds no .bin file")
-    covering = [c for c in candidates if c.stat().st_size >= sectors * 512]
-    if not covering:
-        biggest = max(c.stat().st_size for c in candidates)
-        raise Problem(
-            f"no backup file in {backup} covers {sectors} sectors "
-            f"({sectors * 512} bytes); the largest is {biggest} bytes"
-        )
-    return max(covering, key=lambda c: c.stat().st_size)
+    candidates = [c for c in backup.glob("*.bin") if c.is_file()]
+    if len(candidates) != 1 or candidates[0].stat().st_size != 16 * 1024 * 1024:
+        raise Problem("only a single full 16 MiB boot backup covers the partition and its tail")
+    if not 0 < sectors <= 32768:
+        raise Problem("write outside boot partition")
+    return candidates[0]
+
 
 
 def usb_tree_says_loader(tree: str) -> str:
@@ -908,6 +904,32 @@ def self_test() -> int:
     return 0
 
 
+def check_hold(register: pathlib.Path = MANIFEST) -> None:
+    images = json.loads(register.read_text(encoding="utf-8"))["images"]
+    if not isinstance(images, list) or not images:
+        raise Problem("empty or invalid register")
+    for entry in images:
+        if re.match(r"^\s*HOLD\b", entry.get("status_note", "")):
+            raise Problem(f"HOLD: {entry['id']} — stay in loader")
+
+
+def capture_live(path: pathlib.Path, original: bytes) -> None:
+    """Never accept a caller-supplied dump as evidence of freshness."""
+    import subprocess
+
+    check_hold()
+    if len(original) != 16 * 1024 * 1024:
+        raise Problem("need a full 16 MiB backup")
+    try:
+        with path.open("xb") as output:
+            subprocess.run(["rkflashtool", "r", hex(BOOT_PARTITION_SECTOR), "32768"],
+                           stdout=output, timeout=300, check=True)
+        if path.read_bytes() != original:
+            raise Problem("fresh --live read differs from backup or is incomplete")
+    except (OSError, subprocess.SubprocessError) as error:
+        raise Problem(f"cannot capture fresh --live at {path}: {error}") from error
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--image", type=pathlib.Path,
@@ -922,7 +944,17 @@ def main() -> int:
                           "whether a write may go ahead"))
     ap.add_argument("--self-test", action="store_true",
                     help="prove the rule can refuse (no image, no device)")
+    ap.add_argument("--check-hold", action="store_true", help="offline interlock only")
+    ap.add_argument("--live", type=pathlib.Path, help="new output path for the independent full boot read")
+    ap.add_argument("--capture-live", action="store_true", help="explicitly request a fresh loader read")
     args = ap.parse_args()
+    if args.check_hold:
+        try:
+            check_hold()
+        except Problem as error:
+            print(error, file=sys.stderr)
+            return 1
+        return 0
 
     if args.self_test:
         return self_test()
@@ -1015,6 +1047,12 @@ def main() -> int:
     problems.extend(stamp_problems)
 
     size = args.image.stat().st_size
+    try:
+        check_hold()
+    except Problem as error:
+        problems.append(str(error))
+    if size % 16384:
+        problems.append("image must contain whole 16 KiB transfers")
     sectors = (size + 511) // 512
     first = BOOT_PARTITION_SECTOR
     last = first + sectors - 1
@@ -1023,14 +1061,25 @@ def main() -> int:
     if args.backup:
         try:
             backup = check_backup(args.backup, sectors)
-            print(f"  PASS  rollback         {backup} ({backup.stat().st_size} bytes)")
+            original = backup.read_bytes()
+            before_sha = hashlib.sha256(original).hexdigest()
+            record = args.backup / "BACKUP.txt"
+            if not record.is_file() or f"SHA-256: {before_sha}" not in record.read_text().splitlines():
+                raise Problem("backup does not match the recorded SHA-256")
+            if not args.live or not args.capture_live:
+                raise Problem("need --capture-live and a new --live output path")
+            if problems:
+                raise Problem("live read skipped: earlier checks failed")
+            capture_live(args.live, original)
+            print(f"  PASS  backup and live  {backup} --live {args.live} SHA-256: {before_sha}")
         except Problem as error:
             problems.append(str(error))
             print(f"  FAIL  rollback         {error}")
     else:
-        print("  ----  rollback         no --backup given (the pre-write backup is mandatory)")
+        problems.append("--backup is mandatory: supply a fresh full boot read-back")
 
-    print(f"  ----  loader mode      {loader_enumerated()}")
+    if not problems:
+        print(f"  ----  loader mode      {loader_enumerated()}")
 
     if problems:
         print()
@@ -1047,12 +1096,9 @@ def main() -> int:
     print("  agent's own, under the standing authorisation in")
     print("  research/device/write-authorisation.json (E-352); the owner's own")
     print("  approval of a specific image still stands as well.")
-    print("  write step:  docs/flashing/RECOVERY-PLAN.md, the section on the fifth")
-    print("               write — the one-shot command is spelled out there. A")
-    print("               script never carries the destructive verb (rule 19.1).")
-    print(f"  rkflashtool r {first:#x} {sectors} > <readback.bin>")
-    print("  python3 scripts/boot-readback-verify.py --image "
-          f"{args.image} --readback <readback.bin>")
+    print("  Follow docs/handoff-qwen/BENCH.md; read all 32768 boot sectors after writing.")
+    print(f"  Verify with --loader-digest --boot-before {backup} --before-sha256 {before_sha} --image-sha256 {digest}")
+
     return 0
 
 

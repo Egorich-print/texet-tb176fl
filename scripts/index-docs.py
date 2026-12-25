@@ -23,6 +23,7 @@ OUT = DOCS / "INDEX.md"
 # The documents a newcomer needs first. Only the ones that exist are listed,
 # so the section cannot name a file that has been removed.
 START_HERE = [
+    ("EXPERIMENTS.md", "карта Astra: факты, переносы, очередь Qwen4"),
     ("../README.md", "what the project is and what runs today"),
     ("HANDOFF.md", "the current briefing and the open work"),
     ("PRODUCT-ROADMAP.md", "the four-year plan and its phases"),

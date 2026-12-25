@@ -180,6 +180,42 @@ def main() -> int:
             out,
         )
 
+        before = tmp_path / "before.bin"
+        after = tmp_path / "after.bin"
+        full = bytearray(16 * 1024 * 1024)
+        before.write_bytes(full)
+        full[:len(container)] = container
+        after.write_bytes(full)
+        approved = ("--image-sha256", hashlib.sha256(container).hexdigest())
+        strict = (*approved, "--boot-before", str(before), "--before-sha256", hashlib.sha256(before.read_bytes()).hexdigest())
+        check("missing image digest refused", run(container_file, after, *strict[2:])[0] == 2)
+        padded = tmp_path / "padded.bin"
+        padded.write_bytes(container + bytes([255]) * 16384)
+        code, out = run(padded, after, *strict)
+        check("cannot shift approved EOF", code == 1 and "image differs from approved" in out, out)
+        code, out = run(container_file, after, *strict)
+        check("strict boot verifies tail and digest", code == 0 and "boot tail unchanged" in out
+              and "the loader's own digest" in out, out)
+        check("wrong backup digest fails", run(container_file, after, *strict[:-1], "0" * 64)[0] == 1)
+        full[8192] = 0x37
+        after.write_bytes(full)
+        code, out = run(container_file, after, *strict)
+        check("unexpected data in padding refused", code == 1 and "unexpected data" in out, out)
+        full[8192] = container[8192]
+        for index in (len(container), len(full) - 1):
+            full[index] ^= 1
+            after.write_bytes(full)
+            code, out = run(container_file, after, *strict)
+            check(f"reject tail change at {index:#x}", code == 1 and f"changed at {index:#x}" in out, out)
+            full[index] ^= 1
+        after.write_bytes(full[:-1])
+        check("reject short read", run(container_file, after, *strict)[0] == 1)
+        after.write_bytes(full)
+        check("reject same file", run(container_file, after, *approved, "--boot-before", str(after), "--before-sha256", hashlib.sha256(full).hexdigest())[0] == 1)
+        before.write_bytes(full[:-1])
+        code, out = run(container_file, after, *strict[:-1], hashlib.sha256(full[:-1]).hexdigest())
+        check("reject short backup", code == 1 and "backup must be exactly 16 MiB" in out, out)
+
         # 6. the board holds our image - and the loader would still refuse it.
         #    This is the case the page-wise rule cannot see: the image and the
         #    board agree with each other, and the digest the container stores

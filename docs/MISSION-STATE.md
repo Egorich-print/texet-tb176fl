@@ -1,5 +1,7 @@
 # Mission State — teXet TB-176FL
 
+> 20.12.2026 · [Текущая карта](EXPERIMENTS.md): v97 подтверждена чтением, не оптикой. v98 и v99 запрещены для стенда.
+
 > ⚠️ **SoC correction (2026-11-03, teardown):** the SoC on this board is a **Rockchip
 > RK2906** — `VERIFIED`, from the chip's top mark `Rockchip RK2906 APSB284 1347` —
 > **not** an RK2918. RK2906 and RK2918 are different dies, so every address mined

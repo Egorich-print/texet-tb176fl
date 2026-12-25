@@ -1,0 +1,31 @@
+{
+  "schema": 1,
+  "kind": "build",
+  "variant": "ui",
+  "features": "rk2918,ebc-window,atag-block,panel-hw,ui-frame,vcom-held",
+  "vcom": {
+    "mv": 1730,
+    "code": 173,
+    "measured": null,
+    "source": "2026-12-19 panel-600x800-gray4",
+    "state": "a traced value, NOT a measurement of the rail \u2014 2026-12-19 panel-600x800-gray4"
+  },
+  "source": {
+    "commit": "989c4a980c2111a18433a575992641f7b660bf09",
+    "branch": "main",
+    "state": "the tree the build ran in"
+  },
+  "files": [
+    {
+      "name": "our-boot.bin",
+      "bytes": 2588672,
+      "sha256": "5ded7da4226d32d85c0125301d205bf4bc453ddb8349ce51370154e450183213"
+    },
+    {
+      "name": "tb176fl-kernel.bin",
+      "bytes": 2559160,
+      "sha256": "e795132ccf9324eac51ba85a6ed05c815b8ec2205c182e98e449dabfea206910"
+    }
+  ],
+  "built_at": "2026-12-21T12:15:42Z"
+}

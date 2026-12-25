@@ -7,6 +7,7 @@ Markdown document under `docs/`, with its first heading and its size.
 
 | Document | Why |
 |---|---|
+| `EXPERIMENTS.md` | карта Astra: факты, переносы, очередь Qwen4 |
 | `../README.md` | what the project is and what runs today |
 | `HANDOFF.md` | the current briefing and the open work |
 | `PRODUCT-ROADMAP.md` | the four-year plan and its phases |
@@ -27,25 +28,26 @@ Markdown document under `docs/`, with its first heading and its size.
 | `CLAIMS.md` | Claims — what this project asserts, and how it is known | 12.7 KB |
 | `DECISIONS-REQUIRED.md` | Decisions Required from the Owner | 10.7 KB |
 | `EMULATOR-PLAN.md` | Emulator plan — settling the EBC and panel questions without the device | 11.7 KB |
+| `EXPERIMENTS.md` | Карта Astra · teXet TB-176FL · 20.12.2026 | 10.0 KB |
 | `FEATURES.md` | Feature matrix — current state | 9.4 KB |
 | `HANDOFF.md` | Handoff — Board19 archive | 13.4 KB |
 | `KNOWN-LIMITATIONS.md` | Known Limitations | 65.2 KB |
 | `LICENSE-DECISION.md` | Licence Decision | 6.2 KB |
 | `MISSION-002-BRIEF.md` | MISSION-002 — RK2918 Hardware Reconstruction & EPD Driver Foundation | 17.1 KB |
-| `MISSION-STATE.md` | Mission State — teXet TB-176FL | 538.0 KB |
+| `MISSION-STATE.md` | Mission State — teXet TB-176FL | 538.2 KB |
 | `PERFORMANCE.md` | Performance — budgets and measurements | 4.5 KB |
 | `PRODUCT-ROADMAP.md` | Product roadmap — from a proven slice to a daily reader (2026–2030) | 7.6 KB |
-| `PROJECT-GRAPH.md` | Project graph — what connects to what | 6.5 KB |
-| `PROJECT-INVENTORY.md` | Complete project inventory | 128.9 KB |
+| `PROJECT-GRAPH.md` | Project graph — what connects to what | 6.6 KB |
+| `PROJECT-INVENTORY.md` | Complete project inventory | 173.1 KB |
 | `ROADMAP.md` | Roadmap | 37.1 KB |
 | `THIRD-PARTY-LICENSES.md` | Third-Party Licenses | 19.1 KB |
 | `UI-GUIDE.md` | UI guide — the screens, the touch zones and the keys | 9.6 KB |
 | `UI-HOME-LOG.md` | UI & Home · 13 Dec 2026 | 1.4 KB |
 | `board83-handoff.md` | Board83 — передача работы | 11.0 KB |
 | `night-run-plan.md` | Night run plan — 2026-12-10/11 (autonomous, YOLO) | 9.6 KB |
-| `plan.md` | 13 Dec implementation plan — UI and first readable Home | 13.4 KB |
-| `review.md` | Review — Board77 pre-write | 3.3 KB |
-| `task.md` | 13 Dec 2026 · UI and first readable Home · baseline 68589b0 | 8.5 KB |
+| `plan.md` | 20 декабря · офлайн-разделение | 14.7 KB |
+| `review.md` | Реорганизация 20 декабря · границы проверки | 4.5 KB |
+| `task.md` | 20 декабря 2026 · офлайн-реорганизация teXet | 9.7 KB |
 
 ## adr/
 
@@ -119,15 +121,23 @@ Markdown document under `docs/`, with its first heading and its size.
 | `flashing/FLASHING-ROUTES.md` | Flashing routes for the teXet TB-176FL | 12.4 KB |
 | `flashing/IRREVERSIBLE-FAILURES.md` | Irreversible failure modes — what can permanently damage this device | 7.6 KB |
 | `flashing/RAM-BOOT-BRIEF.md` | The first RAM boot — what it takes, what it risks, what it buys | 26.0 KB |
-| `flashing/RECOVERY-PLAN.md` | Recovery plan — TB-176FL | 63.0 KB |
+| `flashing/RECOVERY-PLAN.md` | Recovery plan — TB-176FL | 63.1 KB |
 
 ## handoff-qwen/
 
 | Document | Title | Size |
 |---|---|---|
-| `handoff-qwen/BENCH.md` | Памятка стенда · teXet TB-176FL, RK2906 | 22.5 KB |
+| `handoff-qwen/BENCH.md` | Памятка стенда · teXet TB-176FL, RK2906 | 22.9 KB |
 | `handoff-qwen/GOAL.md` | Цель: довести teXet TB-176FL до читаемого интерфейса на реальной электронной бумаге | 18.2 KB |
 | `handoff-qwen/MAP.md` | teXet TB-176FL · карта проекта для следующей серии | 8.3 KB |
+
+## handoff-qwen/next/
+
+| Document | Title | Size |
+|---|---|---|
+| `handoff-qwen/next/RUN.md` | Один опыт — одна карточка | 4.5 KB |
+| `handoff-qwen/next/START.md` | teXet TB-176FL · новая смена Qwen4 | 6.3 KB |
+| `handoff-qwen/next/TOOLS.md` | Инструменты экспериментатора · NORMAL | 8.3 KB |
 
 ## hardware/
 

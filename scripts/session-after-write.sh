@@ -7,7 +7,7 @@
 # it:
 #
 #   1. reads the `boot` partition back and verifies it **byte for byte**
-#      against the image that was written — and, with `--whole-partition`,
+#      against the image that was written and the pre-write tail; always
 #      reads **all** of it and asks the **loader's own rules** whether the
 #      bytes on the board are ones the loader will take (the digest covers
 #      the kernel and the ramdisk, which reach past the written range);
@@ -26,29 +26,32 @@
 # authorised on 2026-11-10.
 #
 # Usage:
-#   scripts/session-after-write.sh --image <our-boot.bin> [--sectors 768]
+#   scripts/session-after-write.sh --image <our-boot.bin> --boot-before <backup.bin>
 #                                   [--capture 240] [--fill] [--plan]
-#                                   [--whole-partition]
+#                                   --before-sha256 <backup-sha> --image-sha256 <approved-sha> [--whole-partition]
 #
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 IMAGE=""
-SECTORS=768
+BOOT_BEFORE=""
+BEFORE_SHA=""
+IMAGE_SHA=""
 CAPTURE_SECONDS=240
 WANT_PLAN=0
 WANT_FILL=0
-WHOLE_PARTITION=0
 OUT_DIR="${OUT_DIR:-/tmp/tb176}"
 
 while [ $# -gt 0 ]; do
     case "$1" in
         --image) IMAGE="$2"; shift 2 ;;
-        --sectors) SECTORS="$2"; shift 2 ;;
+        --boot-before) BOOT_BEFORE="$2"; shift 2 ;;
+        --image-sha256) IMAGE_SHA="$2"; shift 2 ;;
+        --before-sha256) BEFORE_SHA="$2"; shift 2 ;;
         --capture) CAPTURE_SECONDS="$2"; shift 2 ;;
         --plan) WANT_PLAN=1; shift ;;
         --fill) WANT_FILL=1; shift ;;
-        --whole-partition) WHOLE_PARTITION=1; shift ;;
+        --whole-partition) shift ;; # Always required; keep legacy flag.
         *) echo "session-after-write: unknown argument '$1'" >&2; exit 2 ;;
     esac
 done
@@ -141,39 +144,41 @@ if [ ! -f "$IMAGE" ]; then
     echo "session-after-write: no image at '$IMAGE'" >&2
     exit 2
 fi
-mkdir -p "$OUT_DIR"
+python3 "$ROOT/scripts/board-write-preflight.py" --check-hold || exit 1
+if ! [[ "$IMAGE_SHA" =~ ^[0-9a-f]{64}$ ]]; then
+    echo "session-after-write: missing preflight --image-sha256" >&2
+    exit 2
+fi
+if ! [[ "$BEFORE_SHA" =~ ^[0-9a-f]{64}$ ]]; then
+    echo "session-after-write: missing preflight --before-sha256" >&2
+    exit 2
+fi
+if [ ! -f "$BOOT_BEFORE" ] || [ "$(wc -c < "$BOOT_BEFORE" | tr -d '[:space:]')" != 16777216 ]; then
+    echo "session-after-write: --boot-before requires a full 16 MiB pre-write backup" >&2
+    exit 2
+fi
+# Claim all outputs together, including timing.json and plan.json.
+mkdir -m 700 -- "$OUT_DIR" || { echo "session-after-write: use a fresh OUT_DIR" >&2; exit 1; }
 
 LOG="$OUT_DIR/after-write.log"
 READBACK="$OUT_DIR/boot-readback.bin"
 
 echo "==> 1. the read-back, byte for byte"
-# The whole partition is read when asked for: the loader's own digest covers
-# the kernel and the ramdisk, which reach **past** the written range, and an
-# audit of 2026-11-12 showed that a read-back limited to the written range
-# cannot answer "will the loader take what is on the board?" - nor can it see
-# a write that reached beyond its own range.
-if [ "$WHOLE_PARTITION" -eq 1 ]; then
-    READ_SECTORS=32768
-else
-    READ_SECTORS="$SECTORS"
-fi
-timeout 300 rkflashtool r 0x8000 "$READ_SECTORS" > "$READBACK"
-if [ ! -s "$READBACK" ]; then
-    echo "session-after-write: the read-back is empty — the board did not answer" >&2
+# Never truncate a prior capture or a backup aliased to the output path.
+if [ -e "$READBACK" ] || [ -L "$READBACK" ] || [ -e "$LOG" ] || [ -L "$LOG" ] ||
+   [ -e "$LOG.bin" ] || [ -L "$LOG.bin" ]; then
+    echo "session-after-write: use a fresh OUT_DIR" >&2
     exit 1
 fi
-VERIFY_ARGS=(--image "$IMAGE" --readback "$READBACK")
-if [ "$WHOLE_PARTITION" -eq 1 ]; then
-    VERIFY_ARGS+=(--loader-digest)
+if ! (set -C; timeout 300 rkflashtool r 0x8000 32768 > "$READBACK"); then
+    echo "session-after-write: read failed; stay in loader" >&2
+    exit 1
 fi
-python3 "$ROOT/scripts/boot-readback-verify.py" "${VERIFY_ARGS[@]}" || {
-    echo "session-after-write: the read-back does NOT match the image" >&2
+python3 "$ROOT/scripts/boot-readback-verify.py" --image "$IMAGE" --readback "$READBACK" \
+    --loader-digest --boot-before "$BOOT_BEFORE" --before-sha256 "$BEFORE_SHA" --image-sha256 "$IMAGE_SHA" || {
+    echo "session-after-write: verification failed; stay in loader" >&2
     exit 1
 }
-if [ "$WHOLE_PARTITION" -eq 1 ]; then
-    echo "    the whole partition's sha256 (compare it with the factory dump's):"
-    shasum -a 256 "$READBACK" | sed 's/^/      /'
-fi
 
 echo "==> 2. the capture, and the reset that boots the new image"
 nohup python3 "$ROOT/scripts/uart-capture.py" --out "$LOG" --duration "$CAPTURE_SECONDS" \

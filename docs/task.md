@@ -1,4 +1,8 @@
-# 13 Dec 2026 · UI and first readable Home · baseline 68589b0
+# 20 декабря 2026 · офлайн-реорганизация teXet
+
+Сверить дерево с Git, агрегировать локальные зоны без раскрытия имён, дать Qwen4 старт, факты и карту переносов. Разделить крупные реализации без изменения поведения. Принятие: исходный индекс сохранён, контроль границ и ссылок, производные, полный gate и внешнее ревью. Без стенда, новых сессий, коммита и правок handoff-qwen/next.
+
+## Архив · 13 Dec 2026 · UI and first readable Home · baseline 68589b0
 
 Work offline only. No device access, reset, approval, write, publication or global changes. Use netac-cargo serially, including gate children via PATH. Never replace historical hardware evidence or bless unreviewed goldens.
 
@@ -127,3 +131,13 @@ clock, EEPROM or blind bus probes. Keep all admission checks. Use only confirmed
 compatible OEM fixes for v92. Each boot write requires its own live preflight,
 backup, hash approval and complete read-back verification. Root operator only.
 Compare lit PHOTO home against same-build reference; report shutdown separately.
+
+## 2026-12-20 · OEM FULL after v101 (current)
+
+Inventory all original TB-176FL images and all hardware/software components,
+trace their operation with binary evidence and version boundaries. Collect
+individual agent findings in reports/oem-full-20261220/. Resolve v101 boot
+tail HOLD offline before any new board action. Only confirmed compatible
+changes into a fresh real Home board build; test, full gate, independent review,
+then if admitted single boot write with all safeguards including tail, camera
+and reconstructed UART vs same-build reference. Only lead operates hardware.

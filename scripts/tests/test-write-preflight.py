@@ -126,7 +126,32 @@ MODEL_STACK = 0x0105_D480
 
 
 def main() -> int:
+    from unittest.mock import patch
+
     with tempfile.TemporaryDirectory() as folder:
+        live = pathlib.Path(folder) / "live.bin"
+        original = bytes(16 * 1024 * 1024)
+        live.write_bytes(original)
+        with patch.object(pre, "check_hold") as hold, patch.object(subprocess, "run") as read:
+            try:
+                pre.capture_live(live, original)
+            except pre.Problem:
+                check("archive refused before read", not read.called and live.read_bytes() == original)
+            else:
+                check("archive refused", False)
+            live.unlink()
+            read.side_effect = lambda cmd, **kw: kw["stdout"].write(original)
+            pre.capture_live(live, original)
+            check("fresh boot read", hold.called and live.read_bytes() == original
+                  and read.call_args.args[0] == ["rkflashtool", "r", "0x8000", "32768"])
+            live.unlink()
+            read.side_effect = lambda cmd, **kw: kw["stdout"].write(b"short")
+            try:
+                pre.capture_live(live, original)
+            except pre.Problem as error:
+                check("short live refused", "incomplete" in str(error))
+            else:
+                check("short live refused", False)
         root = pathlib.Path(folder)
 
         good = root / "good.bin"
@@ -218,12 +243,24 @@ def main() -> int:
             "covers",
             lambda: pre.check_backup(backup, sectors),
         )
-        (backup / "sector8000-300-part.bin").write_bytes(b"\x00" * (sectors * 512))
-        chosen = pre.check_backup(backup, sectors)
-        check(
-            "a covering backup is accepted",
-            chosen.stat().st_size >= sectors * 512,
-        )
+        candidate = backup / "sector8000-300-part.bin"
+        candidate.write_bytes(bytes(sectors * 512))
+        expect_problem("an image-sized backup misses the tail", "covers",
+                       lambda: pre.check_backup(backup, sectors))
+        candidate.write_bytes(bytes(16 * 1024 * 1024))
+        check("a full backup is accepted", pre.check_backup(backup, sectors) == candidate)
+        expect_problem("oversized transfer refused", "outside",
+                       lambda: pre.check_backup(backup, 32769))
+        (backup / "ambiguous.bin").write_bytes(bytes(512))
+        expect_problem("ambiguous backup refused", "single",
+                       lambda: pre.check_backup(backup, sectors))
+
+
+        held = root / "hold.json"
+        held.write_text('{"images":[{"status_note":"press and hold"}]}')
+        pre.check_hold(held)
+        held.write_text('{"images":[{"id":"v101","status_note":"HOLD in loader"}]}')
+        expect_problem("active HOLD blocks admission", "HOLD: v101", lambda: pre.check_hold(held))
 
         print("the preflight asks the register of prepared images")
         # A register with the four states the preflight must tell apart: an

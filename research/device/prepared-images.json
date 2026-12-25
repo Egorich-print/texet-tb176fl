@@ -10138,7 +10138,7 @@
       "variant": "panel",
       "features": "rk2918,ebc-window,atag-block,panel-hw,ui-autoadvance",
       "status": "prepared",
-      "status_note": "prepared 2026-12-19 night (BOARD_VARIANT=panel EXTRA_FEATURES=ui-autoadvance, VCOM 1730 traced, HEAP_SIZE 64 MiB for the tour); tour proven on QEMU (4 steps Home↔Library, seq=factory, win=0x02580320, img=ok); NOT written to NAND yet — morning write follows the four-condition approval",
+      "status_note": "DO NOT WRITE. The 64 MiB heap overlaps the loader ramdisk at 0x62000000 (E-231). Static layout finding; this build was not run on the board.",
       "archive": "reports/panel-2026-12-19/v98-tour",
       "record": "reports/panel-2026-12-19/v98-tour/board-image.stamp.json",
       "stamp": {
@@ -10171,6 +10171,504 @@
           }
         ],
         "built_at": "2026-12-19T20:01:14Z"
+      }
+    },
+    {
+      "id": "panel-v99-tour-reuse",
+      "title": "v99-tour-reuse: the 4-step tour on a 24 MiB heap with per-step reuse — .bss and stack clear the ramdisk",
+      "why": "Stage 2 Home–Library tour candidate. The 24 MiB heap and per-step reuse place __bss_end at 0x61E7D554 and __stack_top at 0x61E8D558, below 0x62000000. A reported NO-DONE aborts the tour without reclaiming that step or driving another. QEMU used a synthetic panel; hardware recovery and optical quality remain untested.",
+      "variant": "panel",
+      "features": "rk2918,ebc-window,atag-block,panel-hw,ui-autoadvance",
+      "status": "prepared",
+      "status_note": "Prepared only; no NAND write or approval. Four synthetic QEMU transitions completed. Host tests model a timeout; UART availability after a real timeout is unconfirmed.",
+      "archive": "reports/panel-2026-12-19/v99-tour-reuse",
+      "record": "reports/panel-2026-12-19/v99-tour-reuse/board-image.stamp.json",
+      "stamp": {
+        "schema": 1,
+        "kind": "build",
+        "variant": "panel",
+        "features": "rk2918,ebc-window,atag-block,panel-hw,ui-autoadvance",
+        "vcom": {
+          "mv": 1730,
+          "code": 173,
+          "measured": null,
+          "source": "2026-12-19 panel-600x800-gray4",
+          "state": "a traced value, NOT a measurement of the rail — 2026-12-19 panel-600x800-gray4"
+        },
+        "source": {
+          "commit": "989c4a980c2111a18433a575992641f7b660bf09",
+          "branch": "main",
+          "state": "the tree the build ran in"
+        },
+        "files": [
+          {
+            "name": "our-boot.bin",
+            "bytes": 2605056,
+            "sha256": "5f6e21e174791bcf108ea6bae129f5f982b288f28496a44c44f78d5f34f14c7a"
+          },
+          {
+            "name": "tb176fl-kernel.bin",
+            "bytes": 2577720,
+            "sha256": "6f0ba79e434700ec63e476f53909cfb98232e9681a8c4b360d4241131b778666"
+          }
+        ],
+        "built_at": "2026-12-19T23:09:01Z"
+      }
+    },
+    {
+      "id": "panel-v100-marker400",
+      "title": "v100 — marker400, one diagnostic frame",
+      "why": "Discriminate scan strides with 40x30 indexed cells, not Home. CRC 684B0A26.",
+      "variant": "ui",
+      "status": "written",
+      "status_note": "Read back 636 pages; loader digest, applicable checks and tail passed. Diagnostic only.",
+      "written": "2026-12-20",
+      "archive": "reports/panel-2026-12-20/v100-marker/board",
+      "record": "reports/panel-2026-12-20/v100-marker/board/board-image.stamp.json",
+      "approval": {
+        "date": "2026-12-20",
+        "by": "the agent",
+        "sha256": "e039cd58128a3e194ef96c2c27a702780ce3b330cd5ec062d3dd81e4592adb62",
+        "scope": "One boot write, read-back and loader verification.",
+        "standing_authorisation": {
+          "id": "write-authorisation-2026-11-12",
+          "date": "2026-11-12"
+        }
+      },
+      "stamp": {
+        "schema": 1,
+        "kind": "build",
+        "variant": "ui",
+        "features": "rk2918,ebc-window,atag-block,panel-hw,ui-frame",
+        "vcom": {
+          "mv": 1730,
+          "code": 173,
+          "measured": null,
+          "source": "2026-12-19 panel-600x800-gray4",
+          "state": "a traced value, NOT a measurement of the rail — 2026-12-19 panel-600x800-gray4"
+        },
+        "source": {
+          "commit": "989c4a980c2111a18433a575992641f7b660bf09",
+          "branch": "main",
+          "state": "the tree the build ran in"
+        },
+        "files": [
+          {
+            "name": "our-boot.bin",
+            "bytes": 2605056,
+            "sha256": "e039cd58128a3e194ef96c2c27a702780ce3b330cd5ec062d3dd81e4592adb62"
+          },
+          {
+            "name": "tb176fl-kernel.bin",
+            "bytes": 2573512,
+            "sha256": "0b9bfc6c4d93cdb2b346d2421ec44154b12ed7ff676cbdd30afa9ac94f900972"
+          }
+        ],
+        "built_at": "2026-12-20T13:08:51Z"
+      }
+    },
+    {
+      "id": "panel-v101-marker425",
+      "title": "v101 — marker425, one diagnostic frame",
+      "why": "Change cell height 20 to 25 DMA rows only. CRC 909B3332. Test period 39 vs 49.",
+      "variant": "ui",
+      "status": "written",
+      "status_note": "Resolved 2026-12-25 (was: HOLD) — HOLD in loader: 632 pages verified, tail 0x278000..0x27BFFF now FF. Do not boot or repeat write.",
+      "written": "2026-12-20",
+      "archive": "reports/panel-2026-12-20/v101-marker/board",
+      "record": "reports/panel-2026-12-20/v101-marker/board/board-image.stamp.json",
+      "approval": {
+        "date": "2026-12-20",
+        "by": "the agent",
+        "sha256": "9bacd340247f02750e978b0a60a2f9fedcbac576062309a7ab047c51582cf80e",
+        "scope": "One boot write, read-back and loader verification.",
+        "standing_authorisation": {
+          "id": "write-authorisation-2026-11-12",
+          "date": "2026-11-12"
+        }
+      },
+      "stamp": {
+        "schema": 1,
+        "kind": "build",
+        "variant": "ui",
+        "features": "rk2918,ebc-window,atag-block,panel-hw,ui-frame",
+        "vcom": {
+          "mv": 1730,
+          "code": 173,
+          "measured": null,
+          "source": "2026-12-19 panel-600x800-gray4",
+          "state": "a traced value, NOT a measurement of the rail — 2026-12-19 panel-600x800-gray4"
+        },
+        "source": {
+          "commit": "989c4a980c2111a18433a575992641f7b660bf09",
+          "branch": "main",
+          "state": "the tree the build ran in"
+        },
+        "files": [
+          {
+            "name": "our-boot.bin",
+            "bytes": 2588672,
+            "sha256": "9bacd340247f02750e978b0a60a2f9fedcbac576062309a7ab047c51582cf80e"
+          },
+          {
+            "name": "tb176fl-kernel.bin",
+            "bytes": 2571896,
+            "sha256": "4c361b16fa9e2b55f77e05e383502d3ef5ac94849438986d004b1221d54d22de"
+          }
+        ],
+        "built_at": "2026-12-20T14:40:27Z"
+      }
+    },
+    {
+      "id": "panel-v102-home",
+      "title": "v102 Home, vcom-held",
+      "why": "Single v101 to v102 transition; owner accepted residual NAND risk 2026-12-21 15:33 MSK; historical tail FAIL remains.",
+      "variant": "ui",
+      "status": "written",
+      "status_note": "Resolved 2026-12-25 (was: HOLD) — HOLD in loader: v102 written once; 632 pages, digest, 8 applicable rules and 14188544 tail bytes verified. No reset or repeat. scratch/panel/home102.kXxt6L/verify.log",
+      "written": "2026-12-21",
+      "archive": "reports/oem-full-20261220/v102/board",
+      "record": "reports/oem-full-20261220/v102/board/board-image.stamp.json",
+      "stamp": {
+        "schema": 1,
+        "kind": "build",
+        "variant": "ui",
+        "features": "rk2918,ebc-window,atag-block,panel-hw,ui-frame,vcom-held",
+        "vcom": {
+          "mv": 1730,
+          "code": 173,
+          "measured": null,
+          "source": "2026-12-19 panel-600x800-gray4",
+          "state": "a traced value, NOT a measurement of the rail — 2026-12-19 panel-600x800-gray4"
+        },
+        "source": {
+          "commit": "989c4a980c2111a18433a575992641f7b660bf09",
+          "branch": "main",
+          "state": "the tree the build ran in"
+        },
+        "files": [
+          {
+            "name": "our-boot.bin",
+            "bytes": 2588672,
+            "sha256": "5ded7da4226d32d85c0125301d205bf4bc453ddb8349ce51370154e450183213"
+          },
+          {
+            "name": "tb176fl-kernel.bin",
+            "bytes": 2559160,
+            "sha256": "e795132ccf9324eac51ba85a6ed05c815b8ec2205c182e98e449dabfea206910"
+          }
+        ],
+        "built_at": "2026-12-20T15:55:49Z"
+      },
+      "approval": {
+        "date": "2026-12-21",
+        "by": "the agent",
+        "sha256": "5ded7da4226d32d85c0125301d205bf4bc453ddb8349ce51370154e450183213",
+        "scope": "One boot write from SHA256 2b2162dd79db2c499ada1b7cb1f29df628d31ae0c03ecc7c4836a41c4e996a42 only; no reset, retry or rollback.",
+        "standing_authorisation": {
+          "id": "write-authorisation-2026-11-12",
+          "date": "2026-11-12"
+        }
+      }
+    },
+    {
+      "id": "v103-a0-loader",
+      "title": "v103 control A0 loader clocks",
+      "why": "Baseline loader dividers (no bus write, previous poll), identical code tree to v103 fixes; control for bench lighting/camera.",
+      "variant": "ui",
+      "status": "approved",
+      "status_note": "Approved by the agent under standing authorisation; verified on hardware 2026-12-25 (see reports/panel-2026-12-25/PANEL-RESULTS-2026-12-25.md)",
+      "written": null,
+      "archive": "reports/panel-2026-12-25/images/v103-a0-loader/board",
+      "record": "reports/panel-2026-12-25/images/v103-a0-loader/board/board-image.stamp.json",
+      "stamp": {
+        "schema": 1,
+        "kind": "build",
+        "variant": "ui",
+        "features": "rk2918,ebc-window,atag-block,panel-hw,ui-frame,vcom-held",
+        "vcom": {
+          "mv": 1730,
+          "code": 173,
+          "measured": null,
+          "source": "2026-12-19 panel-600x800-gray4",
+          "state": "a traced value, NOT a measurement of the rail — 2026-12-19 panel-600x800-gray4"
+        },
+        "source": {
+          "state": "the tree the build ran in"
+        },
+        "files": [
+          {
+            "name": "our-boot.bin",
+            "bytes": 2588672,
+            "sha256": "e6d785f6fcaffb54f6f3b342a258e18add55755d6b09b3eab7f8effe1c9979f4"
+          },
+          {
+            "name": "tb176fl-kernel.bin",
+            "bytes": 2557272,
+            "sha256": "bbaa54df1c528bcc0396bcfe75235f7e1095ef7c5d7c2f7c2abc33d9fa6f1c95"
+          }
+        ],
+        "built_at": "2026-12-24T23:09:12Z"
+      },
+      "approval": {
+        "date": "2026-12-25",
+        "by": "the agent",
+        "sha256": "e6d785f6fcaffb54f6f3b342a258e18add55755d6b09b3eab7f8effe1c9979f4",
+        "scope": "Owner authorised full bench testing and NAND overwrite on 2026-12-25: write this exact image into boot partition for v103 panel test (v103-a0-loader)",
+        "standing_authorisation": {
+          "id": "write-authorisation-2026-11-12",
+          "date": "2026-11-12"
+        }
+      }
+    },
+    {
+      "id": "v103-b3-quiet",
+      "title": "v103 B3 hclk135 + quiet poll",
+      "why": "Main candidate: CLKSEL16 0x0000F01C (aclk 135 MHz, hclk_ebook 135 MHz) plus quiet 2 ms status polling.",
+      "variant": "ui",
+      "status": "approved",
+      "status_note": "Approved by the agent under standing authorisation; verified on hardware 2026-12-25 (see reports/panel-2026-12-25/PANEL-RESULTS-2026-12-25.md)",
+      "written": null,
+      "archive": "reports/panel-2026-12-25/images/v103-b3-quiet/board",
+      "record": "reports/panel-2026-12-25/images/v103-b3-quiet/board/board-image.stamp.json",
+      "stamp": {
+        "schema": 1,
+        "kind": "build",
+        "variant": "ui",
+        "features": "rk2918,ebc-window,atag-block,panel-hw,ui-frame,vcom-held",
+        "vcom": {
+          "mv": 1730,
+          "code": 173,
+          "measured": null,
+          "source": "2026-12-19 panel-600x800-gray4",
+          "state": "a traced value, NOT a measurement of the rail — 2026-12-19 panel-600x800-gray4"
+        },
+        "source": {
+          "state": "the tree the build ran in"
+        },
+        "files": [
+          {
+            "name": "our-boot.bin",
+            "bytes": 2588672,
+            "sha256": "410c0bc571430f9490a2e2cce998046ba4c656b3fb32b623b4c01d9697061feb"
+          },
+          {
+            "name": "tb176fl-kernel.bin",
+            "bytes": 2559320,
+            "sha256": "800f21fd51261abb14fb73a47a2b06f130fabef295f4e66e12a108a629c8c79e"
+          }
+        ],
+        "built_at": "2026-12-24T23:08:54Z"
+      },
+      "approval": {
+        "date": "2026-12-25",
+        "by": "the agent",
+        "sha256": "410c0bc571430f9490a2e2cce998046ba4c656b3fb32b623b4c01d9697061feb",
+        "scope": "Owner authorised full bench testing and NAND overwrite on 2026-12-25: write this exact image into boot partition for v103 panel test (v103-b3-quiet)",
+        "standing_authorisation": {
+          "id": "write-authorisation-2026-11-12",
+          "date": "2026-11-12"
+        }
+      }
+    },
+    {
+      "id": "v103-b3-spin",
+      "title": "v103 B3 hclk135 spin poll",
+      "why": "Isolates clock variable: CLKSEL16 0x0000F01C (hclk_ebook 135 MHz) with unchanged polling.",
+      "variant": "ui",
+      "status": "approved",
+      "status_note": "Approved by the agent under standing authorisation; verified on hardware 2026-12-25 (see reports/panel-2026-12-25/PANEL-RESULTS-2026-12-25.md)",
+      "written": null,
+      "archive": "reports/panel-2026-12-25/images/v103-b3-spin/board",
+      "record": "reports/panel-2026-12-25/images/v103-b3-spin/board/board-image.stamp.json",
+      "stamp": {
+        "schema": 1,
+        "kind": "build",
+        "variant": "ui",
+        "features": "rk2918,ebc-window,atag-block,panel-hw,ui-frame,vcom-held",
+        "vcom": {
+          "mv": 1730,
+          "code": 173,
+          "measured": null,
+          "source": "2026-12-19 panel-600x800-gray4",
+          "state": "a traced value, NOT a measurement of the rail — 2026-12-19 panel-600x800-gray4"
+        },
+        "source": {
+          "state": "the tree the build ran in"
+        },
+        "files": [
+          {
+            "name": "our-boot.bin",
+            "bytes": 2588672,
+            "sha256": "318ba720bcb2fcc77bd51691db7bcb9c751e5ebd4ff4b809761800323b2fae8f"
+          },
+          {
+            "name": "tb176fl-kernel.bin",
+            "bytes": 2558584,
+            "sha256": "9a54544af252838a9090104c52e2a71918dfe69fdbb3830825981f5e46b0cf0c"
+          }
+        ],
+        "built_at": "2026-12-24T23:09:07Z"
+      },
+      "approval": {
+        "date": "2026-12-25",
+        "by": "the agent",
+        "sha256": "318ba720bcb2fcc77bd51691db7bcb9c751e5ebd4ff4b809761800323b2fae8f",
+        "scope": "Owner authorised full bench testing and NAND overwrite on 2026-12-25: write this exact image into boot partition for v103 panel test (v103-b3-spin)",
+        "standing_authorisation": {
+          "id": "write-authorisation-2026-11-12",
+          "date": "2026-11-12"
+        }
+      }
+    },
+    {
+      "id": "v103-b2-spin",
+      "title": "v103 B2 factory CLKSEL16 spin",
+      "why": "Exact factory load_screen CLKSEL16 0x0200F01C (hclk_ebook 67.5 MHz on 135 MHz DPLL) with unchanged polling.",
+      "variant": "ui",
+      "status": "approved",
+      "status_note": "Approved by the agent under standing authorisation; verified on hardware 2026-12-25 (see reports/panel-2026-12-25/PANEL-RESULTS-2026-12-25.md)",
+      "written": null,
+      "archive": "reports/panel-2026-12-25/images/v103-b2-spin/board",
+      "record": "reports/panel-2026-12-25/images/v103-b2-spin/board/board-image.stamp.json",
+      "stamp": {
+        "schema": 1,
+        "kind": "build",
+        "variant": "ui",
+        "features": "rk2918,ebc-window,atag-block,panel-hw,ui-frame,vcom-held",
+        "vcom": {
+          "mv": 1730,
+          "code": 173,
+          "measured": null,
+          "source": "2026-12-19 panel-600x800-gray4",
+          "state": "a traced value, NOT a measurement of the rail — 2026-12-19 panel-600x800-gray4"
+        },
+        "source": {
+          "state": "the tree the build ran in"
+        },
+        "files": [
+          {
+            "name": "our-boot.bin",
+            "bytes": 2588672,
+            "sha256": "9cf2071f50bf9238770f053ac4f210376df12d8c470d2cf63afd18cf4caf3ec2"
+          },
+          {
+            "name": "tb176fl-kernel.bin",
+            "bytes": 2558600,
+            "sha256": "ae1b4f3bd181a87f98df2dfceff010ce3be89dcd6b33069c979abc65912b0313"
+          }
+        ],
+        "built_at": "2026-12-24T23:09:09Z"
+      },
+      "approval": {
+        "date": "2026-12-25",
+        "by": "the agent",
+        "sha256": "9cf2071f50bf9238770f053ac4f210376df12d8c470d2cf63afd18cf4caf3ec2",
+        "scope": "Owner authorised full bench testing and NAND overwrite on 2026-12-25: write this exact image into boot partition for v103 panel test (v103-b2-spin)",
+        "standing_authorisation": {
+          "id": "write-authorisation-2026-11-12",
+          "date": "2026-11-12"
+        }
+      }
+    },
+    {
+      "id": "v104-448-b2-quiet",
+      "title": "v104: factory 600x448 (896 window) payload stride + 0x2C=0x02580380, CLKSEL16=0x0200F01C, quiet poll",
+      "why": "Restore factory window low=896 and 448B row stride (pool 268800B) on top of fixed EBC bus clock; isolates geometry mismatch",
+      "variant": "ui",
+      "status": "approved",
+      "status_note": "Approved by the agent under standing authorisation; verified on hardware 2026-12-25 (see reports/panel-2026-12-25/PANEL-RESULTS-2026-12-25.md)",
+      "written": null,
+      "archive": "reports/panel-2026-12-25/images/v104-448-b2-quiet/board",
+      "record": "reports/panel-2026-12-25/images/v104-448-b2-quiet/board/board-image.stamp.json",
+      "stamp": {
+        "schema": 1,
+        "kind": "build",
+        "variant": "ui",
+        "features": "rk2918,ebc-window,atag-block,panel-hw,ui-frame,vcom-held",
+        "vcom": {
+          "mv": 1730,
+          "code": 173,
+          "measured": null,
+          "source": "2026-12-19 panel-600x800-gray4",
+          "state": "a traced value, NOT a measurement of the rail — 2026-12-19 panel-600x800-gray4"
+        },
+        "source": {
+          "state": "the tree the build ran in"
+        },
+        "files": [
+          {
+            "name": "our-boot.bin",
+            "bytes": 2588672,
+            "sha256": "5ad82abd05b0110886670c9393e26b3517a23879766b5587f0288f316b72691c"
+          },
+          {
+            "name": "tb176fl-kernel.bin",
+            "bytes": 2559304,
+            "sha256": "d57aee67ce6e1dfab8a0227b1cecf32eb07d0e8e78ef8e4e402d4ac5bc89fe79"
+          }
+        ],
+        "built_at": "2026-12-24T23:50:28Z"
+      },
+      "approval": {
+        "date": "2026-12-25",
+        "by": "the agent",
+        "sha256": "5ad82abd05b0110886670c9393e26b3517a23879766b5587f0288f316b72691c",
+        "scope": "",
+        "standing_authorisation": {
+          "id": "write-authorisation-2026-11-12",
+          "date": "2026-11-12"
+        }
+      }
+    },
+    {
+      "id": "v104-448-b3-quiet",
+      "title": "v104: factory 600x448 (896 window) payload stride + 0x2C=0x02580380, CLKSEL16=0x0000F01C, quiet poll",
+      "why": "Same 448B stride restoration with hclk_ebook=135MHz (b3) for clock comparison",
+      "variant": "ui",
+      "status": "approved",
+      "status_note": "Approved by the agent under standing authorisation; verified on hardware 2026-12-25 (see reports/panel-2026-12-25/PANEL-RESULTS-2026-12-25.md)",
+      "written": null,
+      "archive": "reports/panel-2026-12-25/images/v104-448-b3-quiet/board",
+      "record": "reports/panel-2026-12-25/images/v104-448-b3-quiet/board/board-image.stamp.json",
+      "stamp": {
+        "schema": 1,
+        "kind": "build",
+        "variant": "ui",
+        "features": "rk2918,ebc-window,atag-block,panel-hw,ui-frame,vcom-held",
+        "vcom": {
+          "mv": 1730,
+          "code": 173,
+          "measured": null,
+          "source": "2026-12-19 panel-600x800-gray4",
+          "state": "a traced value, NOT a measurement of the rail — 2026-12-19 panel-600x800-gray4"
+        },
+        "source": {
+          "state": "the tree the build ran in"
+        },
+        "files": [
+          {
+            "name": "our-boot.bin",
+            "bytes": 2588672,
+            "sha256": "f31ac09b31ea9132a6ffd266a83df46b7b89fb941671aab7d2378b4d4bfc3857"
+          },
+          {
+            "name": "tb176fl-kernel.bin",
+            "bytes": 2559288,
+            "sha256": "25e2488f0b7961b34dd53d8f5f02d724350c88805abb7c83e67f55da0403ae58"
+          }
+        ],
+        "built_at": "2026-12-24T23:50:32Z"
+      },
+      "approval": {
+        "date": "2026-12-25",
+        "by": "the agent",
+        "sha256": "f31ac09b31ea9132a6ffd266a83df46b7b89fb941671aab7d2378b4d4bfc3857",
+        "scope": "",
+        "standing_authorisation": {
+          "id": "write-authorisation-2026-11-12",
+          "date": "2026-11-12"
+        }
       }
     }
   ]

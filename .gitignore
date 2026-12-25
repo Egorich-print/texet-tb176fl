@@ -126,3 +126,7 @@ research/eink/artifacts/*.rkf
 !/reports/v92-audit/v92.txt
 /reports/ui-2026-12-13/
 /.minimax/
+
+# Local bench lab workspace (e-ink OS): NAND reads, camera video, vendor waveform/container
+# extracts and build snapshots. Reviewed reports and proof frames live in reports/.
+/e-ink OS/

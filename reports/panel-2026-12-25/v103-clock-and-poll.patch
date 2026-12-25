@@ -1,0 +1,367 @@
+--- a/crates/platform-rk29/src/clock.rs
++++ b/crates/platform-rk29/src/clock.rs
+@@ -360,6 +360,117 @@
+ /// The rate a divider field produces: `parent / (field + 1)`.
+ pub fn ebook_rate_hz(parent_hz: u64, div_field: u32) -> u64 {
+     parent_hz / (div_field as u64 + 1)
++}
++
++
++// ---------------------------------------------------------------------------
++// The EBC pixel-fetch bus clock (`aclk_lcdc` → `hclk_lcdc` → `hclk_ebook`)
++// ---------------------------------------------------------------------------
++//
++// Verified against the factory kernel's `struct clk` objects and functions:
++// * `aclk_lcdc` object (VA `0xC08EA048`, file `0x4E2048`): parent table at
++//   `+0x4C` (`0xC08EC1C0`) holds `[0]=ddr_pll, [1]=codec_pll, [2]=general_pll,
++//   [3]=arm_pll`; CRU offset byte at `+0x46` is `0x54` (`CLKSEL16`), divider
++//   mask `0x1F` at `+0x47` (`bits [24:20]`, value − 1, `clksel_recalc_div`
++//   `0xC043C7FC` / `clksel_set_rate_div` `0xC043C854`), source mask `3` at
++//   `+0x4A` and source shift `18` at `+0x4B`.
++// * `hclk_lcdc` object (VA `0xC08EB090`): parent `aclk_lcdc` (`+0x0C`), CRU
++//   offset `0x54`, mask `3` at `+0x47` (`bits [26:25]`), shift `25` at `+0x48`,
++//   recalc `clksel_recalc_shift` (`0xC043C82C`: `rate = parent >> field`).
++// * `hclk_ebook` object (VA `0xC08EBD60`): parent `hclk_lcdc` (`+0x0C`), own
++//   recalc pointer `0`, own setrate `0` → its rate is `hclk_lcdc`'s rate.
++// * Factory `load_screen` (`0xC059F7D8`/`0xC059F7F0`) sets `aclk_lcdc` parent
++//   to `ddr_pll` and rate to 500 MHz (`screen[+0x24]` = `0x1DCD6500` set by
++//   `0xC059AF88`); `clksel_set_rate_div` writes field 0 (`÷1`) for `ddr_pll`
++//   135 or 330 MHz. Neither factory LCDC nor EBC code ever calls
++//   `clk_set_rate` on `hclk_lcdc`, so field `[26:25]` keeps the loader's `1`.
++// * Field `hclk_ebook` gate id is 102 (`CLKGATE3` bit 6), separate from
++//   `hclk_lcdc` gate 98 (bit 2) — opening the gates does not change dividers.
++
++/// `aclk_lcdc` source-select shift in `CLKSEL16` (`ddr_pll` = 0).
++pub const LCDC_ACLK_SOURCE_SHIFT: u32 = 18;
++/// `aclk_lcdc` source-select mask in `CLKSEL16`.
++pub const LCDC_ACLK_SOURCE_MASK: u32 = 0x03;
++/// `aclk_lcdc` parent index for `ddr_pll` in the factory's parent table.
++pub const LCDC_ACLK_SOURCE_DDR_PLL: u32 = 0;
++/// `aclk_lcdc` divider field shift in `CLKSEL16` (divider = field + 1).
++pub const LCDC_ACLK_DIV_SHIFT: u32 = 20;
++/// `aclk_lcdc` divider field mask in `CLKSEL16`.
++pub const LCDC_ACLK_DIV_MASK: u32 = 0x1F;
++/// `hclk_lcdc` divider shift-field shift in `CLKSEL16` (divider = 2^field).
++pub const LCDC_HCLK_SHIFT_SHIFT: u32 = 25;
++/// `hclk_lcdc` divider shift-field mask in `CLKSEL16`.
++pub const LCDC_HCLK_SHIFT_MASK: u32 = 0x03;
++
++/// Mask of all `aclk_lcdc` source/divider and `hclk_lcdc` shift bits in
++/// `CLKSEL16` — `0x07FC_0000`. Disjoint from `dclk_ebook`'s fields
++/// (`[17:11]`, mask `0x0003_F800`): their intersection is zero.
++pub const EBOOK_BUS_DIVIDER_MASK: u32 =
++    (LCDC_ACLK_DIV_MASK << LCDC_ACLK_DIV_SHIFT)
++        | (LCDC_ACLK_SOURCE_MASK << LCDC_ACLK_SOURCE_SHIFT)
++        | (LCDC_HCLK_SHIFT_MASK << LCDC_HCLK_SHIFT_SHIFT);
++
++/// A planned change of only the `aclk_lcdc` and `hclk_lcdc` dividers in
++/// `CLKSEL16`. Source is fixed to `ddr_pll` (index 0), matching factory
++/// `rk29_clock_init2` (`0xC040D5C4`) and `load_screen` (`0xC059F7D8`).
++#[derive(Debug, Clone, Copy, PartialEq, Eq)]
++pub struct EbookBusClockPlan {
++    /// `aclk_lcdc` field value: divider is `aclk_div_field + 1`.
++    pub aclk_div_field: u32,
++    /// `hclk_lcdc` field value: `hclk_lcdc = aclk_lcdc >> hclk_shift_field`.
++    pub hclk_shift_field: u32,
++}
++
++impl EbookBusClockPlan {
++    /// Applies the plan to a `CLKSEL16` word, preserving `dclk_ebook` and all
++    /// unrelated bits.
++    pub const fn apply(&self, clksel: u32) -> u32 {
++        let v = with_field(
++            clksel,
++            LCDC_ACLK_SOURCE_MASK,
++            LCDC_ACLK_SOURCE_SHIFT,
++            LCDC_ACLK_SOURCE_DDR_PLL,
++        );
++        let v = with_field(v, LCDC_ACLK_DIV_MASK, LCDC_ACLK_DIV_SHIFT, self.aclk_div_field);
++        with_field(
++            v,
++            LCDC_HCLK_SHIFT_MASK,
++            LCDC_HCLK_SHIFT_SHIFT,
++            self.hclk_shift_field,
++        )
++    }
++
++    /// Resulting `aclk_lcdc` frequency for a hardware `ddr_pll` frequency.
++    pub const fn aclk_hz(&self, ddr_hz: u64) -> u64 {
++        ddr_hz / (self.aclk_div_field as u64 + 1)
++    }
++
++    /// Resulting `hclk_ebook` frequency (`= hclk_lcdc = aclk_lcdc >> field`).
++    pub const fn hclk_ebook_hz(&self, ddr_hz: u64) -> u64 {
++        self.aclk_hz(ddr_hz) >> self.hclk_shift_field
++    }
++}
++
++/// Build-time selected bus-divider plan (`option_env!("TEXET_EBC_BUS_PRESET")`).
++///
++/// `None` (`"loader"`, `"a0"`, `"off"`, or any unrecognised value) means no
++/// extra write — exact loader-clock baseline control. Recognised rungs:
++/// * `"b1"` — `aclk ÷1`, `hclk ÷2` field `2` (`hclk` ÷4 of aclk → 33.75 MHz at 135 MHz DPLL);
++/// * `"b2"` — `aclk ÷1`, `hclk` field `1` (67.5 MHz at 135 MHz DPLL; exact factory `CLKSEL16` `0x0200F01C`);
++/// * `"b3"` (and unset default) — `aclk ÷1`, `hclk` field `0` (135 MHz at 135 MHz DPLL; `CLKSEL16` `0x0000F01C`).
++pub fn selected_ebook_bus_plan() -> Option<EbookBusClockPlan> {
++    match option_env!("TEXET_EBC_BUS_PRESET") {
++        None | Some("b3") => Some(EbookBusClockPlan { aclk_div_field: 0, hclk_shift_field: 0 }),
++        Some("b1") => Some(EbookBusClockPlan { aclk_div_field: 0, hclk_shift_field: 2 }),
++        Some("b2") => Some(EbookBusClockPlan { aclk_div_field: 0, hclk_shift_field: 1 }),
++        Some(_) => None,
++    }
++}
++
++/// Public `dsb sy` barrier wrapper (no-op on host) for callers under
++/// `#![deny(unsafe_code)]`.
++pub fn dsb_barrier() {
++    dsb();
+ }
+ 
+ /// The **timer 3** clock's gate id — **69**.
+@@ -517,6 +628,33 @@
+ #[cfg(test)]
+ mod tests {
+     use super::*;
++    #[test]
++    fn ebook_bus_plan_touches_only_aclk_and_hclk_fields() {
++        assert_eq!(EBOOK_BUS_DIVIDER_MASK, 0x07FC_0000);
++        let dclk_mask = (EBOOK_SOURCE_MASK << EBOOK_SOURCE_SHIFT)
++            | (EBOOK_DIV_MASK << EBOOK_DIV_SHIFT);
++        assert_eq!(dclk_mask, 0x0003_F800);
++        assert_eq!(EBOOK_BUS_DIVIDER_MASK & dclk_mask, 0);
++
++        let loader = 0x0230_F01C;
++        let b3 = EbookBusClockPlan { aclk_div_field: 0, hclk_shift_field: 0 };
++        let b2 = EbookBusClockPlan { aclk_div_field: 0, hclk_shift_field: 1 };
++        let b1 = EbookBusClockPlan { aclk_div_field: 0, hclk_shift_field: 2 };
++        assert_eq!(b3.apply(loader), 0x0000_F01C);
++        assert_eq!(b2.apply(loader), 0x0200_F01C);
++        assert_eq!(b1.apply(loader), 0x0400_F01C);
++
++        let ddr = 135_000_000u64;
++        assert_eq!(b3.aclk_hz(ddr), 135_000_000);
++        assert_eq!(b3.hclk_ebook_hz(ddr), 135_000_000);
++        assert_eq!(b2.hclk_ebook_hz(ddr), 67_500_000);
++        assert_eq!(b1.hclk_ebook_hz(ddr), 33_750_000);
++        assert_eq!(b2.aclk_hz(330_000_000), 330_000_000);
++        assert_eq!(b2.hclk_ebook_hz(330_000_000), 165_000_000);
++        assert_eq!(pll_rate_hz(0x0001_05B2), 330_000_000);
++        assert_eq!(pll_rate_hz(0x0001_0564), 135_000_000);
++    }
++
+ 
+     #[test]
+     fn the_pll_rate_is_the_factory_s_formula() {
+--- a/crates/platform-rk29/src/backend.rs
++++ b/crates/platform-rk29/src/backend.rs
+@@ -135,6 +135,58 @@
+     Err(MmioError::FrameTimeout { polls })
+ }
+ 
++
++/// Bounded low-traffic wait for frame DONE used when
++/// `TEXET_EBC_QUIET_POLL=1` is compiled in.
++///
++/// Polls the EBC status register at most once per `interval_ticks` of the
++/// timer clock, and between timer reads spins on `core::hint::spin_loop()`
++/// (CPU-internal hint instructions — no DDR loads/stores and no MMIO traffic).
++/// This avoids the continuous uncached-DDR instruction fetches and tight EBC
++/// MMIO reads of `poll_frame_done_counting` while the EBC is fetching its two
++/// 4-bpp planes over AHB.
++pub fn poll_quiet_done(
++    interval_ticks: u64,
++    timeout_ticks: u64,
++    mut now: impl FnMut() -> u64,
++    mut read: impl FnMut() -> u32,
++) -> Result<(u32, u32), MmioError> {
++    if interval_ticks == 0 || timeout_ticks == 0 {
++        return Err(MmioError::FrameTimeout { polls: 0 });
++    }
++    let start = now();
++    let mut last = start;
++    let mut next_poll = start;
++    let mut polls = 0u32;
++    for _ in 0..50_000_000u32 {
++        for _ in 0..512 {
++            core::hint::spin_loop();
++        }
++        let t = now();
++        if t < last || t.saturating_sub(start) >= timeout_ticks {
++            break;
++        }
++        last = t;
++        if t < next_poll {
++            continue;
++        }
++        polls = polls.saturating_add(1);
++        let status = read();
++        if status & regs::IRQ_FRAME_DONE != 0 {
++            return Ok((status, polls));
++        }
++        next_poll = t.saturating_add(interval_ticks);
++    }
++    Err(MmioError::FrameTimeout { polls })
++}
++
++fn quiet_poll_enabled() -> bool {
++    match option_env!("TEXET_EBC_QUIET_POLL") {
++        Some(value) => matches!(value.trim(), "1" | "true" | "yes"),
++        None => false,
++    }
++}
++
+ /// A recorded register write.
+ #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+ pub struct RegWrite {
+@@ -311,12 +363,18 @@
+     /// [`poll_frame_done_counting`]).
+     last_polls: Option<u32>,
+     home_clock: Option<(fn() -> u64, u64)>,
++    wait_clock: Option<(fn() -> u64, u64)>,
+ }
+ 
+ impl MmioBackend {
+     /// Select bounded low-traffic polling for the next Home or pair-b wait only.
+     pub fn set_home_clock(&mut self, clock: Option<(fn() -> u64, u64)>) {
+         self.home_clock = clock;
++    }
++
++    /// Timer clock available to every bounded quiet frame wait (all modes).
++    pub fn set_wait_clock(&mut self, clock: Option<(fn() -> u64, u64)>) {
++        self.wait_clock = clock;
+     }
+ 
+     /// How many polls the last frame wait took, if there was one.
+@@ -351,6 +409,7 @@
+             window: unsafe { MmioWindow::new(base) },
+             last_polls: None,
+             home_clock: None,
++            wait_clock: None,
+         }
+     }
+ }
+@@ -379,6 +438,22 @@
+         // gives up after `FRAME_DONE_POLL_LIMIT` polls and reports a
+         // timeout instead.
+         let read = || self.window.read32(regs::IRQ_STATUS);
++        if quiet_poll_enabled()
++            && let Some((now, hz)) = self.home_clock.or(self.wait_clock)
++            && hz > 0
++        {
++            // One EBC status read every ~2 ms and an outer bound of 4 s. A
++            // 64-phase chunk is ~0.75 s and a tail ~0.64 s, so 4 s leaves
++            // >5× margin while reporting a stuck frame by its poll count.
++            let interval = (hz / 500).max(1);
++            let timeout = hz.saturating_mul(4);
++            let result = poll_quiet_done(interval, timeout, now, read);
++            self.last_polls = Some(match result {
++                Ok((_, polls)) => polls,
++                Err(MmioError::FrameTimeout { polls }) => polls,
++            });
++            return result.map(|(status, _)| status);
++        }
+         let result = match self.home_clock.take() {
+             Some((now, hz)) => poll_home(hz, now, read),
+             None => poll_frame_done_counting(FRAME_DONE_POLL_LIMIT, read),
+@@ -478,6 +553,39 @@
+ #[cfg(test)]
+ mod tests {
+     use super::*;
++    #[test]
++    fn quiet_poll_reads_status_sparsely_and_stops_on_done() {
++        let mut t = 0u64;
++        let mut reads = 0u32;
++        let out = poll_quiet_done(
++            100,
++            10_000,
++            || {
++                t += 10;
++                t
++            },
++            || {
++                reads += 1;
++                if reads == 3 { regs::IRQ_FRAME_DONE } else { 0 }
++            },
++        );
++        assert_eq!(out, Ok((regs::IRQ_FRAME_DONE, 3)));
++        assert_eq!(reads, 3);
++        assert!(t >= 220 && t < 1_000);
++
++        let mut t2 = 0u64;
++        let err = poll_quiet_done(
++            50,
++            500,
++            || {
++                t2 += 10;
++                t2
++            },
++            || 0,
++        );
++        assert!(matches!(err, Err(MmioError::FrameTimeout { polls }) if polls >= 5 && polls <= 12));
++    }
++
+     use crate::ebc::{EbcDriver, Window};
+     use std::vec;
+     use std::vec::Vec;
+--- a/firmware/kernel/src/panel_hw.rs
++++ b/firmware/kernel/src/panel_hw.rs
+@@ -217,7 +217,13 @@
+     // The HAL is **wrapped**: the wrapper times the wait for the frame-done
+     // bit, which is the panel's own refresh duration — the number the
+     // simulator's timings are still a placeholder for (`E-295`).
+-    let hal = TimedHal::new(unsafe { MmioBackend::new(regs::EBC_BASE) });
++    let mut ebc_backend = unsafe { MmioBackend::new(regs::EBC_BASE) };
++    let poll_hz = crate::clock::measured_rate_hz().unwrap_or(36_000_000);
++    ebc_backend.set_wait_clock(Some((
++        crate::clock::installed_ticks as fn() -> u64,
++        poll_hz,
++    )));
++    let hal = TimedHal::new(ebc_backend);
+ 
+     // The VCOM rail: the controller behind `i2c-1` (physical `0x2005_4000`)
+     // and the rail's own two pins on GPIO port 6.
+@@ -623,6 +629,44 @@
+         #[cfg(feature = "ui-frame")]
+         {
+             self.programmed_selector = clock.clksel_after;
++        }
++        #[cfg(feature = "ui-frame")]
++        if let Some(plan) = texet_platform_rk29::clock::selected_ebook_bus_plan() {
++            use texet_platform_rk29::bringup::Bus as _;
++            use texet_platform_rk29::clock as pclk;
++            let cru_offset = pclk::EBOOK_CLKSEL_OFFSET;
++            let dclk_mask = (pclk::EBOOK_SOURCE_MASK << pclk::EBOOK_SOURCE_SHIFT)
++                | (pclk::EBOOK_DIV_MASK << pclk::EBOOK_DIV_SHIFT);
++            let clksel_before = self.bus.read32(bringup::Block::Cru, cru_offset);
++            let clksel_planned = plan.apply(clksel_before);
++            if clksel_planned != clksel_before {
++                self.bus.write32(bringup::Block::Cru, cru_offset, clksel_planned);
++                pclk::dsb_barrier();
++            }
++            let clksel_actual = self.bus.read32(bringup::Block::Cru, cru_offset);
++            let mode_con = self.bus.read32(bringup::Block::Cru, pclk::CRU_MODE_CON_OFFSET);
++            // DPLL_CON is CRU + 0x04 (same read-only offset as below).
++            let dpll_con = self.bus.read32(bringup::Block::Cru, 0x04);
++            // Factory ddr_pll mode field is bits [7:6], NORMAL = 1
++            // (ddr_pll_recalc 0xC043D24C and SRAM 0xC091D0A4).
++            let ddr_hz: u64 = if (mode_con >> 6) & 3 == 1 {
++                pclk::pll_rate_hz(dpll_con)
++            } else {
++                pclk::XIN_HZ
++            };
++            let aclk_hz = plan.aclk_hz(ddr_hz);
++            let hclk_hz = plan.hclk_ebook_hz(ddr_hz);
++            mark(&format!(
++                "panel: ebc bus clock plan={plan:?} clksel=0x{clksel_before:08X}->0x{clksel_actual:08X} planned=0x{clksel_planned:08X} dpll_con=0x{dpll_con:08X} ddr_hz={ddr_hz} aclk_hz={aclk_hz} hclk_ebook_hz={hclk_hz} dclk_hz={} sdclk_hz={}",
++                clock.rate_hz,
++                clock.rate_hz / 4,
++            ));
++            if ((clksel_actual ^ clksel_planned) & pclk::EBOOK_BUS_DIVIDER_MASK) != 0
++                || ((clksel_actual ^ clksel_before) & dclk_mask) != 0
++            {
++                return Err("EBC bus divider read-back did not match");
++            }
++            self.programmed_selector = clksel_actual;
+         }
+         let _ = clock;
+         Ok(())

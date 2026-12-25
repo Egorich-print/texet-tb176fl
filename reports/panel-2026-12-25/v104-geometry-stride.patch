@@ -1,0 +1,100 @@
+--- v103/crates/platform-rk29/src/ebc.rs
++++ v104/crates/platform-rk29/src/ebc.rs
+@@ -744,7 +744,7 @@
+     pub const fn tb176fl() -> Self {
+         WinDsp {
+             control: 0,
+-            win2_low: 0x320,
++            win2_low: 0x380,
+             win2_high: 0x258,
+             win3_height: PanelGeometry::TB176FL.height as u32,
+             win3_width: PanelGeometry::TB176FL.width as u32,
+@@ -1235,7 +1235,7 @@
+         // ebc_win_dsp_set on this board (file 0x199D3C..0x199DB8).
+         let regs_out = WinDsp::tb176fl().registers();
+         assert!(regs_out.contains(&(regs::WIN_DSP, 0x0001_07C0)));
+-        assert!(regs_out.contains(&(regs::WIN_DSP_2, 0x0258_0320)));
++        assert!(regs_out.contains(&(regs::WIN_DSP_2, 0x0258_0380)));
+         assert!(regs_out.contains(&(regs::WIN_DSP_3, 0x0258_0320)));
+         assert!(regs_out.contains(&(regs::WIN_DSP_4, 0x0258_0320)));
+         assert!(regs_out.contains(&(regs::WIN_DSP_5, 0x0008_0024)));
+--- v103/firmware/drivers/src/lib.rs
++++ v104/firmware/drivers/src/lib.rs
+@@ -884,7 +884,7 @@
+ 
+ /// One EBC image payload: the factory's 600 × 448 (800 px + 96 pad, two
+ /// pixels per byte) 4 bpp frame (`pack_image_payload`).
+-pub const PANEL_IMAGE_PAYLOAD_BYTES: u32 = 600 * 400;
++pub const PANEL_IMAGE_PAYLOAD_BYTES: u32 = 600 * 448;
+ 
+ fn transport_error<E: Debug>(error: E) -> BackendError {
+     BackendError::Transport(format!("{error:?}"))
+--- v103/firmware/kernel/src/display.rs
++++ v104/firmware/kernel/src/display.rs
+@@ -628,7 +628,7 @@
+ /// buffer sized for the panel alone leaves the EBC reading past the codes it
+ /// was given — into the next phase's slice. Kept equal to the register by a
+ /// test, so the two cannot drift.
+-const SCAN_ROWS: u32 = 800;
++const SCAN_ROWS: u32 = 896;
+ 
+ /// The word the rows outside the panel carry: four `0xF` greys, white.
+ ///
+@@ -850,7 +850,7 @@
+ 
+ // OEM pool order: the first white slot becomes history; Home uses the next slot.
+ const DMA_PAGE: usize = 4096;
+-const _: () = assert!(IMAGE_PAYLOAD_BYTES == 0x3A980);
++const _: () = assert!(IMAGE_PAYLOAD_BYTES == 0x41A00);
+ const IMAGE_PAIR_STORAGE_BYTES: usize = 2 * IMAGE_PAYLOAD_BYTES + DMA_PAGE - 1;
+ // Keep the old allowance for two independently aligned payloads.
+ const IMAGE_PAIR_BUDGET_BYTES: usize = IMAGE_PAIR_STORAGE_BYTES + DMA_PAGE - 1;
+@@ -894,15 +894,15 @@
+     let (previous, current) = images.slices();
+     let (prev_addr, cur_addr) = (previous.as_ptr() as usize, current.as_ptr() as usize);
+     assert_eq!(prev_addr % 4096, 0);
+-    assert_eq!(cur_addr - prev_addr, 0x3A980);
++    assert_eq!(cur_addr - prev_addr, 0x41A00);
+     assert_eq!(images.addresses(), (prev_addr as u32, cur_addr as u32));
+-    assert_eq!((previous.len(), current.len()), (0x3A980, 0x3A980));
++    assert_eq!((previous.len(), current.len()), (0x41A00, 0x41A00));
+     assert!(previous.iter().chain(current).all(|&b| b == 0xFF));
+ 
+     let current = images.current_mut();
+     assert_eq!(current.as_ptr() as usize, cur_addr);
+-    assert_eq!(current.len(), 0x3A980);
+-    current[0x3A980 - 1] = 0;
++    assert_eq!(current.len(), 0x41A00);
++    current[0x41A00 - 1] = 0;
+     assert_eq!(images.slices().0[0], 0xFF);
+ }
+ 
+--- v103/firmware/kernel/src/display/tests.rs
++++ v104/firmware/kernel/src/display/tests.rs
+@@ -105,7 +105,7 @@
+ #[test]
+ fn the_scan_height_is_the_window_register() {
+     assert_eq!(SCAN_ROWS, WinDsp::tb176fl().win2_low);
+-    assert_eq!(source_words(PANEL_WIDTH, SCAN_ROWS), 120_000);
++    assert_eq!(source_words(PANEL_WIDTH, SCAN_ROWS), 134_400);
+     assert_eq!(source_words(PANEL_WIDTH, PANEL_HEIGHT), 120_000);
+     assert_eq!(PAD_WORD, 0xFFFF);
+ }
+@@ -944,7 +944,7 @@
+     // The frame is 4 bpp, so the window's 600×896 pixels are 600×896/4
+     // 16-bit words — the window is taller than the panel on purpose.
+     assert_eq!(probe.words, source_words(600, SCAN_ROWS));
+-    assert_eq!(probe.words, 120_000);
++    assert_eq!(probe.words, 134_400);
+     // The image address is **not** checked here: it is the driver's
+     // buffer in the heap, and the factory's constraint on it ("the buffer
+     // must lie in RAM, because the EBC reads it by DMA") is a property of
+@@ -1358,7 +1358,7 @@
+ #[cfg(all(not(feature = "ui-frame"), not(feature = "panel-hw")))]
+ #[test]
+ fn ab_nodone_prev_bytes_match_expected_frame() {
+-    const PAYLOAD: usize = 0x3A980; // IMAGE_PAYLOAD_BYTES
++    const PAYLOAD: usize = 0x41A00; // IMAGE_PAYLOAD_BYTES
+     let dims = Dimensions::new(PANEL_WIDTH, PANEL_HEIGHT);
+     let calibration = Calibration::new(dims);
+     let (app, _) = reader::build(panel_geometry()).expect("the reader must build");

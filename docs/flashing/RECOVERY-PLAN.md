@@ -228,13 +228,14 @@ python3 scripts/make-boot-image.py --verify /tmp/ram-boot/our-boot.bin
 rkflashtool w boot < /tmp/ram-boot/our-boot.bin
 ```
 
-* **`w` does not erase.** The tool's writer only ever issues
-  `RKFT_CMD_WRITELBA`; erasing is the separate verb `e`
-  (`RKFT_CMD_ERASESECTORS`), which this project never runs (`E-236`). The
-  partition's tail therefore keeps its old bytes, and **the backup only has to
-  cover the range the image occupies** — not the whole 16 MiB.
-* `w` stops at end-of-file, so a short image leaves the tail of the
-  partition as it was.
+* **EOF is not an erase boundary.** The host issues WRITELBA, not an
+  explicit erase (E-236), but FlashBoot may erase a translated block before
+  programming its pages. v20 and v101 changed bytes past EOF. See
+  [archive comparison](../../reports/oem-full-20261220/tails.md) and
+  [loader analysis](../../reports/oem-full-20261220/rockusb.md).
+* Require a fresh full 16 MiB boot backup and full read-back, checked with
+  `--boot-before` against that backup. On any mismatch stay in loader.
+  Historical partial backup and rollback recipes are not current approvals.
 * The payload should be a whole number of 16 KiB blocks: the writer sends a
   full block per iteration, so a trailing partial block would be padded with
   the previous block's stale bytes. Our image is 311 296 B = **19 blocks

@@ -24,6 +24,8 @@
 #
 set -uo pipefail
 
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)" || exit 1
+python3 "$ROOT/scripts/board-write-preflight.py" --check-hold || exit 1
 WAIT=0
 [ "${1:-}" = "--wait" ] && WAIT=1
 
