@@ -27,6 +27,10 @@ OUTPUT = ROOT / "docs/PROJECT-INVENTORY.md"
 # run before `git add`; once committed they also arrive through `git ls-files`.
 REQUIRED = (
     "apps/desktop-companion/src-tauri/src/tests.rs",
+    "apps/simulator-cli/src/reader.rs",
+    "apps/simulator-cli/web/reader.css",
+    "apps/simulator-cli/web/reader.html",
+    "apps/simulator-cli/web/reader.js",
     "crates/platform-rk29/src/waveform/tests.rs",
     "crates/reader-app/src/tests.rs",
     "docs/EXPERIMENTS.md",
@@ -39,6 +43,7 @@ REQUIRED = (
     "firmware/kernel/src/display/sequence.rs",
     "firmware/kernel/src/display/tests.rs",
     "scripts/local-inventory.py",
+    "scripts/virtual-reader.py",
     "docs/PROJECT-GRAPH.md",
     "docs/PROJECT-INVENTORY.md",
     "scripts/project-inventory.py",
@@ -62,6 +67,7 @@ GROUPS = {
 KINDS = {
     ".bin": "binary fixture or committed extracted artefact",
     ".c": "C source",
+    ".css": "stylesheet",
     ".csv": "CSV fixture or data",
     ".docx": "DOCX fixture",
     ".epub": "EPUB fixture",

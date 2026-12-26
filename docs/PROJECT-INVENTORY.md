@@ -14,7 +14,7 @@ python3 scripts/project-inventory.py
 python3 scripts/project-inventory.py --check
 ```
 
-**Total: 1419 tracked or required files in 95 sorted groups.**
+**Total: 1424 tracked or required files in 95 sorted groups.**
 
 ## Top-level totals
 
@@ -22,7 +22,7 @@ python3 scripts/project-inventory.py --check
 |---|---:|
 | `.github` | 5 |
 | `Root and project policy` | 15 |
-| `apps` | 56 |
+| `apps` | 60 |
 | `assets` | 4 |
 | `crates` | 161 |
 | `docs` | 97 |
@@ -30,7 +30,7 @@ python3 scripts/project-inventory.py --check
 | `goose` | 6 |
 | `reports` | 529 |
 | `research` | 272 |
-| `scripts` | 102 |
+| `scripts` | 103 |
 | `tests` | 86 |
 | `tools` | 44 |
 
@@ -102,7 +102,7 @@ python3 scripts/project-inventory.py --check
 | [`.github/pull_request_template.md`](../.github/pull_request_template.md) | Markdown documentation |
 | [`.github/workflows/ci.yml`](../.github/workflows/ci.yml) | YAML configuration |
 
-## Build, verification and device-session tools (102)
+## Build, verification and device-session tools (103)
 
 | Path | File role |
 |---|---|
@@ -205,6 +205,7 @@ python3 scripts/project-inventory.py --check
 | [`scripts/usb-mode-watch.py`](../scripts/usb-mode-watch.py) | Python tool or test |
 | [`scripts/vcom-from-meter.py`](../scripts/vcom-from-meter.py) | Python tool or test |
 | [`scripts/vcom-verdict.py`](../scripts/vcom-verdict.py) | Python tool or test |
+| [`scripts/virtual-reader.py`](../scripts/virtual-reader.py) | Python tool or test |
 | [`scripts/wake-book.py`](../scripts/wake-book.py) | Python tool or test |
 | [`scripts/waveform-balance.py`](../scripts/waveform-balance.py) | Python tool or test |
 | [`scripts/waveform-loader-probe.py`](../scripts/waveform-loader-probe.py) | Python tool or test |
@@ -982,12 +983,16 @@ python3 scripts/project-inventory.py --check
 | [`apps/product-bench/Cargo.toml`](../apps/product-bench/Cargo.toml) | build or package configuration |
 | [`apps/product-bench/src/main.rs`](../apps/product-bench/src/main.rs) | Rust source or test |
 
-## apps / simulator-cli (2)
+## apps / simulator-cli (6)
 
 | Path | File role |
 |---|---|
 | [`apps/simulator-cli/Cargo.toml`](../apps/simulator-cli/Cargo.toml) | build or package configuration |
 | [`apps/simulator-cli/src/main.rs`](../apps/simulator-cli/src/main.rs) | Rust source or test |
+| [`apps/simulator-cli/src/reader.rs`](../apps/simulator-cli/src/reader.rs) | Rust source or test |
+| [`apps/simulator-cli/web/reader.css`](../apps/simulator-cli/web/reader.css) | stylesheet |
+| [`apps/simulator-cli/web/reader.html`](../apps/simulator-cli/web/reader.html) | HTML source or fixture |
+| [`apps/simulator-cli/web/reader.js`](../apps/simulator-cli/web/reader.js) | JavaScript source or configuration |
 
 ## apps / ui-harness (2)
 

@@ -25,3 +25,7 @@
 Do not print page snapshots after a failed drive: this delays safe-off. Fixed
 by requiring success on reset and breaking before reporting on Home. Neither
 the first rejected build nor an unverified image is eligible for the bench.
+
+## Виртуальная читалка для компьютера
+
+В Chromium проверены касание экрана с пересчётом координат, открытие четырёхстраничной книги, кнопка следующей страницы, клавиатура, меню чтения и подсветка. Добавление локального файла проверено на отдельной сессии. Хост-тесты прошли. Codex CLI для проверки изменений не запустился из-за доступной только для чтения файловой системы, поэтому проверки кода и интерфейса выполнены в текущей сессии.

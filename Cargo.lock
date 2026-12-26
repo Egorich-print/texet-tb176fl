@@ -2833,6 +2833,8 @@ dependencies = [
  "texet-eink-core",
  "texet-eink-raster",
  "texet-eink-simulator",
+ "texet-ram-fs",
+ "texet-reader-app",
  "texet-text-layout",
  "texet-ui-model",
 ]

@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Виртуальная читалка teXet TB-176FL</title>
+  <link rel="stylesheet" href="/reader.css">
+  <script src="/reader.js" defer></script>
+</head>
+<body>
+  <main>
+    <div class="reader" aria-label="Виртуальная читалка teXet TB-176FL">
+      <header class="bezel">
+        <span class="brand">teXet</span>
+        <span class="model">TB-176FL</span>
+      </header>
+
+      <div class="glass">
+        <canvas id="panel" width="600" height="800" aria-label="Сенсорный экран"></canvas>
+      </div>
+
+      <div class="controls">
+        <button id="back" type="button" title="Назад (Esc)">Назад</button>
+      </div>
+    </div>
+    <p class="gesture">В книге коснитесь края страницы, чтобы листать, или центра, чтобы открыть меню.</p>
+    <p id="message" role="status">Читалка запускается…</p>
+  </main>
+</body>
+</html>

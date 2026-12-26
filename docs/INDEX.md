@@ -38,16 +38,16 @@ Markdown document under `docs/`, with its first heading and its size.
 | `PERFORMANCE.md` | Performance — budgets and measurements | 4.5 KB |
 | `PRODUCT-ROADMAP.md` | Product roadmap — from a proven slice to a daily reader (2026–2030) | 7.6 KB |
 | `PROJECT-GRAPH.md` | Project graph — what connects to what | 6.6 KB |
-| `PROJECT-INVENTORY.md` | Complete project inventory | 173.1 KB |
+| `PROJECT-INVENTORY.md` | Complete project inventory | 173.6 KB |
 | `ROADMAP.md` | Roadmap | 37.1 KB |
 | `THIRD-PARTY-LICENSES.md` | Third-Party Licenses | 19.1 KB |
 | `UI-GUIDE.md` | UI guide — the screens, the touch zones and the keys | 9.6 KB |
 | `UI-HOME-LOG.md` | UI & Home · 13 Dec 2026 | 1.4 KB |
 | `board83-handoff.md` | Board83 — передача работы | 11.0 KB |
 | `night-run-plan.md` | Night run plan — 2026-12-10/11 (autonomous, YOLO) | 9.6 KB |
-| `plan.md` | 20 декабря · офлайн-разделение | 14.7 KB |
-| `review.md` | Реорганизация 20 декабря · границы проверки | 4.5 KB |
-| `task.md` | 20 декабря 2026 · офлайн-реорганизация teXet | 9.7 KB |
+| `plan.md` | 20 декабря · офлайн-разделение | 15.5 KB |
+| `review.md` | Реорганизация 20 декабря · границы проверки | 5.3 KB |
+| `task.md` | 20 декабря 2026 · офлайн-реорганизация teXet | 10.7 KB |
 
 ## adr/
 

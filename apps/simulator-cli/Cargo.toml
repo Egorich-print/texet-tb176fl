@@ -6,10 +6,15 @@ rust-version.workspace = true
 license.workspace = true
 authors.workspace = true
 description = "Host tool: render documents through the E-Ink pipeline and preview them"
+default-run = "tb176fl-sim"
 
 [[bin]]
 name = "tb176fl-sim"
 path = "src/main.rs"
+
+[[bin]]
+name = "tb176fl-reader"
+path = "src/reader.rs"
 
 [dependencies]
 texet-common = { workspace = true }
@@ -20,6 +25,8 @@ texet-eink-raster = { workspace = true }
 texet-document-core = { workspace = true }
 texet-document-formats = { path = "../../crates/document-formats" }
 texet-text-layout = { path = "../../crates/text-layout" }
+texet-ram-fs = { workspace = true }
+texet-reader-app = { workspace = true }
 # The reader screen's own panel rectangle. The preview lays the book out in
 # the same rectangle the device does, so the lines break the same way and
 # "page 3" is the same page on the glass and in the preview (E-348).

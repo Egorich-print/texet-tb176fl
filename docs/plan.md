@@ -85,3 +85,9 @@ This was a read-only review of the task, source, and available bench evidence.
 5. For each image: board builder, strict gate, review, exact approval, backup,
    independent live preflight, one manual write, full verified read-back,
    ≤ 3 min silent camera and reconstructed UART lines. No commit/push.
+
+---
+
+# Виртуальная читалка для компьютера
+
+Один процесс Rust держит `ReaderApp`, кадровый буфер и модель E-Ink. Использовать `Input::Pointer` и `Input::Key` для переходов. Скрипт на Python открывает окно в браузере и передаёт события через локальный адрес. Стартовать с карты, разрешить добавить локальные книги аргументами. Проверить клики, клавиши, меню, перелистывание и штатную CLI-команду. Codex CLI в этой среде не смог создать сессию на доступной только для чтения файловой системе.

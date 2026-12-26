@@ -141,3 +141,9 @@ tail HOLD offline before any new board action. Only confirmed compatible
 changes into a fresh real Home board build; test, full gate, independent review,
 then if admitted single boot write with all safeguards including tail, camera
 and reconstructed UART vs same-build reference. Only lead operates hardware.
+
+---
+
+# Виртуальная читалка для компьютера
+
+Дать один запуск читалки с настоящими кадрами `ReaderApp` размером 600×800. Клик по экрану передаёт координаты приложению. Кнопки вокруг экрана и клавиатура управляют той же сессией. Сценарий приёмки: «Главная» → «Библиотека» → книга → следующая страница → меню → назад. Использовать карту из `assets/card.img` и по возможности принимать локальную книгу при запуске. Проверить кадры, переходы и запуск окна. Сборка и работа виртуальной читалки должны быть доступны без подключения устройства или ARM-эмулятора.
