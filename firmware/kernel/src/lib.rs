@@ -130,4 +130,5 @@ pub mod reader;
 pub mod trace;
 pub mod uart;
 pub mod vcom_hw;
+#[cfg(all(target_arch = "arm", target_os = "none"))]
 pub mod vectors;
